@@ -536,7 +536,18 @@ body:has(.shell-top) { background: transparent; }
 /* The tree draws only the items near the view (ShellSidebar's virtual list), which keeps the view's top item in place
    itself: Chromium's scroll anchoring cannot see items that are not drawn. */
 .shell-projects { overflow: auto; overflow-anchor: none; min-height: 0; padding-bottom: 20px; }
-.shell-projects-heading { margin: 0 0 4px; padding: 4px 10px; color: var(--text-metadata); font: 400 10px/16px var(--type-family); letter-spacing: .08em; }
+.shell-projects-heading { margin: 0 0 var(--space-2); padding: var(--space-1) 10px; color: var(--text-metadata); font: var(--type-weight-regular) var(--type-caption-size)/var(--type-caption-line-height) var(--type-family); letter-spacing: var(--type-caption-letter-spacing); }
+/* The Projects heading's row; a wrapper so the Settings sidebar's heading (same class) gets no flex. 24px buttons keep the
+   row 24px; the 4px end inset puts Add Projects under the project rows' menu glyph. */
+.shell-projects-head { display: flex; align-items: center; gap: var(--space-half); margin: 0 0 var(--space-2); padding-right: var(--space-1); }
+.shell-projects-head > .shell-projects-heading { flex: 1; min-width: 0; margin: 0; }
+.shell-projects-action.doan-icon-button { color: var(--text-subtle); }
+.shell-projects-action.doan-icon-button[data-ui-size="xs"] > svg { width: var(--size-icon); height: var(--size-icon); }
+/* Inset, as the Home row's: the scroller would clip an outside ring at its top edge. */
+.shell-projects-action:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
+.shell-projects-action[aria-disabled="true"] { color: var(--text-disabled); cursor: default; }
+/* Above the shared icon-button hover and pressed fills, which skip only [data-disabled]. */
+.shell-side .shell-projects-head > .shell-projects-action.doan-icon-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
 /* Each item's wrapper holds the space around it as padding (8px between project blocks, 2px above and 8px under an
    empty group's line) and is what the list measures, so the rows inside keep no vertical margin. */
 .shell-tree { position: relative; }
@@ -1756,11 +1767,8 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 @media (prefers-reduced-transparency: reduce), (forced-colors: active) {
   :is(.cp-foot, .ov-foot) { background: var(--surface-panel); }
 }
-.cp-resume { margin-top: auto; margin-bottom: var(--space-1); }
 .docked-reason.reason-stack { flex-wrap: wrap; }
 .docked-reason.reason-stack > span { flex-basis: 100%; }
-/* A terminal session sets its own model and effort, so the triggers are not interactive. */
-.composer-tray .doan-button.is-fixed { cursor: default; }
 /* The speech bubble is filled with the surface so the button's icon does not show through. */
 .doan-icon-button[data-badge] { position: relative; }
 .badge-bubble { position: absolute; top: var(--space-half); right: var(--space-half); width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-accent); background: var(--surface-panel); border-radius: var(--radius-inline); box-shadow: 0 0 0 var(--space-half) var(--surface-panel); pointer-events: none; }
@@ -2242,3 +2250,10 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .pw-conv[hidden] { display: none; }
 /* As tall as a chip in the field, with the frame chip's look. */
 .composer-chips > .pw-playing { font-size: var(--type-body-sm-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-body-sm-letter-spacing); margin-inline: 0; }
+
+/* A fixed cleanup target set scrolls independently of its explanation and confirmation controls. */
+.control-target-list { list-style: none; padding: 0; margin: 0; max-height: 240px; overflow: auto; border-block: 1px solid var(--border-standard); }
+.control-target-list li { padding: var(--space-2) 0; overflow-wrap: anywhere; }
+.control-target-list li + li { border-top: 1px solid var(--border-standard); }
+.control-target-label { font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); letter-spacing: var(--type-label-sm-letter-spacing); font-weight: var(--type-weight-medium); }
+.control-target-detail { color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }

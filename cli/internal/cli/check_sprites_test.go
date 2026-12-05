@@ -39,7 +39,7 @@ func checkAndExport(t *testing.T, root, canvasPath string) (checkUses, exportUse
 	if e != nil {
 		t.Fatal(e)
 	}
-	in, err := checkInput(r, repo.NewResolver(r.Root), nil)
+	in, err := checkInput(r, repo.NewResolver(r.Root))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestCheckInputReadsCustomPropertyUses(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	in, err := checkInput(r, repo.NewResolver(r.Root), nil)
+	in, err := checkInput(r, repo.NewResolver(r.Root))
 	if err != nil {
 		t.Fatal(err)
 	}

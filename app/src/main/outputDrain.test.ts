@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { doanOwner } from "./conversation/owner.fixture";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ async function accepted(runtime: "codex" | "grok" | "antigravity", text = "hello
   const release = vi.fn(async () => {});
   const service = new ConversationService(store, async () => ({
     command: "/fake", runtime, cwd: root, configDir: root, env: {}, release,
-    ...(runtime !== "codex" ? { owner: { kind: "doan" as const, provider: runtime, profile: runtime, accountId: null, workspaceId: null, connectionId: "account" } } : {}),
+    owner: { kind: "doan" as const, provider: runtime, profile: runtime, accountId: null, workspaceId: null, connectionId: "account" },
   }), openRunner, () => {});
   let promptId: number | string | undefined;
   const unhandled: string[] = [];
@@ -58,7 +59,9 @@ async function accepted(runtime: "codex" | "grok" | "antigravity", text = "hello
       // Grok accepts Default without listing a mode option in its session config.
       expect(params).toEqual({ sessionId: "s", configId: "mode", value: "default" });
       fake.line({ jsonrpc: "2.0", id, result: { configOptions: grok.sessionNew.configOptions } });
-    } else if (method === "thread/start") fake.line({ id, result: { thread: { id: "s" } } });
+    } else if (method === "config/read") fake.line({ id, result: { config: {} } });
+    // The ephemeral probe and the conversation's own thread both answer with the defaults the probe reads.
+    else if (method === "thread/start") fake.line({ id, result: { thread: { id: "s" }, approvalPolicy: "on-request", sandbox: { type: "readOnly" } } });
     else if (method === "turn/start" || method === "thread/compact/start" || method === "session/prompt") promptId = id;
     else if (typeof method === "string" && id !== undefined) {
       unhandled.push(method);
@@ -161,7 +164,7 @@ it.each(["turn/start", "thread/compact/start"])("consumes the final %s replies a
 it("reads a final ACP initialize error across the handshake deadline", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   const run = fakeChild();
-  const opening = openRunner({ runtime: "grok", command: "/fake", cwd: "/tmp", configDir: "/tmp", env: {} }, () => {}, () => {}, () => {})
+  const opening = openRunner({ runtime: "grok", owner: doanOwner("grok"), command: "/fake", cwd: "/tmp", configDir: "/tmp", env: {} }, () => {}, () => {}, () => {})
     .then(() => "opened", (error: Error) => error.message);
   await vi.advanceTimersByTimeAsync(59_900);
   run.gone(); run.exit(1);

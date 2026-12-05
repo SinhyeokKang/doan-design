@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { lstatSync } from "node:fs";
+import { createFingerprints } from "./seenFingerprint";
 import { lstat, realpath } from "node:fs/promises";
 import { join, relative, isAbsolute } from "node:path";
 import { canvasKind } from "../formats/canvasPath";
@@ -82,14 +85,31 @@ export interface CanvasTrashDeps {
   trashed(root: string, canvas: Canvas): void;
 }
 
+export type InspectedTrashReply = TrashReply | { kind: "changed" };
 export interface CanvasTrash {
+  inspect(value: unknown): Promise<({ kind: "ready"; expectedState: string }) | TrashRefused>;
+  trashInspected(value: unknown, expectedState: string): Promise<InspectedTrashReply>;
   plan(value: unknown): Promise<TrashPlanReply>;
   trash(value: unknown): Promise<TrashReply>;
 }
 
+// Owns listed-canvas Trash admission, final file checks and successful removal cleanup.
 export function createCanvasTrash(deps: CanvasTrashDeps): CanvasTrash {
   // A second request for a row still being moved is refused; the dialog closes on confirm, so only a race reaches it.
   const moving = new Set<string>();
+  const fingerprints = createFingerprints();
+  // File identity and content are both preconditions; equal bytes in a replacement file still count as a change.
+  const stamp = (info: { dev: bigint; ino: bigint; size: bigint; mtimeNs: bigint; ctimeNs: bigint }): string => [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+  // Pins file identity and bytes to the listed canvas state used by a later Trash request.
+  const inspected = async (target: TrashTarget): Promise<{ state: string; stamp: string } | null> => {
+    try {
+      const before = stamp(await lstat(join(target.root, target.path), { bigint: true }));
+      const hash = await fingerprints.of(target.root, target.path);
+      const after = stamp(await lstat(join(target.root, target.path), { bigint: true }));
+      if (!hash || before !== after) return null;
+      return { state: createHash("sha256").update(JSON.stringify([target, after, hash.raw])).digest("hex"), stamp: after };
+    } catch { return null; }
+  };
 
   // Checks 1 to 5 in order, every time: the plan and the move each read the list and the disk again.
   async function checked(value: unknown): Promise<TrashTarget | TrashRefused> {
@@ -107,33 +127,54 @@ export function createCanvasTrash(deps: CanvasTrashDeps): CanvasTrash {
     return target;
   }
 
+  // Both single and inspected requests share the same final file/busy checks and cleanup path.
+  function move(value: unknown): Promise<TrashReply>;
+  function move(value: unknown, expectedState: string): Promise<InspectedTrashReply>;
+  async function move(value: unknown, expectedState?: string): Promise<InspectedTrashReply> {
+    const request = trashRequest(value);
+    if (request === null) return refused("notListed");
+    const key = `${request.root}\n${request.path}`;
+    if (moving.has(key)) return refused("failed");
+    moving.add(key);
+    try {
+      let target = await checked(request);
+      if ("kind" in target) return target;
+      if (expectedState !== undefined) {
+        const proof = await inspected(target);
+        if (!proof || proof.state !== expectedState) return { kind: "changed" };
+        const final = await checked(request);
+        if ("kind" in final) return final;
+        const current = trashTarget(deps.entries(), request);
+        if ("kind" in current) return current;
+        // No awaited check separates this last identity/busy check from starting the native Trash operation.
+        if (JSON.stringify(current) !== JSON.stringify(target) || stamp(lstatSync(join(target.root, target.path), { bigint: true })) !== proof.stamp) return { kind: "changed" };
+        if (deps.busy(current)) return refused("busy");
+        target = current;
+      }
+      try { await deps.trashItem(join(target.root, target.path)); }
+      catch { return refused("failed"); }
+      const listed = deps.entries().find(entry => entry.path === target.root);
+      const shared = target.id !== undefined && listed?.kind === "list" && listed.canvases.some(row => row.id === target.id && row.path !== target.path);
+      deps.trashed(target.root, { path: target.path, ...(target.id !== undefined && !shared ? { id: target.id } : {}) });
+      return { kind: "trashed" };
+    } catch { return refused("failed"); }
+    finally { moving.delete(key); }
+  }
   return {
     async plan(value) {
       const target = await checked(value);
       return "kind" in target ? target : { kind: "ready" };
     },
-    async trash(value) {
-      const request = trashRequest(value);
-      if (request === null) return refused("notListed");
-      const key = `${request.root}\n${request.path}`;
-      if (moving.has(key)) return refused("failed");
-      moving.add(key);
-      try {
-        const target = await checked(request);
-        if ("kind" in target) return target;
-        try {
-          await deps.trashItem(join(target.root, target.path));
-        } catch {
-          return refused("failed");
-        }
-        // A start matches its canvas by id, so a shared id would also take the twin's starts: that canvas goes by path.
-        const listed = deps.entries().find(entry => entry.path === target.root);
-        const shared = target.id !== undefined && listed?.kind === "list" && listed.canvases.some(row => row.id === target.id && row.path !== target.path);
-        deps.trashed(target.root, { path: target.path, ...(target.id !== undefined && !shared ? { id: target.id } : {}) });
-        return { kind: "trashed" };
-      } finally {
-        moving.delete(key);
-      }
+    // Returns a proof only for a currently safe, idle listed canvas file.
+    async inspect(value) {
+      const target = await checked(value);
+      if ("kind" in target) return target;
+      const proof = await inspected(target);
+      return proof ? { kind: "ready", expectedState: proof.state } : refused("failed");
     },
+    // Executes the single-target path with its final safety and busy checks.
+    trash: value => move(value),
+    // Executes only the inspected file version after repeating the shared final checks.
+    trashInspected: (value, expectedState) => move(value, expectedState),
   };
 }

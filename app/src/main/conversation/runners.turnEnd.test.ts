@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -66,7 +67,7 @@ type Run = { runner: Awaited<ReturnType<typeof openRunner>>; events: EventPayloa
 async function run(env: Record<string, string>, body: (h: Run) => Promise<void>, extra: Record<string, unknown> = {}) {
   const root = mkdtempSync(join(tmpdir(), "doan-turn-end-claude-")), command = fakeClaude(root);
   const events: EventPayload[] = [], exited = vi.fn(), background = vi.fn();
-  const runner = await openRunner({ command, runtime: "claude", cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...env }, backgroundChanged: background, ...extra } as Parameters<typeof openRunner>[0], e => events.push(e), exited, () => {});
+  const runner = await openRunner({ command, runtime: "claude", owner: doanOwner("claude"), cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root, ...env }, backgroundChanged: background, ...extra } as Parameters<typeof openRunner>[0], e => events.push(e), exited, () => {});
   try { await body({ runner, events, exited, background, root }); }
   finally { await runner.close(); await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce(), { timeout: 5000 }); rmSync(root, { recursive: true, force: true }); }
 }

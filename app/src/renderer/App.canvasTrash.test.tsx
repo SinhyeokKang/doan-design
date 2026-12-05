@@ -50,6 +50,7 @@ vi.mock("./thumbnails", () => ({ useThumbnailHub: () => null, useThumbnails: () 
 const { App } = await import("./App");
 const { ShellSidebar } = await import("./ShellSidebar");
 const { CanvasTrashDialog } = await import("./CanvasTrashDialog");
+const { ControlBatchDialog } = await import("./ControlBatchDialog");
 
 const A = ".doan/canvases/a.html", B = ".doan/canvases/b.html";
 const PREFS: PreferencesSnapshot = { preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: { provider: "codex" }, updates: { autoCheck: true } }, notice: null };
@@ -65,7 +66,7 @@ function reset() {
   harness.toast.show.mockClear();
   const on = (name: string) => vi.fn((listener: (...args: never[]) => void) => { calls.push(`on:${name}`); listeners[name] = listener; return () => {}; });
   doan = {
-    onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), onOpenAddProjects: on("openAddProjects"),
+    onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), onOpenAddProjects: on("openAddProjects"),
     onOpenSettingsPage: on("openSettingsPage"), onNotificationClick: on("notificationClick"),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setMenuState: vi.fn(async () => {}),
@@ -73,7 +74,7 @@ function reset() {
     readShellActivity: vi.fn(async () => []), setSelection: vi.fn(async () => {}), openSettings: vi.fn(async () => true),
     showCanvas: vi.fn(async () => true), retryReadState: vi.fn(async () => null), onReadStateProblem: vi.fn(() => () => {}), onFoldersSaveFailed: vi.fn(() => () => {}),
     onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(() => { calls.push("getWork"); return new Promise(() => {}); }),
-    onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => { calls.push("openLinksReady"); }), onOpenRequest: on("openRequest"), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
+    onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => { calls.push("openLinksReady"); }), onOpenRequest: on("openRequest"), onControlRequest: on("control"), onControlCancelled: vi.fn(() => () => {}), controlDecision: vi.fn(async () => {}), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
   };
   vi.stubGlobal("window", { doan, addEventListener: vi.fn(), removeEventListener: vi.fn() });
   vi.stubGlobal("document", { documentElement: { setAttribute: vi.fn(), removeAttribute: vi.fn(), style: { setProperty: vi.fn() } }, addEventListener: vi.fn(), removeEventListener: vi.fn(), activeElement: null, body: {}, hasFocus: () => true, querySelector: () => null, querySelectorAll: () => [],
@@ -181,4 +182,22 @@ test("a canvas that leaves the list without a Move to Trash keeps the removed-ca
   expect(pane().covered).toBe(true);
   expect(harness.toast.show).toHaveBeenCalledOnce();
   expect(harness.toast.show.mock.lastCall![0]).not.toContain("Trash");
+});
+
+
+test("batch Trash never follows the removed canvas to another file sharing its ID", async () => {
+  await start();
+  const row = { ...rows()[0]!, id: "shared" };
+  listeners.folders!([{ path: "/w/a", kind: "list", servedRev: 0, canvases: [row, { ...rows()[1]!, id: "shared" }] }] as never); render();
+  sidebar().open("/w/a", row); await flush(); render();
+  const reply = deferred<unknown>();
+  doan.controlConfirmBatch = vi.fn(() => reply.promise);
+  doan.controlDecision = vi.fn(() => reply.promise.then(() => true));
+  listeners.control!({ id: "batch", nonce: "private", action: { kind: "confirm_batch", resource: "canvas", root: "/w/a", targets: [{ id: A, label: "a", detail: A }] } } as never); render();
+  const batch = all(tree).find(element => element.type === ControlBatchDialog)!;
+  (batch.props.confirm as () => void)(); render();
+  listeners.folders!([{ path: "/w/a", kind: "list", servedRev: 0, canvases: [{ ...rows()[1]!, id: row.id }] }] as never); render();
+  expect(pane().state.open).toBeNull();
+  reply.resolve({ operationId: "batch", status: "completed", data: { items: [{ path: A, kind: "trashed" }] } }); await flush(); render();
+  expect(pane().state.open).toBeNull();
 });

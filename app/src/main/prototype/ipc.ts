@@ -45,12 +45,10 @@ export const PROTOTYPE_CHANNELS = {
   showing: "prototype:showing",
   // A thread chip or a main-window-only button: main checks it against the playing canvas and asks the main window.
   reveal: "prototype:reveal",
-  // The composer's narrow reads, each with its push: provider readiness without identity, the resumable session's work,
-  // and the composer settings. A full account, settings or work read stays the main window's.
+  // The composer's narrow reads, each with its push: provider readiness without identity and the composer settings. A
+  // full account or settings read stays the main window's.
   auth: "prototype:auth",
   authChanged: "prototype:authChanged",
-  work: "prototype:work",
-  workChanged: "prototype:workChanged",
   composer: "prototype:composer",
   composerChanged: "prototype:composerChanged",
   // The conversation the main window last showed on the playing canvas (its ui-state), by id only; the window reads
@@ -79,7 +77,7 @@ export const PROTOTYPE_WINDOW_REQUESTS: readonly string[] = [
   PROTOTYPE_CHANNELS.back, PROTOTYPE_CHANNELS.forward, PROTOTYPE_CHANNELS.choose, PROTOTYPE_CHANNELS.close,
   PROTOTYPE_CHANNELS.mode, PROTOTYPE_CHANNELS.export, PROTOTYPE_CHANNELS.revealExport, PROTOTYPE_CHANNELS.visible,
   PROTOTYPE_CHANNELS.panel, PROTOTYPE_CHANNELS.showing, PROTOTYPE_CHANNELS.reveal,
-  PROTOTYPE_CHANNELS.auth, PROTOTYPE_CHANNELS.work, PROTOTYPE_CHANNELS.composer, PROTOTYPE_CHANNELS.remember, PROTOTYPE_CHANNELS.entry,
+  PROTOTYPE_CHANNELS.auth, PROTOTYPE_CHANNELS.composer, PROTOTYPE_CHANNELS.remember, PROTOTYPE_CHANNELS.entry,
   PROTOTYPE_CHANNELS.rememberedConversation, PROTOTYPE_CHANNELS.conversationListed,
 ];
 

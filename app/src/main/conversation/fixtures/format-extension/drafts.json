@@ -1,0 +1,76 @@
+{
+ "v": 1,
+ "queued": {
+  "dddddddd-aaaa-4aaa-8aaa-aaaaaaaaaaaa": [
+   {
+    "itemId": "agent-1",
+    "text": "See {{1}}",
+    "anchors": [
+     {
+      "element": {
+       "selector": "#hero",
+       "doanId": "hero",
+       "text": "Hero"
+      }
+     }
+    ],
+    "attachments": [
+     {
+      "name": "a.png",
+      "size": 3,
+      "kind": "image",
+      "path": "/repo/a.png"
+     }
+    ],
+    "origin": {
+     "kind": "handoff",
+     "conversationId": "eeeeeeee-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+     "via": "send",
+     "provider": "codex",
+     "chain": [
+      "eeeeeeee-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+     ]
+    }
+   },
+   {
+    "itemId": "person-1",
+    "text": "Also the footer",
+    "anchors": [],
+    "attachments": []
+   }
+  ],
+  "eeeeeeee-bbbb-4bbb-8bbb-bbbbbbbbbbbb": [
+   {
+    "itemId": "person-2",
+    "text": "Plain queued",
+    "anchors": [],
+    "attachments": []
+   }
+  ]
+ },
+ "returned": {
+  "dddddddd-aaaa-4aaa-8aaa-aaaaaaaaaaaa": {
+   "text": "Earlier draft",
+   "anchors": [],
+   "attachments": [],
+   "reason": "interrupted"
+  },
+  "eeeeeeee-bbbb-4bbb-8bbb-bbbbbbbbbbbb": {
+   "text": "B draft",
+   "anchors": [],
+   "attachments": [],
+   "reason": "turn_failed"
+  }
+ },
+ "starts": {
+  "ffffffff-5555-4555-8555-555555555555": {
+   "root": "/repo",
+   "canvas": {
+    "path": ".doan/canvases/c.html"
+   },
+   "text": "Start draft",
+   "anchors": [],
+   "attachments": []
+  }
+ }
+}

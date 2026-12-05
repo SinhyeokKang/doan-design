@@ -31,9 +31,12 @@ func TestCaptureDeniedTemporaryDirectory(t *testing.T) {
 				args = []string{"play", "session-1", "click", "button", "--render"}
 				app.replies <- jobReply
 				app.replies <- fixture11(t, "valid/acted")
+				app.replies <- jobReply
+				app.replies <- fixture11(t, "valid/render-done")
+			} else {
+				app.replies <- jobReply13
+				app.replies <- fixture13(t, "valid/render-done-scale-1")
 			}
-			app.replies <- jobReply
-			app.replies <- fixture11(t, "valid/render-done")
 			e := wantCheckError(t, "internal_error", 1, args...)
 			message := e["message"].(string)
 			for _, want := range []string{"mkdir", syscall.EACCES.Error(), "Permission denied while writing the temporary PNG.", "If the conversation's permission mode restricts writes, switch to Accept edits or Full access and ask again."} {

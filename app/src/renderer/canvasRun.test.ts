@@ -21,13 +21,11 @@ let seq = 0;
 const event = (conversationId: string, payload: EventPayload, turnId = "t1"): ConversationEvent => ({ v: 1, conversationId, seq: ++seq, turnId, at: "2026-10-30T00:00:00Z", ...payload } as ConversationEvent);
 const ended = (conversationId: string) => [event(conversationId, { type: "user.message", text: "hi", anchors: [] }), event(conversationId, { type: "turn.started" }), event(conversationId, { type: "turn.done" })];
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
-function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(r => { resolve = r; }); return { promise, resolve }; }
 
 let doan: Record<string, ReturnType<typeof vi.fn>>;
 let histories: Map<string, ConversationEvent[]>;
-let resume: ReturnType<typeof deferred<unknown>>[];
 beforeEach(() => {
-  seq = 0; histories = new Map(); resume = [];
+  seq = 0; histories = new Map();
   doan = {
     readConversation: vi.fn(async ({ conversationId }: { conversationId: string }) => {
       const events = histories.get(conversationId);
@@ -35,7 +33,6 @@ beforeEach(() => {
     }),
     takeConversationDraft: vi.fn(async () => null),
     attachmentsFromPaths: vi.fn(async () => []),
-    conversationResumeTarget: vi.fn(() => { const answer = deferred<unknown>(); resume.push(answer); return answer.promise; }),
   };
   vi.stubGlobal("window", { doan });
 });
@@ -59,7 +56,7 @@ function harness({ prototype = false }: { prototype?: boolean } = {}) {
     changed: vi.fn(),
   };
   const store = new ConversationStore({ list: host.list, readsStarted: host.readsStarted, readsApplied: host.readsApplied, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun(host, store, window.doan);
+  const run = new CanvasRun(host, store);
   const answer = (list: ListView) => {
     const n = (started.get(ROOT) ?? 0) + 1;
     started.set(ROOT, n);
@@ -220,7 +217,7 @@ test("the shown canvas's list Retry is the host's for its root; a host without o
   h.run.show(checkout);
   expect(h.run.listRetry()).toEqual({ running: false, failures: 0 });
   const listRetry = vi.fn((root: string) => ({ running: root === ROOT, failures: 2 }));
-  const withRetry = new CanvasRun({ ...h.host, listRetry }, h.store, window.doan);
+  const withRetry = new CanvasRun({ ...h.host, listRetry }, h.store);
   withRetry.show(checkout);
   expect(withRetry.listRetry()).toEqual({ running: true, failures: 2 });
   expect(listRetry).toHaveBeenCalledWith(ROOT);
@@ -321,109 +318,18 @@ test("a project conversation drawing this canvas shows no preview over the defau
   expect(h.run.view()).toMatchObject({ kind: "new", listError: false });
   expect(h.run.composerKey()).toBe(canvasKey(checkout));
 });
-
-test("the terminal session is asked once per visit, holds Send until it answers, and a late answer is dropped", async () => {
+// No terminal session is asked about: the new conversation state is ready at once and stays new.
+test("the new conversation state is ready at once, asks main for nothing, and stays new", () => {
   const h = harness();
   h.run.show(checkout);
-  h.answer([]);
-  expect(doan.conversationResumeTarget).toHaveBeenCalledTimes(1);
-  expect(doan.conversationResumeTarget).toHaveBeenCalledWith({ root: ROOT, canvas: CHECKOUT });
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: true, mode: "new" } });
-  h.run.sync();
-  expect(doan.conversationResumeTarget).toHaveBeenCalledTimes(1);
-  resume[0]!.resolve({ available: true, runtime: "codex", lastCheckAt: "2026-11-01T14:02:00.000Z" });
-  await flush();
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: false, mode: "resume", offer: "codex" }, mode: { kind: "resume", provider: "codex", canvas: CHECKOUT } });
+  h.run.select(null);
+  expect(h.run.view()).toEqual({ kind: "new", listError: false, mode: { kind: "new", root: ROOT, canvas: CHECKOUT } });
+  h.answer([summary(A, { phase: "running", working: true })]);
+  h.run.show(cart); h.run.show(checkout);
+  expect(h.run.view()).toMatchObject({ kind: "new", mode: { kind: "new" } });
   expect(h.run.composerKey()).toBe(canvasKey(checkout));
-  h.run.choose("new");
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { mode: "new" }, mode: { kind: "new" } });
-  // Leaving the canvas drops the answer; the next visit asks again.
-  h.run.show(cart);
-  h.run.show(checkout);
-  expect(doan.conversationResumeTarget).toHaveBeenCalledTimes(3);
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: true } });
-  resume[2]!.resolve({ available: false, reason: "no_record" });
-  await flush();
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: false, offer: null, mode: "new" } });
 });
 
-// A session Doan could not check stays unchecked for the visit: a list change does not ask the same link again.
-test("a terminal session Doan could not check shows its reason and is not asked again in that visit", async () => {
-  const h = harness();
-  h.run.show(checkout);
-  h.answer([]);
-  resume[0]!.resolve({ available: false, reason: "session_unverified", runtime: "claude" });
-  await flush();
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: false, offer: null, mode: "new", reason: expect.stringContaining("Claude Code") } });
-  h.answer([summary(B, { canvas: CART })]);
-  expect(doan.conversationResumeTarget).toHaveBeenCalledTimes(1);
-  // The next visit asks again (cart shows its conversation B, so only checkout asks).
-  h.run.show(cart);
-  h.run.show(checkout);
-  expect(doan.conversationResumeTarget).toHaveBeenCalledTimes(2);
-});
-
-test("a terminal session answer that lands after the person left the canvas is dropped", async () => {
-  const h = harness();
-  h.run.show(checkout);
-  h.answer([]);
-  h.run.show(cart);
-  h.run.show(checkout);
-  expect(doan.conversationResumeTarget).toHaveBeenCalledTimes(3);
-  resume[0]!.resolve({ available: true, runtime: "claude", lastCheckAt: "x" });
-  await flush();
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: true, offer: null } });
-});
-
-// One session is one conversation (main answers no_record for a session a conversation holds): the target is asked
-// again when the new conversation state comes back and when a list change adds or drops a conversation, in both windows.
-for (const prototype of [false, true]) {
-  test(`after a resume, New asks again and offers no held session; the holder's deletion offers it back (${prototype ? "prototype" : "main"} window)`, async () => {
-    const h = harness({ prototype });
-    h.run.show(checkout);
-    h.answer([]);
-    resume[0]!.resolve({ available: true, runtime: "claude", lastCheckAt: "x", session: "S" });
-    await flush();
-    expect(h.run.view()).toMatchObject({ kind: "new", start: { mode: "resume", offer: "claude" } });
-    h.run.started(checkout, A, "claude", h.run.revision());
-    h.answer([summary(A)]);
-    h.run.select(null);
-    expect(doan.conversationResumeTarget).toHaveBeenCalledTimes(2);
-    expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: true } });
-    resume[1]!.resolve({ available: false, reason: "no_record" });
-    await flush();
-    expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: false, offer: null, mode: "new" } });
-    h.answer([summary(A)]);
-    expect(doan.conversationResumeTarget).toHaveBeenCalledTimes(2);
-    h.answer([]);
-    expect(doan.conversationResumeTarget).toHaveBeenCalledTimes(3);
-    resume[2]!.resolve({ available: true, runtime: "claude", lastCheckAt: "x", session: "S" });
-    await flush();
-    expect(h.run.view()).toMatchObject({ kind: "new", start: { mode: "resume", offer: "claude" } });
-  });
-}
-
-test("a list change while this panel's start is in flight asks nothing, so the sent mode stays", async () => {
-  const h = harness();
-  h.run.show(checkout);
-  h.answer([]);
-  resume[0]!.resolve({ available: true, runtime: "claude", lastCheckAt: "x", session: "S" });
-  await flush();
-  const done = h.run.startSending(checkout);
-  h.answer([summary(B, { canvas: CART })]);
-  expect(doan.conversationResumeTarget).toHaveBeenCalledTimes(1);
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { mode: "resume", offer: "claude" } });
-  done();
-});
-
-test("a failed resume target read starts a new conversation rather than holding Send", async () => {
-  const h = harness();
-  h.run.show(checkout);
-  h.answer([]);
-  resume[0]!.resolve({ error: "unknown" });
-  await flush();
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: false, offer: null, mode: "new" } });
-});
 
 test("seen only while the panel is open with the window focused and the conversation shows", async () => {
   const h = harness();
@@ -532,19 +438,6 @@ test("what shows is identified by canvas, conversation and revision", () => {
   h.run.show(checkout);
   h.run.select(null); h.run.select(A);
   expect(h.run.stillShowing(shown!)).toBe(false);
-});
-
-// A new conversation runs beside the others, so it does not wait for the list; a terminal session's wait stays.
-test("New chosen while the list loads sends once the terminal session answers, without waiting for the list", async () => {
-  const h = harness();
-  h.run.show(checkout);
-  h.run.select(null);
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: true } });
-  resume[0]!.resolve({ available: false, reason: "no_record" });
-  await flush();
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: false, offer: null } });
-  h.answer([summary(A, { phase: "running", working: true })]);
-  expect(h.run.view()).toMatchObject({ kind: "new", start: { pending: false } });
 });
 
 // App marks the conversation deleting before conversation:delete, then on success calls each run's and the store's deleted.

@@ -437,7 +437,7 @@ test("Edit and resend over a taken returned queue releases its held ids after re
   h.run.sync();
   await flush(); await flush();
   expect(h.run.drafts.get(`conversation:${A}`)?.attachments).toMatchObject([{ id: "q-notes", status: "ready" }]);
-  expect(await h.run.editAndResend(ROOT, A)).toBe(true);
+  expect(await h.run.store.editAndResend(A)).toBe(true);
   await flush();
   expect(textOf(h.run.drafts.get(`conversation:${A}`))).toBe("hi");
   expect(calls).toEqual(["remove q-notes", "release q-notes"]);
@@ -455,7 +455,7 @@ test("Edit and resend over a draft with pasted and chosen files gives each of th
   doan.releaseAttachments = vi.fn(async () => true);
   const chip = (id: string, pasted: boolean) => ({ key: `k-${id}`, id, name: id, kind: "file" as const, pasted, status: "ready" as const });
   h.run.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, { ...draft("other words"), attachments: [chip("pasted", true), chip("chosen", false)] }));
-  expect(await h.run.editAndResend(ROOT, A)).toBe(true);
+  expect(await h.run.store.editAndResend(A)).toBe(true);
   await flush();
   expect(textOf(h.run.drafts.get(`conversation:${A}`))).toBe("hi");
   expect(doan.removeAttachment.mock.calls.map(([id]) => id).sort()).toEqual(["chosen", "pasted"]);
@@ -488,8 +488,8 @@ test("an attachment checked while its conversation goes lands in the moved draft
   expect(h.run.drafts.get(`root:${ROOT}`)?.attachments.map(a => a.key)).toEqual(["k1"]);
 });
 
-// Edit and resend restores the last request only into an unchanged draft, and focuses only there.
-test("Edit and resend restores the request unless the draft changed or the person moved on meanwhile", async () => {
+// Edit and resend restores the last request into its own conversation's draft unless that draft changed while the files were issued.
+test("Edit and resend restores the request unless the draft changed meanwhile, and into its own conversation when the person moved on", async () => {
   const h = harness();
   const message = event(A, { type: "user.message", text: "Draw it", anchors: [], attachments: [{ name: "a.png", size: 1, kind: "image", path: "/tmp/a.png" }] });
   histories.set(A, [message, event(A, { type: "turn.started" }), event(A, { type: "turn.failed", code: "unknown" })]);
@@ -499,7 +499,7 @@ test("Edit and resend restores the request unless the draft changed or the perso
   const issued = deferred<unknown[]>();
   doan.attachmentsFromPaths!.mockImplementation(() => issued.promise);
   // Unchanged: restored and focused.
-  let pending = h.run.editAndResend(ROOT, A);
+  let pending = h.run.store.editAndResend(A);
   issued.resolve([{ ok: true, attachment: { id: "x", name: "a.png", kind: "image", pasted: false, size: 1, path: "/tmp/a.png" } }]);
   expect(await pending).toBe(true);
   expect(textOf(h.run.drafts.get(`conversation:${A}`))).toBe("Draw it");
@@ -507,18 +507,18 @@ test("Edit and resend restores the request unless the draft changed or the perso
   const later = deferred<unknown[]>();
   doan.attachmentsFromPaths!.mockImplementation(() => later.promise);
   h.run.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, draft("")));
-  pending = h.run.editAndResend(ROOT, A);
+  pending = h.run.store.editAndResend(A);
   h.run.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, draft("new words")));
   later.resolve([]);
   expect(await pending).toBe(false);
   expect(textOf(h.run.drafts.get(`conversation:${A}`))).toBe("new words");
-  // Another conversation chosen meanwhile: restored into A's draft, but no focus to take elsewhere.
+  // Another conversation chosen meanwhile: restored into A's draft; only the screen's focus stays where it is.
   const third = deferred<unknown[]>();
   doan.attachmentsFromPaths!.mockImplementation(() => third.promise);
-  pending = h.run.editAndResend(ROOT, A);
+  pending = h.run.store.editAndResend(A);
   h.run.select(ROOT, B);
   third.resolve([]);
-  expect(await pending).toBe(false);
+  expect(await pending).toBe(true);
   expect(textOf(h.run.drafts.get(`conversation:${A}`))).toBe("Draw it");
 });
 
@@ -876,7 +876,7 @@ test("an Edit and resend restore dropped for newer typing releases its issued at
   await flush();
   const issued = deferred<unknown[]>();
   doan.attachmentsFromPaths!.mockImplementation(() => issued.promise);
-  const pending = h.run.editAndResend(ROOT, A);
+  const pending = h.run.store.editAndResend(A);
   h.run.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, draft("newer")));
   issued.resolve([{ ok: true, attachment: { id: "issued-1", name: "a.png", kind: "image", pasted: false, size: 1, path: "/tmp/a.png" } }]);
   expect(await pending).toBe(false);
@@ -1057,7 +1057,7 @@ test("an Edit and resend that resolves after the delete restores nothing and rel
   await flush();
   const issued = deferred<unknown[]>();
   doan.attachmentsFromPaths!.mockImplementation(() => issued.promise);
-  const pending = h.run.editAndResend(ROOT, A);
+  const pending = h.run.store.editAndResend(A);
   confirmDelete(h, A);
   issued.resolve([{ ok: true, attachment: { id: "x", name: "a.png", kind: "image", pasted: false, size: 1, path: "/tmp/a.png" } }]);
   expect(await pending).toBe(false);

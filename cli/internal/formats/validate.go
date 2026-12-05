@@ -21,7 +21,7 @@ func (refusingLoader) Load(url string) (any, error) {
 var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(refusingLoader{})
-	files := []string{"config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "app-socket.v10", "app-socket.v11", "app-socket.v12", "sessions.v1"}
+	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "app-socket.v10", "app-socket.v11", "app-socket.v12", "app-socket.v13"}
 	// Register every file before compiling any: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
 	for _, name := range files {
 		filename := name + ".schema.json"
@@ -38,12 +38,13 @@ var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 		}
 	}
 	targets := map[string]string{
+		"control-request":     schemaBase + "control-auth.v1.schema.json#/$defs/request",
+		"control-response":    schemaBase + "control-auth.v1.schema.json#/$defs/response",
 		"config":              schemaBase + "config.v1.schema.json",
 		"config-v2":           schemaBase + "config.v2.schema.json",
 		"config-v3":           schemaBase + "config.v3.schema.json",
 		"cli-envelope":        schemaBase + "cli-envelope.v1.schema.json",
 		"runtime":             schemaBase + "runtime.v1.schema.json",
-		"sessions":            schemaBase + "sessions.v1.schema.json",
 		"socket-request":      schemaBase + "app-socket.v1.schema.json#/$defs/request",
 		"socket-response":     schemaBase + "app-socket.v1.schema.json#/$defs/response",
 		"selection":           schemaBase + "app-socket.v1.schema.json#/$defs/selection",
@@ -66,10 +67,12 @@ var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 		"render-request":      schemaBase + "app-socket.v10.schema.json#/$defs/request",
 		"render-response":     schemaBase + "app-socket.v10.schema.json#/$defs/response",
 
-		"render-check-request":  schemaBase + "app-socket.v11.schema.json#/$defs/request",
-		"render-check-response": schemaBase + "app-socket.v11.schema.json#/$defs/response",
-		"sort-v12-request":      schemaBase + "app-socket.v12.schema.json#/$defs/request",
-		"sort-v12-response":     schemaBase + "app-socket.v12.schema.json#/$defs/response",
+		"render-check-request":      schemaBase + "app-socket.v11.schema.json#/$defs/request",
+		"render-check-response":     schemaBase + "app-socket.v11.schema.json#/$defs/response",
+		"sort-v12-request":          schemaBase + "app-socket.v12.schema.json#/$defs/request",
+		"sort-v12-response":         schemaBase + "app-socket.v12.schema.json#/$defs/response",
+		"render-check-v13-request":  schemaBase + "app-socket.v13.schema.json#/$defs/request",
+		"render-check-v13-response": schemaBase + "app-socket.v13.schema.json#/$defs/response",
 	}
 	compiled := make(map[string]*jsonschema.Schema, len(targets))
 	for name, url := range targets {
@@ -89,6 +92,12 @@ func validate(name string, value any) error {
 	}
 	return compiled[name].Validate(value)
 }
+
+// ValidateControlRequest checks the private transport authentication preamble.
+func ValidateControlRequest(value any) error { return validate("control-request", value) }
+
+// ValidateControlResponse checks acceptance before the proxy forwards MCP bytes.
+func ValidateControlResponse(value any) error { return validate("control-response", value) }
 
 func ValidateConfig(value any) error {
 	if obj, ok := value.(map[string]any); ok {
@@ -134,10 +143,15 @@ func ValidateSortResponse(value any) error { return validate("sort-response", va
 func ValidateRenderRequest(value any) error  { return validate("render-request", value) }
 func ValidateRenderResponse(value any) error { return validate("render-response", value) }
 
-func ValidateSessionRecord(value any) error { return validate("sessions", value) }
-
 func ValidateRenderCheckRequest(value any) error  { return validate("render-check-request", value) }
 func ValidateRenderCheckResponse(value any) error { return validate("render-check-response", value) }
 
 func ValidateSortV12Request(value any) error  { return validate("sort-v12-request", value) }
 func ValidateSortV12Response(value any) error { return validate("sort-v12-response", value) }
+
+func ValidateRenderCheckV13Request(value any) error {
+	return validate("render-check-v13-request", value)
+}
+func ValidateRenderCheckV13Response(value any) error {
+	return validate("render-check-v13-response", value)
+}

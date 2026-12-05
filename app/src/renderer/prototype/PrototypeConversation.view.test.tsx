@@ -75,13 +75,13 @@ beforeEach(() => {
   listed = [summary()];
   const off = () => vi.fn(() => () => {});
   calls = {
-    onConversationEvent: off(), onConversationStage: off(), onConversationTasks: off(), onConversationBoundary: off(), onConversationListChanged: off(), onWorkChanged: off(), onTargetEntry: off(), onComposerSettings: off(), onAgentAuth: off(), onAgentUsage: off(), readAgentUsage: vi.fn(async () => []), onWindowVisible: off(),
-    listConversations: vi.fn(async () => listed), getWork: vi.fn(async () => []), rememberedConversation: vi.fn(async () => null), conversationListed: vi.fn(async () => null), readTargetEntry: vi.fn(async () => ({ path: ROOT, kind: "list", servedRev: 0, canvases: [{ ...CHECKOUT, url: "u" }] })),
+    onConversationEvent: off(), onConversationStage: off(), onConversationTasks: off(), onConversationBoundary: off(), onConversationListChanged: off(), onTargetEntry: off(), onComposerSettings: off(), onAgentAuth: off(), onAgentUsage: off(), readAgentUsage: vi.fn(async () => []), onWindowVisible: off(),
+    listConversations: vi.fn(async () => listed), rememberedConversation: vi.fn(async () => null), conversationListed: vi.fn(async () => null), readTargetEntry: vi.fn(async () => ({ path: ROOT, kind: "list", servedRev: 0, canvases: [{ ...CHECKOUT, url: "u" }] })),
     readComposerSettings: vi.fn(async () => ({ home: null, newConversation: null, buddy: "doany" })),
     getThumbnail: vi.fn(async () => ({ kind: "pending" })), setThumbnailVisibility: vi.fn(async () => {}), onThumbnailChanged: off(),
     readConversation: vi.fn(() => new Promise(() => {})), takeConversationDraft: vi.fn(async () => null), markConversationSeen: vi.fn(async () => {}),
     setShowing: vi.fn(async () => {}), reveal: vi.fn(async () => {}), rememberChoice: vi.fn(async () => {}),
-    conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), listConversationSkills: vi.fn(async () => ({ skills: [] })),
+    listConversationSkills: vi.fn(async () => ({ skills: [] })),
     listConversationModels: vi.fn(async () => ({ models: [{ id: "opus", label: "Opus", default: true, efforts: ["high"] }] })),
     designSkills: { list: vi.fn(async () => ({ v: 1, ok: true, result: { version: "1", presets: [] } })), get: vi.fn() },
     setConversationPermissionMode: vi.fn(async () => undefined), scheduledMessages: vi.fn(async () => []),
@@ -229,18 +229,6 @@ describe("refusals in the prototype window", () => {
     const panel = render(true) as El & { inner: ReactNode };
     const composer = all(panel.inner).find(named("DockedComposer"))!.props as { refuse(code: string, provider: string, resets: string | null): Record<string, unknown> };
     expect(composer.refuse("account_changed", "claude", null)).toMatchObject({ kind: "notice", startNew: true });
-  });
-
-  test("in the new conversation state the terminal session's refusal keeps its way to a new conversation", async () => {
-    listed = [];
-    calls.conversationResumeTarget = vi.fn(async () => ({ available: true, runtime: "claude", lastCheckAt: "2026-11-01T12:00:00.000Z", session: "s1" }));
-    run = new PrototypeConversationRun(calls as never, { changed: () => { hooks.dirty = true; }, notice: () => {}, focused: () => true });
-    await playing();
-    await flush();
-    const panel = render(true) as El & { inner: ReactNode };
-    const composer = all(panel.inner).find(named("DockedComposer"))!.props as { mode: { kind: string }; refuse(code: string, provider: string, resets: string | null): Record<string, unknown> };
-    expect(composer.mode.kind).toBe("resume");
-    expect(composer.refuse("session_unavailable", "claude", null)).toMatchObject({ kind: "notice", startNew: true });
   });
 });
 

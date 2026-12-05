@@ -11,7 +11,7 @@ import { mergeEvents } from "../main/conversation/state";
 import { draftKey, EMPTY_DRAFT, type DockedDraft } from "./dockedRules";
 import { EMPTY_QUESTION_DRAFT, questionDraft, type QuestionDraft, type QuestionDraftAction } from "./questionDraft";
 import { attachRefusal, isPastedText, issuedAttachment, readyAttachment, recordedAttachment, splitRequest, type AttachmentDraft } from "./homeComposer";
-import type { SendingMessage, SentFile } from "./threadItems";
+import { threadItems, type SendingMessage, type SentFile } from "./threadItems";
 import { newerStage, newerTasks } from "./turnStatus";
 import { messageLine } from "../main/conversation/messageText";
 import { REPLACE_DRAFT, type ReplaceDraftConfirm } from "./homeConversations";
@@ -24,6 +24,8 @@ import type { DoanApi } from "../preload";
 // One store serves the Overview and the canvas panel, so a conversation's thread and draft are the same wherever it
 // shows. Which conversation shows, seen marks and navigation stay with each screen's run.
 
+export type DraftRecoveryOutcome = "restored" | "none" | "failed" | "cancelled";
+export type RestoreRequestOutcome = "restored" | "cancelled" | "changed" | "unavailable";
 export type ListView = readonly ConversationSummary[] | "loading" | "error";
 // liveAfter: the history's last seq (MAX_SAFE_INTEGER while loading); an event after it arrived while the thread was
 // open. failures: Retries failed in a row (the notice reads its line again on each, DESIGN 'Busy action').
@@ -53,6 +55,7 @@ export interface ConversationStoreHost {
   takesDrafts?(): boolean;
 }
 
+// Owns conversation histories and editable drafts while preserving target and request provenance.
 export class ConversationStore {
   // A conversation's under its id, a new conversation's under its root or canvas.
   drafts: ReadonlyMap<string, DockedDraft> = new Map();
@@ -62,11 +65,12 @@ export class ConversationStore {
   // the history was not read.
   private queues = new Map<string, { root: string; items: Held[]; after: number; turn: string | null }>();
   private presses = 0;
-  private taking = new Set<string>();
+  private taking = new Map<string, Promise<DraftRecoveryOutcome>>();
   // Returned drafts taken, by reads started at the take: the list still reports them until a later read.
   private taken = new Map<string, number>();
   // main hands a start message over once, so once a run is enough.
   private startsAsked = new Map<string, symbol>();
+  private startsTaking = new Map<string, Promise<DraftRecoveryOutcome>>();
   // Providers of conversations started here, used before a list names them.
   private providers = new Map<string, Provider>();
   private listeners = new Set<(conversationId: string, change: "read" | "event") => void>();
@@ -332,7 +336,7 @@ export class ConversationStore {
     this.host.changed();
   }
   dropDrafts(drop: (key: string) => boolean): void {
-    for (const key of this.startsAsked.keys()) if (drop(key)) this.startsAsked.delete(key);
+    for (const key of this.startsAsked.keys()) if (drop(key)) { this.startsAsked.delete(key); this.startsTaking.delete(key); }
     for (const [key, draft] of this.drafts) if (drop(key)) dropAll(this.calls, draft);
     this.drafts = new Map([...this.drafts].filter(([key]) => !drop(key)));
   }
@@ -389,13 +393,45 @@ export class ConversationStore {
       && draft.attachments.length === records.length && draft.attachments.every((a, i) => a.path === records[i]!.path);
     return same ? null : { ...REPLACE_DRAFT, body: "Your draft will be replaced by the last request you sent in this conversation." };
   }
+  // Restores a failed person's request while its turn is unchanged; Replace decides over the draft as it stands then.
+  async restoreFailedRequest(root: string, conversationId: string, decisions: { replace(confirm: ReplaceDraftConfirm): Promise<boolean>; begin(): Promise<boolean>; current(): boolean }): Promise<RestoreRequestOutcome> {
+    const events = this.threads.get(conversationId)?.events ?? [];
+    const message = [...events].reverse().find(event => event.type === "user.message");
+    const boundary = [...events].reverse().find(event => event.type === "turn.started" || event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted");
+    // Uses the displayed thread fold, including a crash end synthesized from a completed list read.
+    const recoverable = () => {
+      const items = threadItems(this.threads.get(conversationId)?.events ?? [], root, this.live(root, conversationId)).reverse();
+      const end = items.findIndex(item => item.kind === "end");
+      const user = items.findIndex(item => item.kind === "user" || item.kind === "handoffCard");
+      return end >= 0 && user > end && items[user]?.kind === "user";
+    };
+    if (message?.type !== "user.message" || message.origin || !boundary || boundary.turnId !== message.turnId || !recoverable() || this.resendHidden(conversationId)) return "unavailable";
+    // The inspected request is an immutable store snapshot.
+    const unchanged = () => {
+      const current = this.threads.get(conversationId)?.events ?? [];
+      return decisions.current() && !this.deletedIds.has(conversationId) &&
+        [...current].reverse().find(event => event.type === "user.message") === message &&
+        [...current].reverse().find(event => event.type === "turn.started" || event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") === boundary && recoverable() && !this.resendHidden(conversationId);
+    };
+    const key = `conversation:${conversationId}`, confirm = this.editAndResendConfirm(conversationId);
+    let decided = this.drafts.get(key);
+    if (confirm) {
+      if (!await decisions.replace(confirm)) return "cancelled";
+      decided = this.drafts.get(key);
+    }
+    if (!unchanged()) return "changed";
+    if (!await decisions.begin()) return "cancelled";
+    // Typing after the decision point is the person's own, so it is kept.
+    if (!unchanged() || this.drafts.get(key) !== decided) return "changed";
+    return await this.editAndResend(conversationId, unchanged) ? "restored" : "changed";
+  }
   // Not applied when the person changed that draft while its files were issued again.
-  async editAndResend(conversationId: string): Promise<boolean> {
+  async editAndResend(conversationId: string, current: () => boolean = () => true): Promise<boolean> {
     const message = [...this.threads.get(conversationId)?.events ?? []].reverse().find(event => event.type === "user.message");
     if (message?.type !== "user.message") return false;
     const key = `conversation:${conversationId}`, before = this.drafts.get(key);
     const restored = await draftFrom(this.calls, message.text, message.anchors, message.attachments ?? []);
-    if (this.drafts.get(key) !== before || this.deletedIds.has(conversationId)) {
+    if (this.drafts.get(key) !== before || this.deletedIds.has(conversationId) || !current()) {
       // Not applied: the files issued for it go back.
       for (const attachment of restored.attachments) if (attachment.id) void this.calls.removeAttachment(attachment.id).catch(() => false);
       return false;
@@ -532,38 +568,41 @@ export class ConversationStore {
   private tell(conversationId: string, change: "read" | "event"): void {
     for (const listener of this.listeners) listener(conversationId, change);
   }
-  // Moves a queue main handed back into the draft, once, while the conversation shows.
-  takeDraft(root: string, conversationId: string): void {
-    if (this.host.takesDrafts?.() === false) return;
+  // Merges the returned queue into its conversation draft and settles after all file references are recovered.
+  takeDraft(root: string, conversationId: string): Promise<DraftRecoveryOutcome> {
+    if (this.host.takesDrafts?.() === false) return Promise.resolve("none");
+    const pending = this.taking.get(conversationId);
+    if (pending) return pending;
     const list = this.host.list(root);
     const c = Array.isArray(list) ? list.find(item => item.conversationId === conversationId) : undefined;
-    // Taking removes the saved copy, and a retired conversation has no editable draft.
-    if (!c?.returnedDraft || c.provider === "cursor" || this.taking.has(conversationId)) return;
+    if (!c?.returnedDraft || c.provider === "cursor") return Promise.resolve("none");
     const took = this.taken.get(conversationId);
-    if (took !== undefined && this.host.readsApplied(root) <= took) return;
-    this.taking.add(conversationId);
-    void this.calls.takeConversationDraft({ conversationId }).catch(() => null).then(async reply => {
+    if (took !== undefined && this.host.readsApplied(root) <= took) return Promise.resolve("none");
+    const operation = this.calls.takeConversationDraft({ conversationId }).catch(() => null).then(async (reply): Promise<DraftRecoveryOutcome> => {
       this.taken.set(conversationId, this.host.readsStarted(root));
-      if (!reply || "error" in reply) { this.taking.delete(conversationId); return; }
+      if (!reply || "error" in reply) return reply ? "failed" : "none";
       const returned = await draftFrom(this.calls, reply.text, reply.anchors, reply.attachments, reply.ids);
-      this.taking.delete(conversationId);
       if (this.deletedIds.has(conversationId)) {
         for (const attachment of returned.attachments) dropAttachment(this.calls, attachment);
-        return;
+        return "cancelled";
       }
       this.addReturned(`conversation:${conversationId}`, returned);
-      // main never refuses a send with attachment_limit; it only comes back as the reason a queue was returned.
       if (reply.reason === "attachment_limit") this.host.notice(ATTACHMENT_LIMIT_TEXT);
-      // Codex review/start takes no permission mode, so main keeps a /review queued in another mode. A copy: the composer
-      // says each card it is given once, by object.
       if (reply.reason === "command_mode_stale") this.showCard(`conversation:${conversationId}`, { ...STALE_MODE_CARD });
-    });
+      return "restored";
+    }).finally(() => { if (this.taking.get(conversationId) === operation) this.taking.delete(conversationId); });
+    this.taking.set(conversationId, operation);
+    return operation;
   }
-  // A first message an earlier run's quit stopped goes into the new conversation's draft, once, when it shows.
-  takeStartDraft(root: string, canvas?: Canvas): void {
+  // Merges a saved first message into its new composer once and settles after file admission.
+  takeStartDraft(root: string, canvas?: Canvas): Promise<DraftRecoveryOutcome> {
     const request = { root, ...(canvas ? { canvas } : {}) };
-    const key = draftKey({ kind: "new", ...request });
-    restoreStartDraft(this.calls, this.startsAsked, key, request, draft => this.addReturned(key, draft));
+    const key = draftKey({ kind: "new", ...request }), pending = this.startsTaking.get(key);
+    if (pending) return pending;
+    const operation = restoreStartDraft(this.calls, this.startsAsked, key, request, draft => this.addReturned(key, draft))
+      .finally(() => { if (this.startsTaking.get(key) === operation) this.startsTaking.delete(key); });
+    this.startsTaking.set(key, operation);
+    return operation;
   }
   private addReturned(key: string, returned: DockedDraft): void {
     this.setDrafts(drafts => {
@@ -617,18 +656,18 @@ function dropAll(calls: StoreCalls, draft: DockedDraft | undefined): void {
 const emptyDraft = (draft: DockedDraft) => draft.segments.length === 0 && !draft.preset && draft.attachments.length === 0;
 
 // Remove invalidates a take even if the same key has been registered and asked for again before main answers.
-export function restoreStartDraft(calls: StoreCalls, asked: Map<string, symbol>, key: string, request: { root: string; canvas?: Canvas }, restore: (draft: DockedDraft) => void): void {
-  if (!calls.takeStartDraft || asked.has(key)) return;
+// Restores only the current registration's saved first message and releases stale recovered files.
+export async function restoreStartDraft(calls: StoreCalls, asked: Map<string, symbol>, key: string, request: { root: string; canvas?: Canvas }, restore: (draft: DockedDraft) => void): Promise<DraftRecoveryOutcome> {
+  if (!calls.takeStartDraft || asked.has(key)) return "none";
   const token = Symbol();
   asked.set(key, token);
-  void calls.takeStartDraft(request).catch(() => ({ error: "unknown" })).then(async reply => {
-    if (asked.get(key) !== token || !reply) return;
-    // Main keeps a draft it could not hand over, so a later visit asks again.
-    if ("error" in reply) { asked.delete(key); return; }
-    const draft = await draftFrom(calls, reply.text, reply.anchors, reply.attachments);
-    if (asked.get(key) === token) restore(draft);
-    else dropAll(calls, draft);
-  });
+  const reply = await calls.takeStartDraft(request).catch(() => ({ error: "unknown" }));
+  if (asked.get(key) !== token) return "cancelled";
+  if (!reply) return "none";
+  if ("error" in reply) { asked.delete(key); return "failed"; }
+  const draft = await draftFrom(calls, reply.text, reply.anchors, reply.attachments);
+  if (asked.get(key) === token) { restore(draft); return "restored"; }
+  dropAll(calls, draft); return "cancelled";
 }
 
 // A moved file comes back as a missing chip. held ids are checked again as the same file or folder, so one replaced

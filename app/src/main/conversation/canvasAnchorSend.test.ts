@@ -38,7 +38,7 @@ function setup(limit = false) {
     { drafts, ...(limit ? { limitWindows: async () => windows, clock } : {}) });
   if (limit) service.connectionChanged("claude", "c");
   const advance = (ms: number) => { now += ms; for (const timer of [...timers].sort((a, b) => a.at - b.at)) if (timer.at <= now && timers.has(timer)) { timers.delete(timer); timer.run(); } };
-  const handle = conversationHandler(service, prepare, () => [{ path: "/repo", kind: "list", canvases: listed }]);
+  const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: listed }]);
   const move = (to: string) => { listed.splice(0, listed.length, { path: to, id: "checkout" }); };
   const userMessages = (id: string) => store.read(id).filter(e => e.type === "user.message");
   const prompts = () => runners.flatMap(r => vi.mocked(r.send).mock.calls.map(call => call[0]));

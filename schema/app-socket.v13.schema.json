@@ -1,0 +1,277 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://doan.design/schema/app-socket.v13.schema.json",
+  "$comment": "Render checks (`doan render`) whose done reply names the image's scale, beside app-socket.v11, which keeps play and answers render-start at 1× without a scale. A frame or element whose 2× image fits one tile renders at 2×; a prototype, and any 2× attempt that fails, at 1×. A separate v: v11's done reply rejects unknown properties, so an earlier CLI would refuse a scale. An earlier app answers v13 with its v1 bad_request, and only then does the CLI ask once more over v11. status and read are answered only in the v of the render-start that began the job. Requests, refusals and bounds otherwise repeat v11's. The reader dispatches on numeric v before validating. Use the $defs; the root constrains nothing.",
+  "$defs": {
+    "renderStartRequest": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 13
+        },
+        "token": {
+          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/token"
+        },
+        "op": {
+          "const": "render-start"
+        },
+        "root": {
+          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/absolutePath"
+        },
+        "path": {
+          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/startRequest/properties/path"
+        },
+        "frame": {
+          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/targetId"
+        },
+        "element": {
+          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/targetId"
+        },
+        "prototype": {
+          "$ref": "https://doan.design/schema/app-socket.v11.schema.json#/$defs/renderStartRequest/properties/prototype"
+        }
+      },
+      "required": [
+        "v",
+        "token",
+        "op",
+        "root",
+        "path"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "required": [
+            "frame"
+          ]
+        },
+        {
+          "required": [
+            "element"
+          ]
+        },
+        {
+          "required": [
+            "prototype"
+          ]
+        }
+      ]
+    },
+    "statusRequest": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 13
+        },
+        "token": {
+          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/token"
+        },
+        "op": {
+          "const": "status"
+        },
+        "requestId": {
+          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/requestId"
+        }
+      },
+      "required": [
+        "v",
+        "token",
+        "op",
+        "requestId"
+      ],
+      "additionalProperties": false
+    },
+    "readRequest": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 13
+        },
+        "token": {
+          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/token"
+        },
+        "op": {
+          "const": "read"
+        },
+        "requestId": {
+          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/requestId"
+        },
+        "part": {
+          "$ref": "https://doan.design/schema/app-socket.v11.schema.json#/$defs/partIndex"
+        },
+        "offset": {
+          "$ref": "https://doan.design/schema/app-socket.v11.schema.json#/$defs/offset"
+        }
+      },
+      "required": [
+        "v",
+        "token",
+        "op",
+        "requestId",
+        "part",
+        "offset"
+      ],
+      "additionalProperties": false
+    },
+    "request": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/renderStartRequest"
+        },
+        {
+          "$ref": "#/$defs/statusRequest"
+        },
+        {
+          "$ref": "#/$defs/readRequest"
+        }
+      ]
+    },
+    "startedResponse": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 13
+        },
+        "ok": {
+          "const": true
+        },
+        "requestId": {
+          "$ref": "https://doan.design/schema/app-socket.v10.schema.json#/$defs/requestId"
+        }
+      },
+      "required": [
+        "v",
+        "ok",
+        "requestId"
+      ],
+      "additionalProperties": false
+    },
+    "pendingResponse": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 13
+        },
+        "ok": {
+          "const": true
+        },
+        "state": {
+          "const": "pending"
+        }
+      },
+      "required": [
+        "v",
+        "ok",
+        "state"
+      ],
+      "additionalProperties": false
+    },
+    "renderDoneResponse": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 13
+        },
+        "ok": {
+          "const": true
+        },
+        "state": {
+          "const": "done"
+        },
+        "parts": {
+          "$ref": "https://doan.design/schema/app-socket.v11.schema.json#/$defs/renderDoneResponse/properties/parts"
+        },
+        "width": {
+          "$ref": "https://doan.design/schema/app-socket.v11.schema.json#/$defs/renderDoneResponse/properties/width"
+        },
+        "height": {
+          "$ref": "https://doan.design/schema/app-socket.v11.schema.json#/$defs/renderDoneResponse/properties/height"
+        },
+        "scale": {
+          "enum": [
+            1,
+            2
+          ],
+          "$comment": "Image pixels per CSS px: the image, its tiles and their places are in image pixels."
+        }
+      },
+      "required": [
+        "v",
+        "ok",
+        "state",
+        "parts",
+        "width",
+        "height",
+        "scale"
+      ],
+      "additionalProperties": false
+    },
+    "chunkResponse": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 13
+        },
+        "ok": {
+          "const": true
+        },
+        "part": {
+          "$ref": "https://doan.design/schema/app-socket.v11.schema.json#/$defs/partIndex"
+        },
+        "offset": {
+          "$ref": "https://doan.design/schema/app-socket.v11.schema.json#/$defs/offset"
+        },
+        "data": {
+          "$ref": "https://doan.design/schema/app-socket.v11.schema.json#/$defs/chunkResponse/properties/data"
+        }
+      },
+      "required": [
+        "v",
+        "ok",
+        "part",
+        "offset",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "errorResponse": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 13
+        },
+        "ok": {
+          "const": false
+        },
+        "error": {
+          "$ref": "https://doan.design/schema/app-socket.v11.schema.json#/$defs/errorResponse/properties/error"
+        }
+      },
+      "required": [
+        "v",
+        "ok",
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/startedResponse"
+        },
+        {
+          "$ref": "#/$defs/pendingResponse"
+        },
+        {
+          "$ref": "#/$defs/renderDoneResponse"
+        },
+        {
+          "$ref": "#/$defs/chunkResponse"
+        },
+        {
+          "$ref": "#/$defs/errorResponse"
+        }
+      ]
+    }
+  }
+}

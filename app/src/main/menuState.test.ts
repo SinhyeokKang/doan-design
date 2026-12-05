@@ -3,15 +3,15 @@ import { menuState, updateMenu } from "./menuState";
 
 describe("menuState", () => {
   test("home: add project only; no Home, no canvas items", () => {
-    expect(menuState("home", false)).toEqual({ addProject: true, home: false, canvasView: false, quickOpen: true, settings: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false });
+    expect(menuState("home", false)).toEqual({ addProject: true, home: false, canvasView: false, quickOpen: true, settings: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false, collapseAll: false });
   });
 
   test("workspace without a canvas: Home, but no canvas items", () => {
-    expect(menuState("workspace", false)).toEqual({ addProject: true, home: true, canvasView: false, quickOpen: true, settings: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false });
+    expect(menuState("workspace", false)).toEqual({ addProject: true, home: true, canvasView: false, quickOpen: true, settings: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false, collapseAll: false });
   });
 
   test("workspace with a canvas: every canvas item", () => {
-    expect(menuState("canvas", false)).toEqual({ addProject: true, home: true, canvasView: true, quickOpen: true, settings: true, newConversation: true, pickFromCanvas: false, toggleSidebar: true, toggleUi: true });
+    expect(menuState("canvas", false)).toEqual({ addProject: true, home: true, canvasView: true, quickOpen: true, settings: true, newConversation: true, pickFromCanvas: false, toggleSidebar: true, toggleUi: true, collapseAll: false });
   });
 
   // Canvas conversations extend the Overview shortcut to the canvas page.
@@ -28,7 +28,7 @@ describe("menuState", () => {
   // Settings… is a page move, so a modal disables it too.
   test("an open modal disables everything, Settings… included", () => {
     for (const screen of ["home", "workspace", "canvas"] as const) {
-      expect(menuState(screen, true)).toEqual({ addProject: false, home: false, canvasView: false, quickOpen: false, settings: false, newConversation: false, pickFromCanvas: false, toggleSidebar: false, toggleUi: false });
+      expect(menuState(screen, true)).toEqual({ addProject: false, home: false, canvasView: false, quickOpen: false, settings: false, newConversation: false, pickFromCanvas: false, toggleSidebar: false, toggleUi: false, collapseAll: false });
     }
   });
 });
@@ -42,8 +42,8 @@ test("disables Settings while the wizard is open", () => {
 describe("Add Projects page", () => {
   const main = { wizardOpen: false };
   test("Add Projects… only in the choose phase, where it opens Choose folder; Home and Quick Open stay; no canvas items", () => {
-    expect(menuState("addProjects", false, { ...main, choose: true })).toEqual({ addProject: true, home: true, canvasView: false, quickOpen: true, settings: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false });
-    expect(menuState("addProjects", false, { ...main, choose: false })).toEqual({ addProject: false, home: true, canvasView: false, quickOpen: true, settings: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false });
+    expect(menuState("addProjects", false, { ...main, choose: true })).toEqual({ addProject: true, home: true, canvasView: false, quickOpen: true, settings: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false, collapseAll: false });
+    expect(menuState("addProjects", false, { ...main, choose: false })).toEqual({ addProject: false, home: true, canvasView: false, quickOpen: true, settings: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false, collapseAll: false });
     expect(menuState("addProjects", false, main).addProject).toBe(false);
   });
 
@@ -52,7 +52,7 @@ describe("Add Projects page", () => {
   });
 
   test("locked disables every item that leaves the page, Settings… included", () => {
-    const locked = { addProject: false, home: false, canvasView: false, quickOpen: false, settings: false, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false };
+    const locked = { addProject: false, home: false, canvasView: false, quickOpen: false, settings: false, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false, collapseAll: false };
     expect(menuState("addProjects", false, { ...main, choose: true, locked: true })).toEqual(locked);
     expect(menuState("addProjects", false, { ...main, locked: true })).toEqual(locked);
     expect(menuState("addProjects", false, { ...main, choose: true, locked: false }).addProject).toBe(true);
@@ -60,7 +60,7 @@ describe("Add Projects page", () => {
   });
 
   test("an open modal disables the page's items as before", () => {
-    const off = { addProject: false, home: false, canvasView: false, quickOpen: false, settings: true, newConversation: false, pickFromCanvas: false, toggleSidebar: false, toggleUi: false };
+    const off = { addProject: false, home: false, canvasView: false, quickOpen: false, settings: true, newConversation: false, pickFromCanvas: false, toggleSidebar: false, toggleUi: false, collapseAll: false };
     expect(menuState("addProjects", true, { ...main, choose: true })).toEqual({ ...off, settings: false });
   });
 });
@@ -70,12 +70,12 @@ describe("Add Projects page", () => {
 describe("settings page", () => {
   const main = { wizardOpen: false };
   test("Settings…, Add Projects…, Home and Quick Open stay; no canvas items", () => {
-    expect(menuState("settings", false, main)).toEqual({ settings: true, addProject: true, home: true, canvasView: false, quickOpen: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false });
-    expect(menuState("settings", false, { ...main, choose: true })).toEqual({ settings: true, addProject: true, home: true, canvasView: false, quickOpen: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false });
+    expect(menuState("settings", false, main)).toEqual({ settings: true, addProject: true, home: true, canvasView: false, quickOpen: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false, collapseAll: false });
+    expect(menuState("settings", false, { ...main, choose: true })).toEqual({ settings: true, addProject: true, home: true, canvasView: false, quickOpen: true, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false, collapseAll: false });
   });
 
   test("a locked Settings page disables everything that leaves it, Settings… included", () => {
-    const off = { settings: false, addProject: false, home: false, canvasView: false, quickOpen: false, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false };
+    const off = { settings: false, addProject: false, home: false, canvasView: false, quickOpen: false, newConversation: false, pickFromCanvas: false, toggleSidebar: true, toggleUi: false, collapseAll: false };
     expect(menuState("settings", false, { ...main, locked: true })).toEqual(off);
     expect(menuState("settings", true, main)).toEqual({ ...off, toggleSidebar: false });
   });
@@ -149,9 +149,30 @@ describe("the update item", () => {
   test("with the prototype window focused, only app-level items stay on", () => {
     for (const screen of ["home", "workspace", "canvas", "addProjects", "settings"] as const) {
       expect(menuState(screen, false, { wizardOpen: false, overview: true, pickerAvailable: true, choose: true, prototypeFocused: true }), screen).toEqual({
-        settings: true, addProject: false, home: false, canvasView: false, quickOpen: false, newConversation: false, pickFromCanvas: false, toggleSidebar: false, toggleUi: false,
+        settings: true, addProject: false, home: false, canvasView: false, quickOpen: false, newConversation: false, pickFromCanvas: false, toggleSidebar: false, toggleUi: false, collapseAll: false,
       });
     }
   });
 });
 
+
+// View > Collapse All Projects folds the sidebar's tree, which stays on screen under a page lock and with the sidebar
+// hidden; it needs something to fold (`collapsible`) and the project tree, so the Settings page turns it off while
+// Project Settings (the "settings" screen with `projectSettings`) keeps it.
+test("Collapse All Projects needs something to fold and the project tree, and is off behind a modal, in first run and with the prototype window focused", () => {
+  const ready = { wizardOpen: false, collapsible: true };
+  for (const screen of ["home", "workspace", "canvas", "addProjects"] as const) {
+    expect(menuState(screen, false, ready).collapseAll, screen).toBe(true);
+    expect(menuState(screen, false, { ...ready, locked: true }).collapseAll, screen).toBe(true);
+    expect(menuState(screen, false, { wizardOpen: false }).collapseAll, screen).toBe(false);
+    expect(menuState(screen, false, { ...ready, collapsible: false }).collapseAll, screen).toBe(false);
+    expect(menuState(screen, true, ready).collapseAll, screen).toBe(false);
+    expect(menuState(screen, false, { ...ready, wizardOpen: true }).collapseAll, screen).toBe(false);
+    expect(menuState(screen, false, { ...ready, prototypeFocused: true }).collapseAll, screen).toBe(false);
+  }
+  expect(menuState("workspace", false, { ...ready, overview: true }).collapseAll).toBe(true);
+  expect(menuState("settings", false, ready).collapseAll).toBe(false);
+  expect(menuState("settings", false, { ...ready, projectSettings: true }).collapseAll).toBe(true);
+  expect(menuState("settings", false, { ...ready, projectSettings: true, locked: true }).collapseAll).toBe(true);
+  expect(menuState("settings", true, { ...ready, projectSettings: true }).collapseAll).toBe(false);
+});

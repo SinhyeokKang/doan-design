@@ -1,10 +1,11 @@
 import { createContext, forwardRef, Fragment, memo, useContext, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref, type RefObject } from "react";
 import { flushSync } from "react-dom";
+import { focusFieldEnd } from "./chipField";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Quote, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
 import type { StoredProvider } from "../main/agentAuth/types";
-import type { Anchor, Canvas, EditLines, LiveTask } from "../main/conversation/types";
+import type { AttachmentRecord, Anchor, Canvas, EditLines, LiveTask } from "../main/conversation/types";
 import { editHeadName, editLinesLabel } from "./editLinesLabel";
 import type { QuestionAnswerInput } from "../main/conversation/question";
 import { refreshCanvasAnchor } from "../main/conversation/canvasAnchors";
@@ -34,7 +35,7 @@ import { EMPTY_QUESTION_DRAFT, questionDraft, questionInput, type QuestionDraft,
 import { AnswerPopover, popoverCramped, popoverFloor, type AskItem } from "./AnswerPopover";
 import { useActivationFocus } from "./activationFocus";
 import type { VisibleCalls } from "./visibleClock";
-import { anchorParts, pendingAsks, questionLines, sameItem, scrollFollow, waitsForPerson, type ActivityStep, type MessagePart, type ThreadItem, type TurnEnd } from "./threadItems";
+import { anchorParts, interruptedBody, pendingAsks, questionLines, sameItem, scrollFollow, waitsForPerson, type ActivityStep, type MessagePart, type ThreadItem, type TurnEnd } from "./threadItems";
 import { formatAgentCopyText, formatQuoteText, formatUserCopyText, replyChipView } from "./threadCopy";
 export { replyChipView };
 import { entering, FOLLOW_START, followBand, followResize, followStep, judgedBehind, nextFollow, revealBoundary, revealStep, timeMs, WHEEL_HOLD_MS, type FollowEvent, type FollowState, type LocalSend, type RevealPhase } from "./threadMotion";
@@ -51,6 +52,9 @@ export interface ConversationThreadProps {
   // null while the history is read; "error" when main could not read it.
   items: readonly ThreadItem[] | null | "error";
   provider: StoredProvider;
+  // A conversation that can't continue (a retired provider's, or one that ran on the person's own setup): its history
+  // reads as is, with nothing that would send.
+  readOnly?: boolean;
   project: string;
   // The window's native visibility (`window.doan`, or the prototype window's calls), which pauses the turn timer.
   visibility: VisibleCalls;
@@ -155,6 +159,22 @@ export interface ConversationThreadProps {
 // item has no such control drawn.
 export interface ConversationThreadHandle { scrollToItem(key: string): void; focusItem(key: string): boolean }
 const ENTRY_FOCUS = ":is([data-entry], .ap-bar)";
+// A thread focus asked for while the history was still read: the thread takes it when its items draw, unless focus
+// moved meanwhile.
+let threadFocusWanted: { scope: ParentNode; active: Element | null } | null = null;
+// The composer's field, else (a conversation that can't continue has none) the thread's newest item. Most items have
+// no focusable element of their own, so the item takes focus outside the Tab order.
+export function focusConversation(scope: ParentNode | null, focusField: (field: HTMLElement) => void = focusFieldEnd): void {
+  threadFocusWanted = null;
+  if (!scope) return;
+  const field = scope.querySelector<HTMLElement>(".composer-input");
+  if (field) { focusField(field); return; }
+  const items = scope.querySelectorAll<HTMLElement>(".conversation-thread .thread > .thread-item");
+  const newest = items[items.length - 1];
+  if (!newest) { threadFocusWanted = { scope, active: document.activeElement }; return; }
+  if (!newest.hasAttribute("tabindex")) newest.tabIndex = -1;
+  newest.focus();
+}
 
 export const LOADING_DELAY_MS = 300;
 
@@ -202,10 +222,9 @@ export function useLocateNote(scroller?: () => EventTarget | null): [shown: bool
 
 // Codes without their own copy read as an unexpected stop. resend: false when the turn never began (body "" draws no second
 // line). resets: the live usage-limit reset, last turn only; it wins over the time Claude's detail names.
-export function endView(end: TurnEnd, provider: StoredProvider, resets: string | null = null): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
+export function endView(end: TurnEnd, provider: StoredProvider, resets: string | null = null, retired = provider === "cursor"): { title: string; body: string; tone: "error" | null; signIn: boolean; resend?: false } {
   const p = storedProviderName(provider);
-  const retired = provider === "cursor";
-  if (end.kind === "interrupted") return { title: "Stopped", body: end.reason === "user" ? "You stopped the agent." : "The agent stopped before it finished.", tone: null, signIn: false };
+  if (end.kind === "interrupted") return { title: "Stopped", body: interruptedBody(end), tone: null, signIn: false };
   // The provider had no such model for this account; the turn did no work, so no file warning.
   if (end.code === "model_unavailable" && end.model) return { title: `${end.model} isn’t available for this account.`, body: "", tone: "error", signIn: false, resend: false };
   if (end.code === "not_logged_in") return { title: `${p}’s sign-in expired`, body: retired ? "" : "Sign in again, then resend your request.", tone: "error", signIn: !retired };
@@ -607,6 +626,16 @@ function markColumn(block: BubbleList): number {
   return Math.round(Math.max(...block.items.map(item => width(item.marker))) * 100) / 100;
 }
 
+// File chips expose recorded attachment labels with the same folder, size and path tooltip rules.
+function messageFiles(files: readonly AttachmentRecord[], home: string | null) {
+  return files.length > 0 ? <div className="msg-files">{files.map((file, i) => {
+      const view = sentFileView(file, home);
+      const chip = <span className="attach-chip" aria-description={file.excerpt}>
+        <span className="file-icon" aria-hidden="true">{view.folder ? <Folder /> : <FileText />}</span><span className="attach-text"><b>{view.label}</b><small>{view.meta}</small></span></span>;
+      return <Fragment key={i}>{view.tooltip ? <Tooltip><TooltipTrigger asChild>{chip}</TooltipTrigger><TooltipContent>{view.tooltip}</TooltipContent></Tooltip> : chip}</Fragment>;
+    })}</div> : null;
+}
+
 // A sent message: its bubble, attachments and the chip locate note. One Send now has in flight ends with a Sending line and
 // has no actions.
 function UserMessage({ entry, frames, disabled, onLocate, onCanvasChip, rows, fitCanvasId, project, home, entryAge: age }: { entry: Extract<ThreadItem, { kind: "user" }>; frames: readonly FrameName[] | undefined; disabled: boolean;
@@ -652,12 +681,7 @@ function UserMessage({ entry, frames, disabled, onLocate, onCanvasChip, rows, fi
       {listed ? blocks.map((block, i) => block.kind === "list" ? <Fragment key={i}>{list(block, 0)}</Fragment>
         : <span key={i} className="bubble-text">{inline(block.parts)}{i < blocks.length - 1 && endsInBlankLine(block.parts) && "\n"}</span>)
         : inline(entry.parts)}</div>
-    {entry.attachments.length > 0 && <div className="msg-files">{entry.attachments.map((file, i) => {
-      const view = sentFileView(file, home);
-      const chip = <span className="attach-chip" aria-description={file.excerpt}>
-        <span className="file-icon" aria-hidden="true">{view.folder ? <Folder /> : <FileText />}</span><span className="attach-text"><b>{view.label}</b><small>{view.meta}</small></span></span>;
-      return <Fragment key={i}>{view.tooltip ? <Tooltip><TooltipTrigger asChild>{chip}</TooltipTrigger><TooltipContent>{view.tooltip}</TooltipContent></Tooltip> : chip}</Fragment>;
-    })}</div>}
+    {messageFiles(entry.attachments, home)}
     {entry.sending && <span className="msg-sending"><span className="doan-spinner" aria-hidden="true" />Sending</span>}
     {shownFor && <span className="chip-missing" id={`${shownFor}-missing`} role="status">{chip?.text}</span>}
     {failure && <p className="settings-msg error copy-failed" role="alert"><AlertIcon /><span>{announcedAgain(COPY_MESSAGE_FAILED_TEXT, failure.seq - 1)}</span></p>}
@@ -833,11 +857,10 @@ function MetaName({ name, title }: { name: string; title: string | null }) {
     <TooltipContent>{tip}</TooltipContent>
   </Tooltip>;
 }
-// The received handoff: the person's bubble with a meta line naming the source, then the earlier agent's text as Markdown.
-// It takes focus after a move, so it is a labelled group; the time is its description, hidden on screen so it is read once.
-// timeId: the description's id, unique in the thread.
-export function HandoffBubble({ entry, project, now, timeId, canvasListed, conversationListed, conversationTitle, onOpen, onOpenOverview }: { entry: Extract<ThreadItem, { kind: "handoffCard" }>; project: string; now: number;
-  timeId: string; canvasListed(canvas: Canvas): boolean; conversationListed?: ((conversationId: string) => boolean) | undefined;
+// Shows agent provenance, literal message text and recorded references in a labelled group that can receive focus.
+// The unique timeId describes its time once without repeating it in the visible message.
+export function HandoffBubble({ entry, project, now, timeId, home = null, canvasListed, conversationListed, conversationTitle, onOpen, onOpenOverview }: { entry: Extract<ThreadItem, { kind: "handoffCard" }>; project: string; now: number;
+  timeId: string; home?: string | null; canvasListed(canvas: Canvas): boolean; conversationListed?: ((conversationId: string) => boolean) | undefined;
   conversationTitle?: ((conversationId: string) => string | null) | undefined;
   onOpen?: ((canvas: Canvas, conversationId: string) => void) | undefined; onOpenOverview?: ((conversationId: string) => void) | undefined }) {
   const source = entry.origin.canvas, conversationId = entry.origin.conversationId;
@@ -855,6 +878,8 @@ export function HandoffBubble({ entry, project, now, timeId, canvasListed, conve
         {open && <button type="button" className="doan-button" data-ui-size="xs" data-ui-variant="panel" aria-label={view.open ?? undefined} onClick={open}>Open</button>}
       </div>
     </AgentMessage>
+    {entry.anchors?.length ? <div className="msg-files">{entry.anchors.map((anchor, i) => <SentChip key={i} marker={i + 1} anchor={anchor} frames={undefined} disabled onLocate={undefined} />)}</div> : null}
+    {entry.attachments?.length ? messageFiles(entry.attachments, home) : null}
     {time && <span id={timeId} hidden>{time.words}</span>}
   </div>;
 }
@@ -1085,18 +1110,26 @@ export const ThreadEntry = memo(function ThreadEntry({ entry, draw }: { entry: T
   return <div className="thread-item" data-item={entry.key}>{draw(entry)}</div>;
 }, (a, b) => sameItem(a.deps, b.deps) && sameItem(a.entry, b.entry));
 
+// Renders ordered conversation items while retaining their independent presentation and selection state.
 const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationThreadProps & { handle: Ref<ConversationThreadHandle> }) {
   const { provider } = props;
-  const legacy = provider === "cursor";
+  const legacy = provider === "cursor" || props.readOnly === true;
   const items = useMemo(() => {
     if (!legacy || props.items === null || props.items === "error") return props.items;
     return props.items.map((item): ThreadItem => waitsForPerson(item) ? { ...item, status: "expired" } : item);
   }, [legacy, props.items]);
+  const drawnItems = Array.isArray(items) ? items.length : -1;
   const turn = legacy ? null : props.turn;
   const latest = useRef(props);
   latest.current = props;
   const base = useId();
   const scroller = useRef<HTMLDivElement | null>(null), root = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const wanted = threadFocusWanted, node = root.current;
+    if (!wanted || drawnItems <= 0 || !node || !wanted.scope.contains(node)) return;
+    if (document.activeElement !== wanted.active) { threadFocusWanted = null; return; }
+    focusConversation(wanted.scope);
+  }, [drawnItems]);
   // content: the thread's own height; inset: the popover's height, kept clear at the thread's end (--ap-inset).
   const distance = useRef(0), opened = useRef(false), contentHeight = useRef(0), inset = useRef(0);
   // The follow (threadMotion nextFollow): easeTo is the bottom an eased follow heads for, wrote the scrollTop it last
@@ -1658,6 +1691,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     const row = canvas && cardRow(canvas, rows, props.canvasListed);
     return [row ?? null, row ? images.get(row.path) ?? null : null, minute];
   };
+  // Captures the facts that invalidate one memoized conversation item.
   const depsOf = (entry: ThreadItem): readonly unknown[] => {
     switch (entry.kind) {
       case "user": return [props.frames, !!props.locateDisabled, !!props.onLocate, !!props.onCanvasChip, rows, props.fitCanvasId ?? null, props.project, props.homeDirectory ?? null, entered.current.get(entry.key) ?? null];
@@ -1672,7 +1706,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       }
       case "handoffCard": {
         const source = entry.origin.canvas, id = entry.origin.conversationId, send = entry.origin.via === "send";
-        return [props.project, source ? props.canvasListed(source) : props.conversationListed?.(id) ?? null, source ? !!props.onOpenHandoff : !!props.onOpenOverview, minute,
+        return [props.project, props.homeDirectory ?? null, source ? props.canvasListed(source) : props.conversationListed?.(id) ?? null, source ? !!props.onOpenHandoff : !!props.onOpenOverview, minute,
           send ? props.conversationListed?.(id) ?? null : null, send ? props.conversationTitle?.(id) ?? null : null];
       }
       case "marker": return [props.project, props.canvasListed(entry.canvas), openCanvasId, props.openCanvasPath];
@@ -1689,6 +1723,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   announcing.current = announcement;
   const flushes = (entry: ThreadItem) => flushesReply(entry, drawn, { stopping: props.stopping === true, notice: !!props.card });
   const toggle = (key: string) => setExpanded(current => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
+  // Renders one typed conversation entry with its recorded references and actions.
   const item = (entry: ThreadItem): ReactNode => {
     switch (entry.kind) {
       case "user": return <UserMessage entry={entry} frames={props.frames} disabled={!!props.locateDisabled} onLocate={props.onLocate && locate} onCanvasChip={props.onCanvasChip && canvasChip}
@@ -1717,7 +1752,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
           <div key={i} className="activity"><div className="activity-head ask-answered">{legacyMark}<NameTip text={line}><span className="selectable">{line}</span></NameTip></div></div>)}</div>;
       case "end": {
         const isLast = entry.key === last?.key;
-        const view = endView(entry.end, provider, isLast ? props.limitResets ?? null : null);
+        const view = endView(entry.end, provider, isLast ? props.limitResets ?? null : null, legacy);
         const resend = !legacy && isLast && last.resend && view.resend !== false && !props.resendHidden;
         return <div className={`doan-notice${view.tone ? ` ${view.tone}` : ""} thread-notice`}>
           {legacyMark ?? (view.tone ? <AlertIcon /> : <CircleStop className="doan-alert-icon" aria-hidden="true" />)}
@@ -1730,7 +1765,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       }
       case "canvasCard": return <CanvasCard entry={entry} context={cardContext} project={props.project} provider={provider} canvasListed={listed} conversationListed={conversationListed}
         conversationTitle={conversationTitle} onOpen={props.onOpenHandoff && openHandoff} />;
-      case "handoffCard": return <HandoffBubble entry={entry} project={props.project} now={minute} timeId={`${base}-${entry.key}-time`} canvasListed={listed}
+      case "handoffCard": return <HandoffBubble entry={entry} home={props.homeDirectory ?? null} project={props.project} now={minute} timeId={`${base}-${entry.key}-time`} canvasListed={listed}
         conversationListed={props.conversationListed && conversationListed} conversationTitle={conversationTitle} onOpen={props.onOpenHandoff && openHandoff} onOpenOverview={props.onOpenOverview && openOverview} />;
       case "boundary": return <div className="context-boundary" role="separator" aria-label={entry.label}><span>{entry.label}</span></div>;
       case "report": return <div className="report-mark"><CornerDownRight aria-hidden="true" /><span>{reportText(entry.task)}</span></div>;

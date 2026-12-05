@@ -16,8 +16,18 @@ export interface ActivityStep { key: string; kind: "edit" | "read" | "command" |
 // A subagent or background command that ended (task.done). durationMs: the record's, else from the start this window
 // saw to the record; absent when neither is known.
 export interface EndedTask { taskId: string; kind: TaskKind; description: string; subagentType?: string; status: TaskStatus; toolUses?: number; durationMs?: number }
-// detail: a usage limit's provider wording, which may name when the limit resets.
-export type TurnEnd = { kind: "failed"; code: FailureCode; model?: string; detail?: string } | { kind: "interrupted"; reason: "user" | "appQuit" | "crashed" };
+// detail: a usage limit's provider wording, which may name when the limit resets. by: the conversation whose agent
+// stopped the turn (the person's own Stop has none); self: that conversation is this one.
+export type TurnEnd = { kind: "failed"; code: FailureCode; model?: string; detail?: string } | { kind: "interrupted"; reason: "user" | "appQuit" | "crashed"; by?: string; self?: true };
+export type InterruptedBy = { by?: string; self?: true };
+// The thread and the strip read a stopper and word an interruption the same way.
+export function interruptedBy(by: string | undefined, conversationId: string): InterruptedBy {
+  return by === undefined ? {} : { by, ...(by === conversationId ? { self: true as const } : {}) };
+}
+export function interruptedBody(stop: { reason: "user" | "appQuit" | "crashed" } & InterruptedBy): string {
+  if (stop.reason !== "user") return "The agent stopped before it finished.";
+  return stop.by === undefined ? "You stopped the agent." : stop.self ? "The agent stopped itself." : "An agent in another conversation stopped this turn.";
+}
 export type ThreadItem =
   // `{{n}}` parts point at `anchors` (1-based). `sending`: Send now has it in flight and the history has no event for
   // it yet (seq null).
@@ -42,7 +52,7 @@ export type ThreadItem =
   | { kind: "canvasCard"; key: string; canvas: Canvas; drawing: boolean; drawn: boolean; handoff?: CardHandoff }
   // A handoff's first message is the earlier agent's text, never the person's, so it is not read for a preset line
   // or {{n}} markers.
-  | { kind: "handoffCard"; key: string; seq: number; origin: HandoffOrigin; text: string; at: string }
+  | { kind: "handoffCard"; key: string; seq: number; origin: HandoffOrigin; text: string; at: string; anchors?: Anchor[]; attachments?: SentFile[] }
   // After a /compact or /clear turn that ran.
   | { kind: "boundary"; key: string; label: string }
   // In its launching turn's activity place. seq: its record's.
@@ -281,7 +291,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
       case "user.message": {
         // The next turn's message comes before its turn.started: an unfinished turn before it was folded.
         if (turn !== null && event.turnId !== turn && !ended.has(turn)) foldCrashed(turn);
-        if (event.origin) { push({ kind: "handoffCard", key: `u${event.seq}`, seq: event.seq, origin: event.origin, text: event.text, at: event.at }, event.turnId); continue; }
+        if (event.origin) { push({ kind: "handoffCard", key: `u${event.seq}`, seq: event.seq, origin: event.origin, text: event.text, at: event.at, ...(event.anchors.length ? { anchors: event.anchors } : {}), ...(event.attachments?.length ? { attachments: event.attachments } : {}) }, event.turnId); continue; }
         const attachments = (event.attachments ?? []).map((a): SentFile => a.kind === "directory" ? { name: a.name, kind: a.kind, path: a.path } : { name: a.name, size: a.size, kind: a.kind, path: a.path, ...(a.lines === undefined ? {} : { lines: a.lines }), ...(a.excerpt === undefined ? {} : { excerpt: a.excerpt }) });
         const { preset, skills, body } = splitRequest(event.text, attachments.length);
         const first = !opened.has(event.turnId);
@@ -433,7 +443,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         break;
       case "interrupted":
         endTurn(event.turnId);
-        push({ kind: "end", key: `e${event.seq}`, seq: event.seq, end: { kind: "interrupted", reason: event.reason }, ...fromReport(event.turnId) }, event.turnId);
+        push({ kind: "end", key: `e${event.seq}`, seq: event.seq, end: { kind: "interrupted", reason: event.reason, ...interruptedBy(event.by, event.conversationId) }, ...fromReport(event.turnId) }, event.turnId);
         changes(event.turnId, true);
         break;
     }

@@ -52,7 +52,7 @@ vi.mock("./CanvasController", async original => ({
     constructor(_viewport: unknown, _board: unknown, _overlay: unknown, setState: (state: unknown) => void) {
       harness.setState = setState;
       const self = this as unknown as Record<string, ReturnType<typeof vi.fn>>;
-      for (const name of ["dispose", "command", "updateEntries", "setWorkspaceActive", "setCanvasPage", "setCovered", "setTool", "restoreTool", "openCanvas", "cancelWorkspaceOpen", "remember", "onPicked", "onElementTree", "requestElementTree", "previewElement", "selectElement", "pick", "cancelPick", "onCapture", "startCapture", "cancelCapture", "locate", "dropPendingLocate", "settleFit", "bubblePlayButton"]) self[name] = vi.fn();
+      for (const name of ["dispose", "command", "updateEntries", "setWorkspaceActive", "setCanvasPage", "setCovered", "setTool", "restoreTool", "openCanvas", "cancelWorkspaceOpen", "remember", "onPicked", "onElementTree", "requestElementTree", "previewElement", "selectElement", "pick", "cancelPick", "onCapture", "startCapture", "cancelCapture", "locate", "dropPendingLocate", "settleFit", "bubblePlayButton", "controlFacts"]) self[name] = vi.fn();
       self.openWorkspace = vi.fn((root: string, done: (root: string) => void) => done(root));
       self.showOverview = vi.fn((done: () => void) => done());
       self.destination = vi.fn((root: string) => ({ root }));
@@ -75,7 +75,8 @@ const { InspectorColumn } = await import("./InspectorPanel");
 const { BubbleAdd } = await import("./BubbleAdd");
 const { ProjectOverview } = await import("./ProjectOverview");
 const { SettingsPage } = await import("./SettingsPage");
-const { CAPTURE_LIMIT, CAPTURE_TERMINAL, CAPTURE_UNAVAILABLE } = await import("./canvasCapture");
+const { CAPTURE_LIMIT, CAPTURE_UNAVAILABLE } = await import("./canvasCapture");
+const { READ_ONLY_REASON } = await import("./canvasPicker");
 const { DUPLICATE_CANVAS_TEXT } = await import("./canvasConversation");
 const { HomeRun } = await import("./homeRun");
 const { Home } = await import("./Home");
@@ -100,9 +101,9 @@ function reset() {
   harness.toast.show.mockClear(); harness.signIn.windowFocused.mockClear();
   const on = (name: string) => vi.fn((listener: (...args: never[]) => void) => { listeners[name] = listener; return () => {}; });
   doan = {
-    onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), readConversation: vi.fn(async () => ({ error: "not_found" })), onOpenAddProjects: on("openAddProjects"),
+    onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), readConversation: vi.fn(async () => ({ error: "not_found" })), onOpenAddProjects: on("openAddProjects"),
     onOpenSettingsPage: on("openSettingsPage"), onNotificationClick: on("notificationClick"),
-    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
+    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onControlRequest: on("control"), onControlCancelled: vi.fn(() => () => {}), controlDecision: vi.fn(async () => true), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setMenuState: vi.fn(async () => {}),
     readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null),
@@ -457,7 +458,6 @@ test("the canvas page's panel holds the open canvas's conversation", async () =>
   expect(find(ProjectOverview)).toHaveLength(0);
   expect(conversation()?.target).toEqual({ root: "/w/a", canvas: { path: rowA.path, id: "a" } });
   expect(conversation()?.blocked).toBeNull();
-  expect(doan.conversationResumeTarget).toHaveBeenCalledWith({ root: "/w/a", canvas: { path: rowA.path, id: "a" } });
 });
 
 test("a header switch and Back/Forward open the matching path and its conversation in each root", async () => {
@@ -905,7 +905,7 @@ test("the canvas page hands the controller's press subscription to the panel's c
 // each captured area to App's listener, whose snapshot calls main.
 type CaptureProps = { capturing: boolean; capture: { enabled: boolean; reason: string | null; onToggle(): void } };
 type Store = { drafts: ReadonlyMap<string, { attachments: readonly { key: string; name: string; pasted: boolean; status: string; id?: string }[] }>; setDrafts(change: (drafts: Map<string, unknown>) => Map<string, unknown>): void };
-type Run = { store: Store; composerKey(): string | null; choose(choice: string): void };
+type Run = { store: Store; composerKey(): string | null };
 const captureTool = () => (pane() as unknown as CaptureProps).capture;
 const panelRun = () => (find<{ run: Run }>(CanvasConversation)[0]!.props.run);
 const composerChips = () => panelRun().store.drafts.get(panelRun().composerKey()!)?.attachments ?? [];
@@ -947,23 +947,16 @@ test("Capture area is unavailable, with the canvas's reason, while the canvas ca
   }
 });
 
-test("Capture area gives Attach's reason while the composer continues a terminal session, and not once it starts a new one", async () => {
-  doan.conversationResumeTarget!.mockResolvedValue({ available: true, runtime: "codex", lastCheckAt: "2026-11-01T14:02:00", session: "s1" });
-  await canvasWithComposer();
-  await flushAll();
-  expect(captureTool()).toMatchObject({ enabled: false, reason: CAPTURE_TERMINAL });
-  captureTool().onToggle();
-  expect(harness.controller!.startCapture).not.toHaveBeenCalled();
-  panelRun().choose("new"); render();
-  expect(captureTool()).toMatchObject({ enabled: true, reason: null });
-});
-
-test("Capture area gives Attach's reason while the panel shows a legacy external conversation", async () => {
-  doan.listConversations!.mockResolvedValue([rowSummary({ owner: "legacy-external" })]);
+test.each([["a legacy external", { owner: "legacy-external" as const }], ["a retired Cursor", { provider: "cursor" as const }]])("Capture area and the Picker are off while the panel shows %s conversation", async (_name, row) => {
+  doan.listConversations!.mockResolvedValue([rowSummary(row)]);
   await canvasWithComposer();
   await flushAll();
   expect(panelRun().composerKey()).toBe("conversation:c1");
-  expect(captureTool()).toMatchObject({ enabled: false, reason: CAPTURE_TERMINAL });
+  expect(captureTool()).toMatchObject({ enabled: false, reason: READ_ONLY_REASON });
+  // A screen reader hears the notice's first sentence on both.
+  const first = "provider" in row ? "Cursor was replaced by Grok Build, so this conversation can’t continue." : "This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue.";
+  expect(toolbar().picker).toMatchObject({ enabled: false, reason: READ_ONLY_REASON, description: first });
+  expect((captureTool() as { description?: string }).description).toBe(first);
 });
 
 test("Capture area is unavailable once the composer's draft holds 10 files", async () => {
@@ -1070,23 +1063,7 @@ test("capture mode shows its hint line above the tools, with Esc and a spoken ca
 
 // Capture mode does not end when the composer turns to one that refuses files, so the release checks the composer
 // again, with captureAvailability's order and copy.
-test("a release after the composer turned to a terminal session takes no snapshot and gives Attach's reason", async () => {
-  doan.conversationResumeTarget!.mockResolvedValue({ available: true, runtime: "codex", lastCheckAt: "2026-11-01T14:02:00", session: "s1" });
-  await canvasWithComposer();
-  await flushAll();
-  panelRun().choose("new"); render();
-  captureTool().onToggle();
-  expect(harness.controller!.startCapture).toHaveBeenCalledOnce();
-  capturing(true);
-  panelRun().choose("resume"); render();
-  doan.captureCanvas = vi.fn();
-  expect(captureListener()(RECT)).toBeNull();
-  expect(doan.captureCanvas).not.toHaveBeenCalled();
-  expect([...panelRun().store.drafts.values()].flatMap(draft => draft.attachments)).toEqual([]);
-  expect(harness.toast.show).toHaveBeenCalledExactlyOnceWith(CAPTURE_TERMINAL);
-});
-
-test("a release after the panel switched to a legacy external conversation takes no snapshot and gives Attach's reason", async () => {
+test("a release after the panel switched to a legacy external conversation takes no snapshot and gives its reason", async () => {
   doan.listConversations!.mockResolvedValue([rowSummary(), rowSummary({ conversationId: "c2", owner: "legacy-external" })]);
   await canvasWithComposer();
   await flushAll();
@@ -1100,7 +1077,7 @@ test("a release after the panel switched to a legacy external conversation takes
   expect(captureListener()(RECT)).toBeNull();
   expect(doan.captureCanvas).not.toHaveBeenCalled();
   expect([...panelRun().store.drafts.values()].flatMap(draft => draft.attachments)).toEqual([]);
-  expect(harness.toast.show).toHaveBeenCalledExactlyOnceWith(CAPTURE_TERMINAL);
+  expect(harness.toast.show).toHaveBeenCalledExactlyOnceWith(READ_ONLY_REASON);
 });
 
 test("a release after another canvas took the same ID takes no snapshot and gives the composer's reason", async () => {
@@ -1551,4 +1528,84 @@ describe("a screen entry that brings a panel arrival", () => {
     await enterFromHome(false, true);
     expect(row.focus).toHaveBeenCalledOnce();
   });
+});
+
+
+test("app control opens a canvas conversation on its canvas and refuses an unlisted conversation", async () => {
+  doan.listConversations!.mockResolvedValue([{ ...summaryOf("c1", "codex"), canvas: { path: rowA.path, id: "a" } }]);
+  await canvasPage(); folders([listed("/w/a")]);
+  listeners.conversationList!({ root: "/w/a" } as never);
+  await new Promise<void>(resolve => setImmediate(resolve)); render();
+  listeners.control!({ id: "op", nonce: "nonce", action: { kind: "navigation", destination: "conversation", root: "/w/a", conversationId: "c1" } } as never);
+  await Promise.resolve(); render();
+  expect(find(ProjectOverview)).toHaveLength(0);
+  expect(doan.controlDecision).toHaveBeenCalledWith(expect.objectContaining({ id: "op", phase: "complete", status: "completed", data: expect.objectContaining({ conversationId: "c1", canvas: { path: rowA.path, label: expect.any(String) } }) }));
+  listeners.control!({ id: "missing", nonce: "nonce", action: { kind: "navigation", destination: "conversation", root: "/w/a", conversationId: "gone" } } as never);
+  await Promise.resolve(); render();
+  expect(doan.controlDecision).toHaveBeenCalledWith(expect.objectContaining({ id: "missing", phase: "complete", status: "blocked" }));
+});
+
+
+test("control area capture stays bound to its inspected document and composer until the person selects an area", async () => {
+  await canvasWithComposer();
+  const facts = { root: "/w/a", path: rowA.path, document: "doc-one" };
+  harness.controller!.controlFacts!.mockReturnValue(facts);
+  harness.controller!.startCapture!.mockImplementation(() => { capturing(true); return true; });
+  doan.captureCanvas = vi.fn();
+  listeners.control!({ id: "capture", nonce: "nonce", action: { kind: "capture", ...facts, composerKey: panelRun().composerKey() } } as never);
+  await Promise.resolve(); render();
+  expect(harness.controller!.startCapture).toHaveBeenCalledOnce();
+  expect(doan.controlDecision).toHaveBeenCalledWith(expect.objectContaining({ id: "capture", phase: "waiting" }));
+  harness.controller!.controlFacts!.mockReturnValue({ ...facts, document: "doc-two" });
+  expect(captureListener()(RECT)).toBeNull();
+  expect(doan.captureCanvas).not.toHaveBeenCalled(); expect(composerChips()).toEqual([]);
+  expect(doan.controlDecision).toHaveBeenCalledWith(expect.objectContaining({ id: "capture", phase: "complete", status: "blocked" }));
+});
+
+
+test("control capture rechecks the document after admission before requesting native pixels", async () => {
+  await canvasWithComposer();
+  const facts = { root: "/w/a", path: rowA.path, document: "doc-one" };
+  harness.controller!.controlFacts!.mockReturnValue(facts);
+  harness.controller!.startCapture!.mockImplementation(() => { capturing(true); return true; });
+  doan.captureCanvas = vi.fn(async () => captured());
+  listeners.control!({ id: "capture", nonce: "nonce", action: { kind: "capture", ...facts, composerKey: panelRun().composerKey() } } as never);
+  await Promise.resolve(); render();
+  const take = captureListener()(RECT); if (!take) throw new Error("capture refused");
+  let admit!: (value: boolean) => void;
+  doan.controlDecision!.mockImplementation(() => new Promise<boolean>(resolve => { admit = resolve; }));
+  const done = take();
+  harness.controller!.controlFacts!.mockReturnValue({ ...facts, document: "doc-two" });
+  admit(true); await done;
+  expect(doan.captureCanvas).not.toHaveBeenCalled();
+  expect(composerChips().some(chip => chip.status === "ready")).toBe(false);
+});
+
+
+test("explicit Hide UI keeps the saved columns across repeated requests and restores them", async () => {
+  await canvasWithComposer();
+  const apply = async (id: string, hidden: boolean) => {
+    listeners.control!({ id, nonce: "nonce", action: { kind: "hide_ui", hidden } } as never);
+    await Promise.resolve(); render();
+  };
+  expect(panel()?.open).toBe(true);
+  await apply("hide", true);
+  expect(panel()?.open).toBe(false);
+  await apply("same", true);
+  expect(panel()?.open).toBe(false);
+  await apply("restore", false);
+  expect(panel()?.open).toBe(true);
+  expect(doan.controlDecision).toHaveBeenCalledWith(expect.objectContaining({ id: "restore", phase: "complete", status: "completed", data: { hidden: false } }));
+});
+
+
+test("opening a new composer refuses a different shown canvas without changing the person's draft", async () => {
+  await canvasWithComposer();
+  const store = panelRun().store, key = panelRun().composerKey()!;
+  const draft = { segments: [{ kind: "text", text: "Unfinished" }], preset: null, attachments: [], shape: "capsule" as const };
+  store.setDrafts(drafts => new Map(drafts).set(key, draft));
+  listeners.control!({ id: "new", nonce: "nonce", action: { kind: "new_composer", root: "/w/a", path: ".doan/canvases/other.html" } } as never);
+  await Promise.resolve(); render();
+  expect(doan.controlDecision).toHaveBeenCalledWith(expect.objectContaining({ id: "new", phase: "complete", status: "blocked" }));
+  expect(store.drafts.get(key)).toBe(draft);
 });

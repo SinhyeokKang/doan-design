@@ -153,12 +153,6 @@ vi.mock("electron", () => ({
   systemPreferences: { subscribeLocalNotification: (name: string, callback: () => void) => { mocks.notifications.set(name, callback); return mocks.notifications.size; }, getUserDefault: (key: string) => key === "AppleICUForce24HourTime" },
   powerMonitor: { on: vi.fn() },
 }));
-// Conversations' environment names their own runtime file, never the terminal's runtime.json.
-const preparedRuntime = vi.hoisted(() => ({ external: [] as unknown[] }));
-vi.mock("./conversation/prepare", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./conversation/prepare")>();
-  return { ...actual, createPrepare: (...args: Parameters<typeof actual.createPrepare>) => { preparedRuntime.external.push(args[1]); return actual.createPrepare(...args); } };
-});
 vi.mock("./conversation/store", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/store")>(), ConversationStore: class { list() { return mocks.conversations; } historyVersion(id: string) { return mocks.historyVersion(id); } readRequired(id: string) { return mocks.readRequired(id); } finishDeletions() {} relocate() { return 0; } } }));
 // The fake store makes no conversations directory, so the queue's drafts stay in memory.
 vi.mock("./conversation/drafts", async (importOriginal) => {
@@ -175,6 +169,8 @@ vi.mock("./conversation/service", async (importOriginal) => {
     constructor(...args: ConstructorParameters<typeof actual.ConversationService>) { super(...args); mocks.publishConversation = args[3] as never; mocks.deletedConversation = args[9] as never; mocks.workEnded = args[10] as never; mocks.stageConversation = args[12] as never; mocks.tasksConversation = args[14] as never; mocks.conversationService = this; }
   } };
 });
+// Control transport is exercised in its own socket tests; main wiring fixtures never open machine runtime sockets.
+vi.mock("./controlTransport", () => ({ startControlTransport: vi.fn(async () => ({ socket: "/tmp/doan-x/control.sock", close: async () => {} })) }));
 vi.mock("./starPromptStore", () => ({ createStarPrompt: mocks.createStarPrompt }));
 vi.mock("./dockIcon", () => ({ dockIconDir: () => "/icons", createDockIcon: () => mocks.dockIcon }));
 vi.mock("./preferences", async (importOriginal) => ({ ...await importOriginal<typeof import("./preferences")>(), createPreferencesStore: mocks.createPreferencesStore }));
@@ -567,11 +563,6 @@ test("starts the runtime in userData with the open projects", () => {
   expect(runtimeState().selection()).toBeNull();
 });
 
-test("gives app conversations the conversation runtime file", () => {
-  expect(preparedRuntime.external.length).toBeGreaterThan(0);
-  expect(new Set(preparedRuntime.external)).toEqual(new Set(["/tmp/doan-index-test/conversation-runtime.json"]));
-});
-
 test("keeps the selection the window sets, after the schema check", async () => {
   mocks.shell.entries.mockReturnValue([{ path: ROOT }]);
   const contents = window().webContents;
@@ -724,6 +715,18 @@ test("still opens the window when the runtime cannot start", async () => {
     await vi.waitFor(() => expect(mocks.Window.instances).toHaveLength(1));
     expect(mocks.app.exit).not.toHaveBeenCalled();
     expect(() => mocks.app.emit("will-quit")).not.toThrow();
+  } finally { error.mockRestore(); }
+});
+
+test("keeps the app available when the private control transport cannot start", async () => {
+  vi.resetModules(); mocks.app.removeAllListeners(); mocks.Window.instances.length = 0; mocks.ipc.clear();
+  const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  try {
+    const { startControlTransport } = await import("./controlTransport");
+    vi.mocked(startControlTransport).mockRejectedValueOnce(new Error("listen EADDRINUSE"));
+    await import("./index");
+    await vi.waitFor(() => expect(mocks.Window.instances).toHaveLength(1));
+    expect(mocks.app.exit).not.toHaveBeenCalled();
   } finally { error.mockRestore(); }
 });
 
@@ -1228,7 +1231,7 @@ describe("menus", () => {
   // renderer's state, a page lock keeps it, a modal turns it off.
   test("View > Hide/Show Sidebar follows the validated sidebar state and tells the renderer", async () => {
     const contents = window().webContents;
-    expect(submenu("View").slice(0, 3).map((entry) => [entry.label ?? entry.type, entry.accelerator])).toEqual([["Hide Sidebar", "CmdOrCtrl+B"], ["Hide UI", "CmdOrCtrl+\\"], ["separator", undefined]]);
+    expect(submenu("View").slice(0, 4).map((entry) => [entry.label ?? entry.type, entry.accelerator])).toEqual([["Hide Sidebar", "CmdOrCtrl+B"], ["Collapse All Projects", undefined], ["Hide UI", "CmdOrCtrl+\\"], ["separator", undefined]]);
     // The test app starts in first run, which turns it off.
     expect(menuEnabled("Hide Sidebar")).toBe(false);
     await completeFirstRun();
@@ -1261,15 +1264,42 @@ describe("menus", () => {
     click("Hide UI");
     expect(contents.send).toHaveBeenCalledWith("menu-command", "toggleUi");
     await invoke("menu:state", contents, null, { ...state("canvas"), sidebarHidden: true, uiHidden: true });
-    expect(submenu("View")[1]).toMatchObject({ label: "Show UI", accelerator: "CmdOrCtrl+\\" });
+    expect(submenu("View")[2]).toMatchObject({ label: "Show UI", accelerator: "CmdOrCtrl+\\" });
     expect(menuEnabled("Show UI")).toBe(true);
     await invoke("menu:state", contents, null, { ...state("canvas", true), uiHidden: true });
     expect(menuEnabled("Show UI")).toBe(false);
     await invoke("menu:state", contents, null, { ...state("canvas"), uiHidden: "true" });
-    expect(submenu("View")[1]?.label).toBe("Show UI");
+    expect(submenu("View")[2]?.label).toBe("Show UI");
     expect(menuEnabled("Show UI")).toBe(false);
     await invoke("menu:state", contents, null, state("canvas"));
-    expect(submenu("View")[1]?.label).toBe("Hide UI");
+    expect(submenu("View")[2]?.label).toBe("Hide UI");
+  });
+
+  // View > Collapse All Projects has no key equivalent: the renderer takes ⌥L outside text fields, which a macOS key
+  // equivalent would take from them too. `collapsible` is a validated menu input like the others.
+  test("View > Collapse All Projects follows the validated collapsible state, has no accelerator, and tells the renderer", async () => {
+    const contents = window().webContents;
+    await completeFirstRun();
+    expect(item("Collapse All Projects").accelerator).toBeUndefined();
+    await invoke("menu:state", contents, null, state("home"));
+    expect(menuEnabled("Collapse All Projects")).toBe(false);
+    await invoke("menu:state", contents, null, { ...state("home"), collapsible: true });
+    expect(menuEnabled("Collapse All Projects")).toBe(true);
+    click("Collapse All Projects");
+    expect(contents.send).toHaveBeenCalledWith("menu-command", "collapseAll");
+    await invoke("menu:state", contents, null, { ...state("settings"), collapsible: true, locked: true, projectSettings: true, sidebarHidden: true });
+    expect(menuEnabled("Collapse All Projects")).toBe(true);
+    await invoke("menu:state", contents, null, { ...state("settings"), collapsible: true });
+    expect(menuEnabled("Collapse All Projects")).toBe(false);
+    await invoke("menu:state", contents, null, { ...state("canvas", true), collapsible: true });
+    expect(menuEnabled("Collapse All Projects")).toBe(false);
+    await invoke("menu:state", contents, null, { ...state("canvas"), collapsible: true });
+    for (const bad of [{ ...state("canvas"), collapsible: "true" }, { ...state("canvas"), collapsible: 1 }]) {
+      await invoke("menu:state", contents, null, bad);
+      expect(menuEnabled("Collapse All Projects")).toBe(true);
+    }
+    await invoke("menu:state", contents, null, state("canvas"));
+    expect(menuEnabled("Collapse All Projects")).toBe(false);
   });
 
   test("Pick from Canvas follows the validated picker state, without a selection", async () => {
@@ -2649,7 +2679,7 @@ test.each(["window", "app", "both"])("quit does not reveal hidden %s", async hid
 });
 
 test("conversation IPC rejects foreign windows and canvas frames", async () => {
-  for (const method of ["resumeTarget", "start", "send", "interrupt", "answerPermission", "read", "delete"]) {
+  for (const method of ["start", "send", "interrupt", "answerPermission", "read", "delete"]) {
     expect(await invoke(`conversation:${method}`, {}, null, {})).toEqual({ error: "bad_request" });
     expect(await invoke(`conversation:${method}`, window().webContents, {}, {})).toEqual({ error: "bad_request" });
   }

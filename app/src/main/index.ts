@@ -1,8 +1,13 @@
+import { ControlAttachments } from "./controlAttachments";
+import { AppControl, contextView, shownCanvasAfter } from "./controlTools";
+import { ControlAuthority } from "./controlAuthority";
+import { ControlOperations, controlRaisesWindow } from "./controlOperations";
+import { startControlTransport, type ControlTransport } from "./controlTransport";
 import { groupRoots as removalGroup } from "../renderer/homeCards";
 import { parseActivityRoots, readShellActivity, type ActivityCache } from "./shellActivity";
 import { ConversationService, resolveListedCanvas, type Prepare } from "./conversation/service";
 import { ConversationStore } from "./conversation/store";
-import { connectorFacts, createAccountPrepare, createPrepare, routePrepare, wireAccountPrepare } from "./conversation/prepare";
+import { connectorFacts, createAccountPrepare, routePrepare, wireAccountPrepare } from "./conversation/prepare";
 import { listModels, listSkills, openRunner } from "./conversation/runners";
 import { ModelCatalog } from "./conversation/models";
 import { SkillCatalog } from "./conversation/skills";
@@ -43,7 +48,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants as fsConstants, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { PrototypeRequest, PrototypeResponse, Selection } from "../formats/types";
 import { validateSelection } from "../formats/validate";
@@ -116,10 +121,9 @@ import { applyConversationWork, endConversationWork, type ConversationWork } fro
 import { othersOnCanvas } from "./workOthers";
 import { PROTOTYPE_CHANNELS, PROTOTYPE_WINDOW_REQUESTS } from "./prototype/ipc";
 import {
-  prototypeAuthSnapshot, prototypeConversationListed, prototypeConversationScope, prototypeEntry, prototypeListElsewhere, prototypeListRows, prototypeReceives, prototypeRememberedConversation, prototypeRevealRequest, prototypeWorkItems,
-  type ConversationBroadcast, type ResumeSession, type ScopedConversation,
+  prototypeAuthSnapshot, prototypeConversationListed, prototypeConversationScope, prototypeEntry, prototypeListElsewhere, prototypeListRows, prototypeReceives, prototypeRememberedConversation, prototypeRevealRequest,
+  type ConversationBroadcast, type ScopedConversation,
 } from "./prototype/conversationScope";
-import { canvasKeyString } from "./prototype/targets";
 import { prototypeThumbnailRoot } from "./prototype/thumbnailScope";
 import { parseComposerChoice, parseRevealRequest } from "./prototype/requests";
 import { createPrototypeShowing } from "./prototype/showing";
@@ -146,10 +150,10 @@ export type TokenCssChoice = { kind: "selected"; choiceId: string; path: string 
 
 export type ViewCommand = "zoomIn" | "zoomOut" | "actualSize" | "fit" | "zoomSelection" | "reload";
 // Menu items whose work belongs to the renderer's screen state.
-export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "toggleSidebar" | "toggleUi";
-// What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project
-// Settings, which enables the menu as Settings does; only `doan remove`'s busy sentence tells them apart.
-export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean }
+export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "toggleSidebar" | "toggleUi" | "collapseAll";
+// What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project Settings,
+// which enables the menu as Settings does except Collapse All Projects (`collapsible`: the sidebar has a row to fold).
+export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean; collapsible?: boolean }
 export type RemoveResult = { kind: "removed" } | { kind: "unavailable" } | { kind: "busy" } | { kind: "loading" } | { kind: "groupChanged"; paths: string[] };
 export type LocateResult = { kind: "located"; root: string } | { kind: "refused"; message: string } | { kind: "cancelled" } | { kind: "unavailable" };
 // The onboarding Project step's folder picker: a path only. Inspection, registration and setup go through the
@@ -181,6 +185,19 @@ let win: BrowserWindow | undefined;
 let configBridge: ConfigBridge | undefined;
 let shell: Shell | undefined;
 let runtime: Runtime | undefined;
+let controlTransport: ControlTransport | undefined;
+const controlAuthority = new ControlAuthority();
+const controlOperations = new ControlOperations({
+  // Requires the exact live grant that admitted the operation’s caller.
+  authorize: caller => controlAuthority.requireActive(caller),
+  // Presents a private request only to the registered, ready main renderer.
+  present(request) {
+    if (!win || win.isDestroyed() || win.webContents.isDestroyed() || !linksRendererReady) return false;
+    win.webContents.send("control:request", request); if (controlRaisesWindow(request.action)) showWindow(win); return true;
+  },
+  // Withdraws the matching app-owned UI request from the main renderer.
+  cancel(id) { send("control:cancelled", id); },
+});
 let workState: WorkState = { roots: [], sessions: [] };
 const workChanges = new Map<string, Map<string, number>>();
 let workTimer: ReturnType<typeof setTimeout> | undefined;
@@ -209,7 +226,6 @@ function updateWork(next: WorkState): void {
   }
   armWorkTimer();
   if (workItemsChanged(previous, items)) send("work:changed", items);
-  sendPrototypeWork();
 }
 // App conversations' work updates, kept apart from terminal work so they never count as a terminal.
 let conversationWork: readonly ConversationWork[] = [];
@@ -284,6 +300,8 @@ let inspector: Inspector | undefined;
 // One selection app-wide; the socket answers it only for
 // its own project. Memory only, never written to disk.
 let selection: Selection | null = null;
+// The canvas page's canvas as read state accepted it (read-state:showing).
+let shownCanvas: { root: string; path: string } | null = null;
 const documents = new DocumentBindings();
 // First run is open from a launch without a v1 completion record (the legacy `{}` is not one) until the session
 // reports completion. Settings and the menu wait for it.
@@ -309,10 +327,6 @@ const HOME: MenuInputs = { screen: "home", modal: false };
 let menuInputs: MenuInputs = HOME;
 // The prototype window has focus: the main window's own menu items go off (menuState `prototypeFocused`).
 let prototypeFocused = false;
-// The terminal session the playing canvas would resume, from main's last resumeTarget answer to the prototype window,
-// with the canvas it was for: its composer sees only that session's terminal work.
-let prototypeResume: { canvas: string; held: ResumeSession } | null = null;
-let prototypeWorkSent = "[]";
 let prototypeEntrySent: string | null = null;
 // Set once the draft store exists. A removal or a Move to Trash can reach main before then (the runtime socket and the
 // IPC handlers start earlier in `start`), so they reach the store through this rather than its later const.
@@ -390,8 +404,6 @@ const prototype = createPrototypeWindow({
     thumbnails?.viewerClosed("prototype");
     if (replaced) return;
     prototypeShowing.closed();
-    prototypeResume = null;
-    prototypeWorkSent = "[]";
     prototypeEntrySent = null;
     send(PROTOTYPE_CHANNELS.closed);
     prototypeRelay.changed();
@@ -425,21 +437,6 @@ const prototypeRelay = createTargetRelay({
 
 // The buddy a new prototype window's page starts with; the saved one once preferences are read.
 let prototypeBuddy: () => BuddyId = () => "doany";
-
-// The playing canvas's resume session, while it is still the canvas playing.
-function prototypeHeldSession(): ResumeSession | null {
-  const playing = prototype.controller.playing();
-  return playing !== null && prototypeResume !== null && prototypeResume.canvas === canvasKeyString(playing) ? prototypeResume.held : null;
-}
-
-function sendPrototypeWork(): void {
-  if (prototype.window() === undefined) return;
-  const items = prototypeWorkItems(workItems(workState), prototypeHeldSession());
-  const text = JSON.stringify(items);
-  if (text === prototypeWorkSent) return;
-  prototypeWorkSent = text;
-  prototype.send(PROTOTYPE_CHANNELS.workChanged, items);
-}
 
 function sendPrototypeEntry(): void {
   if (prototype.window() === undefined) return;
@@ -509,7 +506,7 @@ function editHistory(kind: "undo" | "redo"): NonNullable<MenuItemConstructorOpti
 // Page zoom and reload roles would act on the whole window; the view commands go to the renderer, which zooms the
 // board and reloads only the canvas. The menu is rebuilt whenever its enablement changes.
 function menuEnabledNow() {
-  return menuState(menuInputs.screen, menuInputs.modal, { wizardOpen: onboardingOpen || buddyIntroOpen, choose: menuInputs.choose === true, locked: menuInputs.locked === true, overview: menuInputs.overview === true, pickerAvailable: menuInputs.pickerAvailable === true, prototypeFocused });
+  return menuState(menuInputs.screen, menuInputs.modal, { wizardOpen: onboardingOpen || buddyIntroOpen, choose: menuInputs.choose === true, locked: menuInputs.locked === true, overview: menuInputs.overview === true, pickerAvailable: menuInputs.pickerAvailable === true, prototypeFocused, collapsible: menuInputs.collapsible === true, projectSettings: menuInputs.projectSettings === true });
 }
 
 function setMenu(): void {
@@ -560,6 +557,8 @@ function setMenu(): void {
         submenu: [
           // Their names follow the renderer's columns, which is why `sidebarHidden` and `uiHidden` are menu inputs.
           { label: menuInputs.sidebarHidden === true ? "Show Sidebar" : "Hide Sidebar", accelerator: "CmdOrCtrl+B", enabled: enabled.toggleSidebar, click: command("toggleSidebar") },
+          // No key equivalent: on macOS it would take ⌥L's "¬" from text fields, so the renderer handles ⌥L itself.
+          { label: "Collapse All Projects", enabled: enabled.collapseAll, click: command("collapseAll") },
           { label: menuInputs.uiHidden === true ? "Show UI" : "Hide UI", accelerator: "CmdOrCtrl+\\", enabled: enabled.toggleUi, click: command("toggleUi") },
           { type: "separator" },
           { label: "Zoom In", accelerator: "CmdOrCtrl+=", enabled: enabled.canvasView, click: view("zoomIn") },
@@ -605,12 +604,12 @@ const realHomeDirectory = (): string => realHome(homeDirectory());
 function setMenuInputs(next: MenuInputs): void {
   if (next.screen === menuInputs.screen && next.modal === menuInputs.modal &&
     next.choose === menuInputs.choose && next.locked === menuInputs.locked && next.overview === menuInputs.overview &&
-    next.pickerAvailable === menuInputs.pickerAvailable && next.sidebarHidden === menuInputs.sidebarHidden && next.uiHidden === menuInputs.uiHidden && next.projectSettings === menuInputs.projectSettings) return;
+    next.pickerAvailable === menuInputs.pickerAvailable && next.sidebarHidden === menuInputs.sidebarHidden && next.uiHidden === menuInputs.uiHidden && next.projectSettings === menuInputs.projectSettings && next.collapsible === menuInputs.collapsible) return;
   menuInputs = next;
   setMenu();
 }
 
-const MENU_FLAGS = ["choose", "locked", "overview", "pickerAvailable", "sidebarHidden", "uiHidden", "projectSettings"] as const;
+const MENU_FLAGS = ["choose", "locked", "overview", "pickerAvailable", "sidebarHidden", "uiHidden", "projectSettings", "collapsible"] as const;
 function parseMenuInputs(value: unknown): MenuInputs | null {
   if (typeof value !== "object" || value === null || !("screen" in value) || !("modal" in value)) return null;
   const flags = MENU_FLAGS.filter(flag => flag in value);
@@ -682,6 +681,9 @@ function createWindow(buddy: BuddyId): BrowserWindow {
       additionalArguments: [clockArgument(systemClockHour12())],
     },
   });
+  window.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) controlOperations.rendererGone(); });
+  window.webContents.on("render-process-gone", () => controlOperations.rendererGone());
+  window.webContents.on("destroyed", () => controlOperations.rendererGone());
   const devUrl = process.env.ELECTRON_RENDERER_URL;
   if (!app.isPackaged && devUrl) {
     const url = new URL(devUrl);
@@ -701,8 +703,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { selection = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
-  window.webContents.on("did-navigate", () => { selection = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("render-process-gone", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("did-navigate", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -853,6 +855,7 @@ function storedPath(value: unknown): string | null {
   return shell?.entries().some((entry) => entry.path === path) ? path : null;
 }
 
+// Initializes main-owned services, registered renderer IPC and the app window lifecycle.
 async function start(): Promise<void> {
   // The UI has one light theme. Native controls, scrollbars and the canvas iframe's
   // prefers-color-scheme follow this instead of the macOS appearance.
@@ -967,6 +970,9 @@ async function start(): Promise<void> {
   });
   handle("doan-open:answer", undefined, (_event, value: unknown) => { openCanvasRequests.answer(value); });
   handle("doan-sort:answer", undefined, (_event, value: unknown) => { sortFolderRequests.answer(value); });
+  handle("control:decision", undefined, (_event, value: unknown) =>
+    typeof value === "object" && value !== null && "phase" in value && value.phase === "confirm" && "receipt" in value && value.receipt === true
+      ? controlOperations.confirmResult(value) : controlOperations.answer(value));
   // The main window names a frame of a listed canvas; main builds the URL itself. Each window request is checked again
   // for the prototype role inside the controller.
   handle(PROTOTYPE_CHANNELS.play, undefined, (_event, value: unknown, kind) => { prototype.controller.play(kind, value); });
@@ -974,7 +980,7 @@ async function start(): Promise<void> {
   // conversation panel's requests other than its open state, which reach the main window, settings and work state.
   const hostRequests: ReadonlySet<string> = new Set([
     PROTOTYPE_CHANNELS.export, PROTOTYPE_CHANNELS.revealExport, PROTOTYPE_CHANNELS.visible, PROTOTYPE_CHANNELS.showing, PROTOTYPE_CHANNELS.reveal,
-    PROTOTYPE_CHANNELS.auth, PROTOTYPE_CHANNELS.work, PROTOTYPE_CHANNELS.composer, PROTOTYPE_CHANNELS.remember, PROTOTYPE_CHANNELS.entry,
+    PROTOTYPE_CHANNELS.auth, PROTOTYPE_CHANNELS.composer, PROTOTYPE_CHANNELS.remember, PROTOTYPE_CHANNELS.entry,
     PROTOTYPE_CHANNELS.rememberedConversation, PROTOTYPE_CHANNELS.conversationListed,
   ]);
   handle(PROTOTYPE_CHANNELS.visible, null, (_event, value: unknown) => value === undefined ? { visible: prototype.visible() } : null);
@@ -1362,12 +1368,10 @@ async function start(): Promise<void> {
       return fromWindow(event) && request !== null ? page.answer(request) : sessionRefused;
     });
   }
-  // The legacy external prepare gets no records: its runs use the user's own profile and readiness does not cover them.
   // Runs read the MCP connectors' generation and names when they ask.
   const accountPrepare = createAccountPrepare(auth, cli, provider => void authIpc?.refreshTools(provider), authIpc, connectorFacts(() => mcp), { userData, socket: () => runtime?.socket });
-  // Without readable account storage a doan-account run is refused; it never falls back to the external profile.
-  const prepareBase = routePrepare(createPrepare(userData, join(userData, CONVERSATION_RUNTIME), process.env),
-    wireAccountPrepare(accountPrepare, () => !!agentAuth, prepared => usage ? withTurnUsage(prepared, usage) : prepared));
+  // Without readable account storage a doan-account run is refused.
+  const prepareBase = routePrepare(wireAccountPrepare(accountPrepare, () => !!agentAuth, prepared => usage ? withTurnUsage(prepared, usage) : prepared));
   const sources = (root: string) => {
     const entry = ready.entries().find(item => item.path === root);
     return linkedSources(entry?.kind === "list" ? entry.sources : undefined);
@@ -1426,6 +1430,13 @@ async function start(): Promise<void> {
     const list = message.channel === "conversation:event" || message.channel === "conversation:stage" || message.channel === "conversation:boundary" || message.channel === "conversation:tasks" ? knownFor(message.value.conversationId) : known ?? [];
     if (prototypeReceives(message, prototype.controller.playing(), list)) prototype.send(message.channel, message.value);
   };
+  let control: AppControl | undefined;
+  // Credentials are issued only after the services are wired; a failed control socket leaves the ordinary app available.
+  if (runtime) try {
+    controlTransport = await startControlTransport(join(dirname(runtime.socket), "control.sock"), controlAuthority, (server, caller) => {
+      if (!control) throw new Error("not_ready"); control.register(server, caller);
+    });
+  } catch (error) { console.error("doan: app control unavailable", error); }
   const conversationService = new ConversationService(conversationStore, prepareConversation, openRunner, (event, deferNotice) => { broadcast({ channel: "conversation:event", value: event }); if (!deferNotice) notify.event(event); updates?.conversationsChanged(); starPrompt?.event(event); }, (root, canvas, start) => {
     const project = ready.entries().find(entry => entry.path === root);
     if (!project) throw new Error("project_not_open");
@@ -1444,7 +1455,17 @@ async function start(): Promise<void> {
   // A stage is a live signal beside the events, never one of them: its own channel, sent to the same windows as events.
   id => { updateConversationWork(endConversationWork(conversationWork, id)); updates?.conversationsChanged(); }, notice => broadcast({ channel: "conversation:handoff", value: notice }), signal => broadcast({ channel: "conversation:stage", value: signal }),
   // A command turn's boundary, as a stage: its own channel to the same windows as events, never written to the history.
-  signal => broadcast({ channel: "conversation:boundary", value: signal }), signal => broadcast({ channel: "conversation:tasks", value: signal }));
+  signal => broadcast({ channel: "conversation:boundary", value: signal }), signal => broadcast({ channel: "conversation:tasks", value: signal }), controlTransport ? {
+    // Issues a runner's credential for the bundled proxy and private control socket.
+    issue(runner, turn) {
+      if (!controlTransport) throw new Error("session_unavailable");
+      const issued = controlAuthority.issue(runner, turn);
+      return { command: cli, args: ["_control"], env: { DOAN_CONTROL_SOCKET: controlTransport.socket, DOAN_CONTROL_KEY: issued.key } };
+    },
+    revokeRunner(runnerId) { controlAuthority.revokeRunner(runnerId); },
+    // Settles the turn's source-dependent operations once its terminal reason is known.
+    turnEnded(id, turnId, stopped) { controlOperations.turnEnded(id, turnId, stopped); },
+  } : undefined);
   conversations = conversationService;
   // Mark all as read (the sidebar's project menu): the root and every target are checked again here.
   handle("read-state:mark-read", false, async (event, value: unknown) => {
@@ -1456,7 +1477,34 @@ async function start(): Promise<void> {
   attachments.cleanup();
   modelCatalog = new ModelCatalog((root, runtime) => conversationService.prepareListing(root, runtime), input => conversationService.readListing(input, listModels));
   const skillCatalog = new SkillCatalog((root, provider) => conversationService.prepareListing(root, provider), input => conversationService.readListing(input, listSkills));
-  const conversationRequest = conversationHandler(conversationService, prepareConversation, () => ready.entries(), { models: modelCatalog, skills: skillCatalog, attachments });
+  const conversationRequest = conversationHandler(conversationService, () => ready.entries(), { models: modelCatalog, skills: skillCatalog, attachments });
+  control = new AppControl({ attachments: new ControlAttachments(attachments, root => {
+      const entry = ready.entries().find(item => item.path === root); if (entry?.kind !== "list") return null;
+      return [entry.path, ...(entry.sources ?? []).flatMap(source => source.state === "mapped" && source.path ? [source.path] : [])];
+    }), conversations: conversationService, operations: controlOperations, models: modelCatalog, skills: skillCatalog, entries: () => seen.decorate(ready.entries()),
+    fingerprint: (root, path) => fingerprints.of(root, path), markCanvas: (root, path, fingerprint) => seen.markInspected(root, path, fingerprint),
+    trash: canvasTrash,
+    prototype: prototype.controller,
+    // Reveals only handles recognized by the canvas or prototype export service.
+    revealExport(reveal) { canvasExport.reveal(reveal); boardExport.reveal(reveal); },
+    settings: { preferences: () => preferences.read(), providers: async () => await authIpc?.read() ?? null, connectors: () => mcp?.snapshot() ?? null,
+      usage: () => usage?.entries() ?? [], about: () => readAbout(), update: () => updates?.snapshot() ?? null, config: root => bridge.read({ root }) },
+    projectWorkflow: () => { const state = page.state(); return { revision: state.revision, project: state.project, operations: state.operations }; },
+    work: root => ({ terminal: workItems(workState).filter(item => item.root === root), conversations: conversationWork.filter(item => item.root === root) }),
+    connectors: { connectorTarget: (provider, name) => mcp?.connectorTarget(provider, name) ?? null, control: async (target, action) => await mcp?.control(target, action) ?? { status: "blocked", data: { reason: "not_ready" } },
+      controlReuse: async (generation, enabled) => await mcp?.controlReuse(generation, enabled) ?? { status: "blocked", data: { reason: "not_ready" } },
+      removalTarget: name => mcp?.removalTarget(name) ?? null, controlRemove: async target => await mcp?.controlRemove(target) ?? { status: "blocked", data: { reason: "not_ready" } } },
+    updates: { snapshot: () => updates?.snapshot() ?? null, check: () => updates?.check(), install: () => updates?.install() ?? null },
+    // Returns evidence only for the requested canvas’s currently shown main-frame document.
+    async document(root, path) {
+      const main = await windowDebugger?.mainFrame(); if (!main) return null;
+      const entry = ready.entries().find(entry => entry.path === root), row = entry?.kind === "list" ? entry.canvases.find(row => row.path === path) : undefined;
+      if (!row) return null;
+      const shown = shownDocument(documents.frames(), (frame, url) => documents.current(frame, url), main, { root, path, url: row.url });
+      return shown ? { generation: shown.generation, fingerprint: shown.hash } : null;
+    },
+    inspect: (root, path, selector) => inspector?.inspect({ canvas: { root, path }, selector, seq: 0 }) ?? Promise.resolve({ ok: false, reason: "unavailable" }),
+    view: () => contextView(menuInputs, shownCanvas, selection) });
   // A start, send or queue carries the sender's draft attachments, which main checks are that window's own and, once
   // accepted, takes from its draft (attachmentHandlers.ts).
   const carriesAttachments = (method: string): boolean => method === "start" || method === "send" || method === "queue";
@@ -1485,12 +1533,6 @@ async function start(): Promise<void> {
         : conversationRequest(allowed, method, value, all => prototypeListRows(all, playing, entries));
       const reply = allowed && carriesAttachments(method) ? await attachmentHandlers.conversation(`prototype:${event.sender.id}`, value, run) : await run();
       if (allowed && method === "takeDraft") draftTaken(`prototype:${event.sender.id}`, reply);
-      if (allowed && method === "resumeTarget" && playing !== null) {
-        const held = typeof reply === "object" && reply !== null && "session" in reply && typeof reply.session === "string" && "runtime" in reply && typeof reply.runtime === "string"
-          ? { session: reply.session, runtime: reply.runtime } : null;
-        prototypeResume = held === null ? null : { canvas: canvasKeyString(playing), held };
-        sendPrototypeWork();
-      }
       return reply;
     });
   }
@@ -1568,7 +1610,11 @@ async function start(): Promise<void> {
   handle("window:fullscreen", null, event => fromWindow(event) ? { fullScreen: win!.isFullScreen() } : null);
   handle("folders:get", [], (event) => (fromWindow(event) ? seen.decorate(ready.entries()) : []));
   handle("folders:save-again", false, (event) => (fromWindow(event) ? ready.saveAgain() : false));
-  handle("read-state:showing", false, (event, value: unknown) => fromWindow(event) ? seen.showing(value) : false);
+  handle("read-state:showing", false, (event, value: unknown) => {
+    if (!fromWindow(event)) return false;
+    const accepted = seen.showing(value); shownCanvas = shownCanvasAfter(value, accepted);
+    return accepted;
+  });
   handle("read-state:retry", false, (event, value: unknown) => fromWindow(event) ? seen.retry(value) : false);
   handle("canvas:copy-path", { kind: "stale" }, (event, value: unknown) => fromWindow(event) ? copyCanvasPath(shellEntries(), value, text => clipboard.writeText(text)) : { kind: "stale" });
   const flow = createAddFlow({
@@ -1648,7 +1694,7 @@ async function start(): Promise<void> {
   handle("shell:activity", null, (event, value: unknown) => {
     if (!fromWindow(event)) return null;
     const roots = parseActivityRoots(value, ready.entries().map(entry => entry.path));
-    return roots === null ? null : readShellActivity(userData, conversationStore, roots, activityCache);
+    return roots === null ? null : readShellActivity(conversationStore, roots, activityCache);
   });
   // A canvas click reaches the renderer only as the canvas's own message, and the renderer gets no pointer events over
   // the canvas's out-of-process iframe, so it asks where the OS cursor is before moving focus to the canvas.
@@ -1723,7 +1769,6 @@ async function start(): Promise<void> {
     prototypeEntrySent = JSON.stringify(entry);
     return entry;
   });
-  handle(PROTOTYPE_CHANNELS.work, [], (_event, value: unknown) => value === undefined ? prototypeWorkItems(workItems(workState), prototypeHeldSession()) : []);
   handle(PROTOTYPE_CHANNELS.composer, null, (_event, value: unknown) => value === undefined ? composerSettings.read() : null);
   // The main window's remembered conversation of the playing canvas: its last save in this run, else ui-state.json as
   // the previous run left it. Only that one id leaves ui-state (conversationScope.ts prototypeRememberedConversation).
@@ -2008,6 +2053,8 @@ app.on("will-quit", () => {
   workTimer = undefined;
   uiState?.flushSync();
   canvasSeen?.flushSync();
+  controlAuthority.close();
+  void controlTransport?.close().catch(error => console.error("doan: control transport cleanup failed", error));
   runtime?.disposeSync();
   void shell?.dispose();
 });

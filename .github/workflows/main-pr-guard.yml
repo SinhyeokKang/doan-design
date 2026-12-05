@@ -1,0 +1,35 @@
+name: main PR guard
+
+# pull_request_target gives a token that can close a fork's pull request, so nothing here may check out or
+# run the pull request's code, and its text reaches the script only through env.
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, reopened, edited]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close:
+    # An edit counts only when it changed the base.
+    if: >-
+      github.event.pull_request.user.login != github.repository_owner &&
+      (github.event.action != 'edited' || github.event.changes.base)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          marker='<!-- main-pr-guard -->'
+          # A reopened pull request is closed again without a second comment.
+          said=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          if [ -z "$said" ]; then
+            gh pr comment "$PR" --repo "$REPO" --body "$marker
+          Pull requests go to \`develop\`. Only the maintainer opens them into \`main\`, so this one is closed. Please open a new pull request from your branch against \`develop\`; see https://github.com/$REPO/blob/main/docs/CONTRIBUTING.md#branches"
+          fi
+          gh pr close "$PR" --repo "$REPO"

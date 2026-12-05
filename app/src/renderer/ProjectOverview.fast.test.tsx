@@ -125,12 +125,10 @@ test("only the Fast toggle itself is remembered as Last used Fast", () => {
 });
 
 // An off is stored whatever the model; only an on waits for a model that can use it.
-test("a switch off is sent even after a model without Fast is chosen; a terminal session sends neither", async () => {
+test("a switch off is sent even after a model without Fast is chosen", async () => {
   const sent = vi.fn(async (_provider: Provider, _request: unknown) => {});
   await render([summary({ fast: true })], A, { onSendConversation: sent }, support => support.pick(KEY, { fast: false, model: "sonnet" })).composer.onSend(REQUEST);
   expect(sent.mock.calls.at(-1)![1]).toMatchObject({ model: "sonnet", fast: false });
-  await render([summary({ fast: true, owner: "legacy-external" })], A, { onSendConversation: sent }, support => support.pick(KEY, { fast: false })).composer.onSend(REQUEST);
-  expect(sent.mock.calls.at(-1)![1]).not.toHaveProperty("fast");
 });
 
 test("Fast turned off in a conversation drops the switch its composer still held", () => {
@@ -232,14 +230,6 @@ test("a send that waits for the usage limit's reset carries no pick, and the nex
 
 // Until the list holds the shown conversation's summary its owner is unknown, so the usage stays hidden; a conversation on the
 // person's CLI profile keeps it hidden.
-test("the ring's usage is hidden until the summary arrives and for a legacy external conversation", () => {
-  const hidden = (list: ListView) => (render(list, A).composer as unknown as { usage: { hidden: boolean } }).usage.hidden;
-  expect(hidden("loading")).toBe(true);
-  expect(hidden([])).toBe(true);
-  expect(hidden([summary()])).toBe(false);
-  expect(hidden([summary({ owner: "legacy-external" })])).toBe(true);
-});
-
 for (const ok of [true, false]) {
   test(`code copy returns ${ok} and only success notifies the Overview host`, async () => {
     const onNotice = vi.fn();

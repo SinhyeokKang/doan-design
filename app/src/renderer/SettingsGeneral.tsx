@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { PreferencesSnapshot } from "../main/preferences";
 import { buddyChoiceOff, buddyFailureText } from "./buddyChoice";
 import { cooldownClock, cooldownRemaining, nextTick } from "./buddyCooldown";
@@ -12,14 +12,16 @@ import { preferencesNotice } from "./SettingsNotifications";
 const ROWS = ".settings-panel .buddy-rows";
 const LOCK = ".settings-panel .buddy-lock";
 const TIME_ID = "settings-buddy-time", RULE_ID = "settings-buddy-rule";
+export interface BuddyControlRequest { id: string; buddy: BuddyId; shown(): void; begin(): Promise<boolean>; finish(status: "completed" | "cancelled" | "blocked" | "failed", data: unknown): void }
 
 // A switch asks first, then saves with its change time through App's buddy selection, so Home and the accent follow without a
 // restart; the page is locked while the alert is open. A saved switch covers the rows for 24 hours (PRODUCT §5 item 0 'General').
-export function SettingsGeneral({ preferences, buddy, onLock }: { preferences: PreferencesSnapshot | null; buddy: BuddySelection; onLock(locked: boolean): void }) {
+export function SettingsGeneral({ preferences, buddy, onLock, control }: { preferences: PreferencesSnapshot | null; buddy: BuddySelection; onLock(locked: boolean): void; control?: BuddyControlRequest }) {
   // The selection object is new on every render; the latest dismiss is the one to call on leaving.
   const dismiss = useRef(buddy.dismiss);
   dismiss.current = buddy.dismiss;
   const [asking, setAsking] = useState<{ id: BuddyId; pending: boolean } | null>(null);
+  const controlActive = useRef<BuddyControlRequest | null>(null), controlSeen = useRef<string | null>(null), controlShown = useRef<string | null>(null);
   // Leaving with the alert open must not leave the page locked, as Agents and MCP Connectors release theirs.
   const release = useRef(() => {});
   release.current = () => { if (asking) onLock(false); };
@@ -60,21 +62,44 @@ export function SettingsGeneral({ preferences, buddy, onLock }: { preferences: P
     return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", redraw); window.removeEventListener("focus", redraw); };
   });
 
-  const request = (id: BuddyId) => {
+  const request = useCallback((id: BuddyId) => {
     if (asking || locked || retrying.current) return;
     setAsking({ id, pending: false });
     onLock(true);
-  };
+  }, [asking, locked, onLock]);
+  useEffect(() => {
+    if (!control) {
+      if (controlActive.current && asking && !asking.pending) { setAsking(null); onLock(false); }
+      controlActive.current = null; return;
+    }
+    if (controlSeen.current === control.id) return;
+    controlSeen.current = control.id;
+    if (asking || locked || off || retrying.current) { control.finish("blocked", { reason: "buddy_unavailable" }); return; }
+    if (buddy.shown === control.buddy) { control.finish("completed", { buddy: control.buddy }); return; }
+    controlActive.current = control; request(control.buddy);
+  }, [control, asking, locked, off, buddy.shown, onLock, request]);
+  useLayoutEffect(() => {
+    const active = controlActive.current;
+    if (active && asking?.id === active.buddy && !asking.pending && controlShown.current !== active.id) { controlShown.current = active.id; active.shown(); }
+  });
+  // Settles the current Buddy confirmation without admitting an unrelated request.
   const answer = (allow: boolean) => {
     if (!asking || asking.pending) return;
     const { id } = asking;
-    if (!allow) { landing.current = id; setAsking(null); onLock(false); return; }
+    const active = controlActive.current;
+    if (!allow) { landing.current = id; setAsking(null); onLock(false); controlActive.current = null; active?.finish("cancelled", { buddy: id }); return; }
     setAsking({ id, pending: true });
-    void buddy.select(id, new Date().toISOString()).then(saved => {
+    // Reports the actual saved Buddy choice before finishing its owning control request.
+    const save = () => buddy.select(id, new Date().toISOString()).then(saved => {
       landing.current = saved ? "lock" : id;
       setAsking(null);
       onLock(false);
+      controlActive.current = null; active?.finish(saved ? "completed" : "failed", { buddy: id });
     });
+    if (active) void active.begin().then(accepted => {
+      if (accepted) return save();
+      landing.current = id; setAsking(null); onLock(false); controlActive.current = null; active.finish("cancelled", { reason: "request_expired" });
+    }); else void save();
   };
   // Retry saves the confirmed pick again without asking; a Settings switch sends a fresh change time.
   const retry = (failed: BuddyFailure) => {

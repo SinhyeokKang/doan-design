@@ -27,6 +27,8 @@ export interface ReadStateDeps {
 }
 
 export interface ReadState {
+  // Records only this inspected fingerprint, without navigating or claiming visible-document proof.
+  markInspected(root: string, path: string, fingerprint: string): Promise<"marked" | "changed" | "missing" | "failed">;
   // The entries with `unseen` and `saveFailed` from the last verdicts. Synchronous: verdicts are worked out after each
   // listing and `changed` says when they moved.
   decorate(entries: readonly FolderEntry[]): FolderEntry[];
@@ -97,6 +99,7 @@ export function parseMarkRead(value: unknown): MarkReadRequest | null {
   return { root: value.root, canvases, conversations };
 }
 
+// Owns canvas read fingerprints and pending display proofs without marking later edits as read.
 export function createReadState(deps: ReadStateDeps): ReadState {
   const now = deps.now ?? Date.now;
   const after = deps.after ?? ((ms, run) => {
@@ -400,6 +403,22 @@ export function createReadState(deps: ReadStateDeps): ReadState {
       moveIntent(() => { intent = { root, path, failed: false }; });
       void tryMark();
       return true;
+    },
+    // Marks only the inspected canvas fingerprint and preserves any later content change.
+    async markInspected(root, path, fingerprint) {
+      let outcome: "marked" | "changed" | "missing" | "failed" = "missing";
+      if (!listEntry(root)) return outcome;
+      await enqueue(root, async () => {
+        if (!runOf(root).judged) await evaluate(root);
+        const entry = listEntry(root), row = entry?.canvases.find(item => item.path === path);
+        if (!entry || !row) return;
+        if (!row.id || !uniqueIds(entry.canvases).has(row.id)) { outcome = "failed"; return; }
+        const current = await deps.fingerprint(root, path);
+        if (!current || current.fingerprint !== fingerprint) { outcome = "changed"; return; }
+        await mark(root, path, fingerprint, true, null);
+        outcome = runOf(root).failures.has(path) ? "failed" : "marked";
+      });
+      return outcome;
     },
     documentsChanged() {
       if (intent && !intent.failed) void tryMark();

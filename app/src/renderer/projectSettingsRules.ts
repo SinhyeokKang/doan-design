@@ -1,4 +1,4 @@
-import type { ConfigKind } from "../main/configBridge";
+import type { ConfigReply, ConfigKind } from "../main/configBridge";
 import type { FolderFocus } from "../main/shell";
 import { sourcePrefix, type ProjectSource } from "../main/source";
 import type { FolderEntry } from "../main/view";
@@ -123,4 +123,10 @@ export function projectSettingsFocusAfter(done: { section: ConfigKind | "storage
     if (next !== undefined) return done.section === "source" ? { kind: "sourceRemove", path: next } : { kind: "sharedRemove", path: next };
   }
   return done.section === "source" ? { kind: "sourceAdd" } : { kind: "sharedAdd" };
+}
+
+
+// Identifies the editable configuration facts without transient read/write status fields.
+export function projectConfigState(config: ConfigReply): string | null {
+  return config.kind === "config" ? JSON.stringify([config.root, config.tokenCss, config.serve, config.sources ?? [], config.storage ?? null]) : null;
 }

@@ -41,6 +41,15 @@ describe("BubbleAddButton", () => {
     expect(text(content(nodes).props.children as ReactNode)).toBe(reason);
   });
 
+  test("off for a read-only conversation, the tooltip is its reason and the description the notice's first sentence", () => {
+    const reason = "This conversation can’t continue.";
+    const description = "This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue.";
+    const nodes = tree({ enabled: false, reason, description });
+    const described = button(nodes).props["aria-describedby"] as string;
+    expect(text(nodes.find(node => node.props.id === described)!.props.children as ReactNode)).toBe(description);
+    expect(text(content(nodes).props.children as ReactNode)).toBe(reason);
+  });
+
   // Radix opens a tooltip on its trigger's focus, so the keyboard sees the name or the reason as the pointer does.
   test("the shared tooltip wraps the button, above it as every app tooltip, and opens on focus as well as hover", () => {
     const nodes = tree();

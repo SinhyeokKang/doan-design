@@ -1,13 +1,15 @@
+import { attachmentsWithinRoots } from "../attachments";
+import { controlTurn, type ControlMcpServer, type ControlRunner, type ControlTurn } from "../controlAuthority";
 import { isAbsolute, normalize, resolve } from "node:path";
 import { sameLinkedSources, sourceLabel, type LinkedSource } from "../source";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { ConversationStore, refusesForGood, type ConversationMetadata, type JournalWrite } from "./store";
 import { foldConversation } from "./state";
 import { promoteReservation, rekeyReservation, releaseReservation, reserveSession } from "./ownership";
 import { storableText, storedAnswers, transportError, type ClaudeModeReport } from "./transport";
 import { runModeAfterInit, runModeAfterStatus } from "./claudeRunMode";
-import { handoffPrompt, turnPrompt } from "./prompt";
+import { handoffPrompt, turnPrompt, validAnchor } from "./prompt";
 import { drawnCanvases } from "./drawn";
 import { handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, missedHandoffs, nextOrigin, originLink, type ConversationHandoffNotice, type HandoffDecision, type HandoffRefusal, type SendCandidate } from "./handoff";
 import { LIMITS, messageLine } from "./messageText";
@@ -18,13 +20,13 @@ import { clampSeen, conversationSummary, lastEndingSeq, type AgentQueueRow, type
 import { combineQueued, nextQueued } from "./queue";
 import { canvasById, sendCanvasAnchors } from "./canvasAnchors";
 import { DraftStore, personRows, type QueuedItem, type ReturnedDraft } from "./drafts";
-import { validProvider, type ConversationOwner, type Provider } from "../agentAuth/types";
+import { takesTurns, validProvider, type ConversationOwner, type Provider } from "../agentAuth/types";
 import { codexRestart, type FenceEntry, type FenceMechanism, type FencePaths } from "../agentAuth/fence";
 import type { ModelList } from "./models";
 import type { PermissionModeId } from "./permissionMode";
 import type { Question, QuestionAnswer, QuestionAnswerInput } from "./question";
 import { questionAnswer } from "./questionAnswer";
-import type { Anchor, AttachmentRecord, BoundarySignal, Canvas, ConversationEvent, EventPayload, HandoffOrigin, HandoffResolution, HandoffVia, LiveTask, Reservation, SkillSummary, StageSignal, TasksSignal, TurnStage } from "./types";
+import type { Anchor, AttachmentRecord, BoundarySignal, Canvas, ConversationEvent, EventPayload, HandoffOrigin, HandoffResolution, HandoffVia, LiveTask, Reservation, SessionKey, SkillSummary, StageSignal, TasksSignal, TurnStage } from "./types";
 import type { TaskEnded } from "./tasks";
 import type { LiveTurn } from "../conversationWork";
 import type { AfterTurnCleanup } from "./process";
@@ -39,16 +41,27 @@ import type { UsageWindow } from "../agentAuth/usageTypes";
 // A start a handoff makes, never one ipc makes: the earlier conversation and the handoff text (never read for markers).
 // turnId and path: the asking turn and its request, which a later turn of the same conversation may ask again.
 export interface HandoffStart { origin: HandoffOrigin; handoffText: string; turnId: string; path: string }
-// External runs are claude or codex only. model, effort and permissionMode come checked by ipc (Default never stored);
-// attachments were rechecked just now. defaultEffort: the first turn's level when its model has none; never stored.
-export interface StartRequest { root: string; mode: "resume" | "new" | "newDesign"; runtime?: Provider; canvas?: Canvas; text: string; anchors: Anchor[]; model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; attachments?: AttachmentRecord[]; defaultEffort?: string }
+interface ControlStart { origin: HandoffOrigin; handoffText: string; checkSource(): void }
+type AgentStart = HandoffStart | ControlStart;
+type AgentMessageSource = { turnId: string; path: string } | { checkSource(): void };
+// model, effort and permissionMode come checked by ipc (Default never stored); attachments were rechecked just now.
+// defaultEffort: the first turn's level when its model has none; never stored.
+export interface StartRequest { root: string; mode: "new" | "newDesign"; runtime: Provider; canvas?: Canvas; text: string; anchors: Anchor[]; model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; attachments?: AttachmentRecord[]; defaultEffort?: string }
+// Main-owned issuance is available only to actual conversation runners.
+// One credential per runner, revoked when that runner exits or closes; turnEnded settles a turn's deferred control work.
+export interface ConversationControl { issue(runner: ControlRunner, turn: () => ControlTurn | null): ControlMcpServer; revokeRunner(runnerId: string): void; turnEnded(conversationId: string, turnId: string, stopped: boolean): void }
 export interface Prepared {
+  // Doan-account runs only: the built-in control server issued once for the runner.
+  control?: () => ControlMcpServer;
+  // The provider's own sign that the turn it runs now started (Codex turn/started, Claude the turn's system/init, an ACP
+  // prompt). It names no turn, as stage: the service takes the live turn of that moment.
+  turnStarted?: () => void;
   // The project's mapped sources, given to the provider as extra directories.
   sources?: readonly LinkedSource[];
-  runtime: Provider; configDir: string; cwd: string; sessionId?: string; command: string; env: NodeJS.ProcessEnv; lastCheckAt?: string;
-  // Doan-account runs only: arguments ahead of the runner's own, the account the run uses, the lease to release once the
-  // spawned group is gone, and a recheck that throws when the account changed during an await.
-  args?: string[]; owner?: Extract<ConversationOwner, { kind: "doan" }> & { provider: Provider }; release?: () => Promise<void>; recheck?: () => void;
+  runtime: Provider; configDir: string; cwd: string; sessionId?: string; command: string; env: NodeJS.ProcessEnv;
+  // Arguments ahead of the runner's own, the account the run uses, the lease to release once the spawned group is gone,
+  // and a recheck that throws when the account changed during an await.
+  args?: string[]; owner: Extract<ConversationOwner, { kind: "doan" }> & { provider: Provider }; release?: () => Promise<void>; recheck?: () => void;
   // ACP runs only: the authenticate method to select, and the callback for a completed request (Copilot's verification).
   // signInLost: the run saw the provider start a sign-in of its own (agy), so the connection is checked again.
   authenticate?: string; confirm?: () => void; signInLost?: () => void;
@@ -108,6 +121,7 @@ export interface McpRun { generation(): number; labels(): Readonly<Record<string
 export interface TaskReport { tasks: LiveTask[]; done: TaskEnded[]; changed: boolean }
 // A start's attachments, checked again right before acceptance (recheck throws attachment_missing with the missing
 // ids) and marked sent just before the commit.
+export interface AgentMessageContent { anchors: Anchor[]; files?: StartAttachments }
 export interface StartAttachments { recheck(): AttachmentRecord[]; sent(): void }
 // One send's model, effort and mode: a reused Codex server needs them on the turn, and a send always names its mode (a
 // Codex override holds). reloadMcp: reload changed MCP servers first. fast: absent, a doan Codex turn states standard.
@@ -142,7 +156,9 @@ export interface QueueOptions { sources?(root: string): readonly LinkedSource[];
 export type OpenRunner = (input: Prepared, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void) => Promise<Runner>;
 // use "listing": a list read (models, project skills), which a sign-out stops without asking (agentAuth/manager.ts acquire).
 // reusing: a send to this conversation's live Codex server, which keeps its thread open between turns.
-export type Prepare = (request: StartRequest, stored?: ConversationMetadata, use?: "run" | "listing", reusing?: boolean) => Promise<Prepared>;
+// What prepare reads: a start, or a send to a stored conversation (mode "send"), whose provider is the stored one.
+export type PrepareRequest = StartRequest | (Omit<StartRequest, "mode" | "runtime"> & { mode: "send" });
+export type Prepare = (request: PrepareRequest, stored?: ConversationMetadata, use?: "run" | "listing", reusing?: boolean) => Promise<Prepared>;
 // Reads a list (models, project skills) through a provider process opened only for that, reporting its spawn and
 // disappearance as OpenRunner does; it never releases the lease itself.
 export type ReadListing<T> = (input: Prepared, exited: () => void, registerStop: (stop: () => Promise<void>) => void) => Promise<T>;
@@ -195,6 +211,12 @@ interface Live { turnId: string; busy: boolean; accepted: boolean; runner?: Runn
   // The permission mode a Codex turn of a Doan connection stated on its thread (turn/start), absent for a command turn,
   // which states none (noteMode).
   statedMode?: PermissionModeId;
+  // The executing turn keeps its admitted mode independently of the next-send picker.
+  turnPermission?: PermissionModeId;
+  // The provider reported that the current turn started (Prepared.turnStarted); control calls act only for such a turn.
+  started?: true;
+  // Another conversation's agent stopped this turn (interruptInspected): its interrupted end records by.
+  stoppedBy?: { turnId: string; by: string };
   // The session a Claude run moved to during this turn (Prepared.sessionChanged), with the run's profile; judged at the
   // turn's done end (followSession).
   movedTo?: { sessionId: string; configDir: string };
@@ -218,7 +240,8 @@ interface LimitLookup { turnId: string; provider: Provider; connectionId: string
 // canvas may be listed, starting while decided ones start, resolved once all are written. source: the origin canvas.
 // chain: the origin chain of the message that started the turn, empty for the person's (its length is the turn's step).
 // chainRefused: the paths whose request this turn's chain refused (recordChainRefusal).
-interface HandoffTurn { root: string; turnId: string; snapshot: Canvas[]; chain: string[]; chainRefused?: Set<string>; requests: HandoffRequest[]; guided: boolean; edits: Set<string>; source?: Canvas; state?: "judging" | "starting" | "resolved"; endedAt?: number; exitedAt?: number; timer?: ReturnType<typeof setTimeout>; waiters: (() => void)[] }
+interface HandoffTurn { root: string; turnId: string; snapshot: Canvas[]; chain: string[]; chainRefused?: Set<string>; requests: HandoffRequest[]; controlTargets?: Set<string>; guided: boolean; edits: Set<string>; source?: Canvas; state?: "judging" | "starting" | "resolved"; endedAt?: number; exitedAt?: number; timer?: ReturnType<typeof setTimeout>; waiters: (() => void)[] }
+interface ControlMessageBudget { turnId: string; chain: string[]; targets: Set<string>; ended: "pending" | "done" | "stopped" }
 // via: a handoff or a send. taken while its turn runs, judging once the turn ended done, starting once every request of the turn is decided,
 // resolved once its handoff.resolved is written (or would be, after a quit). decision: its judgement, other than wait.
 interface HandoffRequest { path: string; text: string; via: HandoffVia; state: "taken" | "judging" | "starting" | "resolved"; decision?: HandoffDecision; resolution?: HandoffResolution }
@@ -233,13 +256,14 @@ interface Listing { provider: Provider; since: number; cleanup?: () => Promise<v
 // A queued message Send now put into a running turn that the agent has not read yet; its item stays marked sending until
 // answered. answered: the request has its answer (a refusal), though the provider may still have taken it.
 interface Steer { id: string; itemId: string; live: Live; turnId: string; message: EventPayload; ids: string[]; attached?: StartAttachments; answered: boolean; resolve(): void; reject(error: Error): void }
+// Owns conversation admission, turns, queues and agent-message lifetimes across runner and UI boundaries.
 export class ConversationService {
   private listings = new Set<Listing>();
   private listingOf = new WeakMap<Prepared, Listing>();
   private reservations: Reservation[] = [];
   private live = new Map<string, Live>();
   // Summaries retain no event arrays and are reusable only for the same disk revision, metadata and live state.
-  private summaries = new Map<string, { version: string; input: string; summary: ConversationSummary }>();
+  private summaries = new Map<string, { version: string; input: string; summary: ConversationSummary; seq: number }>();
   private quitting = false;
   // After an aborted quit the service stays quitting and the busy refusal invites another press: each composer holds only
   // its last message under one key, not one copy per press for the next launch to return.
@@ -264,7 +288,7 @@ export class ConversationService {
   // By messageId, until the agent reads it or its turn ends; a refused one stays, since its read may still come.
   private steers = new Map<string, Steer>();
   // Claude's suggestion for each conversation's next message, in memory only, until the next turn is accepted, the
-  // conversation is deleted, or its connection signs out or changes. connectionId: none for a legacy external run.
+  // conversation is deleted, or its connection signs out or changes.
   private suggestions = new Map<string, { text: string; root: string; provider?: Provider; connectionId?: string }>();
   // Each provider's connection as auth last reported it (connectionChanged; undefined: signed out). A run on another
   // connection may still send its suggestion after the change, and must not bring it back.
@@ -272,6 +296,7 @@ export class ConversationService {
   // DOAN_HANDOFF value → conversation, for each runner process still alive; never on disk.
   private handoffKeys = new Map<string, string>();
   private handoffTurns = new Map<string, HandoffTurn>();
+  private controlMessageBudgets = new Map<string, ControlMessageBudget>();
   // By the guided turn's id: a conversation's next turn may end before the earlier one's wait is over.
   private missedWaits = new Map<string, MissedWait>();
   // By the drawing turn's id, for the same reason.
@@ -318,7 +343,7 @@ export class ConversationService {
   private received = new Map<string, Set<string>>();
   // workEnded: the turn can take no more `doan work update`, so main drops its work. staged, boundaryChanged: routed like
   // events, never written to the history. publish's deferNotice: held until main knows the turn was not scheduled again.
-  constructor(private store: ConversationStore, private prepare: Prepare, private open: OpenRunner, private publish: (event: ConversationEvent, deferNotice?: true) => void, private admit: (root: string, canvas?: Canvas, start?: true) => Canvas | void = () => {}, private exitWaitMs = EXIT_WAIT_MS, private canvases: (root: string) => readonly Canvas[] = () => [], private listChanged: (root: string) => void = () => {}, private queueOptions: QueueOptions = {}, private deleted: (id: string) => void = () => {}, private workEnded: (id: string) => void = () => {}, private handedOff: (notice: ConversationHandoffNotice) => void = () => {}, private staged: (signal: StageSignal) => void = () => {}, private boundaryChanged: (signal: BoundarySignal) => void = () => {}, private tasked: (signal: TasksSignal) => void = () => {}) {
+  constructor(private store: ConversationStore, private prepare: Prepare, private open: OpenRunner, private publish: (event: ConversationEvent, deferNotice?: true) => void, private admit: (root: string, canvas?: Canvas, start?: true) => Canvas | void = () => {}, private exitWaitMs = EXIT_WAIT_MS, private canvases: (root: string) => readonly Canvas[] = () => [], private listChanged: (root: string) => void = () => {}, private queueOptions: QueueOptions = {}, private deleted: (id: string) => void = () => {}, private workEnded: (id: string) => void = () => {}, private handedOff: (notice: ConversationHandoffNotice) => void = () => {}, private staged: (signal: StageSignal) => void = () => {}, private boundaryChanged: (signal: BoundarySignal) => void = () => {}, private tasked: (signal: TasksSignal) => void = () => {}, private control?: ConversationControl) {
     this.drafts = queueOptions.drafts ?? new DraftStore(null);
     this.clock = queueOptions.clock ?? CLOCK;
     queueOptions.resumed?.(() => this.resumed());
@@ -330,8 +355,7 @@ export class ConversationService {
     this.quitHolds.set(composer, key);
     return key;
   }
-  private reserve(id: string, input?: Prepared, reuse = false): void {
-    const key = input?.sessionId ? { runtime: input.runtime, configDir: input.configDir, sessionId: input.sessionId } : null;
+  private reserve(id: string, key: SessionKey | null = null, reuse = false): void {
     const result = reserveSession(this.reservations, id, key, reuse);
     if (!result.ok) throw new Error(result.code); this.reservations = result.reservations;
   }
@@ -345,7 +369,7 @@ export class ConversationService {
     }
     this.reservations = result.reservations;
   }
-  async start(request: StartRequest, attached?: StartAttachments, handoff?: HandoffStart): Promise<{ conversationId: string }> {
+  async start(request: StartRequest, attached?: StartAttachments, handoff?: AgentStart): Promise<{ conversationId: string }> {
     // No composer outlives the quit, so the message is kept for the next start as one held below would be.
     if (this.quitting) {
       if (!handoff) this.drafts.hold(this.quitHold(startComposer(request)), { root: request.root, ...(request.canvas ? { canvas: request.canvas } : {}), text: request.text, anchors: request.anchors, attachments: request.attachments ?? [] });
@@ -355,13 +379,13 @@ export class ConversationService {
     const admitted = this.admit(request.root, request.canvas, true);
     if (admitted) request = { ...request, canvas: admitted };
     // A new conversation never waits for a usage limit: it is refused while its connection's limit holds.
-    if (request.mode !== "resume" && request.runtime) {
+    {
       const connectionId = this.connections.get(request.runtime), limit = connectionId === undefined ? undefined : this.limits.get(connectionId);
       if (limit && sendDecision({ provider: request.runtime, owner: "doan", start: true, limit: limit.resetsAt, working: false, scheduled: false, now: this.clock.now() }) === "refuse")
         throw Object.assign(new Error("rate_limited"), { resetsAt: new Date(limit.resetsAt).toISOString() });
     }
     // A new conversation's thread was told no mode yet, so its /review is refused before anything opens.
-    if (request.runtime && !handoff) { checkCommand(request.runtime, request.text, request.anchors, request.attachments?.length || attached ? 1 : 0, !!commandName(request.runtime, request.text)); checkReview(request.runtime, request.text, true, undefined, undefined); }
+    if (!handoff) { checkCommand(request.runtime, request.text, request.anchors, request.attachments?.length || attached ? 1 : 0, !!commandName(request.runtime, request.text)); checkReview(request.runtime, request.text, undefined, undefined); }
     const id = randomUUID(); this.reserve(id);
     const live: Live = { turnId: randomUUID(), busy: true, accepted: false, terminal: false, events: [], failedPersistence: false, exited: false, since: this.stops,
       starting: { root: request.root, ...(request.canvas ? { canvas: request.canvas } : {}) } }; this.live.set(id, live);
@@ -376,18 +400,17 @@ export class ConversationService {
       const prepared = await this.prepare(request);
       input = { ...prepared, ...choice(request), ...(request.model && !request.effort && request.defaultEffort ? { effort: request.defaultEffort } : {}), ...this.runFast(request.fast === true, request.root, prepared, request.model), ...mode(request.permissionMode), modeReported: (report, turnInit, previous, turn = turnId) => this.modeReported(id, live, turn, request.permissionMode ?? "default", report, turnInit, previous), steerConsumed: messageId => this.steerConsumed(id, messageId), ...this.runHooks(id, live, turnId, prepared) };
       const command = handoff ? null : commandName(input.runtime, request.text);
-      if (!handoff) { checkCommand(input.runtime, request.text, request.anchors, request.attachments?.length || attached ? 1 : 0, !!command); checkReview(input.runtime, request.text, !!input.owner, undefined, undefined); }
-      if (input.owner) live.provider = input.owner.provider;
+      if (!handoff) { checkCommand(input.runtime, request.text, request.anchors, request.attachments?.length || attached ? 1 : 0, !!command); checkReview(input.runtime, request.text, undefined, undefined); }
+      live.provider = input.owner.provider;
       if (input.quiet) live.quiet = input.quiet;
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- stop() can set this while the runner opens
       if (this.quitting) throw new Error("busy");
-      if (request.mode === "resume") this.checkSessionFree(input.runtime, input.configDir, input.sessionId);
       // A handoff cancelled while this was prepared opens no runner and holds no lease (POSTMORTEM 2026-10-27).
-      if (handoff) this.checkHandoffSource(handoff.origin.conversationId, handoff.turnId, handoff.path);
+      if (handoff) this.checkStartSource(handoff);
       if (input.sessionId) this.promote(id, input, input.sessionId);
       opening = true;
       live.mcpGeneration = input.mcp?.generation();
-      const runner = await this.openRunner(id, live, input); live.runner = runner;
+      const runner = await this.openRunner(id, live, input, request.root); live.runner = runner;
       if (live.exited) throw new Error("process_exited");
       input.recheck?.();
       if (!input.sessionId) this.promote(id, input, runner.sessionId);
@@ -396,29 +419,24 @@ export class ConversationService {
       if (this.quitting) throw new Error("busy");
       const currentCanvas = this.admit(request.root, request.canvas, true);
       if (currentCanvas) request = { ...request, canvas: currentCanvas };
-      const session = { runtime: input.runtime, origin: request.mode === "resume" ? "resumed" as const : request.mode, sessionId: runner.sessionId, configDir: input.configDir, cwd: input.cwd };
+      const session = { runtime: input.runtime, origin: request.mode, sessionId: runner.sessionId, configDir: input.configDir, cwd: input.cwd };
       // Every turn of a newDesign conversation carries Home's paragraph.
       const fromHome = request.mode === "newDesign";
       const titleText = handoff ? (handoff.handoffText.split("\n", 1)[0] ?? "").trimEnd() : requestTitleText(request.text);
       // seenSeq 0 makes the first turn's end unseen. A command defers the title to the next ordinary message.
       const base = { conversationId: id, root: request.root, ...(request.canvas ? { canvas: request.canvas } : {}), title: command ? "" : messageLine(titleText, request.anchors),
         ...choice(request), ...fastOf(request), ...mode(request.permissionMode), ...(fromHome ? { fromHome: true as const } : {}), seenSeq: 0 };
-      const runtime = input.runtime;
-      // Without an owner the run used an external profile, which exists only for the shared sessions' two runtimes.
-      if (!input.owner && runtime !== "claude" && runtime !== "codex") throw new Error("session_unavailable");
-      const metadata: ConversationMetadata = input.owner ? { ...base, owner: input.owner, session }
-        : { ...base, owner: { kind: "legacy-external" }, session: { ...session, runtime: runtime === "claude" ? "claude" : "codex" } };
+      const metadata: ConversationMetadata = { ...base, owner: input.owner, session };
       // The canvas's other conversations stay as they are and keep running: a start only adds one beside them.
       const entries = this.store.list();
-      if (request.mode === "resume") this.checkSessionFree(input.runtime, input.configDir, runner.sessionId);
       // A handoff cancelled meanwhile does not start (POSTMORTEM 2026-10-27 'Awaited conversation work outlived its current turn').
-      if (handoff) this.checkHandoffSource(handoff.origin.conversationId, handoff.turnId, handoff.path);
+      if (handoff) this.checkStartSource(handoff);
       // The files may have moved while the runner was prepared and opened; the prompt and history use this check.
       const attachments = attached ? attached.recheck() : request.attachments ?? [];
       const link = handoff ? originLink(handoff.origin) : undefined, chain = link?.chain ?? [];
       const guidance = handoffGuidanceFor(metadata, { ...mode(request.permissionMode), step: chain.length }), guided = guidance === "person";
       // A command goes out as its own text: the provider runs it only as the whole message.
-      const prompt = handoff ? handoffPrompt(handoff.handoffText, metadata, handoff.origin.canvas, { via: link!.via, handoff: guidance === "received" }) : command ? request.text
+      const prompt = handoff ? handoffPrompt(handoff.handoffText, metadata, handoff.origin.canvas, { via: link!.via, handoff: guidance === "received", anchors: request.anchors, attachments }) : command ? request.text
         : turnPrompt(request.anchors, request.text, metadata, { home: fromHome, attachments, ...(guidance ? { handoff: guidance } : {}) });
       if (prompt === null) throw new Error("bad_request");
       const writes: JournalWrite[] = [{ id, turn: live.turnId, body: { type: "user.message", text: request.text, anchors: request.anchors, ...(attachments.length ? { attachments } : {}), ...(handoff ? { origin: handoff.origin } : {}) } }, { id, turn: live.turnId, body: { type: "turn.started" } }];
@@ -427,8 +445,8 @@ export class ConversationService {
       if (handoff) this.receivedTurn(id, live.turnId);
       this.drafts.release(id);
       live.accepted = true; live.turnOf = turnOf(metadata); delete live.starting; this.noteTranscript(live, input, runner.sessionId); this.noteCommand(id, live, command);
-      this.noteMode(live, input.runtime, !!input.owner, command, input.permissionMode ?? "default");
-      if (metadata.owner.kind === "doan") this.handoffTurns.set(id, { root: request.root, turnId: live.turnId, snapshot: this.snapshot(request.root), chain, requests: [], guided, edits: new Set(), waiters: [] });
+      this.noteMode(live, input.runtime, command, input.permissionMode ?? "default");
+      this.handoffTurns.set(id, { root: request.root, turnId: live.turnId, snapshot: this.snapshot(request.root), chain, requests: [], guided, edits: new Set(), waiters: [] });
       this.watchDrawn(id, live.turnId, request.root);
       for (const event of saved) this.deliver(event);
       this.changed(request.root);
@@ -464,7 +482,7 @@ export class ConversationService {
   }
   // agent: an agent's message (a send, or its queued row going out): no hold, no command or review check, its origin in
   // the history, the received turn's prompt, and its source checked again right before acceptance.
-  private async submit(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: { turnId: string; path: string } }): Promise<void> {
+  private async submit(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: AgentMessageSource }): Promise<void> {
     // Behind a send going into the open process: it takes its place after that one.
     if (this.reusing.has(id)) throw Object.assign(new Error("behind"), { first: false });
     // Only a send that waits yields here; any other runs up to its reservation in the caller's tick. The finished turn's
@@ -487,27 +505,27 @@ export class ConversationService {
     finally { if (this.reusing.get(id) === pending) { this.reusing.delete(id); this.changedOf(id); } }
   }
   // pending: the send was let into the open Claude process (submit); the live entry becomes its turn's only at acceptance.
-  private async submitTurn(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: { turnId: string; path: string } }, pending?: { cancelled: boolean; stopped: boolean }): Promise<void> {
+  private async submitTurn(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: AgentMessageSource }, pending?: { cancelled: boolean; stopped: boolean }): Promise<void> {
     for (;;) {
       try { return await this.submitOnce(id, text, anchors, extras, attached, held, agent, pending); }
       catch (error) { if (reason(error) !== "sources_changed") throw error; }
     }
   }
-  private async submitOnce(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: { turnId: string; path: string } }, pending?: { cancelled: boolean; stopped: boolean }): Promise<void> {
+  private async submitOnce(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: AgentMessageSource }, pending?: { cancelled: boolean; stopped: boolean }): Promise<void> {
     const judged = this.handoffWait(id); if (judged) await judged;
     this.switchCodexServer(id, extras);
     const exiting = pending ? undefined : this.previousExit(id); if (exiting) await exiting;
     let metadata = this.metadata(id); if (this.quitting) throw new Error("busy");
     metadata = this.refreshCanvas(metadata);
     const rawRuntime = metadata.session.runtime;
-    if (!validProvider(rawRuntime)) throw new Error("session_unavailable");
+    if (!validProvider(rawRuntime) || !takesTurns(metadata.owner)) throw new Error("session_unavailable");
     const runtime: Provider = rawRuntime;
     // command: one of the provider's table, which the thread draws; asIs: also an ACP server's unconfirmed one. Either
     // goes out as its own text.
     const command = agent ? null : commandName(runtime, text), asIsName = agent ? null : command ?? passthroughName(text, this.passthroughOf(id, runtime)), asIs = !!asIsName;
     if (!agent) {
       checkCommand(runtime, text, anchors, extras.attachments?.length || attached ? 1 : 0, asIs);
-      checkReview(runtime, text, metadata.owner.kind === "doan", this.statedModes.get(id), (extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) ?? "default");
+      checkReview(runtime, text, this.statedModes.get(id), (extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) ?? "default");
     }
     // A history that stopped taking writes is left behind once its process is gone (releaseFailed): the send starts a
     // new turn on a new entry, and is refused like any first write when the history still takes none.
@@ -530,11 +548,11 @@ export class ConversationService {
       if (reused && !sameRun(live.run, chosen, extras)) throw new Error("deferred");
       const reusing = !!live.runner && (runtime === "codex" || reused);
       // A reused Claude process still holds its reservation (ownership.ts reserves again only for a Codex server).
-      if (!reused) { this.reserve(id, { ...metadata.session, runtime, command: "", env: {} }, reusing); reserved = true; }
+      if (!reused) { this.reserve(id, { runtime, configDir: metadata.session.configDir, sessionId: metadata.session.sessionId }, reusing); reserved = true; }
       // steerConsumed names no turn: a reused Codex server keeps the callback it opened with.
-      const prepared = await this.prepare({ root: metadata.root, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), mode: "resume", text, anchors, ...(extras.attachments?.length ? { attachments: extras.attachments } : {}) }, metadata, undefined, reusing);
+      const prepared = await this.prepare({ root: metadata.root, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), mode: "send", text, anchors, ...(extras.attachments?.length ? { attachments: extras.attachments } : {}) }, metadata, undefined, reusing);
       input = { ...prepared, ...chosen, ...(extras.fastTurn ? { fast: true as const } : {}), modeReported: (report, turnInit, previous, turn = turnId) => this.modeReported(id, live, turn, chosen.permissionMode ?? "default", report, turnInit, previous), steerConsumed: messageId => this.steerConsumed(id, messageId), ...this.runHooks(id, live, turnId, prepared) };
-      if (input.owner) live.provider = input.owner.provider;
+      live.provider = input.owner.provider;
       // A reused Claude process keeps the lease it opened with; this preparation's goes after acceptance.
       if (!reused) { if (input.quiet) live.quiet = input.quiet; else delete live.quiet; }
       if (reused && !sameLinkedSources(input.sources, live.sources)) throw new Error("deferred");
@@ -547,7 +565,7 @@ export class ConversationService {
       if (reused) this.checkReused(id, live, pending); else this.checkSend(id, live);
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner exit can set this while the send awaits
       if (live.exited) throw new Error("process_exited");
-      if (!live.runner) { opening = true; leased = true; live.mcpGeneration = input.mcp?.generation(); live.runner = await this.openRunner(id, live, input); }
+      if (!live.runner) { opening = true; leased = true; live.mcpGeneration = input.mcp?.generation(); live.runner = await this.openRunner(id, live, input, metadata.root); }
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner exit can set this while the runner opens
       if (live.exited) throw new Error("process_exited");
       if (live.runner.sessionId !== metadata.session.sessionId) throw new Error("session_unavailable");
@@ -557,14 +575,20 @@ export class ConversationService {
       metadata = this.refreshCanvas(this.metadata(id));
       // The same account signed in again under a new connection; judgeConnection already proved account, profile and session.
       const owner = input.owner;
-      const rebound = !!owner && metadata.owner.kind === "doan" && metadata.owner.connectionId !== owner.connectionId;
-      if (owner && rebound) metadata = { ...metadata, owner, session: metadata.session };
+      const rebound = metadata.owner.kind === "doan" && metadata.owner.connectionId !== owner.connectionId;
+      if (rebound) metadata = { ...metadata, owner, session: metadata.session };
       // The files may have moved while the runner was prepared and opened; the prompt and history use this check.
       const attachments = attached ? attached.recheck() : extras.attachments ?? [];
+      if (agent && attachments.length) {
+        // Queued references can outlive a source mapping; normal file identity checks do not preserve that access scope.
+        const roots = [metadata.root, ...(this.queueOptions.sources?.(metadata.root) ?? input.sources ?? []).map(source => source.path)].map(resolved);
+        if (!attachmentsWithinRoots(roots, attachments.map(item => resolved(item.path)))) throw new Error("file_outside_project");
+      }
+
       // Home's paragraph only while the conversation has no canvas: one an earlier build promoted works on its canvas.
       const link = agent ? originLink(agent.origin) : undefined, chain = link?.chain ?? [];
       const guidance = handoffGuidanceFor(metadata, { ...chosen, step: chain.length }), guided = guidance === "person";
-      const prompt = agent ? handoffPrompt(text, metadata, agent.origin.canvas, { via: link!.via, handoff: guidance === "received" })
+      const prompt = agent ? handoffPrompt(text, metadata, agent.origin.canvas, { via: link!.via, handoff: guidance === "received", anchors, attachments })
         : asIs ? text : turnPrompt(anchors, text, metadata, { home: metadata.fromHome === true && !metadata.canvas, attachments, ...(guidance ? { handoff: guidance } : {}) });
       if (prompt === null) throw new Error("bad_request");
       // The choice is written before the turn's events: a failed append then leaves only a saved choice.
@@ -579,10 +603,11 @@ export class ConversationService {
       const updated: ConversationMetadata = { ...rest, title, ...choice(chosen), ...fast, ...stored, seenSeq };
       const message: EventPayload = { type: "user.message", text, anchors, ...(attachments.length ? { attachments } : {}), ...(agent ? { origin: agent.origin } : {}) };
       // A send cancelled meanwhile (a Stop, a sign-out, a deletion of its source) is not accepted (POSTMORTEM 2026-10-27).
-      if (agent?.source) this.checkHandoffSource(agent.origin.conversationId, agent.source.turnId, agent.source.path);
+      if (agent?.source) this.checkMessageSource(agent.origin.conversationId, agent.source);
       // Settled meanwhile (a Skip, another window's answer): this answer is not sent.
       if (extras.reply && !this.replyQuestion(id, extras.reply.requestId)) throw new Error("stale");
       if (reused) { this.checkReused(id, live, pending); takeTurn(live, turnId, since); this.reusing.delete(id); this.changedOf(id); }
+      live.turnPermission = chosen.permissionMode ?? "default";
       attached?.sent();
       if (rebound || title !== metadata.title || chosen.model !== metadata.model || chosen.effort !== metadata.effort || fast.fast !== metadata.fast || stored.permissionMode !== metadata.permissionMode || seenSeq !== metadata.seenSeq)
         this.store.save(this.store.list().map(m => m.conversationId === id ? updated : m));
@@ -596,7 +621,7 @@ export class ConversationService {
       if (held) this.drafts.release(held);
       this.changedOf(id); live.accepted = true; live.turnOf = turnOf(updated); this.suggestions.delete(id); this.noteTranscript(live, input, live.runner.sessionId); this.noteCommand(id, live, command, asIsName);
       if (reused) live.quiet?.(false);
-      this.noteMode(live, runtime, metadata.owner.kind === "doan", command, chosen.permissionMode ?? "default");
+      this.noteMode(live, runtime, command, chosen.permissionMode ?? "default");
       // The previous turn's handoff was resolved before this send went on (handoffWait).
       if (metadata.owner.kind === "doan") this.handoffTurns.set(id, { root: metadata.root, turnId: live.turnId, snapshot: this.snapshot(metadata.root), chain, requests: [], guided, edits: new Set(), waiters: [] });
       this.watchDrawn(id, live.turnId, metadata.root);
@@ -688,42 +713,129 @@ export class ConversationService {
   }
   // A start's Fast for its run (Prepared.fast): chosen, a doan run, and this run's list says the model takes it now.
   private runFast(on: boolean, root: string, input: Prepared, model: string | undefined): { fast?: true } {
-    return on && input.owner && this.queueOptions.fast?.(root, input.runtime, model) === true ? { fast: true } : {};
+    return on && this.queueOptions.fast?.(root, input.runtime, model) === true ? { fast: true } : {};
   }
   // The lease goes when this runner's group is gone, or at once if nothing spawned. DOAN_HANDOFF: a per-runner key that
   // only says which conversation asks (the socket token is the boundary), forgotten once the runner's process is gone.
-  private async openRunner(id: string, live: Live, input: Prepared): Promise<Runner> {
+  private async openRunner(id: string, live: Live, input: Prepared, root: string): Promise<Runner> {
     let spawned = false;
     // A fenced Claude turn opened only the pasted files it started with (Codex opens the whole store, ACP has no steer).
     if (input.runtime === "claude" && input.fence) live.pastedStore = `${input.fence.paths.userData}/attachments/`; else delete live.pastedStore;
     if (input.sources?.length) live.sources = input.sources; else delete live.sources;
     live.cwd = input.cwd;
+    live.turnPermission = input.permissionMode ?? "default";
     live.run = { ...choice(input), fast: input.fast === true, permissionMode: input.permissionMode ?? "default" };
     if (input.mcp) live.mcp = input.mcp; else delete live.mcp;
-    const key = input.owner ? randomBytes(32).toString("hex") : undefined;
-    if (key) { this.handoffKeys.set(key, id); live.handoffKey = key; } else delete live.handoffKey;
-    const release = () => { freeLease(input); if (key) this.handoffKeys.delete(key); };
+    const key = randomBytes(32).toString("hex");
+    this.handoffKeys.set(key, id); live.handoffKey = key;
+    const runnerId = randomUUID();
+    // One credential for the runner's life; each call acts for the runner's turn then in progress. Without the control socket the runner goes on without the tools.
+    const control = this.control ? this.issueControl(this.control, { root, conversationId: id, runnerId, provider: input.runtime }, () => {
+      try { input.recheck?.(); } catch { return null; }
+      const ended = this.live.get(id) !== live || this.quitting || !!live.closed || live.exited || !!live.failedPersistence || live.terminal || this.stopped(live) || !!live.stopping;
+      return controlTurn({ turnId: live.turnId, permissionMode: live.turnPermission ?? "default", accepted: live.accepted, busy: live.busy, started: live.started === true, ended });
+    }) : undefined;
+    const release = () => { this.control?.revokeRunner(runnerId); freeLease(input); this.handoffKeys.delete(key); };
     try {
-      return await this.open({ ...input, env: { ...input.env, DOAN_CONVERSATION_ID: id, ...(key ? { DOAN_HANDOFF: key } : {}) } }, event => { if (this.live.get(id) === live) this.receive(id, event); }, () => { release(); if (this.live.get(id) === live) this.exited(id); }, stop => {
+      return await this.open({ ...input, ...(control ? { control: () => control } : {}), turnStarted: () => { if (this.live.get(id) === live) live.started = true; }, env: { ...input.env, DOAN_CONVERSATION_ID: id, ...(key ? { DOAN_HANDOFF: key } : {}) } }, event => { if (this.live.get(id) === live) this.receive(id, event); }, () => { release(); if (this.live.get(id) === live) this.exited(id); }, stop => {
         spawned = true; live.cleanup = stop;
         if (!this.closeRemovalRunner(live) && (this.quitting || this.stopped(live))) void stop();
       });
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the spawn callback sets this while the runner opens
     } catch (error) { if (!spawned) release(); throw error; }
   }
+  private issueControl(control: ConversationControl, runner: ControlRunner, turn: () => ControlTurn | null): ControlMcpServer | undefined {
+    try { return control.issue(runner, turn); } catch (error) { console.error("doan: app control not issued", error); return undefined; }
+  }
   // A `doan handoff` request after the socket's own checks: null when it was taken and written as handoff.requested. The
   // key must be the current runner's, so a previous turn's still-exiting process asks for no turn.
   requestHandoff(request: { root: string; handoff: string; path: string; text: string }): "not_app_conversation" | HandoffRefusal | null { return this.takeRequest(request, "handoff"); }
   // A `doan send` request, taken and judged as a handoff is.
   requestSend(request: { root: string; handoff: string; path: string; text: string }): "not_app_conversation" | HandoffRefusal | null { return this.takeRequest(request, "send"); }
+  // Reserves a fixed new target under the source turn's shared agent-message budget.
+  controlStart(id: string, turnId: string, request: { root: string; mode: "new" | "newDesign"; canvas?: Canvas; text: string }): (content?: AgentMessageContent) => Promise<{ conversationId: string }> {
+    const fixed = structuredClone(request);
+    if ((fixed.mode as string) !== "new" && fixed.mode !== "newDesign") throw new Error("bad_request");
+    if (!fixed.text.trim()) throw new Error("bad_request");
+    const source = this.acceptControlSource(id, turnId, fixed, "handoff"), runtime = source.metadata.session.runtime;
+    if (!validProvider(runtime)) throw new Error("session_unavailable");
+    return async (content) => {
+      source.checkSource();
+      if (content && (content.anchors.length > LIMITS.anchors || !content.anchors.every(validAnchor))) throw new Error("bad_request");
+      const choices = { runtime, ...choice(source.metadata), ...fastOf(source.metadata), ...mode(source.metadata.permissionMode) };
+      return this.start({ ...fixed, ...choices, anchors: content?.anchors ?? [] }, content?.files, { origin: source.origin, handoffText: fixed.text, checkSource: source.checkSource });
+    };
+  }
+
+  // Explicit sends keep the inspected session identity and use the recipient's existing agent queue/send rules.
+  controlSend(id: string, turnId: string, root: string, targetId: string, text: string): (content?: AgentMessageContent) => Promise<{ conversationId: string; queued: boolean }> {
+    const target = this.metadata(targetId);
+    if (target.root !== root) throw new Error("conversation_not_found");
+    if (target.owner.kind !== "doan" || this.connectionOf(target.owner) === undefined) throw new Error("session_unavailable");
+    this.admit(root, target.canvas);
+    if (!text.trim()) throw new Error("bad_request");
+    const source = this.acceptControlSource(id, turnId, { root, ...(target.canvas ? { canvas: target.canvas } : {}) }, "send");
+    if (source.origin.chain?.includes(targetId)) throw new Error("chain_return");
+    const identity = (row: ConversationMetadata) => JSON.stringify([row.root, row.canvas ?? null, row.owner, row.session]);
+    const expected = identity(target);
+    const checkSource = () => {
+      source.checkSource();
+      if (identity(this.metadata(targetId)) !== expected) throw new Error("state_changed");
+      this.admit(root, target.canvas);
+    };
+    return async (content) => { checkSource(); if (content && (content.anchors.length > LIMITS.anchors || !content.anchors.every(validAnchor))) throw new Error("bad_request");
+      return { conversationId: targetId, queued: await this.deliverMessage(targetId, source.origin, text, { checkSource }, content) }; };
+  }
+
+  // Fixed turn provenance survives ordinary completion but never a Stop, provider replacement or removed source.
+  private acceptControlSource(id: string, turnId: string, target: { root: string; canvas?: Canvas }, via: HandoffVia) {
+    const metadata = this.metadata(id), live = this.live.get(id);
+    if (!live || live.turnId !== turnId || !live.accepted || !live.busy || live.terminal || live.closed || live.stopping || live.failedPersistence || this.quitting || this.stopped(live)) throw new Error("caller_expired");
+    const turn = this.handoffTurns.get(id), path = target.canvas?.path ?? "@project";
+    let budget = this.controlMessageBudgets.get(id);
+    if (!budget || budget.turnId !== turnId) {
+      const first = turn?.turnId === turnId ? undefined : this.store.read(id).find(event => event.turnId === turnId && event.type === "user.message");
+      const chain = turn?.turnId === turnId ? turn.chain : first?.type === "user.message" && first.origin ? originLink(first.origin).chain : [];
+      budget = { turnId, chain: [...chain], targets: new Set(), ended: "pending" }; this.controlMessageBudgets.set(id, budget);
+      if (turn?.turnId === turnId) turn.controlTargets = budget.targets;
+    }
+    const requested = [...(turn?.turnId === turnId ? turn.requests.map(request => request.path) : []), ...budget.targets];
+    const refusal = handoffEligibility({ root: target.root, path }, { root: metadata.root, running: true, ...(metadata.canvas ? { canvas: metadata.canvas } : {}),
+      permissionMode: live.turnPermission ?? "default", step: budget.chain.length, requested });
+    if (refusal) throw new Error(refusal);
+    if (target.canvas && metadata.canvas && sameCanvas(target.canvas, metadata.canvas)) throw new Error("same_canvas");
+    if (!validProvider(metadata.session.runtime)) throw new Error("session_unavailable");
+    budget.targets.add(path);
+    const proof = budget, owner = { ...(live.provider ? { provider: live.provider } : {}), since: live.since };
+    return { metadata: structuredClone(metadata), origin: nextOrigin({ conversationId: id, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), provider: metadata.session.runtime }, budget.chain, via),
+      checkSource: () => {
+        if (proof.ended !== "done" || this.quitting || this.stopped(owner) || !this.store.list().some(row => row.conversationId === id && row.root === metadata.root)) throw new Error("handoff_cancelled");
+      } };
+  }
+
+  // Pending request proofs are settled only after their source event was persisted successfully.
+  private endControlSource(id: string, turnId: string, done: boolean): void {
+    const budget = this.controlMessageBudgets.get(id);
+    if (budget?.turnId === turnId) { budget.ended = done ? "done" : "stopped"; this.controlMessageBudgets.delete(id); }
+  }
+
+  // Both agent start paths recheck their own admitted source before an awaited start can publish a conversation.
+  private checkStartSource(source: AgentStart): void {
+    if ("checkSource" in source) source.checkSource();
+    else this.checkHandoffSource(source.origin.conversationId, source.turnId, source.path);
+  }
+  // Agent sends validate the fixed control proof or the existing deferred canvas-handoff request.
+  private checkMessageSource(id: string, source: AgentMessageSource): void {
+    if ("checkSource" in source) source.checkSource(); else this.checkHandoffSource(id, source.turnId, source.path);
+  }
   private takeRequest(request: { root: string; handoff: string; path: string; text: string }, via: HandoffVia): "not_app_conversation" | HandoffRefusal | null {
     const id = this.handoffKeys.get(request.handoff); if (id === undefined) return "not_app_conversation";
     const m = this.store.list().find(e => e.conversationId === id); if (!m) return "not_app_conversation";
     const live = this.live.get(id), turn = this.handoffTurns.get(id);
     const running = !!live && !!turn && live.handoffKey === request.handoff && turn.turnId === live.turnId && live.accepted && live.busy && !live.terminal &&
       !live.closed && !live.failedPersistence && !this.quitting;
-    const refused = handoffEligibility(request, { root: m.root, ...(m.canvas ? { canvas: m.canvas } : {}), ...(m.permissionMode ? { permissionMode: m.permissionMode } : {}),
-      running, step: turn?.chain.length ?? 0, requested: turn?.requests.map(r => r.path) ?? [] });
+    const refused = handoffEligibility(request, { root: m.root, ...(m.canvas ? { canvas: m.canvas } : {}), permissionMode: live?.turnPermission ?? "default",
+      running, step: turn?.chain.length ?? 0, requested: [...(turn?.requests.map(r => r.path) ?? []), ...(turn?.controlTargets ?? [])] });
     if (refused === "chain_one" || refused === "chain_limit") this.recordChainRefusal(id, live!.turnId, turn!, request, via, refused);
     if (refused) return refused;
     const text = request.text.trim(); if (!text) throw new Error("bad_request");
@@ -749,6 +861,7 @@ export class ConversationService {
         live.held = { event, timer: setTimeout(() => this.writeHeld(id, live, false), HELD_END_MS) }; live.held.timer.unref();
         return;
       }
+      if (event.type === "interrupted") { event = interruptRecord(event, live.stoppedBy?.turnId === live.turnId ? live.stoppedBy.by : undefined); delete live.stoppedBy; }
       if (event.type === "activity" && event.path && event.summary === event.path) {
         // A provider may report a path relative to its folder (`../mobile/a.css`) or with `..` in it; only the label reads it resolved.
         const reached = isAbsolute(event.path) ? normalize(event.path) : live.cwd ? resolve(live.cwd, event.path) : event.path;
@@ -761,9 +874,9 @@ export class ConversationService {
       if (event.type === "activity" && event.kind === "edit" && event.path) this.drewAt(live.turnId, event.path);
       if (event.type === "permission.request" || event.type === "question.request") (live.asking ??= new Set()).add(askingKey(event));
       else if (event.type === "permission.resolved" || event.type === "question.resolved") live.asking?.delete(askingKey(event));
-      if (event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") { live.terminal = true; live.busy = false; live.done = event.type === "turn.done"; live.endedAt = Date.now(); delete live.asking; delete live.stage; delete live.stopping; this.endWork(id); this.dropSteers(id); this.ended(id, live, saved); }
+      if (event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") { this.endControlSource(id, live.turnId, event.type === "turn.done"); this.control?.turnEnded(id, live.turnId, event.type !== "turn.done"); live.terminal = true; live.busy = false; live.done = event.type === "turn.done"; live.endedAt = Date.now(); delete live.asking; delete live.stage; delete live.stopping; this.endWork(id); this.dropSteers(id); this.ended(id, live, saved); }
     } catch (error) {
-      live.failedPersistence = true; delete live.stage; console.error("doan: conversation event persistence failed", error); void live.runner?.close();
+      live.failedPersistence = true; this.endControlSource(id, live.turnId, false); this.control?.turnEnded(id, live.turnId, true); delete live.stage; console.error("doan: conversation event persistence failed", error); void live.runner?.close();
       // Its end is never recorded, yet its turn/start may have told the thread its mode: the thread's mode is unknown
       // until an ordinary turn in the picker's mode ends done (checkReview).
       if (live.statedMode !== undefined) { delete live.statedMode; this.statedModes.delete(id); }
@@ -937,8 +1050,9 @@ export class ConversationService {
         const version = this.store.historyVersion(m.conversationId), input = JSON.stringify([m, state]);
         const cached = this.summaries.get(m.conversationId);
         if (cached?.version === version && cached.input === input) return structuredClone(cached.summary);
-        const summary = conversationSummary(m, { ok: true, events: this.store.readRequired(m.conversationId) }, state);
-        this.summaries.set(m.conversationId, { version, input, summary });
+        const events = this.store.readRequired(m.conversationId);
+        const summary = conversationSummary(m, { ok: true, events }, state);
+        this.summaries.set(m.conversationId, { version, input, summary, seq: events.at(-1)?.seq ?? 0 });
         return structuredClone(summary);
       } catch {
         this.summaries.delete(m.conversationId);
@@ -960,6 +1074,54 @@ export class ConversationService {
     this.store.save(this.store.list().map(e => e.conversationId === id ? { ...e, seenSeq: next } : e));
     this.changed(m.root);
   }
+  // Pins every cleanup-relevant state channel, including queue/draft edits that do not touch history.
+  private controlState(metadata: ConversationMetadata, expectedVersion?: string): string {
+    const version = this.store.historyVersion(metadata.conversationId);
+    if (expectedVersion !== undefined && version !== expectedVersion) throw new Error("state_changed");
+    const live = this.live.get(metadata.conversationId);
+    return createHash("sha256").update(JSON.stringify([metadata, version, this.drafts.inspect(metadata.conversationId),
+      live ? [live.turnId, live.accepted, live.busy, live.terminal, live.closed, live.exited, live.stopping, live.cancelled] : null,
+      this.working(metadata.conversationId), this.schedules.get(metadata.conversationId)?.reset ?? null])).digest("hex");
+  }
+  // Returns non-consuming copies and the exact state against which a later cleanup is checked.
+  inspectControl(id: string) {
+    const metadata = this.metadata(id), draft = this.drafts.inspect(id);
+    return { expectedState: this.controlState(metadata), queued: draft.queued, draft: draft.draft };
+  }
+  // Queue changes require the inspected conversation state and retain the existing per-provider send rules.
+  async changeQueueInspected(root: string, id: string, itemId: string, expectedState: string, action: "cancel" | "send_now"): Promise<void> {
+    const metadata = this.metadata(id);
+    if (metadata.root !== root) throw new Error("conversation_not_found");
+    if (this.controlState(metadata) !== expectedState) throw new Error("state_changed");
+    if (action === "cancel") this.removeQueued(id, itemId); else await this.sendNow(id, itemId);
+  }
+  // Lists summaries and preconditions using one metadata read rather than one index read per row.
+  controlList(root: string) {
+    const summaries = this.list(root), entries = new Map(this.store.list().filter(entry => entry.root === root).map(entry => [entry.conversationId, entry]));
+    return summaries.map(summary => {
+      const metadata = entries.get(summary.conversationId);
+      try {
+        const cached = this.summaries.get(summary.conversationId);
+        return { ...summary, expectedState: metadata && cached ? this.controlState(metadata, cached.version) : null, inspectedSeq: cached?.seq ?? null };
+      }
+      catch { return { ...summary, expectedState: null, stateError: "unreadable" }; }
+    });
+  }
+  // Deletes only inspected, unchanged, idle records in the requested root, preserving successful earlier items.
+  deleteInspected(root: string, targets: readonly { conversationId: string; expectedState: string }[]) {
+    return targets.map(target => {
+      const result = (outcome: "deleted" | "changed" | "busy" | "missing" | "failed") => ({ conversationId: target.conversationId, outcome });
+      try {
+        const metadata = this.store.list().find(entry => entry.conversationId === target.conversationId && entry.root === root);
+        if (!metadata) return result("missing");
+        if (this.quitting || this.working(target.conversationId) || this.replyWaiting(target.conversationId, true)) return result("busy");
+        if (this.controlState(metadata) !== target.expectedState) return result("changed");
+        this.delete(target.conversationId); return result("deleted");
+      } catch { return result("failed"); }
+    });
+  }
+  // Start-draft inspection never replaces the person's current composer or consumes recovery state.
+  inspectStartDraft(root: string, canvas?: Canvas) { return this.drafts.inspectStart(root, canvas); }
   // Mark all as read in one root: each conversation still showing an unread ending is marked up to that ending, or up to
   // `seq` (a retry's), so an ending that came later stays unread. Conversations gone or in another root are skipped;
   // those whose marker could not be saved come back with the seq to try again.
@@ -983,13 +1145,13 @@ export class ConversationService {
     return failed;
   }
   // The picker changed without a send: a running turn keeps its mode; the next send naming none and a later queue flush
-  // use this one. ipc refuses it for a legacy external conversation.
+  // use this one. A read-only conversation refuses it (sendTarget).
   setPermissionMode(id: string, permissionMode: PermissionModeId): void { this.storeMode(id, permissionMode); }
-  // What ipc needs to check a send's extras: the conversation's folder, its fixed provider and its owner kind.
-  sendTarget(id: string): { root: string; provider: Provider; owner: ConversationOwner["kind"]; model?: string; effort?: string; fast?: true } {
+  // What ipc needs to check a send's extras: the conversation's folder and its fixed provider.
+  sendTarget(id: string): { root: string; provider: Provider; model?: string; effort?: string; fast?: true } {
     const m = this.metadata(id);
-    if (!validProvider(m.session.runtime)) throw new Error("session_unavailable");
-    return { root: m.root, provider: m.session.runtime, owner: m.owner.kind, ...choice(m), ...fastOf(m) };
+    if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) throw new Error("session_unavailable");
+    return { root: m.root, provider: m.session.runtime, ...choice(m), ...fastOf(m) };
   }
   answer(id: string, requestId: string, option: string): void { this.metadata(id); if (!this.live.get(id)?.runner?.answer(requestId, option)) throw new Error("stale"); }
   // The runner holding the question checks the answer against it; a runner without questions holds none. A question
@@ -1030,6 +1192,19 @@ export class ConversationService {
   }
   // turnId: the turn a Stop was pressed for. A Stop of a done turn's background work (its line) ends that turn's group
   // and writes nothing; one that names a turn no longer current does nothing, so a late press never stops a newer send.
+  // Stops only the inspected project/turn and reports whether its work actually ended.
+  // by: the conversation whose agent asked, recorded on the turn's interrupted end (interruptRecord).
+  async interruptInspected(root: string, id: string, turnId?: string, by?: string): Promise<"missing" | "changed" | "not_running" | "stopped" | "stopping"> {
+    const metadata = this.store.list().find(entry => entry.conversationId === id && entry.root === root);
+    if (!metadata) return "missing";
+    const live = this.live.get(id), actual = live?.busy ? live.turnId : live?.background?.turnId;
+    if (turnId !== undefined && turnId !== actual) return "changed";
+    if (!actual) return "not_running";
+    if (live && by !== undefined && live.busy) live.stoppedBy = { turnId: actual, by };
+    await this.interrupt(id, actual);
+    const after = this.live.get(id);
+    return after?.busy || after?.background ? "stopping" : "stopped";
+  }
   async interrupt(id: string, turnId?: string, closingForRemoval = false): Promise<void> {
     this.metadata(id);
     const current = this.live.get(id);
@@ -1047,6 +1222,7 @@ export class ConversationService {
     }
     if (turnId !== undefined && current?.turnId !== turnId) return;
     this.cancelWait(id); const live = this.live.get(id);
+    if (live) this.control?.turnEnded(id, live.turnId, true);
     // Stop while the usage read after a limited turn runs: that turn is not sent again; its queue comes back below.
     if (live?.limitLookup) this.cancelLimit(id, live);
     // Stop while the queue waits to go out (for the handoffs or the previous process) hands it back instead.
@@ -1184,7 +1360,7 @@ export class ConversationService {
   // held until it goes out. The queue goes out in the mode stored when it is flushed, not one of its messages'.
   queue(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }): { itemId: string } {
     const m = this.metadata(id);
-    if (!validProvider(m.session.runtime)) throw new Error("session_unavailable");
+    if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) throw new Error("session_unavailable");
     checkCommand(m.session.runtime, item.text, item.anchors, item.attachments?.length ?? 0, this.asIs(id, m.session.runtime, item.text));
     if (this.quitting) throw new Error("busy");
     if (!this.working(id)) throw new Error("not_running");
@@ -1226,6 +1402,7 @@ export class ConversationService {
   // after the provider's answer (POSTMORTEM 2026-10-27). async only so every refusal is a rejection; the rest is sync.
   async sendNow(id: string, itemId: string): Promise<void> {
     const m = this.metadata(id), live = this.live.get(id);
+    if (!takesTurns(m.owner)) throw new Error("session_unavailable");
     // A command goes out alone in its own turn, never into a running one.
     // An agent's message goes only as its own turn after a done one.
     const queued = this.drafts.queued(id).find(entry => entry.itemId === itemId);
@@ -1270,8 +1447,8 @@ export class ConversationService {
   // run, or null for one only its path can issue again (an earlier run's queue).
   takeDraft(id: string): TakenDraft | null {
     const m = this.metadata(id);
-    // A retired conversation has no composer to receive the draft.
-    if (!validProvider(m.session.runtime)) return null;
+    // A read-only conversation has no composer to receive the draft.
+    if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) return null;
     const draft = this.drafts.take(id);
     if (!draft) return null;
     const left = [...this.returnedHeld.get(id) ?? []]; this.returnedHeld.delete(id);
@@ -1296,7 +1473,7 @@ export class ConversationService {
   // memory. ids: the attachment ids main holds for it, as for queue. busy: it is not a send that waits (scheduling).
   schedule(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }): { itemId: string; at: string } {
     const runtime = this.metadata(id).session.runtime;
-    if (!validProvider(runtime)) throw new Error("session_unavailable");
+    if (!validProvider(runtime) || !takesTurns(this.metadata(id).owner)) throw new Error("session_unavailable");
     checkCommand(runtime, item.text, item.anchors, item.attachments?.length ?? 0, this.asIs(id, runtime, item.text));
     const m = this.metadata(id);
     if (!this.scheduling(id) || m.owner.kind !== "doan" || !validProvider(m.owner.provider)) throw new Error("busy");
@@ -1524,7 +1701,9 @@ export class ConversationService {
     const resent = this.resent.get(id); this.resent.delete(id);
     const turn = this.handoffTurns.get(id);
     // A done turn the person's message started lets every agent row go after it; a received one only the armed ones.
-    if (type === "turn.done" && !live.report && !(turn?.turnId === live.turnId && turn.chain.length > 0)) for (const item of this.drafts.queued(id)) if (item.origin) this.armedAgents.set(item.itemId, id);
+    if (type === "turn.done" && !live.report && !(turn?.turnId === live.turnId && turn.chain.length > 0)) {
+      for (const item of this.drafts.queued(id)) if (item.origin && (!item.attachments.length || this.queuedExtras.get(item.itemId)?.ids.length === item.attachments.length)) this.armedAgents.set(item.itemId, id);
+    }
     if (type !== "turn.done") this.holdAgents(id);
     if (saved.type === "turn.failed" && this.limitCandidate(id, saved)) this.limitEnded(id, live, saved, resent);
     else if (type !== "turn.done" && !(type === "interrupted" && this.stopForQueue.has(id))) this.giveBack(id, type === "interrupted" ? "interrupted" : "turn_failed");
@@ -1652,19 +1831,19 @@ export class ConversationService {
   // An agent's message to an existing conversation: a turn when it rests, else a row at the end of its queue (true). A
   // conversation whose usage limit holds takes it as a row too, never on a schedule. source: the asking turn and request,
   // checked again before acceptance; absent for a queued row going out.
-  private async deliverMessage(id: string, origin: HandoffOrigin, text: string, source?: { turnId: string; path: string }): Promise<boolean> {
+  private async deliverMessage(id: string, origin: HandoffOrigin, text: string, source?: AgentMessageSource, content?: AgentMessageContent): Promise<boolean> {
     this.sendTarget(id);
-    if (source) this.checkHandoffSource(origin.conversationId, source.turnId, source.path);
+    if (source) this.checkMessageSource(origin.conversationId, source);
     // Behind a running turn it goes after that turn; behind held rows or a usage limit it is held too (no overtaking).
-    if (this.working(id) || this.replyWaiting(id)) { this.queueAgent(id, origin, text, true); return true; }
-    if (this.scheduling(id) || this.drafts.queued(id).some(item => item.origin)) { this.queueAgent(id, origin, text, false); return true; }
-    try { await this.submit(id, text, [], this.queueChoices(this.metadata(id)), undefined, undefined, { origin, ...(source ? { source } : {}) }); return false; }
+    if (this.working(id) || this.replyWaiting(id)) { this.queueAgent(id, origin, text, true, content); return true; }
+    if (this.scheduling(id) || this.drafts.queued(id).some(item => item.origin)) { this.queueAgent(id, origin, text, false, content); return true; }
+    try { await this.submit(id, text, content?.anchors ?? [], this.queueChoices(this.metadata(id)), content?.files, undefined, { origin, ...(source ? { source } : {}) }); return false; }
     catch (error) {
       // The open Claude process cannot take it now: it waits as a row with its origin, for that process to end (deferred)
       // or behind the report turn running.
       if ((reason(error) === "deferred" || reason(error) === "behind") && !this.quitting && this.store.list().some(e => e.conversationId === id)) {
-        if (source) this.checkHandoffSource(origin.conversationId, source.turnId, source.path);
-        const itemId = this.queueAgent(id, origin, text, true);
+        if (source) this.checkMessageSource(origin.conversationId, source);
+        const itemId = this.queueAgent(id, origin, text, true, content);
         if (reason(error) === "deferred") { this.fresh.set(itemId, id); if (!this.live.get(id)?.runner) this.flushDeferred(id); }
         else this.queueAfterEnd(id);
         return true;
@@ -1672,9 +1851,9 @@ export class ConversationService {
       // Busy since the judgement: a send that just started, the previous process still exiting past the wait (sent once
       // it exits), or the person's Stop (held).
       if (reason(error) !== "busy" || this.quitting || !this.store.list().some(e => e.conversationId === id)) throw error;
-      if (source) this.checkHandoffSource(origin.conversationId, source.turnId, source.path);
+      if (source) this.checkMessageSource(origin.conversationId, source);
       const exiting = (error as { exiting?: boolean }).exiting === true;
-      this.queueAgent(id, origin, text, exiting || this.working(id));
+      this.queueAgent(id, origin, text, exiting || this.working(id), content);
       if (exiting && !this.working(id)) this.agentsAfterExit.add(id);
       return true;
     }
@@ -1710,11 +1889,16 @@ export class ConversationService {
   }
   // A failed, stopped or limit-stopped turn, or a give-back: every agent row waits for the person's next done turn.
   private holdAgents(id: string): void { for (const [itemId, owner] of [...this.armedAgents]) if (owner === id) this.armedAgents.delete(itemId); }
-  private queueAgent(id: string, origin: HandoffOrigin, text: string, armed: boolean): string {
+  // Retains an agent message and its file references in the recipient’s ordered queue.
+  private queueAgent(id: string, origin: HandoffOrigin, text: string, armed: boolean, content?: AgentMessageContent): string {
     // A failed submit may have waited since the earlier recipient check.
     this.sendTarget(id);
     const itemId = randomUUID();
-    this.drafts.add(id, { itemId, text, anchors: [], attachments: [], origin });
+    const attachments = content?.files?.recheck() ?? [], ids = attachments.length ? this.queueOptions.files?.reissue?.(attachments) : [];
+    if (!ids) throw new Error("attachment_missing");
+    try { this.drafts.add(id, { itemId, text, anchors: content?.anchors ?? [], attachments, origin }); }
+    catch (error) { if (ids.length) this.queueOptions.files?.release?.(ids); throw error; }
+    if (ids.length) this.queuedExtras.set(itemId, { owner: id, ids, records: attachments });
     if (armed) this.armedAgents.set(itemId, id);
     // As queue() does: a queue added while the conversation's own handoffs wait goes out with their resolution.
     const live = this.live.get(id), turn = this.handoffTurns.get(id);
@@ -1727,7 +1911,7 @@ export class ConversationService {
   private sendCandidates(root: string, canvas: Canvas): SendCandidate[] {
     return this.store.list().filter(m => m.root === root && !!m.canvas && sameCanvas(m.canvas, canvas)).map(m => {
       const row = { conversationId: m.conversationId, root: m.root, ...(m.canvas ? { canvas: m.canvas } : {}), owner: m.owner.kind,
-        signedIn: m.owner.kind === "doan" && this.connectionOf(m.owner) !== undefined };
+        signedIn: takesTurns(m.owner) && this.connectionOf(m.owner) !== undefined };
       if (!row.signedIn) return { ...row, lastActivityAt: "" };
       try { return { ...row, lastActivityAt: this.store.readRequired(m.conversationId).at(-1)?.at ?? "" }; }
       catch { return { ...row, lastActivityAt: "", readError: true as const }; }
@@ -1835,23 +2019,25 @@ export class ConversationService {
     this.dropSteers(id);
     if (!later) this.giveBack(id, "interrupted");
   }
-  // Every queued message, also those on their way out, comes back as one draft. Its held ids stay for the draft's take
-  // in this run; after a restart the draft carries only the files' paths, for attachments:fromPaths.
+  // Returns the person's queued messages to one draft while retaining agent rows and their file recheck handles.
+  // Person draft handles survive until take; after a restart its paths are issued through attachments:fromPaths.
   private giveBack(id: string, why: string): void {
     // Every waiting message is handed back, so a schedule has nothing left to send; agent rows stay, held.
     this.disarm(id); this.holdAgents(id);
-    const held = this.forget(id);
+    const retained = new Set(this.drafts.agentQueueIds(id));
+    const held = this.forget(id, undefined, retained);
     if (this.drafts.giveBackQueued(id, why)) {
       if (held.length) this.returnedHeld.set(id, [...this.returnedHeld.get(id) ?? [], ...held]);
       this.changedOf(id);
     } else if (held.length) this.queueOptions.files?.release?.(held.map(h => h.id));
   }
-  private forget(id: string, itemIds?: readonly string[]): Held[] {
+  // Releases queued scheduling state and file holds except those still retained by identified agent rows.
+  private forget(id: string, itemIds?: readonly string[], retained?: ReadonlySet<string>): Held[] {
     for (const [itemId, owner] of [...this.armedAgents]) if (owner === id && (!itemIds || itemIds.includes(itemId))) this.armedAgents.delete(itemId);
     for (const [itemId, repeat] of [...this.repeats]) if (repeat.owner === id && (!itemIds || itemIds.includes(itemId))) this.repeats.delete(itemId);
     for (const [itemId, owner] of [...this.fresh]) if (owner === id && (!itemIds || itemIds.includes(itemId))) this.fresh.delete(itemId);
     const held: Held[] = [];
-    for (const [itemId, extras] of [...this.queuedExtras]) if (extras.owner === id && (!itemIds || itemIds.includes(itemId))) {
+    for (const [itemId, extras] of [...this.queuedExtras]) if (extras.owner === id && (!itemIds || itemIds.includes(itemId)) && !retained?.has(itemId)) {
       held.push(...extras.ids.map((heldId, i) => ({ id: heldId, record: extras.records[i] })));
       this.queuedExtras.delete(itemId);
     }
@@ -1892,9 +2078,10 @@ export class ConversationService {
       try {
         const files = this.queueOptions.files;
         const attached = ids.length && files ? files.reclaim(ids) : undefined;
+        if (agent?.attachments.length && (!attached || ids.length !== agent.attachments.length)) throw new Error("attachment_missing");
         const m = this.metadata(id), choices = this.queueChoices(m);
-        // An agent's row has no anchors and its text is never read for markers.
-        if (agent?.origin) await this.submit(id, agent.text, [], choices, undefined, undefined, { origin: agent.origin });
+        // Agent references remain data; marker-like message text is never interpreted as prompt instructions.
+        if (agent?.origin) await this.submit(id, agent.text, agent.anchors, { ...choices, ...(agent.attachments.length ? { attachments: agent.attachments } : {}) }, attached, undefined, { origin: agent.origin });
         else {
           // Checked again as it goes out: a canvas may have moved or gone since the messages were queued. A root that is
           // no list now (reading, a problem) lists none, so every canvas chip then goes out as its name.
@@ -1905,6 +2092,10 @@ export class ConversationService {
         this.forget(id, sent); this.drafts.sent(id, sent);
         if (ids.length) files?.consume(ids);
       } catch (error) {
+        if (agent && (reason(error) === "attachment_missing" || reason(error) === "file_outside_project")) {
+          const unavailable = this.forget(id, [agent.itemId]);
+          if (unavailable.length) this.queueOptions.files?.release?.(unavailable.map(item => item.id));
+        }
         // A scheduled send refused before its turn: no turn of it can be stopped by the same limit.
         this.resent.delete(id);
         // The open Claude process could not take it: it stays queued until that process ends, or behind its report turn.
@@ -2001,6 +2192,12 @@ export class ConversationService {
     // nothing. An approval always comes before the result.
     if (this.live.get(id) !== live || live.turnId !== turnId || !live.accepted || live.terminal || live.held || live.stopping || live.closed || live.failedPersistence) return;
     const entries = this.store.list(), entry = entries.find(e => e.conversationId === id); if (!entry) return;
+    // Provider approval changes this turn even when another window has picked the next send's mode.
+    const { permissionMode: _selected, ...turnBase } = entry;
+    const turnEntry = { ...turnBase, ...mode(live.turnPermission) };
+    const turnFacts = { entry: turnEntry, sent, current: true, reported: report.mode };
+    const turnUpdate = report.source === "init" ? runModeAfterInit({ ...turnFacts, counted: turnInit !== undefined }) : runModeAfterStatus({ ...turnFacts, turnInit, previous });
+    if (turnUpdate) live.turnPermission = turnUpdate.permissionMode;
     const facts = { entry, sent, current: true, reported: report.mode };
     const update = report.source === "init" ? runModeAfterInit({ ...facts, counted: turnInit !== undefined }) : runModeAfterStatus({ ...facts, turnInit, previous });
     if (!update) return;
@@ -2016,8 +2213,7 @@ export class ConversationService {
     if (this.quitting || this.live.get(id) !== live || live.turnId !== turnId || !live.accepted || !live.terminal || !live.done || live.busy ||
         live.closed || live.failedPersistence || live.holding || this.waits.has(id) || this.judging.has(id)) return;
     const m = this.store.list().find(e => e.conversationId === id); if (!m) return;
-    // The turn's own connection: a later send that rebinds the owner has a new turnId, refused above. A legacy external
-    // run has no doan connection to compare.
+    // The turn's own connection: a later send that rebinds the owner has a new turnId, refused above.
     const doanProvider = m.owner.kind === "doan" && validProvider(m.owner.provider) ? m.owner.provider : undefined;
     if (doanProvider && this.connections.has(doanProvider) && this.connections.get(doanProvider) !== (m.owner as Extract<ConversationOwner, { kind: "doan" }>).connectionId) return;
     this.suggestions.set(id, { text, root: m.root, ...(doanProvider ? { provider: doanProvider, connectionId: (m.owner as Extract<ConversationOwner, { kind: "doan" }>).connectionId } : {}) });
@@ -2071,16 +2267,6 @@ export class ConversationService {
   // history stopped taking writes folds as ended once its process is gone.
   private ran(id: string): boolean { const live = this.live.get(id); return !!live?.accepted && !(live.failedPersistence && live.exited); }
   private snapshot(root: string): Canvas[] { return this.canvases(root).map(c => c.id === undefined ? { path: c.path } : { path: c.path, id: c.id }); }
-  // One session is one conversation: a terminal session resume is refused while an indexed conversation holds it, running
-  // or not, since two conversations sending to one agent session would mix their histories.
-  private checkSessionFree(runtime: Provider, configDir: string, sessionId: string | undefined): void {
-    if (sessionId !== undefined && this.sessionHeld(runtime, configDir, sessionId)) throw new Error("session_in_use");
-  }
-  // Whether a conversation in the index holds this agent session. configDir undefined: any profile (a terminal process's
-  // occupancy names no profile; session ids are unique per agent).
-  sessionHeld(runtime: Provider, configDir: string | undefined, sessionId: string): boolean {
-    return this.store.list().some(m => m.session.runtime === runtime && (configDir === undefined || m.session.configDir === configDir) && m.session.sessionId === sessionId);
-  }
   // metadata throws not_found for a conversation deleted meanwhile.
   private checkSend(id: string, live: Live): void {
     if (this.quitting || this.live.get(id) !== live || live.terminal || live.cancelled) throw new Error("busy");
@@ -2152,7 +2338,7 @@ export class ConversationService {
   // A guided turn ended done: its missed lines are judged once, at the same deadline as its handoffs, when the canvases
   // it wrote are listed.
   private awaitMissed(id: string, turn: HandoffTurn, endedAt: number, exitedAt: number | undefined): void {
-    const wait: MissedWait = { id, root: turn.root, snapshot: turn.snapshot, edits: [...turn.edits], requested: turn.requests.map(r => r.path), endedAt, ...(exitedAt !== undefined ? { exitedAt } : {}) };
+    const wait: MissedWait = { id, root: turn.root, snapshot: turn.snapshot, edits: [...turn.edits], requested: [...turn.requests.map(r => r.path), ...(turn.controlTargets ?? [])], endedAt, ...(exitedAt !== undefined ? { exitedAt } : {}) };
     this.missedWaits.set(turn.turnId, wait);
     this.armMissed(turn.turnId, wait);
   }
@@ -2262,7 +2448,7 @@ export class ConversationService {
   // the send, so no row goes out with other picks.
   queueBehind(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }, extras: Pick<SendExtras, "model" | "effort" | "fast" | "permissionMode">, place: { fresh: boolean; first?: boolean }): { itemId: string } {
     const entries = this.store.list(), m = entries.find(e => e.conversationId === id); if (!m) throw new Error("not_found");
-    if (!validProvider(m.session.runtime)) throw new Error("session_unavailable");
+    if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) throw new Error("session_unavailable");
     checkCommand(m.session.runtime, item.text, item.anchors, item.attachments?.length ?? 0, this.asIs(id, m.session.runtime, item.text));
     if (this.quitting) throw new Error("busy");
     const { model: _model, effort: _effort, fast: _fast, permissionMode: _mode, ...rest } = m;
@@ -2335,7 +2521,7 @@ export class ConversationService {
       this.append(id, turnId, { type: "turn.started", ...(taskIds.length ? { report: { taskIds } } : {}) });
     } catch (error) { console.error("doan: a report turn could not be saved", error); return undefined; }
     live.turnId = turnId; live.busy = true; live.terminal = false; live.done = false; live.report = true; live.since = this.stops;
-    delete live.background; delete live.stage; delete live.stopping; delete live.cleaned; delete live.unheld; delete live.command; delete live.endedAt;
+    delete live.started; delete live.background; delete live.stage; delete live.stopping; delete live.cleaned; delete live.unheld; delete live.command; delete live.endedAt;
     live.quiet?.(false);
     this.suggestions.delete(id);
     this.watchDrawn(id, turnId, m.root);
@@ -2441,7 +2627,7 @@ export class ConversationService {
   }
   // A list pushed by a run of a connection that has since changed is not kept (POSTMORTEM 2026-11-06).
   private acpPushed(id: string, prepared: Prepared, update: unknown): void {
-    const connectionId = prepared.owner?.connectionId ?? "", provider = prepared.runtime;
+    const connectionId = prepared.owner.connectionId, provider = prepared.runtime;
     if (this.connections.has(provider) && this.connections.get(provider) !== connectionId) return;
     const previous = this.acpLists.get(id), next = acpCommandsAfter(previous ?? null, connectionId, provider, update, prepared.installed);
     const reported = acpReportedNames(update) ?? (previous?.connectionId === connectionId ? previous.reported : []);
@@ -2461,9 +2647,9 @@ export class ConversationService {
   private asIs(id: string, provider: Provider, text: string): boolean {
     return !!commandName(provider, text) || !!passthroughName(text, this.passthroughOf(id, provider));
   }
-  // A Doan Codex turn that is not a command states its mode on the thread; the mode is known once that turn ended done.
-  private noteMode(live: Live, provider: Provider, doan: boolean, command: string | null, stated: PermissionModeId): void {
-    if (provider === "codex" && doan && !command) live.statedMode = stated; else delete live.statedMode;
+  // A Codex turn that is not a command states its mode on the thread; the mode is known once that turn ended done.
+  private noteMode(live: Live, provider: Provider, command: string | null, stated: PermissionModeId): void {
+    if (provider === "codex" && !command) live.statedMode = stated; else delete live.statedMode;
   }
   // A turn that ended otherwise may or may not have reached the thread, so a mode it differed in is no longer known.
   private settleMode(id: string, live: Live, done: boolean): void {
@@ -2487,9 +2673,9 @@ function checkCommand(provider: Provider, text: string, anchors: readonly Anchor
   if (unsupportedCommand(provider, text) || (asIs && (anchors.length || attachments))) throw new Error("bad_request");
 }
 // Codex's review/start runs in the mode the thread was last told, so a Doan /review goes out only while that is the known
-// picker mode (statedModes), else command_mode_stale. A terminal session's thread is the person's; /compact always goes.
-function checkReview(provider: Provider, text: string, doan: boolean, stated: PermissionModeId | undefined, picked: PermissionModeId | undefined): void {
-  if (provider === "codex" && doan && commandName(provider, text) === "review" && (stated === undefined || stated !== picked)) throw new Error("command_mode_stale");
+// picker mode (statedModes), else command_mode_stale; /compact always goes.
+function checkReview(provider: Provider, text: string, stated: PermissionModeId | undefined, picked: PermissionModeId | undefined): void {
+  if (provider === "codex" && commandName(provider, text) === "review" && (stated === undefined || stated !== picked)) throw new Error("command_mode_stale");
 }
 // The fence names userData resolved, and a recorded path may still go through a link (/var for /private/var).
 function resolved(path: string): string { try { return realpathSync.native(path); } catch { return path; } }
@@ -2497,6 +2683,10 @@ function resolved(path: string): string { try { return realpathSync.native(path)
 function agentRow(item: QueuedItem, origin: HandoffOrigin, held: boolean, after: string | undefined): AgentQueueRow {
   const { provider } = originLink(origin);
   return { itemId: item.itemId, ...(provider ? { provider } : {}), source: { conversationId: origin.conversationId, ...(origin.canvas ? { canvas: origin.canvas } : {}) }, line: messageLine(item.text, []), held, ...(after !== undefined ? { after } : {}) };
+}
+// A Stop another conversation's agent made is recorded with that conversation's id; the person's own Stop has none.
+export function interruptRecord(event: EventPayload, by: string | undefined): EventPayload {
+  return event.type === "interrupted" && event.reason === "user" && by !== undefined ? { ...event, by } : event;
 }
 // A refusal's code for a draft's reason; anything else is unknown.
 function reason(error: unknown): string { return error instanceof Error && /^[a-z_]{1,64}$/.test(error.message) ? error.message : "unknown"; }
@@ -2509,7 +2699,7 @@ function sameStage(a: TurnStage, b: TurnStage): boolean {
 }
 // The live entry becomes a newly accepted send's turn.
 function takeTurn(live: Live, turnId: string, since: number): void {
-  live.busy = true; live.exited = false; live.terminal = false; live.accepted = false; delete live.closed; delete live.stage; live.turnId = turnId; live.since = since;
+  live.busy = true; live.exited = false; live.terminal = false; live.accepted = false; delete live.closed; delete live.stage; delete live.started; delete live.stoppedBy; live.turnId = turnId; live.since = since;
   delete live.exitedAt; delete live.cleaned; delete live.background; delete live.stopping; delete live.transcript; delete live.unheld; delete live.cancelled; delete live.report;
 }
 // A send's choice is the one its Claude process was opened with; no effort is the model's default (defaultEffort).

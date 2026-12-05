@@ -78,6 +78,15 @@ test("an untitled Cursor history opens with its first prompt as title and a stat
   expect(html).not.toContain('aria-label="Send"');
 });
 
+// One that ran on the person's own Claude Code or Codex setup reads as a Cursor history does, with its provider's mark.
+test("a legacy external history opens with its notice in the composer's place, and no tray", () => {
+  const html = render([summary({ owner: "legacy-external", provider: "codex" })]);
+  expect(html).toMatch(/<div class="doan-notice" role="status"><img class="logo" src="provider-logos\/codex.png" alt=""\/><span class="grow-text selectable">This conversation ran with your own Claude Code or Codex setup, which Doan no longer uses, so it can’t continue\. Start a new conversation to keep working\.<\/span><\/div>/);
+  expect(html).not.toContain('aria-label="Send"');
+  expect(html).not.toContain("composer-tray");
+  expect(html).not.toContain("composer-input");
+});
+
 test("with two worktrees the branch chip opens the worktree menu", () => {
   const html = render([summary()], { worktrees: [entry(ROOT, []), entry(WT, [], "feat-checkout")] });
   expect(html).toMatch(/<button[^>]*class="doan-chip shell-branch wt-chip"[^>]*aria-label="Worktree: main"/);

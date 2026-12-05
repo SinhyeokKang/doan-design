@@ -269,6 +269,12 @@ describe("thread items", () => {
     expect(endView({ kind: "failed", code: "process_exited" }, "codex")).toMatchObject({ title: "Codex stopped unexpectedly", body: "It may have changed files before it stopped." });
   });
 
+  // A stop another conversation's agent made (`by`) reads apart from the person's Stop.
+  test("an agent's stop of this turn is worded apart from the person's Stop", () => {
+    expect(endView({ kind: "interrupted", reason: "user", by: "c-other" }, "codex")).toEqual({ title: "Stopped", body: "An agent in another conversation stopped this turn.", tone: null, signIn: false });
+    expect(endView({ kind: "interrupted", reason: "user", by: "c-own", self: true }, "codex")).toEqual({ title: "Stopped", body: "The agent stopped itself.", tone: null, signIn: false });
+  });
+
   // The message stays in the thread above the notice, so Edit and resend brings it back to the composer as for any failed
   // turn that began with the person's message.
   test("a message Claude Code never picked up fails with its own title, the send-again body and Edit and resend", () => {
@@ -898,6 +904,14 @@ describe("canvas cards and the received handoff", () => {
   const group = (label: string, described: boolean) => `<div class="msg-user" role="group" aria-label="${label}"${described ? ' aria-describedby="t"' : ""} tabindex="-1" data-entry="">`;
   const meta = (name: string, after: string, open = "", kind = "panels-top-left") =>
     `<div class="bubble md from-agent"><div class="ho-meta">${svg("forward")}<svg[^>]*lucide-${kind}[^>]*aria-hidden="true"[^>]*>.*?</svg>${NAME(name)}${SEP}${after}${open}</div>`;
+
+  test("agent reference chips and files keep their origin label and literal message text", () => {
+    const out = bubble(handoff({ text: "Review {{1}} literally", anchors: [{ frame: { id: "details", title: "Details" } }],
+      attachments: [{ name: "brief.txt", kind: "file", size: 4, path: "/repo/brief.txt" }] }));
+    expect(out).toContain('aria-label="Handoff from drafts.html"');
+    expect(out).toContain("Review {{1}} literally"); expect(out).toContain("Details"); expect(out).toContain("brief.txt");
+    expect(out).toContain('class="attach-chip"');
+  });
 
   test("the received handoff: a labelled focusable group, the meta line, then the text as agent Markdown, a {{1}} kept as typed", () => {
     const out = html([handoff({ text: "Pick up **Payment**.\n\nThe person wrote “{{1}}”." })], { canvasRows: ROWS, now: NOW });

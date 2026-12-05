@@ -15,18 +15,16 @@ import { providerLogo } from "./homeComposer";
 import { ProgressRing, ringDanger } from "./ProgressRing";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 
-// hidden: the conversation runs on the person's CLI profile (a legacy external conversation or a resumed terminal
-// session), so a Doan connection's usage is not its usage.
-export interface RingUsage { entries: readonly UsageEntry[]; hidden: boolean; read(trigger: "open" | "refresh"): void }
-const NO_USAGE: RingUsage = { entries: [], hidden: true, read: () => {} };
+export interface RingUsage { entries: readonly UsageEntry[]; read(trigger: "open" | "refresh"): void }
+const NO_USAGE: RingUsage = { entries: [], read: () => {} };
 
 // The host's subscription: `window.doan` in the main window, the prototype window's preload in its panel. Entries
 // arrive through onAgentUsage; a refused read has nothing to show beyond them.
-export function useRingUsage(calls: Pick<DoanApi, "onAgentUsage" | "readAgentUsage">, hidden: boolean): RingUsage {
+export function useRingUsage(calls: Pick<DoanApi, "onAgentUsage" | "readAgentUsage">): RingUsage {
   const [entries, setEntries] = useState<readonly UsageEntry[]>([]);
   // Each host passes one calls object for its life (`window.doan`, or the prototype run's body calls).
   useEffect(() => calls.onAgentUsage(setEntries), [calls]);
-  return { entries, hidden, read: trigger => { void calls.readAgentUsage(trigger).catch(() => {}); } };
+  return { entries, read: trigger => { void calls.readAgentUsage(trigger).catch(() => {}); } };
 }
 
 export interface ContextRingViewProps {
@@ -101,7 +99,7 @@ export function ContextRing({ context, provider, usage = NO_USAGE, canvasPress, 
   }).current;
   const titleId = useId();
   const now = Date.now();
-  const view = contextDrawerView({ context, provider, usageHidden: usage.hidden, entries: usage.entries, now });
+  const view = contextDrawerView({ context, provider, entries: usage.entries, now });
   // Relative times move on while it is open, and a window whose reset passes is redrawn then. setTimeout overflows past
   // 2^31 − 1 ms (a 30-day window), so a far reset only redraws early and waits again.
   const reading = view.usage ? usage.entries.find(entry => entry.provider === provider)?.reading : undefined;

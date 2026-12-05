@@ -92,7 +92,7 @@ export class UsageService {
   // turn, so the 5-minute rule does not hold it back.
   async turnEnd(provider: Provider, connectionId: string, read: () => Promise<unknown>, limit?: true): Promise<void> {
     if (this.closed || provider === "antigravity" || this.connections.get(provider) !== connectionId) return;
-    if (!shouldRead(this.scheduled(provider), this.now(), { kind: "turnEnd", owner: "doan", ...(limit ? { limit } : {}) }, this.options.visible())) return;
+    if (!shouldRead(this.scheduled(provider), this.now(), { kind: "turnEnd", ...(limit ? { limit } : {}) }, this.options.visible())) return;
     this.store.begin(provider, connectionId); this.publish();
     const done = (async () => {
       let reading: UsageReading;
@@ -224,10 +224,10 @@ export class UsageService {
   }
 }
 
-// Doan-account Claude and Codex runs read at turn end; a legacy external run (the person's own profile) and ACP runs do not.
+// Claude and Codex runs read at turn end; ACP runs do not.
 export function withTurnUsage(prepared: Prepared, usage: Pick<UsageService, "turnEnd" | "limitWindows">): Prepared {
   const owner = prepared.owner;
-  if (!owner || (prepared.runtime !== "claude" && prepared.runtime !== "codex")) return prepared;
+  if (prepared.runtime !== "claude" && prepared.runtime !== "codex") return prepared;
   const runtime = prepared.runtime;
   return { ...prepared, usageAtTurnEnd: (read, limit) => limit ? usage.turnEnd(runtime, owner.connectionId, read, limit) : usage.turnEnd(runtime, owner.connectionId, read) };
 }

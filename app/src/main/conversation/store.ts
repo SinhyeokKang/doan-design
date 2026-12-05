@@ -115,8 +115,8 @@ function payload(value: Record<string, unknown>, read = false): value is Record<
     case "conversation.bound": return validCanvas(value.canvas);
     // A handoff's first message holds the earlier agent's text as written, so its markers are not anchor tokens.
     case "user.message": return str(value.text) && Array.isArray(value.anchors) && [...value.anchors].every(validAnchor) &&
-      (value.origin === undefined ? anchorTokens(value.text, value.anchors) !== null : validOrigin(value.origin) && value.anchors.length === 0 && bounded(value.text, LIMITS.text)) &&
-      (value.attachments === undefined || (Array.isArray(value.attachments) && [...value.attachments].every(validAttachment)));
+      (value.origin === undefined ? anchorTokens(value.text, value.anchors) !== null : validOrigin(value.origin) && value.anchors.length <= LIMITS.anchors && bounded(value.text, LIMITS.text)) &&
+      (value.attachments === undefined || (Array.isArray(value.attachments) && (value.origin === undefined || value.attachments.length <= LIMITS.attachments) && [...value.attachments].every(validAttachment)));
     case "handoff.requested": return object(value.canvas) && bounded(value.canvas.path, LIMITS.path) && bounded(value.text, LIMITS.text) && via(value.via);
     case "handoff.resolved":
       if ((value.canvas !== undefined && !(object(value.canvas) && bounded(value.canvas.path, LIMITS.path))) || !via(value.via)) return false;
@@ -140,7 +140,7 @@ function payload(value: Record<string, unknown>, read = false): value is Record<
     case "fast.unused": return (value.reason === undefined || oneOf(FAST_UNUSED_REASONS, value.reason)) &&
       (value.turnedOff === undefined || (value.turnedOff === true && value.reason !== undefined && value.reason !== "cooldown"));
     case "context.usage": return Number.isSafeInteger(value.used) && (value.used as number) >= 0 && Number.isSafeInteger(value.size) && (value.size as number) >= 1;
-    case "interrupted": return oneOf(INTERRUPT_REASONS, value.reason);
+    case "interrupted": return oneOf(INTERRUPT_REASONS, value.reason) && (value.by === undefined || bounded(value.by, LIMITS.label));
     // The bounds tasks.ts cuts to: ids and text at 512, a description possibly empty.
     case "task.done": return bounded(value.taskId, LIMITS.label) && (value.toolUseId === undefined || bounded(value.toolUseId, LIMITS.label)) &&
       bounded(value.description, LIMITS.label, true) && oneOf(["agent", "command"], value.kind) && (value.subagentType === undefined || bounded(value.subagentType, LIMITS.label)) &&

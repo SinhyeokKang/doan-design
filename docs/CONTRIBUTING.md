@@ -17,8 +17,8 @@ Doan runs on macOS with Apple silicon. Build steps are in the README's 'Build fr
 ## Branches
 
 - `develop` is the integration branch. Branch from `develop` as `<type>/<slug>`, where `<type>` is the Conventional Commit type of your main commit (`feat`, `fix`, `docs`, `chore`, `refactor`), and open your pull request against `develop`. The maintainer squash-merges it, so it lands as one commit, and deletes the branch afterwards: start your next change from `develop`, not from the merged branch.
-- `main` is the release record. It changes only when the maintainer cuts a release with the `/release` skill or publishes documentation with `/publish`; never open a pull request against `main`.
-- GitHub's default branch is `main`, so new pull requests start out against it: switch the base to `develop` before you open one.
+- `main` is the release record. It changes only when the maintainer cuts a release with the `/release` skill or publishes documentation with `/publish`; never open a pull request against `main`. A pull request into `main` that the maintainer did not open is closed automatically with a comment.
+- GitHub's default branch is `main`, so new pull requests start out against it: switch the base to `develop` before you open one. If yours was closed, open a new one from the same branch against `develop`.
 
 ## Checks
 

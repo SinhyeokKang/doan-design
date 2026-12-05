@@ -1,0 +1,10 @@
+{
+  "id": "W21b",
+  "title": "Draw a screen's states through a repository skill, using the CLI rather than app-conversation tools",
+  "focus": "write",
+  "init": {
+    "tokenCss": ".doan/assets/tokens.css"
+  },
+  "selection": null,
+  "timeoutSec": 1200
+}

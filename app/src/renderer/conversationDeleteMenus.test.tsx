@@ -67,7 +67,7 @@ const FIELD = { field: true };
 
 beforeEach(() => {
   menu.items.length = 0; menu.contents.length = 0; triggers.length = 0; tooltips.length = 0; focused.calls.length = 0;
-  vi.stubGlobal("window", { doan: { readConversation: vi.fn(() => new Promise(() => {})), takeConversationDraft: vi.fn(async () => null), conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })) } });
+  vi.stubGlobal("window", { doan: { readConversation: vi.fn(() => new Promise(() => {})), takeConversationDraft: vi.fn(async () => null) } });
   vi.stubGlobal("document", { querySelector: (selector: string) => selector.endsWith(".composer-input") ? FIELD : null });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -90,7 +90,7 @@ function overview(list: ListView, current: string | null | undefined) {
 function canvas(list: ListView, current: string | null) {
   const lists = new Map<string, ListView>([[ROOT, list]]);
   const store = new ConversationStore({ list: root => lists.get(root) ?? "loading", readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
-  const run = new CanvasRun({ list: root => lists.get(root) ?? "loading", readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, window.doan);
+  const run = new CanvasRun({ list: root => lists.get(root) ?? "loading", readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   run.select(current);

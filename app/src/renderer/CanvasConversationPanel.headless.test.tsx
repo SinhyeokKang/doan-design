@@ -79,7 +79,6 @@ function fakeCalls() {
   return {
     onAgentAuth: vi.fn(() => () => {}),
     onAgentUsage: vi.fn(() => () => {}), onWindowVisible: vi.fn(() => () => {}), readAgentUsage: vi.fn(async () => []),
-    conversationResumeTarget: vi.fn(async () => ({ available: false as const, reason: "no_record" as const })),
     listConversationSkills: vi.fn(async () => ({ skills: [] })),
     listConversationModels: vi.fn(async () => ({ models: [{ id: "opus", label: "Opus", default: true, efforts: ["high"] }] })),
     designSkills: { list: vi.fn(async () => ({ v: 1 as const, ok: true as const, result: { version: "1", presets: [] } })), get: vi.fn() },
@@ -100,7 +99,7 @@ function fakeCalls() {
 async function headless(calls: ReturnType<typeof fakeCalls>, list: ListView = []) {
   const { authStatus } = await import("../main/agentAuth/state");
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, calls);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, calls);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   await flush();
@@ -111,7 +110,7 @@ async function headless(calls: ReturnType<typeof fakeCalls>, list: ListView = []
   const panel = () => CanvasConversation({
     calls, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
-    onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+    onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice: vi.fn(),
   });
   return { run, store, support, panel };
 }
@@ -133,6 +132,39 @@ test("the canvas panel used by the prototype refuses to send or queue in a Curso
   expect(store.queue("legacy")).toEqual([]);
 });
 
+// A shown conversation the list has not named holds its field until the list answers; a failed read gives the normal
+// composer back (main still refuses a send to a read-only one).
+test("a shown conversation's pending lock holds while the list is read and clears when the read fails", async () => {
+  const waiting = await headless(fakeCalls(), []);
+  waiting.run.select("unlisted");
+  expect(dockedProps(render(waiting.panel))).toMatchObject({ pending: true });
+  const failed = await headless(fakeCalls(), "error");
+  failed.run.select("unlisted");
+  expect(failed.run.view()).toMatchObject({ kind: "conversation", conversationId: "unlisted" });
+  expect(dockedProps(render(failed.panel))).toMatchObject({ pending: false });
+});
+
+// One that ran on the person's own setup is read-only in the prototype window too: its thread has nothing that sends.
+test("the canvas panel used by the prototype reads a legacy external history and refuses to send or queue", async () => {
+  const calls = fakeCalls();
+  const { run, panel } = await headless(calls, [{
+    conversationId: "terminal", provider: "claude", owner: "legacy-external", canvas: CANVAS, title: "Checkout",
+    fromHome: false, phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00Z", preview: "",
+  }]);
+  run.select("terminal");
+  const tree = render(panel);
+  const composer = dockedProps(tree)! as unknown as import("./DockedComposer").DockedComposerProps;
+  expect(composer.mode).toEqual({ kind: "existing", provider: "claude", conversationId: "terminal", owner: "legacy-external" });
+  expect(composer.sendNow).toBe(false);
+  // Read-only: no Quote, and the thread hides what would send.
+  expect(threadProps(tree)).toMatchObject({ readOnly: true });
+  expect(threadProps(tree)).not.toHaveProperty("onQuote");
+  const message = { text: "Continue the layout", anchors: [], attachments: [] };
+  expect(await composer.onSend(message)).toEqual({ error: "session_unavailable" });
+  expect(await composer.onQueue(message)).toEqual({ error: "session_unavailable" });
+  expect(calls.sendConversation).not.toHaveBeenCalled();
+});
+
 // The open canvas's chips Fit in place in the main window's panel; with canvasChipFits false (the prototype window) every
 // canvas chip opens, so none takes the path-only tooltip.
 test("the composer's canvas chips Fit in place for the open canvas only while canvasChipFits is not false", async () => {
@@ -141,7 +173,7 @@ test("the composer's canvas chips Fit in place for the open canvas only while ca
   const panel = (fits?: boolean) => () => CanvasConversation({
     calls, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list: [], seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
-    onLocate: vi.fn(async () => "shown" as const), onCanvasChip: vi.fn(async () => null), onSettings: vi.fn(), onNotice: vi.fn(), work: [], ...(fits === undefined ? {} : { canvasChipFits: fits }),
+    onLocate: vi.fn(async () => "shown" as const), onCanvasChip: vi.fn(async () => null), onSettings: vi.fn(), onNotice: vi.fn(), ...(fits === undefined ? {} : { canvasChipFits: fits }),
   });
   expect(dockedProps(render(panel()))!.fitCanvasId).toBe(CANVAS.id);
   expect(dockedProps(render(panel(false)))!.fitCanvasId).toBeNull();
@@ -153,7 +185,6 @@ test("the panel body renders, reads and starts a conversation through the call o
   const { panel } = await headless(calls);
   const tree = render(panel);
   await flush();
-  expect(calls.conversationResumeTarget).toHaveBeenCalledWith({ root: ROOT, canvas: CANVAS });
   expect(calls.onAgentAuth).toHaveBeenCalledOnce();
   expect(calls.listConversationSkills).toHaveBeenCalledWith({ root: ROOT, provider: "claude" });
   const composer = dockedProps(tree)! as { pick?: unknown; link?: unknown; onSend(request: unknown): Promise<unknown>; onAttach(): void };
@@ -194,7 +225,7 @@ async function existing(calls: ReturnType<typeof fakeCalls>, onNotice = vi.fn(),
   const list: ListView = [{ conversationId: "c1", canvas: CANVAS, title: "Ideas", owner: "doan", provider: "claude", fromHome: false,
     phase: "running", unseen: false, queued: 0, working: true, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "" }];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, calls);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, calls);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   await flush();
@@ -202,7 +233,7 @@ async function existing(calls: ReturnType<typeof fakeCalls>, onNotice = vi.fn(),
   const tree = render(() => CanvasConversation({
     calls, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
-    onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice, work: [],
+    onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice,
   }));
   expect(run.view()).toMatchObject({ kind: "conversation", conversationId: "c1" });
   const composer = dockedProps(tree)! as {
@@ -252,7 +283,7 @@ test("an ACP conversation's commands, unconfirmed names and card reach the compo
   const list: ListView = [{ conversationId: "c1", canvas: CANVAS, title: "Ideas", owner: "doan", provider: "copilot", fromHome: false,
     phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "" }];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, calls);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, calls);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   await flush();
@@ -260,7 +291,7 @@ test("an ACP conversation's commands, unconfirmed names and card reach the compo
   const panel = () => CanvasConversation({
     calls, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
-    onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+    onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice: vi.fn(),
   });
   render(panel);
   await flush();
@@ -283,7 +314,7 @@ test.each(["reply first", "push first"] as const)("a command's leftover follows 
   let list: ListView = [];
   const host = { list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() };
   const store = new ConversationStore(host, calls);
-  const run = new CanvasRun({ ...host, reread: vi.fn(), markSeen: vi.fn(), focused: () => true }, store, calls);
+  const run = new CanvasRun({ ...host, reread: vi.fn(), markSeen: vi.fn(), focused: () => true }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   await flush();
@@ -293,7 +324,7 @@ test.each(["reply first", "push first"] as const)("a command's leftover follows 
   const panel = () => CanvasConversation({
     calls, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
-    onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+    onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice: vi.fn(),
   });
   const newKey = draftKey({ kind: "new", root: ROOT, canvas: CANVAS });
   const file = { key: "k", id: "f", name: "notes.md", kind: "file" as const, pasted: false, status: "ready" as const, size: 5, path: "/u/notes.md" };
@@ -331,14 +362,14 @@ test("a streamed delta redraws the panel's thread without the host's changed", a
     phase: "running", unseen: false, queued: 0, working: true, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "" }];
   const changed = vi.fn();
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed }, calls);
-  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store, calls);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
   run.sync();
   await flush();
   const panel = () => CanvasConversation({
     calls, run, support: new DockedSupport(() => {}, calls), target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
     prefs: null, defaults: null, now: Date.parse("2026-11-01T15:00:00"), blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
-    onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice: vi.fn(), work: [],
+    onLocate: vi.fn(async () => "shown" as const), onSettings: vi.fn(), onNotice: vi.fn(),
   });
   render(panel);
   await flush();

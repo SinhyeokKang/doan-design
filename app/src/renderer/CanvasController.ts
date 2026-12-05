@@ -2,10 +2,12 @@ import type { AnchorsMessage, PinGeometry, TargetCandidates, CanvasFrameRect, Co
 import type { Anchor } from "../main/conversation/types";
 import type { Selection } from "../formats/types";
 import type { ViewCommand } from "../main/index";
+import type { ControlViewChange, ControlSelectionChange } from "../main/controlOperations";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import { acceptCanvasMessage, type CanvasRect, type LayoutMessage, type SelectionMessage } from "./canvasMessage";
 import { canvasAtHref, canvasViewUpdate, INITIAL_HEIGHT, layoutHeight, MAX_HEIGHT, sameDocument, TrashMarks, type OpenCanvas } from "./canvasView";
 import { switchTarget } from "./switchTarget";
+import { emptyViewMemory, forgetPath, initialView, movedViewMemory, prunedViewMemory, shouldRecord, showsAnyFrame, type RememberedView, type ViewMemory } from "./viewMemory";
 import { bubbleAction, type BubbleAction } from "./bubbleItems";
 import { sizeBubblePlay } from "./prototypePlay";
 import { focusThroughActivation } from "./activationFocus";
@@ -16,6 +18,7 @@ import { scaleFactor } from "./zoomControl";
 import { currentFrame } from "./currentFrame";
 import { pointAnchor, resolveChipTarget, targetAnchor } from "./canvasPicker";
 import { escapeStep, overlayOpen as pageOverlayOpen, toolShortcut, type CanvasTool, type ToolShortcut } from "./canvasTool";
+import { copyText } from "./copyText";
 import { textCopy } from "./canvasTextCopy";
 import { captureRect } from "./canvasCapture";
 import type { Rect } from "./canvasPicker";
@@ -200,6 +203,8 @@ export class CanvasController {
   private treeSeq = 0;
   private treeAsked: { document: string; seq: number } | null = null;
   private treeListener: ((message: ElementTreeMessage) => void) | null = null;
+  private controlSelected: { target: { root: string; path: string; document: string }; seq: number; answer: "select-anchor" | "select-parent"; finish(value: { outcome: string; data: unknown }): void; timer: ReturnType<typeof setTimeout> } | null = null;
+  private controlTreeRead: { target: { root: string; path: string; document: string }; seq: number; finish(value: { outcome: string; nodes?: ElementTreeMessage["nodes"]; truncated?: boolean }): void; timer: ReturnType<typeof setTimeout> } | null = null;
   private altHeld = false;
   // Whether the canvas was told ⌘ is down, so the app losing focus can take it back (⌘Tab sends no keyup).
   private metaHeld = false;
@@ -353,7 +358,7 @@ export class CanvasController {
   // A workspace open waiting for its folder's read goes ahead only while it is still the latest.
   private transitionIntent = 0;
   private transition(apply: () => void, valid: () => boolean = () => true): void {
-    this.transitionIntent++;
+    this.cancelWorkspaceOpen();
     if (valid()) apply();
   }
 
@@ -484,6 +489,7 @@ export class CanvasController {
   };
 
   dispose(): void {
+    this.finishControlSelection("cancelled"); this.finishControlTree("cancelled");
     this.endSelectionDrag(false, false);
     this.dropBubbleReturn();
     this.bubbleActivation();
@@ -529,6 +535,8 @@ export class CanvasController {
   }
 
   private publish(): void {
+    if (this.controlSelected && !this.controlMatches(this.controlSelected.target)) this.finishControlSelection("changed");
+    if (this.controlTreeRead && !this.controlMatches(this.controlTreeRead.target)) this.finishControlTree("changed");
     // First: a board that went away ends a drag, and the tool chosen during it applies now.
     this.syncLayer();
     this.state.tool = this.tool;
@@ -574,13 +582,10 @@ export class CanvasController {
   }
 
   private applyEntries(next: FolderEntry[], listed: readonly FolderEntry[]): void {
-    for (const root of this.workspaceMemory.keys()) {
-      if (!listed.some(entry => entry.path === root)) this.workspaceMemory.delete(root);
-    }
     const prev = this.entries;
     this.entries = next;
     const open = this.state.open;
-    if (open === null) { this.trash.sweep(next); return; }
+    if (open === null) { this.trash.sweep(next); this.viewMemory = prunedViewMemory(this.viewMemory, listed); return; }
     const update = canvasViewUpdate(prev, next, open, this.trash);
     this.trash.sweep(next);
     // load() and dropFrame() apply the same effect again for reload and clear, so either path alone keeps the rule.
@@ -588,7 +593,7 @@ export class CanvasController {
     switch (update.kind) {
       case "reload":
         // Another canvas id at this path is another canvas: like opening one, it ends the pick and capture mode.
-        if (update.idChanged) { this.endPick({ kind: "cancelled" }); this.endCaptureWithBoard(); this.dropLabels(); }
+        if (update.idChanged) { this.endPick({ kind: "cancelled" }); this.endCaptureWithBoard(); this.dropLabels(); this.viewMemory = forgetPath(this.viewMemory, open.folder, open.canvas); }
         this.state.error = "";
         this.state.open = { ...open, row: update.canvas };
         this.load(update.canvas, false);
@@ -598,8 +603,7 @@ export class CanvasController {
         this.state.error = "";
         this.state.open = { folder: open.folder, canvas: to, row: update.canvas };
         this.state.shown = to;
-        const remembered = this.workspaceMemory.get(open.folder);
-        if (remembered?.path === open.canvas) remembered.path = to;
+        this.viewMemory = movedViewMemory(this.viewMemory, open.folder, open.canvas, to);
         if (this.pendingLocate?.folder === open.folder && this.pendingLocate.path === open.canvas) this.pendingLocate = { ...this.pendingLocate, path: to };
         // The view stays and the selection is asked for again.
         this.load(update.canvas, false);
@@ -633,10 +637,14 @@ export class CanvasController {
         break;
       }
     }
+    // After a move took its memory to the new path, which the old one's pruning would lose.
+    this.viewMemory = prunedViewMemory(this.viewMemory, listed);
     this.publish();
   }
 
-  private workspaceMemory = new Map<string, { path: string; view: View }>();
+  private viewMemory: ViewMemory = emptyViewMemory();
+  // A view opened from memory is checked once against the first measured layout, so it never opens on empty board.
+  private checkEmpty = false;
   // `duplicates`: how many rows now use its id, when that is why it was not followed.
   canvasRemoved: ((removed: { folder: string; row: CanvasRow; duplicates: number | null }) => void) | null = null;
   // A `trashed` clear calls neither canvasRemoved nor canvasMoved: App shows the Overview from `open: null` alone and
@@ -672,13 +680,112 @@ export class CanvasController {
   // For focus to come back to when the prototype window closes.
   bubblePlayButton(): HTMLButtonElement | null { return this.bubble?.playShown ? this.bubble.play : null; }
   currentView(): View { return { ...this.view }; }
-  // Saved to and restored from `ui-state.json` (`lastByRoot`).
-  memory(): Record<string, { canvas: string; view: View }> {
-    return Object.fromEntries([...this.workspaceMemory].map(([root, item]) => [root, { canvas: item.path, view: { ...item.view } }]));
+  // Public view facts omit serving URLs and selected markup while retaining the exact document identity.
+  controlFacts() {
+    const selection = this.state.selection;
+    return { root: this.state.open?.folder ?? null, path: this.state.shown, document: this.pickDocument, status: this.state.status,
+      view: this.currentView(), tool: this.tool, frame: this.state.currentFrame,
+      selection: selection ? { tag: selection.tag, frame: selection.frame ?? null, path: selection.path,
+        element: selection.element ? { selector: selection.element.selector, doanId: selection.element.doanId ?? null, text: selection.element.text ?? null } : null,
+        rect: this.selectedRect ? { ...this.selectedRect } : null } : null };
   }
+  // View changes apply synchronously only to the requested, uncovered document.
+  controlView(target: { root: string; path: string; document: string }, change: ControlViewChange): boolean {
+    if (!this.controlMatches(target)) return false;
+    if (change.kind === "command") {
+      if (change.command === "zoomSelection" && this.state.selection === null) return false;
+      this.command(change.command);
+    } else if (change.kind === "zoom") this.zoomTo(change.scale);
+    else if (change.kind === "tool") this.setTool(change.tool);
+    else { this.view = panBy(this.view, change.dx, change.dy); this.applyView(); }
+    return true;
+  }
+
+  // App control addresses a listed, interactive document rather than whichever canvas is current later.
+  private controlMatches(target: { root: string; path: string; document: string }): boolean {
+    return this.state.open?.folder === target.root && this.state.shown === target.path && this.pickDocument === target.document &&
+      this.frame !== null && !this.loading && !this.covered && this.onCanvasPage() && !this.state.unlisted;
+  }
+
+  // Selected canvas text is returned only for the bound visible document, with a fixed response limit.
+  controlText(target: { root: string; path: string; document: string }) {
+    if (!this.controlMatches(target)) return { outcome: "changed" };
+    const text = this.canvasText ?? this.state.selection?.element?.text ?? "";
+    return { outcome: "read", text: text.slice(0, 10000), truncated: text.length > 10000 };
+  }
+
+  // Copies the actual canvas text range only while its inspected document is still interactive.
+  controlCopy(target: { root: string; path: string; document: string }): { outcome: string } {
+    if (!this.controlMatches(target)) return { outcome: "changed" };
+    const text = textCopy({ canvasText: this.canvasText, defaultPrevented: false, onCanvasPage: this.onCanvasPage(), overlayOpen: this.covered || this.overlayOpen() });
+    if (text === null) return { outcome: "empty" };
+    return { outcome: copyText(text) ? "copied" : "failed" };
+  }
+
+  // Selection completion waits for the exact command answer; document replacement and newer intent end the wait.
+  controlSelection(target: { root: string; path: string; document: string }, change: ControlSelectionChange): Promise<{ outcome: string; data: unknown }> {
+    if (!this.controlMatches(target)) return Promise.resolve({ outcome: "changed", data: null });
+    this.finishControlSelection("superseded");
+    const expires = Date.now() + 2000;
+    if (change.kind === "clear") {
+      this.transition(() => { this.personActive(true); this.sendCommand({ type: "clear", controlDocument: target.document, controlExpires: expires }); this.clearSelection(false); this.publish(); });
+      return Promise.resolve({ outcome: "cleared", data: this.controlFacts() });
+    }
+    return new Promise(finish => {
+      const answer = change.kind === "select" ? "select-anchor" : "select-parent";
+      this.transition(() => { this.personActive(true); this.sendCommand({ type: answer, ...(change.kind === "select" ? change.anchor : {}), controlDocument: target.document, controlExpires: expires }); });
+      const timer = setTimeout(() => this.finishControlSelection("timeout"), 2000);
+      this.controlSelected = { target: { ...target }, seq: this.seq, answer, finish, timer };
+    });
+  }
+
+  // A selection result contains the app's applied facts, never the iframe's markup.
+  private finishControlSelection(outcome: string): void {
+    const pending = this.controlSelected; if (!pending) return;
+    this.controlSelected = null; clearTimeout(pending.timer); pending.finish({ outcome, data: this.controlFacts() });
+  }
+
+  // The inspector retains its existing listener while an independent bounded read observes the same tree answer.
+  controlTree(target: { root: string; path: string; document: string }): Promise<{ outcome: string; nodes?: ElementTreeMessage["nodes"]; truncated?: boolean }> {
+    if (!this.controlMatches(target)) return Promise.resolve({ outcome: "changed" });
+    // The canvas answers the selected element's frame tree, so with nothing selected it would answer an empty tree.
+    if (this.state.selection === null) return Promise.resolve({ outcome: "no_selection" });
+    this.finishControlTree("superseded");
+    if (!this.requestElementTree()) return Promise.resolve({ outcome: "unavailable" });
+    return new Promise(finish => { const timer = setTimeout(() => this.finishControlTree("timeout"), 2000); this.controlTreeRead = { target: { ...target }, seq: this.treeSeq, finish, timer }; });
+  }
+
+  // Tree failures never return nodes from a preceding document.
+  private finishControlTree(outcome: string): void {
+    const pending = this.controlTreeRead; if (!pending) return;
+    this.controlTreeRead = null; clearTimeout(pending.timer); pending.finish({ outcome });
+  }
+  // Saved to and restored from `ui-state.json` (`lastByRoot`).
+  // A root whose last canvas has no recorded view (left before its view settled) is left out.
+  memory(): Record<string, { canvas: string; view: View }> {
+    return Object.fromEntries([...this.viewMemory.lastPath].flatMap(([root, canvas]) => {
+      const item = this.viewMemory.views.get(root)?.get(canvas);
+      return item ? [[root, { canvas, view: { ...item.view } }]] : [];
+    }));
+  }
+  // Fills only what is still empty: a late restore must not replace what the person did since.
   remember(root: string, item: { canvas: string; view: View } | null): void {
-    if (item === null) this.workspaceMemory.delete(root);
-    else this.workspaceMemory.set(root, { path: item.canvas, view: { ...item.view } });
+    if (item === null) { this.viewMemory.views.delete(root); this.viewMemory.lastPath.delete(root); return; }
+    const views = this.viewMemory.views.get(root) ?? new Map<string, RememberedView>();
+    if (!views.has(item.canvas)) views.set(item.canvas, { view: { ...item.view }, viewportLeft: null });
+    this.viewMemory.views.set(root, views);
+    if (!this.viewMemory.lastPath.has(root)) this.viewMemory.lastPath.set(root, item.canvas);
+  }
+  // The open canvas becomes its root's last canvas; its view only once the person has seen it settled.
+  private recordView(): void {
+    const open = this.state.open;
+    if (open === null) return;
+    this.viewMemory.lastPath.set(open.folder, open.canvas);
+    // `loading` also covers a reload: until its layout the board is not what the person was looking at.
+    if (!shouldRecord({ hasFrame: this.frame !== null, status: this.loading ? "loading" : this.state.status, firstFitPending: this.firstFit !== null && this.firstFit === this.view })) return;
+    const views = this.viewMemory.views.get(open.folder) ?? new Map<string, RememberedView>();
+    views.set(open.canvas, { view: { ...this.view }, viewportLeft: this.viewportLeft });
+    this.viewMemory.views.set(open.folder, views);
   }
   private workspaceActive = true;
   setWorkspaceActive(active: boolean): void {
@@ -760,21 +867,25 @@ export class CanvasController {
     return this.state.open?.folder === root ? { root, canvas: this.state.open.canvas } : { root };
   }
 
-  cancelWorkspaceOpen(): void { this.waitingWorkspace = null; this.transitionIntent++; }
+  // Replacing a deferred destination also reports its refusal to the request that owns it.
+  cancelWorkspaceOpen(): void {
+    const waiting = this.waitingWorkspace; this.waitingWorkspace = null; this.transitionIntent++;
+    waiting?.cancel();
+  }
 
   // A project added a moment ago is still being read when its "Added" toast offers Open. Any later transition bumps
   // `transitionIntent` and so supersedes the wait.
-  private waitingWorkspace: { folder: string; intent: number; open: () => void; settled: (kind: FolderEntry["kind"] | undefined) => boolean } | null = null;
+  private waitingWorkspace: { folder: string; intent: number; open: () => void; cancel(): void; settled: (kind: FolderEntry["kind"] | undefined) => boolean } | null = null;
 
   // A problem root enters the Overview too, which shows its overlay (ARCHITECTURE §7 'Memory'); a path that opens a
   // canvas still needs a list.
-  openWorkspace(folder: string, entered: (folder: string) => void, sameCanvas = false, unavailable?: (entry: FolderEntry | undefined) => void, overview = false): void {
+  openWorkspace(folder: string, entered: (folder: string) => void, sameCanvas = false, unavailable?: (entry: FolderEntry | undefined) => void, overview = false, cancelled?: () => void): void {
     const kind = () => this.entries.find(entry => entry.path === folder)?.kind;
     const enters = (kind: FolderEntry["kind"] | undefined) => kind === "list" || (overview && isProblemKind(kind));
     this.transition(() => {
       this.waitingWorkspace = null;
       const open = () => { if (enters(kind())) this.enterWorkspace(folder, entered, sameCanvas, overview); else unavailable?.(this.entries.find(entry => entry.path === folder)); };
-      if (kind() === "loading") this.waitingWorkspace = { folder, intent: this.transitionIntent, open, settled: kind => enters(kind) || !!unavailable };
+      if (kind() === "loading") this.waitingWorkspace = { folder, intent: this.transitionIntent, open, cancel: () => cancelled?.(), settled: kind => enters(kind) || !!unavailable };
       else open();
     }, () => enters(kind()) || kind() === "loading" || !!unavailable);
   }
@@ -783,13 +894,10 @@ export class CanvasController {
     const entry = this.entries.find(entry => entry.path === folder);
     if (!entry || (entry.kind !== "list" && !(overview && isProblemKind(entry.kind)))) return;
     const open = this.state.open;
-    if (open) this.workspaceMemory.set(open.folder, { path: open.canvas, view: { ...this.view } });
-    const remembered = this.workspaceMemory.get(folder);
-    const row = overview || entry.kind !== "list" ? undefined : switchTarget(sameCanvas ? open?.row.id : undefined, entry.canvases, remembered?.path);
-    if (row) {
-      this.openCanvasNow(folder, row);
-      if (remembered?.path === row.path) { this.view = { ...remembered.view }; this.applyView("app"); }
-    } else {
+    const row = overview || entry.kind !== "list" ? undefined : switchTarget(sameCanvas ? open?.row.id : undefined, entry.canvases, this.viewMemory.lastPath.get(folder));
+    if (row) this.openCanvasNow(folder, row);
+    else {
+      this.recordView();
       this.dropFrame();
       this.state = initialCanvasState();
       this.publish();
@@ -800,8 +908,7 @@ export class CanvasController {
   showOverview(shown?: () => void): void {
     if (!this.state.open) { this.cancelWorkspaceOpen(); shown?.(); return; }
     this.transition(() => {
-      const open = this.state.open;
-      if (open) this.workspaceMemory.set(open.folder, { path: open.canvas, view: { ...this.view } });
+      this.recordView();
       this.dropFrame();
       this.state = initialCanvasState();
       this.publish();
@@ -842,7 +949,7 @@ export class CanvasController {
     };
     this.transition(() => {
       const opening = current() ?? row;
-      this.openCanvasNow(folder, opening, target?.keepView ? this.currentView() : undefined);
+      this.openCanvasNow(folder, opening, { keepView: target?.keepView ? this.currentView() : undefined, target: frameId !== undefined || element !== undefined });
       this.pendingFrame = frameId === undefined ? null : { id: frameId, ...target };
       this.pendingLocate = element === undefined ? null : { folder, path: opening.path, anchor: element, ...located };
       if (this.state.status === "noWidth") { this.pendingFrame?.found?.(false); this.pendingFrame = null; this.pendingLocate = null; }
@@ -864,15 +971,16 @@ export class CanvasController {
     this.locate(pending.anchor, pending.located ?? (() => {}));
   }
 
-  private openCanvasNow(folder: string, row: CanvasRow, view?: View): void {
-    const previous = this.state.open;
-    if (previous && previous.folder !== folder) this.workspaceMemory.set(previous.folder, { path: previous.canvas, view: { ...this.view } });
+  private openCanvasNow(folder: string, row: CanvasRow, to: { keepView?: View | undefined; target: boolean } = { target: false }): void {
+    this.recordView();
+    const opening = row.width === undefined ? null : initialView({ ...to, remembered: this.viewMemory.views.get(folder)?.get(row.path), fit: fitWidth(row.width, this.viewportSize(), FIT_INSET), viewportLeft: this.viewportLeft });
     this.state.open = { folder, canvas: row.path, row };
     this.state.shown = row.path;
     this.state.error = "";
     // Opening a canvas is the person's moment: following waits a full rest after it.
     this.lastPersonMove = Date.now();
-    this.load(row, true, view);
+    this.load(row, true, opening && !opening.firstFit ? opening.view : undefined);
+    this.checkEmpty = opening?.checkEmpty ?? false;
   }
 
   // A new element ends the old document before resetting its measurement viewport.
@@ -1090,8 +1198,12 @@ export class CanvasController {
     if (!this.commandReply(message)) { this.focusOnClick(); this.personActive(true); }
     this.seq = message.seq;
     this.selectionSeq = message.seq;
-    if (message.type === "clear") { this.clearSelection(false); this.publish(); return; }
-    if (message.target === null) { this.applySelectionEffect({ kind: "anchorLost" }); this.publish(); return; }
+    const settleControl = () => {
+      const pending = this.controlSelected; if (!pending || message.seq < pending.seq) return;
+      this.finishControlSelection(message.seq !== pending.seq || message.answer !== pending.answer ? "superseded" : message.type === "clear" ? "cleared" : message.target === null ? "missing" : "selected");
+    };
+    if (message.type === "clear") { this.clearSelection(false); this.publish(); settleControl(); return; }
+    if (message.target === null) { this.applySelectionEffect({ kind: "anchorLost" }); this.publish(); settleControl(); return; }
     const { rect, ...view } = message.target;
     this.reanchor = null;
     this.markHidden = false;
@@ -1100,6 +1212,7 @@ export class CanvasController {
     this.state.notice = "";
     this.drawMarks();
     this.publish();
+    settleControl();
     const after = this.contextAfter;
     this.dropContextWait();
     if (after !== null && after.seq === message.seq && after.document === this.pickDocument && view.element === undefined && view.frameIndex === after.index && view.frame?.id === after.id) this.openBoardMenu(after.at, 0);
@@ -1162,7 +1275,7 @@ export class CanvasController {
   // Without a selection, Esc and a blank click still raise the intent, so the person's latest action cancels a
   // pending Open.
   private clearOnEscape(): void {
-    if (!shouldGuardEscape(this.state.selection, this.reanchor)) { this.transitionIntent++; return; }
+    if (!shouldGuardEscape(this.state.selection, this.reanchor)) { this.cancelWorkspaceOpen(); return; }
     this.transition(() => this.escapeNow());
   }
 
@@ -1204,6 +1317,10 @@ export class CanvasController {
     const asked = this.treeAsked;
     if (asked === null || message.document !== asked.document || message.seq !== asked.seq || message.document !== this.pickDocument) return;
     this.treeListener?.(message);
+    const pending = this.controlTreeRead;
+    if (pending && pending.seq === message.seq && pending.target.document === message.document) {
+      this.controlTreeRead = null; clearTimeout(pending.timer); pending.finish({ outcome: "read", nodes: message.nodes, truncated: message.truncated });
+    }
   }
 
   // Iframe viewport px, as hover rects are; null takes it off and the canvas's own hover shows again.
@@ -2006,6 +2123,10 @@ export class CanvasController {
     if (this.state.unlisted) { this.endPick({ kind: "cancelled" }); this.endCaptureWithBoard(); }
     else if (this.state.picking && this.activePick === null) this.armPick();
     this.drawLabels();
+    if (this.checkEmpty && message.viewport > 0) {
+      this.checkEmpty = false;
+      if (!showsAnyFrame(this.view, message.frames, this.viewportSize())) { this.view = fitWidth(this.frameWidth, this.viewportSize(), FIT_INSET); this.applyView("app"); }
+    }
     if (this.pendingFrame !== null) {
       const target = this.pendingFrame;
       const index = target.index !== undefined && message.frames[target.index]?.id === target.id ? target.index : message.frames.findIndex(frame => frame.id === target.id);

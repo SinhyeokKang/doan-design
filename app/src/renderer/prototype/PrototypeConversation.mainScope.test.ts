@@ -51,17 +51,16 @@ beforeEach(() => {
     conversations: () => all.map(c => ({ conversationId: c.conversationId, root: ROOT, ...(c.canvas ? { canvas: c.canvas } : {}) })),
   });
   const calls = {
-    onConversationEvent: on, onConversationStage: on, onConversationTasks: on, onConversationBoundary: on, onWorkChanged: on, onTargetEntry: on, onComposerSettings: on, 
+    onConversationEvent: on, onConversationStage: on, onConversationTasks: on, onConversationBoundary: on, onTargetEntry: on, onComposerSettings: on, 
     onConversationListChanged: (listener: typeof listChanged) => { listChanged = listener; return () => {}; },
     listConversations: (payload: unknown) => {
       const reply = list(payload);
       return new Promise(resolve => replies.push({ payload, deliver: () => resolve(reply) }));
     },
     setShowing: async (conversationId: string | null) => showing.set("prototype", { conversationId }),
-    getWork: async () => [], rememberedConversation: async () => null, conversationListed: async () => null, readTargetEntry: async () => null, readComposerSettings: async () => null,
+    rememberedConversation: async () => null, conversationListed: async () => null, readTargetEntry: async () => null, readComposerSettings: async () => null,
     readConversation: async ({ conversationId }: { conversationId: string }) => ({ events: [], lastSeq: 0, conversationId }),
-    takeConversationDraft: async () => null, markConversationSeen: async () => {},
-    conversationResumeTarget: async () => ({ available: false as const, reason: "no_record" as const }), scheduledMessages: async () => [],
+    takeConversationDraft: async () => null, markConversationSeen: async () => {}, scheduledMessages: async () => [],
     removeAttachment: async () => true, releaseAttachments: async () => true,
   };
   run = new PrototypeConversationRun(calls as unknown as PrototypeConversationCalls, { changed: () => {}, notice: () => {}, focused: () => true });

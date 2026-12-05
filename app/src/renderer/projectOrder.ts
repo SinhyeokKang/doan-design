@@ -45,7 +45,7 @@ export type DragEvent =
   | { type: "press"; key: string; pointerId: number; x: number; y: number; button: number; ctrlKey: boolean; onControl: boolean; menuOpen: boolean; keys: readonly string[]; locked: boolean; settled: boolean }
   | { type: "move"; pointerId: number; x: number; y: number; buttons: number }
   | { type: "release"; pointerId: number }
-  | { type: "cancel"; reason: "escape" | "lostCapture" | "blur" | "hideSidebar" | "lock" }
+  | { type: "cancel"; reason: "escape" | "lostCapture" | "blur" | "hideSidebar" | "lock" | "collapseAll" }
   | { type: "projects"; keys: readonly string[] };
 export interface DragStep { state: DragState; outcome: "none" | "click" | "start" | "drop" | "cancel"; key?: string; suppressClick: boolean }
 

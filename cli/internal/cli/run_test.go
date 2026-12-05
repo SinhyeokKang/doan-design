@@ -291,7 +291,8 @@ func TestRemovedMCPCommandIsUnknown(t *testing.T) {
 	}
 }
 
-// nextSteps, help and messages come from these sources; none may point agents to MCP.
+// CLI messages never use the word MCP: nextSteps, help and messages come from these sources, and they name an
+// app-conversation tool only by its name (conversationRefused), never by the protocol behind it.
 func TestCLISourcesNameNoMCP(t *testing.T) {
 	sources, err := filepath.Glob("*.go")
 	if err != nil {
@@ -366,5 +367,43 @@ func TestJSONEnvelopeKeepsHTMLCharacters(t *testing.T) {
 	}
 	if err := formats.ValidateEnvelope(value); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Each app-conversation refusal names the tool that opens the person's screen for the command when there is one, with
+// what to ask the person when the conversation lacks it; without a tool it asks for a terminal run (design table).
+func TestConversationRefusedNamesTheToolAndTheFallback(t *testing.T) {
+	for _, tt := range []struct {
+		command, sub, tool string
+		fallback           []string
+	}{
+		{"onboarding", "project", "doan_open_add_projects", []string{"Add Projects"}},
+		{"onboarding", "check", "doan_request_connection", []string{"Settings > Agents"}},
+		{"onboarding", "sign-in", "doan_request_connection", []string{"Settings > Agents"}},
+		{"onboarding", "start", "", []string{"`doan onboarding`", "terminal"}},
+		{"onboarding", "status", "", []string{"`doan onboarding`", "terminal"}},
+		{"onboarding", "complete", "", []string{"`doan onboarding`", "terminal"}},
+		{"onboarding", "", "", []string{"`doan onboarding`", "terminal"}},
+		{"remove", "", "doan_remove_project", []string{"Remove from Doan", "`doan remove`", "terminal"}},
+	} {
+		f := conversationRefused(tt.command, tt.sub)
+		steps := strings.Join(f.NextSteps, "\n")
+		if f.Code != "conversation_refused" || !strings.Contains(f.Message, "`doan "+tt.command+"`") || !strings.Contains(f.Message, "app conversation") {
+			t.Errorf("%s %s: %+v", tt.command, tt.sub, f)
+		}
+		if strings.Contains(strings.ToLower(f.Message+steps), "mcp") {
+			t.Errorf("%s %s mentions MCP: %+v", tt.command, tt.sub, f)
+		}
+		if tt.tool != "" && (!strings.Contains(steps, "`"+tt.tool+"`") || !strings.Contains(steps, "Otherwise")) {
+			t.Errorf("%s %s: want %s and a fallback: %v", tt.command, tt.sub, tt.tool, f.NextSteps)
+		}
+		if tt.tool == "" && strings.Contains(steps, "doan_") {
+			t.Errorf("%s %s names a tool: %v", tt.command, tt.sub, f.NextSteps)
+		}
+		for _, s := range tt.fallback {
+			if !strings.Contains(steps, s) {
+				t.Errorf("%s %s: nextSteps miss %q: %v", tt.command, tt.sub, s, f.NextSteps)
+			}
+		}
 	}
 }

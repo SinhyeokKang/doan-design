@@ -567,7 +567,7 @@ describe("handoff events in event v1", () => {
     const bad = [
       { type: "user.message", text: "x", anchors: [], origin: { kind: "other", conversationId: "a", canvas: origin.canvas } },
       { type: "user.message", text: "x", anchors: [], origin: { kind: "handoff", canvas: origin.canvas } },
-      { type: "user.message", text: "x", anchors: [{ frame: { id: "f" } }], origin },
+      { type: "user.message", text: "x", anchors: [{ frame: { id: "" } }], origin },
       { type: "handoff.requested", canvas: { path: "" }, text: "x" },
       { type: "handoff.requested", canvas: { path: ".doan/canvases/a.html" } },
       { type: "handoff.resolved", outcome: "started", target: { canvas: { path: ".doan/canvases/a.html" } } },

@@ -47,12 +47,13 @@ func TestValidationFixtures(t *testing.T) {
 		name     string
 		validate func(any) error
 	}{
+		{"control-auth-v1/request", ValidateControlRequest},
+		{"control-auth-v1/response", ValidateControlResponse},
 		{"config", ValidateConfig},
 		{"config-v2", ValidateConfig},
 		{"config-v3", ValidateConfig},
 		{"cli-envelope", ValidateEnvelope},
 		{"runtime", ValidateRuntimeFile},
-		{"sessions", ValidateSessionRecord},
 		{"app-socket/request", ValidateSocketRequest},
 		{"app-socket/response", ValidateSocketResponse},
 		{"app-socket/selection", ValidateSelection},
@@ -78,6 +79,8 @@ func TestValidationFixtures(t *testing.T) {
 		{"app-socket-v11/response", ValidateRenderCheckResponse},
 		{"app-socket-v12/request", ValidateSortV12Request},
 		{"app-socket-v12/response", ValidateSortV12Response},
+		{"app-socket-v13/request", ValidateRenderCheckV13Request},
+		{"app-socket-v13/response", ValidateRenderCheckV13Response},
 	}
 	for _, group := range groups {
 		for _, validity := range []string{"valid", "invalid"} {
@@ -368,6 +371,60 @@ func TestSortV12SocketStaysApart(t *testing.T) {
 	// An earlier app answers v12 on its v1 path; no v12 reader takes that reply.
 	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v12", "response", "invalid", "v1-bad-request.json"))
 	if ValidateSortV12Response(reply) == nil || ValidateSocketResponse(reply) != nil {
+		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
+	}
+}
+
+// v13 names the scale v11 cannot carry: no fixture of v1 to v12 reads as v13 and no v13 fixture reads as any of them, so
+// an earlier CLI never takes a v13 reply and an earlier app's v1 refusal is the only answer the CLI retries over v11.
+func TestRenderCheckV13SocketStaysApart(t *testing.T) {
+	others := []struct {
+		kind, label, dir string
+		validate         func(any) error
+	}{
+		{"request", "v1", "app-socket/request", ValidateSocketRequest},
+		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
+		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
+		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
+		{"request", "v5", "app-socket-v5/request", ValidateHandoffRequest},
+		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
+		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
+		{"request", "v8", "app-socket-v8/request", ValidateSendRequest},
+		{"request", "v9", "app-socket-v9/request", ValidateSortRequest},
+		{"request", "v10", "app-socket-v10/request", ValidateRenderRequest},
+		{"request", "v11", "app-socket-v11/request", ValidateRenderCheckRequest},
+		{"request", "v12", "app-socket-v12/request", ValidateSortV12Request},
+		{"response", "v1", "app-socket/response", ValidateSocketResponse},
+		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
+		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
+		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
+		{"response", "v5", "app-socket-v5/response", ValidateHandoffResponse},
+		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
+		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
+		{"response", "v8", "app-socket-v8/response", ValidateSendResponse},
+		{"response", "v9", "app-socket-v9/response", ValidateSortResponse},
+		{"response", "v10", "app-socket-v10/response", ValidateRenderResponse},
+		{"response", "v11", "app-socket-v11/response", ValidateRenderCheckResponse},
+		{"response", "v12", "app-socket-v12/response", ValidateSortV12Response},
+	}
+	for _, other := range others {
+		v13 := ValidateRenderCheckV13Request
+		if other.kind == "response" {
+			v13 = ValidateRenderCheckV13Response
+		}
+		for _, file := range fixtureFiles(t, other.dir, "valid") {
+			if v13(readJSON(t, file)) == nil {
+				t.Errorf("%s %s %s validates as v13", other.label, other.kind, filepath.Base(file))
+			}
+		}
+		for _, file := range fixtureFiles(t, "app-socket-v13/"+other.kind, "valid") {
+			if other.validate(readJSON(t, file)) == nil {
+				t.Errorf("v13 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
+			}
+		}
+	}
+	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v13", "response", "invalid", "v1-bad-request.json"))
+	if ValidateRenderCheckV13Response(reply) == nil || ValidateSocketResponse(reply) != nil {
 		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
 	}
 }

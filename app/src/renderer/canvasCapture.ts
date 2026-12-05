@@ -1,4 +1,4 @@
-import type { CanvasLoad, Rect } from "./canvasPicker";
+import { READ_ONLY_REASON, type CanvasLoad, type Rect } from "./canvasPicker";
 import { MAX_ATTACHMENTS } from "./homeComposer";
 import type { Point } from "./viewport";
 
@@ -6,8 +6,6 @@ import type { Point } from "./viewport";
 export const MIN_CAPTURE = 8;
 
 export const CAPTURE_UNAVAILABLE = "Capture area isn’t available while the canvas can’t be shown.";
-// A capture is an attachment, so it is closed for the same conversations as Attach, which shows this text too.
-export const CAPTURE_TERMINAL = "Attachments can’t be added to a terminal session";
 export const CAPTURE_LIMIT = `Only ${MAX_ATTACHMENTS} attachments can be added. Remove one to add another.`;
 
 // null for a click or an area under MIN_CAPTURE on either side once clipped.
@@ -20,11 +18,11 @@ export function captureRect(start: Point, end: Point, bounds: { width: number; h
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-// `fixed`: a terminal session or a legacy external conversation. First match wins.
-export function captureAvailability(input: { canvas: CanvasLoad; composer: string | null; fixed: boolean; attachments: number }): { enabled: boolean; reason: string | null } {
+// readOnly: the shown conversation can't continue, described by its notice's first sentence. First match wins.
+export function captureAvailability(input: { canvas: CanvasLoad; composer: string | null; readOnly: { description: string } | null; attachments: number }): { enabled: boolean; reason: string | null; description?: string } {
   if (input.canvas !== "loaded") return { enabled: false, reason: CAPTURE_UNAVAILABLE };
   if (input.composer !== null) return { enabled: false, reason: input.composer };
-  if (input.fixed) return { enabled: false, reason: CAPTURE_TERMINAL };
+  if (input.readOnly) return { enabled: false, reason: READ_ONLY_REASON, description: input.readOnly.description };
   if (input.attachments >= MAX_ATTACHMENTS) return { enabled: false, reason: CAPTURE_LIMIT };
   return { enabled: true, reason: null };
 }

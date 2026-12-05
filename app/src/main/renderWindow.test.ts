@@ -38,7 +38,7 @@ const mocks = await vi.hoisted(async () => {
     // What the host's frame script resolves to, run when the iframe is made; a function runs at call time.
     static frame: (window: Window) => Promise<unknown> = async () => true;
     // The host's encoded image, as base64.
-    static encoded: () => Promise<unknown> = async () => webp().toString("base64");
+    static encoded: (script: string) => Promise<unknown> = async () => webp().toString("base64");
     // The CDP answers; a capture is a PNG for the host to draw.
     static cdp: (method: string, params: unknown) => Promise<unknown> = async (method) => (method === "Page.captureScreenshot" ? { data: "cG5n" } : {});
     static attach: () => void = () => {};
@@ -63,7 +63,7 @@ const mocks = await vi.hoisted(async () => {
           this.webContents.emit("frame-created", {}, { frame: this.outer });
           return Window.frame(this);
         }
-        if (script.includes("convertToBlob")) { this.calls.push("encode"); return Window.encoded(); }
+        if (script.includes("convertToBlob")) { this.calls.push("encode"); return Window.encoded(script); }
         this.hostScripts.push(script);
         if (script.includes("drawImage")) this.calls.push("draw");
         else if (script.includes("requestAnimationFrame")) this.calls.push("host-wait");
@@ -86,7 +86,7 @@ const mocks = await vi.hoisted(async () => {
 });
 vi.mock("electron", () => ({ BrowserWindow: mocks.Window, webFrameMain: mocks.webFrameMain }));
 
-const { createRenderLock, createRenderTarget, createWindowRenderer, READ_PROTOTYPE_BACKGROUND, frameScript, hostPage, isPng, isWebp, prepareScript, prototypeReport, READ_DOCUMENT, RENDER_ANSWER_LIMIT_MS, RENDER_JOB_LIMIT_MS, RENDER_WINDOW_TITLE, WAIT_FRAMES } = await import("./renderWindow");
+const { createRenderLock, createRenderTarget, createWindowRenderer, pickCheck, READ_PROTOTYPE_BACKGROUND, frameScript, hostPage, isPng, isWebp, prepareScript, prototypeReport, READ_DOCUMENT, RENDER_ANSWER_LIMIT_MS, RENDER_JOB_LIMIT_MS, RENDER_WINDOW_TITLE, WAIT_FRAMES } = await import("./renderWindow");
 const URL_A = "http://127.0.0.1:1/t/tok/k/.doan/canvases/a.html";
 const FRAME = { frame: "home" } as const;
 type Window = InstanceType<typeof mocks.Window>;
@@ -537,6 +537,155 @@ describe("a prototype check", () => {
 
   test("the prototype background read is a canvas script", () => {
     expect(READ_PROTOTYPE_BACKGROUND).toContain("data-doan-proto-clear");
+  });
+});
+
+// A tile is encoded as a PNG whose IHDR holds the size its script asks for.
+function pngTiles() {
+  mocks.Window.encoded = async (script) => {
+    const size = /new OffscreenCanvas\((\d+), (\d+)\)/.exec(script);
+    if (!script.includes("image/png") || size === null) return mocks.webp().toString("base64");
+    const png = Buffer.alloc(33);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png);
+    png.writeUInt32BE(13, 8);
+    png.write("IHDR", 12, "latin1");
+    png.writeUInt32BE(Number(size[1]), 16);
+    png.writeUInt32BE(Number(size[2]), 20);
+    return png.toString("base64");
+  };
+}
+const scaleOf = (window: Window) => (window.options as { webPreferences: { offscreen: { deviceScaleFactor: number } } }).webPreferences.offscreen.deviceScaleFactor;
+const isPrepare = (script: string) => script.includes("data-doan-render-outside");
+// The canvas answers each prepare with the next measurement, the last one again after that.
+function measures(...answers: string[]) {
+  let prepared = 0;
+  mocks.setCanvas(async (script) => {
+    if (script === READ_DOCUMENT) return "2000\nnormal";
+    if (script === WAIT_FRAMES) return "painted";
+    if (isPrepare(script)) return answers[Math.min(prepared++, answers.length - 1)];
+    return "white";
+  });
+}
+const SMALL = "10 20 100 50 0 0 1 0 0 1 100 50\nnone";
+
+describe("pickCheck", () => {
+  const tile = (width: number, height: number) => ({ png: Buffer.alloc(1), x: 0, y: 0, width, height });
+  const oneX = { ok: true as const, tiles: [tile(100, 50)], width: 100, height: 50, scale: 1 as const };
+  const twoX = { ok: true as const, tiles: [tile(200, 100)], width: 200, height: 100, scale: 2 as const };
+  test("a 2× result that succeeded is the answer", () => {
+    expect(pickCheck(oneX, twoX)).toBe(twoX);
+  });
+  test("a 2× attempt that failed, timed out or outgrew one tile gives the 1× result", () => {
+    for (const code of ["render_failed", "target_too_large", "target_not_found", "target_empty", "busy"] as const)
+      expect(pickCheck(oneX, { ok: false, code })).toBe(oneX);
+  });
+});
+
+describe("a check of a frame or element up to 2×", () => {
+  beforeEach(() => pngTiles());
+
+  test("a target whose 2× image fits one tile is drawn again at 2×, in a second window opened after the first closed", async () => {
+    measures(SMALL);
+    let firstGone: boolean | undefined;
+    mocks.Window.frame = async (window) => { if (window !== mocks.Window.instances[0]) firstGone = mocks.Window.instances[0]!.destroyed; return true; };
+    const result = await createWindowRenderer(createRenderLock()).renderCheck(URL_A, 1440, FRAME, 2);
+    expect(result).toMatchObject({ ok: true, width: 200, height: 100, scale: 2 });
+    expect(result.ok && result.tiles.map(({ x, y, width, height }) => ({ x, y, width, height }))).toEqual([{ x: 0, y: 0, width: 200, height: 100 }]);
+    expect(mocks.Window.instances.map(scaleOf)).toEqual([1, 2]);
+    expect(firstGone).toBe(true);
+    expect(cdpCalls(mocks.Window.instances[1]!, "Emulation.setDeviceMetricsOverride")[0]).toMatchObject({ deviceScaleFactor: 2 });
+    expect(gone()).toBe(true);
+  });
+
+  test("both windows run under one hold of the lock, and another request meanwhile is busy", async () => {
+    measures(SMALL);
+    const lock = createRenderLock();
+    const hold = vi.spyOn(lock, "hold");
+    let release = () => {};
+    mocks.Window.frame = (window) => window === mocks.Window.instances[1] ? new Promise(resolve => { release = () => resolve(true); }) : Promise.resolve(true);
+    const renderer = createWindowRenderer(lock);
+    const running = renderer.renderCheck(URL_A, 1440, FRAME, 2);
+    await vi.waitFor(() => expect(mocks.Window.instances[1]?.outer).toBeDefined());
+    expect(hold).toHaveBeenCalledOnce();
+    expect(renderer.busy()).toBe(true);
+    expect(await renderer.renderCheck(URL_A, 1440, { element: "submit" }, 2)).toEqual({ ok: false, code: "busy" });
+    expect(await renderer.render(URL_A, 1440, FRAME)).toEqual({ ok: false, code: "busy" });
+    release();
+    expect(await running).toMatchObject({ ok: true, scale: 2 });
+    expect(mocks.Window.instances).toHaveLength(2);
+    expect(renderer.busy()).toBe(false);
+  });
+
+  test("a target whose 2× image would pass one tile is drawn once at 1×", async () => {
+    measures("0 0 966.4 50 0 0 1 0 0 1 966.4 50\nnone");
+    expect(await createWindowRenderer(createRenderLock()).renderCheck(URL_A, 1440, FRAME, 2)).toMatchObject({ ok: true, width: 967, height: 50, scale: 1 });
+    expect(mocks.Window.instances.map(scaleOf)).toEqual([1]);
+  });
+
+  test("up to 1× (a v11 request) a small target is drawn once at 1×", async () => {
+    measures(SMALL);
+    expect(await createWindowRenderer(createRenderLock()).renderCheck(URL_A, 1440, FRAME)).toMatchObject({ ok: true, width: 100, height: 50, scale: 1 });
+    expect(await createWindowRenderer(createRenderLock()).renderCheck(URL_A, 1440, FRAME, 1)).toMatchObject({ ok: true, width: 100, height: 50, scale: 1 });
+    expect(mocks.Window.instances.map(scaleOf)).toEqual([1, 1]);
+  });
+
+  test("a 2× window whose canvas fails to load gives the 1× result", async () => {
+    measures(SMALL);
+    mocks.Window.frame = async (window) => {
+      if (window === mocks.Window.instances[1]) window.webContents.emit("did-fail-load", {}, -105, "ERR", URL_A, false, window.outer!.processId, window.outer!.routingId);
+      return true;
+    };
+    expect(await createWindowRenderer(createRenderLock()).renderCheck(URL_A, 1440, FRAME, 2)).toMatchObject({ ok: true, width: 100, height: 50, scale: 1 });
+    expect(mocks.Window.instances).toHaveLength(2);
+    expect(gone()).toBe(true);
+  });
+
+  test("a target measured past one tile in the 2× window gives the 1× result without capturing", async () => {
+    measures(SMALL, "10 20 1000 50 0 0 1 0 0 1 1000 50\nnone");
+    expect(await createWindowRenderer(createRenderLock()).renderCheck(URL_A, 1440, FRAME, 2)).toMatchObject({ ok: true, width: 100, height: 50, scale: 1 });
+    expect(cdpCalls(mocks.Window.instances[1]!, "Page.captureScreenshot")).toEqual([]);
+    expect(gone()).toBe(true);
+  });
+
+  test("a failed 1× render opens no 2× window", async () => {
+    measures("none");
+    expect(await createWindowRenderer(createRenderLock()).renderCheck(URL_A, 1440, FRAME, 2)).toEqual({ ok: false, code: "target_not_found" });
+    expect(mocks.Window.instances).toHaveLength(1);
+  });
+
+  test("the 2× window ends at the job's one deadline and gives the 1× result", async () => {
+    vi.useFakeTimers();
+    measures(SMALL);
+    // The 1× canvas loads in 20 s, so the 2× window has only what is left of the 30 s.
+    mocks.Window.frame = (window) => window === mocks.Window.instances[0] ? new Promise(resolve => setTimeout(() => resolve(true), 20_000)) : new Promise(() => {});
+    const running = createWindowRenderer(createRenderLock()).renderCheck(URL_A, 1440, FRAME, 2);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(mocks.Window.instances[1]?.outer).toBeDefined();
+    await vi.advanceTimersByTimeAsync(RENDER_JOB_LIMIT_MS - 20_000 - 1);
+    expect(mocks.Window.instances[1]!.destroyed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await running).toMatchObject({ ok: true, width: 100, height: 50, scale: 1 });
+    expect(gone()).toBe(true);
+  });
+
+  test("close destroys the open 2× window and no other window opens", async () => {
+    measures(SMALL);
+    mocks.Window.frame = (window) => window === mocks.Window.instances[1] ? new Promise(() => {}) : Promise.resolve(true);
+    const renderer = createWindowRenderer(createRenderLock());
+    const running = renderer.renderCheck(URL_A, 1440, FRAME, 2);
+    await vi.waitFor(() => expect(mocks.Window.instances[1]?.outer).toBeDefined());
+    renderer.close();
+    expect(mocks.Window.instances[1]!.destroyed).toBe(true);
+    await running;
+    expect(mocks.Window.instances).toHaveLength(2);
+    expect(await renderer.renderCheck(URL_A, 1440, FRAME, 2)).toEqual({ ok: false, code: "render_failed" });
+    expect(mocks.Window.instances).toHaveLength(2);
+  });
+
+  test("a prototype up to 2× is still drawn once at 1×", async () => {
+    mocks.Window.frame = async () => null;
+    await createWindowRenderer(createRenderLock()).renderCheck(URL_A, 1440, { prototype: { frame: "p", width: 390, height: 844 } }, 2);
+    expect(mocks.Window.instances.map(scaleOf)).toEqual([1]);
   });
 });
 

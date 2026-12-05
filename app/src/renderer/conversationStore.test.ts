@@ -860,3 +860,111 @@ test("draft restoration passes recorded pasted text metadata through reissue", a
   expect(calls.attachmentsFromPaths).toHaveBeenCalledWith([record.path], [{ lines: 2, excerpt: "first" }]);
   expect(draft.attachments).toMatchObject([{ lines: 2, excerpt: "first" }]);
 });
+
+
+describe("restoring a failed request with a draft decision", () => {
+  test("restores a crash-folded human request but rejects an actually running turn", async () => {
+    history = [event({ type: "user.message", text: "Crash request", anchors: [] }), event({ type: "turn.started" })];
+    const h = harness(); h.read([summary({ phase: "ended", working: false, queued: 0 })]); h.store.track(A); await flush();
+    const decisions = { replace: async () => true, begin: async () => true, current: () => true };
+    expect(await h.store.restoreFailedRequest(ROOT, A, decisions)).toBe("restored");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual([{ kind: "text", text: "Crash request" }]);
+    h.read([summary({ phase: "running", working: true })]);
+    expect(await h.store.restoreFailedRequest(ROOT, A, decisions)).toBe("unavailable");
+  });
+
+  const draft = (text: string) => ({ segments: [{ kind: "text" as const, text }], preset: null, attachments: [], shape: "capsule" as const });
+  async function failed(origin = false) {
+    history = [event({ type: "user.message", text: "Original request", anchors: [], ...(origin ? { origin: { kind: "agent", conversationId: "source", title: "Agent" } } : {}) }), event({ type: "turn.started" }), event({ type: "turn.failed", code: "unknown" })];
+    const h = harness(); h.read([summary({ phase: "ended", working: false, queued: 0 })]); h.store.track(A); await flush();
+    h.store.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, draft("Person's draft")));
+    return h;
+  }
+  // Replace decides over the draft as it stands when it is chosen, so cleanup or a returned queue meanwhile never
+  // leaves the choice without effect.
+  test("a draft changed while Replace was open is replaced by the decision", async () => {
+    const h = await failed(), consent = deferred<boolean>();
+    const begin = vi.fn(async () => true);
+    const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin, current: () => true });
+    h.store.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, draft("New typing")));
+    consent.resolve(true);
+    expect(await result).toBe("restored"); expect(begin).toHaveBeenCalledOnce();
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Original request").segments);
+  });
+  test("a returned queue taken while Replace was open is replaced by the decision", async () => {
+    const h = await failed(), consent = deferred<boolean>();
+    h.read([summary({ phase: "ended", working: false, queued: 0, returnedDraft: true })]);
+    doan.takeConversationDraft = vi.fn(async () => ({ text: "Returned words", anchors: [], attachments: [], ids: [], reason: "stopped" }));
+    const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin: async () => true, current: () => true });
+    expect(await h.store.takeDraft(ROOT, A)).toBe("restored");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).not.toEqual(draft("Person's draft").segments);
+    consent.resolve(true);
+    expect(await result).toBe("restored");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Original request").segments);
+  });
+  test("a draft that shrank to nothing while Replace was open still takes the request", async () => {
+    const h = await failed(), consent = deferred<boolean>();
+    const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin: async () => true, current: () => true });
+    h.store.setDrafts(drafts => { const next = new Map(drafts); next.delete(`conversation:${A}`); return next; });
+    consent.resolve(true);
+    expect(await result).toBe("restored");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Original request").segments);
+  });
+  // The draft is the person's from the decision point on: typing while the control admission waits is kept.
+  test.each(["without a dialog", "after Replace"] as const)("typing while the control admission is pending is kept %s", async stage => {
+    const h = await failed(), admission = deferred<boolean>(), key = `conversation:${A}`;
+    if (stage === "without a dialog") h.store.setDrafts(drafts => { const next = new Map(drafts); next.delete(key); return next; });
+    const consent = deferred<boolean>(), begin = vi.fn(() => admission.promise);
+    const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin, current: () => true });
+    consent.resolve(true);
+    await vi.waitFor(() => expect(begin).toHaveBeenCalledOnce());
+    h.store.setDrafts(drafts => new Map(drafts).set(key, draft("Typed during admission")));
+    admission.resolve(true);
+    expect(await result).toBe("changed");
+    expect(h.store.drafts.get(key)?.segments).toEqual(draft("Typed during admission").segments);
+  });
+  test("a new turn during Replace preserves the person's draft", async () => {
+    const h = await failed(), consent = deferred<boolean>();
+    const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin: async () => true, current: () => true });
+    h.store.event(event({ type: "turn.started", turnId: "t2" })); consent.resolve(true);
+    expect(await result).toBe("changed");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Person's draft").segments);
+  });
+  test("Keep and a revoked admission preserve the person's draft", async () => {
+    for (const accepted of [false, true]) {
+      const h = await failed(), begin = vi.fn(async () => false);
+      expect(await h.store.restoreFailedRequest(ROOT, A, { replace: async () => accepted, begin, current: () => true })).toBe("cancelled");
+      expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Person's draft").segments);
+      expect(begin).toHaveBeenCalledTimes(accepted ? 1 : 0);
+    }
+  });
+  test("an agent-origin request cannot be restored as a person's request", async () => {
+    const h = await failed(true), replace = vi.fn(async () => true);
+    expect(await h.store.restoreFailedRequest(ROOT, A, { replace, begin: async () => true, current: () => true })).toBe("unavailable");
+    expect(replace).not.toHaveBeenCalled();
+  });
+  test("confirmed restoration changes only the draft and sends no message", async () => {
+    const h = await failed();
+    expect(await h.store.restoreFailedRequest(ROOT, A, { replace: async () => true, begin: async () => true, current: () => true })).toBe("restored");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Original request").segments);
+    expect(h.store.thread(A)?.events).toEqual(history);
+  });
+});
+
+
+test("explicit returned-draft recovery waits for files and preserves typing during recovery", async () => {
+  const h = harness(), issued = deferred<unknown>();
+  h.read([summary({ phase: "ended", working: false, returnedDraft: true })]);
+  doan.takeConversationDraft = vi.fn(async () => ({ text: "Recovered", anchors: [], attachments: [{ name: "brief.txt", size: 1, kind: "file", path: "/code/doan/brief.txt" }], ids: [], reason: "stopped" }));
+  doan.attachmentsFromPaths = vi.fn(() => issued.promise);
+  let result: unknown;
+  const recovery = h.store.takeDraft(ROOT, A);
+  expect(recovery).toBeInstanceOf(Promise);
+  void recovery.then(value => { result = value; });
+  await flush();
+  expect(result).toBeUndefined();
+  h.store.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, { segments: [{ kind: "text", text: "Person typing" }], preset: null, attachments: [], shape: "capsule" }));
+  issued.resolve([{ ok: true, attachment: { id: "restored-file", name: "brief.txt", kind: "file", size: 1, path: "/code/doan/brief.txt", pasted: false } }]);
+  expect(await recovery).toBe("restored");
+  expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual([{ kind: "text", text: "Person typing\n\nRecovered" }]);
+});

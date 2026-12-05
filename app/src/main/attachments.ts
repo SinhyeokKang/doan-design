@@ -6,6 +6,14 @@ import type { AttachmentRecord } from "./conversation/types";
 // Attachments are local paths the agent reads with its own tools. Path-less images, pasted text and canvas captures
 // are written under <userData>/attachments/<id>/.
 export const MAX_ATTACHMENTS = 10;
+// Checks canonical file paths against the current canonical project and linked-source roots.
+export function attachmentsWithinRoots(roots: readonly string[], paths: readonly string[]): boolean {
+  return paths.every(path => isAbsolute(path) && roots.some(base => {
+    const rest = relative(base, path);
+    return rest === "" || (!isAbsolute(rest) && rest !== ".." && !rest.startsWith(`..${sep}`));
+  }));
+}
+
 // The paste cap; local files are not capped, but no image above it is decoded for a thumbnail.
 export const MAX_IMAGE_BYTES = 50 * 1024 * 1024;
 const MAX_PATH = 4096;

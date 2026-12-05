@@ -23,7 +23,6 @@ type Context struct {
 	AppConversation           bool
 	WorkConversation          string // DOAN_CONVERSATION_ID, already checked; it identifies update only inside an app conversation.
 	Handoff                   string // DOAN_HANDOFF, already checked; empty outside an app conversation that may hand off.
-	Session                   *sessionRecording
 	Start                     string
 	Home                      string
 	Terminal                  bool
@@ -136,8 +135,22 @@ Storage: repo = Include in Git; local = Keep out of Git (this Mac only).
 // appConversation reports a shell inside a Doan app conversation, whose agent cannot use onboarding or remove projects
 // (PRODUCT §3 'Resume and permissions'). Refusing before dialling says so; the app's bad_token would read as not running.
 func appConversation() bool { return os.Getenv("DOAN_APP_CONVERSATION") == "1" }
-func conversationRefused(command string) *Error {
-	return &Error{Code: "conversation_refused", Message: "`doan " + command + "` cannot run from a Doan app conversation", NextSteps: []string{"Ask the user to run `doan " + command + "` in a terminal, outside Doan's conversations"}}
+
+// conversationRefused names the app-conversation tool that opens the person's screen for the command, with a fallback
+// for a conversation that lacks it; CLI messages never name the protocol behind the tools.
+func conversationRefused(command, sub string) *Error {
+	var steps []string
+	switch {
+	case command == "remove":
+		steps = []string{"If this conversation has the `doan_remove_project` tool, use it: the user confirms the removal in Doan", "Otherwise, ask the user to choose Remove from Doan in the project menu, or to run `doan remove` in a terminal"}
+	case sub == "project":
+		steps = []string{"If this conversation has the `doan_open_add_projects` tool, use it: the user chooses the project in Doan", "Otherwise, ask the user to add it with File > Add Projects… in Doan"}
+	case sub == "check" || sub == "sign-in":
+		steps = []string{"If this conversation has the `doan_request_connection` tool, use it: the user finishes the connection in Doan", "Otherwise, ask the user to connect the agent in Doan's Settings > Agents"}
+	default:
+		steps = []string{"Ask the user to run `doan " + command + "` in a terminal, outside Doan's conversations"}
+	}
+	return &Error{Code: "conversation_refused", Message: "`doan " + command + "` cannot run from a Doan app conversation", NextSteps: steps}
 }
 func internal(err error) *Error { return &Error{Code: "internal_error", Message: err.Error()} }
 func usageError(message string) *Error {
@@ -188,7 +201,15 @@ func onboardingRuntime() (string, bool, *Error) {
 	path, failure := runtimePath()
 	return path, explicit, failure
 }
+// Run dispatches public CLI commands and the environment-authenticated private control transport.
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) > 0 && args[0] == "_control" {
+		if len(args) != 1 {
+			fmt.Fprintln(stderr, "Doan's internal control connection accepts no arguments.")
+			return 2
+		}
+		return controlProxy(stdin, stdout, stderr, os.Getenv("DOAN_CONTROL_SOCKET"), os.Getenv("DOAN_CONTROL_KEY"))
+	}
 	fs := flag.NewFlagSet("doan", flag.ContinueOnError)
 	var f Flags
 	fs.BoolVar(&f.Below, "below", false, "")
@@ -359,7 +380,6 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 					case "design-skill":
 						o, failure = DesignSkill(pos[1:])
 					case "check":
-						ctx.Session = sessionFromEnvironment(ctx.Home)
 						o, failure = Check(ctx, f, pos[1:])
 					case "work":
 						ctx.WorkProvider, ctx.WorkSession = workSession(os.Getenv("CLAUDE_CODE_SESSION_ID"), os.Getenv("CODEX_THREAD_ID"), os.Getenv("CODEX_SESSION_ID"))
@@ -373,8 +393,11 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 							o, failure = Active(ctx, f, pos[1:])
 						}
 					case "onboarding":
-						if appConversation() {
-							failure = conversationRefused("onboarding")
+						if sub := ""; appConversation() {
+							if len(pos) > 1 {
+								sub = pos[1]
+							}
+							failure = conversationRefused("onboarding", sub)
 						} else if ctx.RuntimePath, ctx.RuntimeExplicit, failure = onboardingRuntime(); failure == nil {
 							o, failure = Onboarding(ctx, f, pos[1:])
 						}
@@ -396,7 +419,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 						}
 					case "remove":
 						if appConversation() {
-							failure = conversationRefused("remove")
+							failure = conversationRefused("remove", "")
 						} else if ctx.RuntimePath, failure = runtimePath(); failure == nil {
 							o, failure = Remove(ctx, f, pos[1:])
 						}

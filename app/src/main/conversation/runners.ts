@@ -1,3 +1,5 @@
+import { INTERNAL_CONTROL_SERVER } from "../controlTransport";
+import { codexReloadSettled } from "./mcpStartup";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
@@ -62,9 +64,9 @@ function claudeRunSettings(fast: boolean | undefined, fence: Prepared["fence"]):
   return Object.keys(settings).length ? { settings } : {};
 }
 // Fast for a Codex turn: a doan turn always names its tier, standard included, so a catalog default of Fast still runs
-// standard when off; it holds for that turn only. A terminal session's turn names none, as with permission modes.
-export function codexServiceTierForTurn(owner: "doan" | "legacy-external", fast: boolean): { serviceTierForTurn?: "priority" | "default" } {
-  return owner === "doan" ? { serviceTierForTurn: fast ? "priority" : "default" } : {};
+// standard when off; it holds for that turn only.
+export function codexServiceTierForTurn(fast: boolean): { serviceTierForTurn: "priority" | "default" } {
+  return { serviceTierForTurn: fast ? "priority" : "default" };
 }
 // Account and ownership answers say nothing about the protocol shape, so they never record an installed version.
 const NOT_EVIDENCE: readonly FailureCode[] = ["not_logged_in", "rate_limited", "session_in_use"];
@@ -117,6 +119,8 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
   const launch = input.fence && mechanism === "fence" ? fencedCommand(input.command, [...input.args ?? [], "app-server"], fenceArgs("codex", input.fence.paths), input.fence.exec)
     : { command: input.command, args: [...input.args ?? [], ...input.fence ? codexProfileArgs(input.fence.paths, input.fence.denied ?? [], dirname(input.fence.socket ?? ""), (input.sources ?? []).map(source => source.path)) : [], "app-server"] };
   const child = spawn(launch.command, launch.args, { cwd: input.cwd, env: input.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+  // Given once at thread/start: the thread keeps it for the runner's life, across turns and connector reloads.
+  const internal = input.control?.();
   let startingTurn = false; const queued: unknown[] = [];
   // starting: the current send until turn/start answered; a Stop then marks that send, never the runner. latest: the
   // latest send; settled: resolves when its start is over. reloadOwed: a refused reload to resend. closing: close() ran.
@@ -126,6 +130,9 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
   let turnStarted: ((id: string | undefined) => void) | undefined;
   const startedTurn = (raw: unknown): string | undefined => object(raw) && raw.method === "turn/started" && object(raw.params) && raw.params.threadId === sessionId && object(raw.params.turn) && typeof raw.params.turn.id === "string" ? raw.params.turn.id : undefined;
   let sessionId = input.sessionId ?? "", activeTurn = "", localTurn = "", buffer = "", dead = false;
+  // The native turns whose turn/started arrived; the send's own one is reported once it is adopted (Prepared.turnStarted).
+  const startedTurns = new Set<string>();
+  const reportStart = (id: string) => { if (id === activeTurn && activeTurn !== localTurn && startedTurns.delete(id)) input.turnStarted?.(); };
   let defaults: CodexDefaults | undefined, workspace: CodexWorkspace = {};
   const write = (value: unknown) => writeLine(JSON.stringify(value) + "\n");
   let protocolFailed = false;
@@ -150,6 +157,8 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
       // Startup statuses name a thread but no turn, and the reply that names the thread can still be on its way here.
       try {
         const raw: unknown = JSON.parse(line); if (startup.receive(raw, sessionId)) continue;
+        const begun = startedTurn(raw);
+        if (begun) { if (startedTurns.size >= 64) startedTurns.clear(); startedTurns.add(begun); reportStart(begun); }
         if (startingTurn && object(raw) && typeof raw.method === "string") {
           if (queued.length >= 4096) throw new Error("Protocol queue limit"); queued.push(raw);
           const started = turnStarted && startedTurn(raw); if (started) turnStarted?.(started);
@@ -182,42 +191,40 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
         // forceReload: a skill added since this app-server's cache was filled is listed (the person or an agent just made it).
         skills: () => listed(async () => [...parseCodexSkills(await dispatcher.request("skills/list", { cwds: [input.cwd], forceReload: true })), ...allowedCommands("codex", input.installed)]), send: async () => { throw new Error("session_unavailable"); }, steer: async () => { throw new Error("not_running"); }, answer: () => false, stop: async () => { await group?.stop(); }, close: async () => { dispatcher.close(); await group?.stop(); } };
     }
-    const result = await judgedStep(dispatcher.request(resume ? "thread/resume" : "thread/start", resume ? { threadId: input.sessionId } : { cwd: input.cwd }), reply => { if (!resume) judge(codexThreadStart(reply)); });
+    const result = await judgedStep(dispatcher.request(resume ? "thread/resume" : "thread/start", { ...(resume ? { threadId: input.sessionId } : { cwd: input.cwd }), ...(internal ? { config: { mcp_servers: { [INTERNAL_CONTROL_SERVER]: internal } } } : {}) }), reply => { if (!resume) judge(codexThreadStart(reply)); });
     if (!object(result) || !object(result.thread) || typeof result.thread.id !== "string" || !result.thread.id) throw new Error("session_unavailable");
     sessionId = result.thread.id;
     if (input.sessionId && sessionId !== input.sessionId) throw new Error("session_unavailable");
     // Default is stated on every turn, since an override holds across turns and thread/resume; an ephemeral thread/start
-    // reads its values, and a failed probe refuses the open. An external profile's run states nothing, keeping its override.
-    if (input.owner) {
-      const config = await dispatcher.request("config/read", { cwd: input.cwd }).catch((error: unknown) => { if (error instanceof RpcError) return null; throw error; });
-      // The probe turns off every configured MCP server and plugin, and always the apps feature (config/read reports it only
-      // when set), so it starts none; the approval and sandbox it reports are unchanged.
-      const off = (names: string[]) => names.length ? Object.fromEntries(names.map(name => [name, { enabled: false }])) : undefined;
-      const servers = off(codexServerNames(config)), plugins = off(codexPluginNames(config));
-      const probe = await dispatcher.request("thread/start", { cwd: input.cwd, ephemeral: true, config: { ...(servers ? { mcp_servers: servers } : {}), ...(plugins ? { plugins } : {}), features: { apps: false } } }).catch((error: unknown) => { if (error instanceof RpcError) throw new Error("session_unavailable"); throw error; });
-      const read = codexDefaults(probe); if (!read) throw new Error("session_unavailable");
-      defaults = read;
-      // Accept edits carries the configured network access and roots; without config/read it sends the narrower bare policy.
-      workspace = codexWorkspace(config);
-      if (input.sources?.length && !mechanism) workspace.writableRoots = [...new Set([...(workspace.writableRoots ?? []), ...input.sources.map(source => source.path)])];
-    }
+    // reads its values, and a failed probe refuses the open.
+    const config = await dispatcher.request("config/read", { cwd: input.cwd }).catch((error: unknown) => { if (error instanceof RpcError) return null; throw error; });
+    // The probe turns off every configured MCP server and plugin, and always the apps feature (config/read reports it only
+    // when set), so it starts none; the approval and sandbox it reports are unchanged.
+    const off = (names: string[]) => names.length ? Object.fromEntries(names.map(name => [name, { enabled: false }])) : undefined;
+    const servers = off(codexServerNames(config)), plugins = off(codexPluginNames(config));
+    const probe = await dispatcher.request("thread/start", { cwd: input.cwd, ephemeral: true, config: { ...(servers ? { mcp_servers: servers } : {}), ...(plugins ? { plugins } : {}), features: { apps: false } } }).catch((error: unknown) => { if (error instanceof RpcError) throw new Error("session_unavailable"); throw error; });
+    const read = codexDefaults(probe); if (!read) throw new Error("session_unavailable");
+    defaults = read;
+    // Accept edits carries the configured network access and roots; without config/read it sends the narrower bare policy.
+    workspace = codexWorkspace(config);
+    if (input.sources?.length && !mechanism) workspace.writableRoots = [...new Set([...(workspace.writableRoots ?? []), ...input.sources.map(source => source.path)])];
     if (ending()) throw new Error("process_exited");
   // oxlint-disable-next-line typescript/no-unnecessary-condition -- the child exit callback sets this while the thread opens
   } catch (error) { dispatcher.close(); void group?.stop(); throw new Error(dead || (error instanceof Error && error.message === "process_exited") ? "process_exited" : transportError(error instanceof Error ? error.message : "")); }
   // A turn before its servers are ready runs without their tools, so a doan run waits. A reload forgets statuses before it
   // is sent (new ones can follow its reply at once) and is awaited past a Stop to set reloadOwed. False: Stop ended it.
   const serversReady = async (phase: Start, reload: boolean, labels: Readonly<Record<string, string>>): Promise<boolean> => {
-    if (!input.owner) return true;
+    // The profile's connectors only: the control server given at thread/start is never waited for or shown as waiting.
     const names = profileServers(input.configDir);
     if (reload) {
       startup.forget(sessionId, names);
       let applied = true;
       try { await dispatcher.request("config/mcpServer/reload", {}); } catch (error) { if (!(error instanceof RpcError)) throw error; applied = false; }
-      reloadOwed = !applied;
+      const settled = codexReloadSettled(applied); reloadOwed = settled.owed;
       if (dead || closing) throw new Error("process_exited");
       if (phase.stopped) return false;
       // A server that refused the reload keeps its servers and their settled statuses, so the turn need not wait.
-      if (!applied) return true;
+      if (!settled.wait) return true;
     }
     const wait = startup.wait(sessionId, names, labels, emit);
     phase.wake = wait.cancel;
@@ -254,11 +261,12 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
         if (dead || closing) throw new Error("process_exited");
         if (own.stopped) { stopped(); return; }
         // The server was opened with the conversation's choice then; a send may have changed it since.
-        const turn = choice ?? input, permission = defaults ? codexTurnPermission(turn.permissionMode ?? "default", defaults, workspace, mechanism) : {};
-        const tier = codexServiceTierForTurn(input.owner ? "doan" : "legacy-external", turn.fast === true);
+        const turn = choice ?? input, permission = codexTurnPermission(turn.permissionMode ?? "default", defaults, workspace, mechanism);
+        const tier = codexServiceTierForTurn(turn.fast === true);
         activeTurn = turnId; localTurn = turnId;
-        const labels = input.mcp?.labels() ?? connectorLabels([]);
+        const labels = { ...(input.mcp?.labels() ?? connectorLabels([])), ...(input.control ? { [INTERNAL_CONTROL_SERVER]: "Doan" } : {}) };
         dispatcher.begin({ root: input.cwd, sessionId, turnId, labels });
+        // Only a connector change (or a refused reload still owed) reloads; the control server never does.
         if (!await serversReady(own, choice?.reloadMcp === true || reloadOwed, labels)) { stopped(); return; }
         startingTurn = true;
         let result: unknown;
@@ -294,7 +302,7 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
           if (!over) await interrupt(native);
           stopped(); return;
         }
-        activeTurn = native; dispatcher.started(activeTurn);
+        activeTurn = native; dispatcher.started(activeTurn); reportStart(native);
         for (const raw of queued.splice(0)) dispatcher.receive(raw);
       } finally { if (starting === own) starting = undefined; settle(); }
     },
@@ -328,14 +336,15 @@ export const REPORT_WAIT_MS = 1000;
 // Claude Code refuses to start under the organization pin when the repo's settings supply their own credential. The SDK
 // keeps no stderr for a custom spawn, so the runner reads it.
 const PIN_REFUSED = /managed settings require a first-party login/i;
+// Opens an organization-bound Claude session with person-owned approvals and turn-scoped app tools.
 async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void): Promise<SteeringRunner> {
   // A doan Claude run is only ever pinned to its login's organization: without one, a repo's API key could replace the
   // login, so the connection must be signed in again instead of running unpinned.
-  const organization = input.owner ? input.owner.workspaceId : undefined;
+  const organization = input.owner.workspaceId;
   if (organization === null || organization === "") throw new Error("not_logged_in");
   const sessionId = input.sessionId ?? randomUUID(); const controller = new AbortController();
   // A Claude run opens for one turn, so the connector names read here are current for it.
-  const labels = input.mcp?.labels();
+  const labels = { ...input.mcp?.labels(), ...(input.control ? { [INTERNAL_CONTROL_SERVER]: "Doan" } : {}) };
   let group: OwnedGroup | undefined;
   const pending = new Map<string, { input: Record<string, unknown>; suggestions: PermissionUpdate[]; resolve(value: PermissionResult): void }>();
   // Apart from permissions, so answer() never allows a question with no answer and answerQuestion() never answers a
@@ -361,6 +370,8 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   // Per turn: the person's /clear and its reset, and the mode the turn's first top-level init reported (a later init is a
   // steered message the CLI runs as its next turn). latest: the mode the process reported last.
   let clearing = false, reset = false, turnInit: string | undefined, latest: string | undefined;
+  // The turn's first top-level system/init came: its start, reported once (Prepared.turnStarted).
+  let turnOpened = false;
   let consume: Promise<void> | undefined;
   const fresh = () => ({ ...initialTransport(), ...(input.fast ? { fastRequested: true as const } : {}) });
   const reportTasks = (step: TaskStep) => {
@@ -372,7 +383,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   const beginTurn = (turnId: string) => {
     turn = turnId; state = fresh(); endReportWait(); held = false; endedSince = [];
     doneTurn = false; suggestionSeen = false; suggestionEnded = false; cleanupLater = false; backgroundShown = false;
-    clearing = false; reset = false; turnInit = undefined;
+    clearing = false; reset = false; turnInit = undefined; turnOpened = false;
   };
   // Top-level background work a person's turn, or a report turn, started: only its end opens a report turn Doan takes
   // (Prepared.reportable); an agent's message keeps the process to its turn.
@@ -421,6 +432,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
     // Every Claude run asks for the next-message suggestion; whether one comes is the CLI's and the environment's call
     // (environment.ts promptSuggestionEnv). It arrives after the turn's result, so the loop below keeps reading.
     promptSuggestions: true,
+    ...(input.control ? { mcpServers: { [INTERNAL_CONTROL_SERVER]: input.control() } } : {}),
     // A repo's settings env API key or apiKeyHelper would otherwise replace the doan login; pinning the login's organization
     // (SDK managedSettings forceLoginOrgUUID, code.claude.com/docs/en/managed-settings) makes Claude Code refuse such a run.
     ...(organization ? { managedSettings: { forceLoginOrgUUID: organization } } : {}),
@@ -429,9 +441,8 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
     ...(input.model ? { model: input.model } : {}), ...(input.effort ? { effort: input.effort as EffortLevel } : {}),
     // Every run with Fast asks for it, as each turn opens a new process; a run without it passes nothing.
     ...claudeRunSettings(input.fast, input.fence),
-    // Default passes nothing, so the Doan profile's and the project's settings decide. A terminal session's run (no doan
-    // owner) keeps the person's own profile settings, as Codex does.
-    ...(input.owner ? claudePermission(input.permissionMode ?? "default") : {}),
+    // Default passes nothing, so the Doan profile's and the project's settings decide.
+    ...claudePermission(input.permissionMode ?? "default"),
     spawnClaudeCodeProcess(options) {
       const launch = fencedCommand(options.command, options.args, input.fence ? fenceArgs("claude", input.fence.paths) : undefined, input.fence?.exec);
       const child = spawn(launch.command, launch.args, { cwd: options.cwd, env: options.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
@@ -483,7 +494,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
   let initialized: unknown;
   try { initialized = await timeout(q.initializationResult()); } catch (error) {
     controller.abort(); closeInput(); void term();
-    if (input.owner) { await Promise.race([stderrDone, new Promise(resolve => setTimeout(resolve, 1000).unref())]); if (PIN_REFUSED.test(stderr)) throw new Error("credential_override"); }
+    await Promise.race([stderrDone, new Promise(resolve => setTimeout(resolve, 1000).unref())]); if (PIN_REFUSED.test(stderr)) throw new Error("credential_override");
     // A fenced start that could not run (sandbox-exec missing, or refusing with 65 or 71) is a process failure, never the
     // SDK's missing-CLI message. The CLI's own early exit keeps the SDK's error.
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the child exit callback sets this while the SDK starts
@@ -508,6 +519,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
       const commands = object(initialized) ? initialized.commands : undefined;
       return [...parseClaudeSkills(commands), ...parseClaudeCommands(commands, input.installed)];
     },
+    // Reuses the session only when its tool configuration and open input can take the next turn.
     async send(prompt, turnId) {
       if (finished) throw new Error("process_exited");
       // A send into a finished turn's open input (holdInput) runs as this process's next turn.
@@ -568,6 +580,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
               if (text && !suggestionEnded) input.suggested?.(text, turn);
             }
             const frame: unknown = raw;
+            if (!after && !turnOpened && opens(raw)) { turnOpened = true; input.turnStarted?.(); }
             if (!after && object(frame) && !frame.parent_tool_use_id) {
               const boundary = claudeBoundary(frame); if (boundary) input.boundary?.(boundary);
               if (frame.type === "conversation_reset" && frame.trigger === "clear") reset = true;

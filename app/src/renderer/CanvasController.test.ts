@@ -228,7 +228,7 @@ function selectionHarness() {
   };
   vi.stubGlobal("document", doc);
   vi.stubGlobal("KeyboardEvent", class extends Event { key: string; constructor(type: string, init: KeyboardEventInit = {}) { super(type, init); this.key = init.key ?? ""; } });
-  const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, x: 0, y: 0, width: 800, height: 600 }) as DOMRect });
+  const viewport = Object.assign(new EventTarget(), { nodeType: 1, clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, x: 0, y: 0, width: 800, height: 600 }) as DOMRect });
   const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
   const overlay = { append: vi.fn() };
   const changed = vi.fn();
@@ -260,6 +260,35 @@ function stepAnswer(h: { current: () => { contentWindow: { postMessage: ReturnTy
   const step = h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>).filter(m => m.type === "select-parent").at(-1);
   h.receive({ type: "clear", seq: step?.seq, answer: "select-parent", ...over });
 }
+
+it("binds app-control view writes to the shown canvas document and omits selected HTML from facts", () => {
+  const h = selectionHarness(); h.layout({ document: "one" }); h.select(1);
+  const before = h.controller.currentView();
+  expect(h.controller.controlView({ root: "/repo", path: h.row.path, document: "old" }, { kind: "pan", dx: 12, dy: 8 })).toBe(false);
+  expect(h.controller.currentView()).toEqual(before);
+  expect(h.controller.controlView({ root: "/other", path: h.row.path, document: "one" }, { kind: "pan", dx: 12, dy: 8 })).toBe(false);
+  expect(h.controller.controlView({ root: "/repo", path: h.row.path, document: "one" }, { kind: "pan", dx: 12, dy: 8 })).toBe(true);
+  expect(h.controller.currentView()).toEqual({ ...before, x: before.x + 12, y: before.y + 8 });
+  expect(JSON.stringify(h.controller.controlFacts())).not.toContain("<span>");
+  h.layout({ document: "two" });
+  expect(h.controller.controlView({ root: "/repo", path: h.row.path, document: "one" }, { kind: "tool", tool: "hand" })).toBe(false);
+  h.controller.dispose();
+});
+
+it("reports app-control selection only after the matching answer and rejects a replaced document", async () => {
+  const h = selectionHarness(); h.layout({ document: "one" });
+  const target = { root: "/repo", path: h.row.path, document: "one" };
+  const result = h.controller.controlSelection(target, { kind: "select", anchor: { selector: "#cta" } });
+  let settled = false; void result.then(() => { settled = true; }); await Promise.resolve(); expect(settled).toBe(false);
+  const command = h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>).filter(message => message.type === "select-anchor").at(-1)!;
+  expect(command.controlDocument).toBe("one");
+  h.select(Number(command.seq), { answer: "select-anchor" });
+  await expect(result).resolves.toMatchObject({ outcome: "selected" });
+  const replaced = h.controller.controlSelection(target, { kind: "parent" });
+  h.layout({ document: "two" });
+  await expect(replaced).resolves.toMatchObject({ outcome: "changed" });
+  h.controller.dispose();
+});
 
 describe("selection", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -2134,14 +2163,20 @@ it("reports the open canvas leaving its folder's list, but not a closed project"
   } finally { h.controller.dispose(); }
 });
 
-it("persisted per-root memory reopens its canvas with its view, and null forgets it", () => {
+it("persisted per-root memory reopens its canvas with its view, fills only what is empty, and null forgets it", () => {
   const h = selectionHarness();
   try {
     const other: FolderEntry = { path: "/other", kind: "list", servedRev: 0, canvases: [] };
     h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [h.row, h.other] }, other]);
+    h.controller.settleFit();
     h.controller.openWorkspace("/other", () => {});
+    const left = h.controller.memory()["/repo"];
     expect(h.controller.memory()).toEqual({ "/repo": { canvas: h.row.path, view: expect.objectContaining({ scale: expect.any(Number) }) } });
     const view = { scale: 0.5, x: 12, y: -40 };
+    // A late restore does not replace the canvas the person left.
+    h.controller.remember("/repo", { canvas: h.other.path, view });
+    expect(h.controller.memory()["/repo"]).toEqual(left);
+    h.controller.remember("/repo", null);
     h.controller.remember("/repo", { canvas: h.other.path, view });
     h.controller.openWorkspace("/repo", () => {});
     expect(h.state().open.canvas).toBe(h.other.path);
@@ -2522,6 +2557,7 @@ it.each(problemKinds)("enters the Overview of a %s root and clears the canvas", 
   try {
     const repo: FolderEntry = { kind: "list", path: "/repo", servedRev: 0, canvases: [h.row] };
     h.controller.updateEntries([repo, problemEntry("/problem", kind)]);
+    h.controller.settleFit();
     const entered = vi.fn(), unavailable = vi.fn();
     h.controller.openWorkspace("/problem", entered, false, unavailable, true);
     expect(entered).toHaveBeenCalledExactlyOnceWith("/problem");
@@ -2605,6 +2641,7 @@ it("remembers the source view when an explicit canvas opens in another workspace
   const { controller, row } = loadedController();
   try {
     controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [row] }, { path: "/other", kind: "list", servedRev: 0, canvases: [row] }]);
+    controller.settleFit();
     const view = controller.currentView();
     expect(controller.memory()["/repo"]).toBeUndefined();
     controller.openCanvas("/other", row);
@@ -2767,12 +2804,13 @@ describe("first Fit", () => {
       h.viewport.clientWidth = 500;
       h.controller.settleFit();
       expect(h.board.style.transform).toBe(panned);
+      const view = { x: -8, y: 70, scale: 0.5 };
+      h.controller.remember("/other", { canvas: h.other.path, view });
       h.controller.openWorkspace("/other", vi.fn());
-      h.controller.openWorkspace("/repo", vi.fn());
-      expect(h.board.style.transform).toBe(panned);
+      expect(h.controller.currentView()).toEqual(view);
       h.viewport.clientWidth = 700;
       h.controller.settleFit();
-      expect(h.board.style.transform).toBe(panned);
+      expect(h.controller.currentView()).toEqual(view);
     } finally { h.controller.dispose(); }
   });
 
@@ -6317,6 +6355,20 @@ describe("canvas text", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it("copies the full inspected canvas text and refuses a replaced document", async () => {
+    const h = harness(), clipboard = await import("./copyText"), write = vi.spyOn(clipboard, "copyText").mockReturnValue(true);
+    try {
+      const text = "x".repeat(12000); await range(h, { text });
+      expect(h.controller.controlCopy({ root: "/repo", path: h.row.path, document: "old" })).toMatchObject({ outcome: "changed" });
+      expect(write).not.toHaveBeenCalled();
+      expect(h.controller.controlCopy({ root: "/repo", path: h.row.path, document: "doc" })).toMatchObject({ outcome: "copied" });
+      expect(write).toHaveBeenCalledExactlyOnceWith(text);
+      h.layout({ document: "next" });
+      expect(h.controller.controlCopy({ root: "/repo", path: h.row.path, document: "doc" })).toMatchObject({ outcome: "changed" });
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally { write.mockRestore(); h.controller.dispose(); }
+  });
+
   it("moves the painted range with the board's pan and zoom", async () => {
     const h = harness();
     try {
@@ -6768,6 +6820,200 @@ describe("canvas text", () => {
   });
 });
 
+// PRODUCT §5 'Canvas view': while the app runs, each canvas reopens where the person left it.
+describe("per-canvas view memory", () => {
+  const settled = (h: ReturnType<typeof selectionHarness>, href: string) => { h.layout({ href }); h.controller.settleFit(); };
+  const pan = (h: ReturnType<typeof selectionHarness>, dx: number, dy: number) => h.controller.wheel({ dx, dy, ctrl: false, meta: false, deltaMode: 0 }, { x: 400, y: 300 });
+  const fit = fitWidth(600, { width: 800, height: 600 }, FIT_INSET);
+  // A on screen, panned, then left for B and laid out there.
+  function leftA() {
+    const h = selectionHarness();
+    h.controller.settleFit();
+    pan(h, 20, 10);
+    const view = h.controller.currentView();
+    h.controller.openCanvas("/repo", h.other);
+    settled(h, h.other.url);
+    return { h, view };
+  }
+
+  it("reopens a canvas of the same worktree where it was left, by any plain open such as Back or Quick Open", () => {
+    const { h, view } = leftA();
+    try {
+      const otherView = h.controller.currentView();
+      h.controller.openCanvas("/repo", h.row);
+      expect(h.controller.currentView()).toEqual(view);
+      h.layout();
+      h.controller.settleFit();
+      expect(h.controller.currentView()).toEqual(view);
+      h.controller.openCanvas("/repo", h.other);
+      expect(h.controller.currentView()).toEqual(otherView);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("reopens it where it was left after the Overview", () => {
+    const h = selectionHarness();
+    try {
+      h.controller.settleFit();
+      pan(h, 20, 10);
+      const view = h.controller.currentView();
+      h.controller.showOverview();
+      h.controller.openCanvas("/repo", h.row);
+      expect(h.controller.currentView()).toEqual(view);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a canvas left under the Overview before its first Fit settled opens at the fit again", () => {
+    const h = selectionHarness();
+    try {
+      h.controller.settleFit();
+      h.controller.openCanvas("/repo", h.other);
+      h.layout({ href: h.other.url });
+      h.controller.showOverview();
+      h.viewport.clientWidth = 500;
+      h.controller.openCanvas("/repo", h.other);
+      h.controller.settleFit();
+      expect(h.controller.currentView()).toEqual(fitWidth(600, { width: 500, height: 600 }, FIT_INSET));
+    } finally { h.controller.dispose(); }
+  });
+
+  it("leaving a canvas without a board width records nothing over another canvas", () => {
+    const h = selectionHarness();
+    try {
+      const { width: _width, ...noWidth } = { ...h.other, path: ".doan/canvases/c.html", id: "c", url: "http://localhost/t/k/f/.doan/canvases/c.html" };
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [h.row, h.other, noWidth] }]);
+      h.controller.settleFit();
+      pan(h, 20, 10);
+      const view = h.controller.currentView();
+      h.controller.openCanvas("/repo", noWidth);
+      expect(h.state().status).toBe("noWidth");
+      h.controller.openCanvas("/repo", h.other);
+      settled(h, h.other.url);
+      h.controller.openCanvas("/repo", noWidth);
+      h.controller.openCanvas("/repo", h.row);
+      expect(h.controller.currentView()).toEqual(view);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("keeps the same path in another worktree apart", () => {
+    const h = selectionHarness();
+    try {
+      const copy = { ...h.row, url: "http://localhost/t/k/g/.doan/canvases/a.html" };
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [h.row, h.other] }, { path: "/wt", kind: "list", servedRev: 0, canvases: [copy] }]);
+      h.controller.settleFit();
+      pan(h, 20, 10);
+      const here = h.controller.currentView();
+      h.controller.openCanvas("/wt", copy);
+      expect(h.controller.currentView()).toEqual(fit);
+      settled(h, copy.url);
+      pan(h, -30, 40);
+      const there = h.controller.currentView();
+      h.controller.openCanvas("/repo", h.row);
+      expect(h.controller.currentView()).toEqual(here);
+      h.controller.openWorkspace("/wt", () => {});
+      expect(h.controller.currentView()).toEqual(there);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a frame target wins over the memory", () => {
+    const { h, view } = leftA();
+    try {
+      h.controller.openCanvas("/repo", h.row, { frame: "hero" });
+      expect(h.controller.currentView()).toEqual(fit);
+      h.layout();
+      expect(h.state().currentFrame).toBe(1);
+      expect(h.controller.currentView()).not.toEqual(view);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("opens at the fit when no frame overlaps the remembered view any more, once", () => {
+    const { h, view } = leftA();
+    try {
+      h.controller.openCanvas("/repo", h.row);
+      // The first layout of a hidden iframe is not measured yet.
+      h.layout({ viewport: 0, frames: [{ id: "far", x: 5000, y: 5000, width: 10, height: 10 }] });
+      expect(h.controller.currentView()).toEqual(view);
+      h.layout({ frames: [{ id: "far", x: 5000, y: 5000, width: 10, height: 10 }] });
+      expect(h.controller.currentView()).toEqual(fit);
+      pan(h, 9000, 9000);
+      const empty = h.controller.currentView();
+      h.layout({ frames: [{ id: "far", x: 5000, y: 5000, width: 10, height: 10 }] });
+      expect(h.controller.currentView()).toEqual(empty);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("keeps the board's screen position across a sidebar fold made while another canvas was shown", () => {
+    let resized: (() => void) | null = null;
+    vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resized = callback; } observe() {} disconnect() {} });
+    const h = selectionHarness();
+    const edge = { left: 240 };
+    h.viewport.getBoundingClientRect = () => ({ left: edge.left, top: 0, right: edge.left + 800, bottom: 600, x: edge.left, y: 0, width: 800, height: 600 }) as DOMRect;
+    const resize = (left: number) => { edge.left = left; (resized as (() => void) | null)?.(); };
+    try {
+      resize(240);
+      h.controller.settleFit();
+      pan(h, 20, 10);
+      const screenX = edge.left + h.controller.currentView().x;
+      h.controller.openCanvas("/repo", h.other);
+      settled(h, h.other.url);
+      resize(0);
+      h.controller.openCanvas("/repo", h.row);
+      expect(edge.left + h.controller.currentView().x).toBe(screenX);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("an open canvas that moves takes its memory to the new path", () => {
+    const { h, view } = leftA();
+    try {
+      h.controller.openCanvas("/repo", h.row);
+      settled(h, h.row.url);
+      const moved = { ...h.row, path: ".doan/canvases/moved.html", url: "http://localhost/t/k/f/.doan/canvases/moved.html" };
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 1, canvases: [moved, h.other] }]);
+      expect(h.state().open.canvas).toBe(moved.path);
+      // Left before the moved document lays out, so only the moved memory can bring the view back.
+      h.controller.openCanvas("/repo", h.other);
+      h.controller.openCanvas("/repo", moved);
+      expect(h.controller.currentView()).toEqual(view);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("another canvas id at the open path forgets the memory there", () => {
+    const { h } = leftA();
+    try {
+      h.controller.openCanvas("/repo", h.row);
+      settled(h, h.row.url);
+      const replaced = { ...h.row, id: "a2" };
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 1, canvases: [replaced, h.other] }]);
+      h.controller.openCanvas("/repo", h.other);
+      h.controller.openCanvas("/repo", replaced);
+      expect(h.controller.currentView()).toEqual(fit);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("forgets a canvas that left the list", () => {
+    const { h } = leftA();
+    try {
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 1, canvases: [h.other] }]);
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 2, canvases: [h.row, h.other] }]);
+      h.controller.openCanvas("/repo", h.row);
+      expect(h.controller.currentView()).toEqual(fit);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("zoom, pan and wheel write no memory", () => {
+    const h = selectionHarness();
+    const record = vi.spyOn(CanvasController.prototype as unknown as { recordView(): void }, "recordView");
+    try {
+      h.controller.settleFit();
+      pan(h, 20, 10);
+      h.controller.wheel({ dx: 0, dy: -3, ctrl: true, meta: false, deltaMode: 0 }, { x: 400, y: 300 });
+      h.controller.zoomTo(1.5);
+      h.controller.command("zoomIn");
+      h.nextFrame();
+      expect(record).not.toHaveBeenCalled();
+    } finally { record.mockRestore(); h.controller.dispose(); }
+  });
+});
+
 // Like the conversation panel on the right edge, a moving left sidebar leaves the board where it is on screen.
 describe("canvas area's left edge moves", () => {
   function shell(left: number, width: number) {
@@ -6867,6 +7113,27 @@ describe("the inspector's element tree", () => {
       h.controller.selectElement({ selector: "#cta", doanId: "cta" });
       expect(posted(h).at(-1)).toEqual({ type: "select-anchor", selector: "#cta", doanId: "cta", seq: 1 });
     } finally { h.controller.dispose(); }
+  });
+
+  it("refuses an app-control tree with nothing selected instead of answering an empty tree", async () => {
+    const h = harness();
+    try {
+      await expect(h.controller.controlTree({ root: "/repo", path: h.row.path, document: "doc" })).resolves.toEqual({ outcome: "no_selection" });
+      expect(posted(h).some(message => message.type === "element-tree")).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("returns a bound app-control tree without replacing the inspector's listener", async () => {
+    const h = harness(), listener = vi.fn();
+    h.controller.selectElement({ selector: "#cta", doanId: "cta" }); h.select(1);
+    h.controller.onElementTree(listener);
+    const result = h.controller.controlTree({ root: "/repo", path: h.row.path, document: "doc" });
+    h.receive(answer());
+    await expect(result).resolves.toMatchObject({ outcome: "read", nodes: [{ name: "Hero" }] });
+    expect(listener).toHaveBeenCalledTimes(1);
+    const stale = h.controller.controlTree({ root: "/repo", path: h.row.path, document: "doc" });
+    h.layout({ document: "doc2" }); await expect(stale).resolves.toMatchObject({ outcome: "changed" });
+    h.controller.dispose();
   });
 
   it("nothing is asked before a canvas has laid out", () => {
@@ -9307,4 +9574,19 @@ describe("selection element pointer drag", () => {
       s.controller.dispose();
     }
   });
+});
+
+it("settles a deferred control destination once on replacement, departure or target loss", () => {
+  const { controller, row } = loadedController();
+  try {
+    const repo: FolderEntry = { path: "/repo", kind: "list", servedRev: 0, canvases: [row] };
+    for (const cancel of [() => controller.cancelWorkspaceOpen(), () => controller.showOverview(), () => controller.updateEntries([repo])]) {
+      controller.updateEntries([repo, { path: "/added", kind: "loading" }]);
+      const entered = vi.fn(), unavailable = vi.fn();
+      controller.openWorkspace("/added", entered, false, unavailable, true, unavailable);
+      cancel();
+      controller.updateEntries([repo, { path: "/added", kind: "list", servedRev: 0, canvases: [] }]);
+      expect(entered).not.toHaveBeenCalled(); expect(unavailable).toHaveBeenCalledTimes(1);
+    }
+  } finally { controller.dispose(); }
 });

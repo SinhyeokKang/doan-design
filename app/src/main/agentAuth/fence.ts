@@ -209,7 +209,7 @@ export function codexProfileArgs(paths: FencePaths, denied: readonly FenceEntry[
 export function codexMechanism(mode: PermissionModeId): FenceMechanism {
   return mode === "bypass" ? "fence" : "codex-profile";
 }
-// current: the mechanism the live server started with; undefined for a run with no fence (a terminal session's).
+// current: the mechanism the live server started with; undefined for a run with no fence.
 export function codexRestart(current: FenceMechanism | undefined, mode: PermissionModeId): boolean {
   return current !== undefined && current !== codexMechanism(mode);
 }

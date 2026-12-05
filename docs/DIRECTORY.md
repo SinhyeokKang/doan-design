@@ -8,7 +8,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 - `LICENSE`, `README.md`, `AGENTS.md`; `.gitattributes`: `.doan/**` as linguist documentation.
 - `.agents/skills/<name>/`: development skills (source); `.claude/skills/<name>` are symlinks to them. `verify/scripts/` holds the shared gate (`verify.mjs`) and its tests.
 - `.claude/settings.json`: Claude Code settings, including the response-style `UserPromptSubmit` hook.
-- `.github/`: issue forms (`ISSUE_TEMPLATE/`), the pull request template and `workflows/` (the CI gate and the signing workflows).
+- `.github/`: issue forms (`ISSUE_TEMPLATE/`), the pull request template and `workflows/` (the CI gate, the signing workflows and the guard that closes outside pull requests into `main`).
 - `docs/`: product, architecture and working documents; `docs/features/<slug>/` holds active feature plans, audit reports and chain files.
   - `design/`: the measured screen sections, one file per screen group; `docs/DESIGN.md` is their index.
   - `postmortem/`: postmortem entries, one file per month; `docs/POSTMORTEM.md` is their index.
@@ -33,6 +33,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 
 - `schema/`: JSON Schema sources for every shared format; `embed.go` embeds them for Go.
 - `schema/fixtures/<format>/`: shared inputs and expected results for Go and TypeScript tests, including valid and invalid format examples.
+  - `control-auth-v1/`: private app-control proxy authentication request/reply cases shared by both validators.
   - `config-v2/`: project configuration fixtures for one linked source and virtual source paths.
   - `git-remote/`: shared remote identity, config include and worktree cases for both Git config readers.
 

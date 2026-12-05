@@ -257,7 +257,7 @@ func TestSkillGuidePresetRules(t *testing.T) {
 	for _, required := range []string{
 		"`doan design-skill --json` lists descriptions",
 		"`doan design-skill <id> --json` returns a `body`",
-		"`[doan:design-skill] end of preset <id> v<version>`, with no truncation notice; else read it again, in parts if truncated",
+		"`[doan:design-skill] end of preset <id> v<version>` and no truncation notice; else reread it, in parts if truncated",
 		"no project or app needed",
 		"A preset the user names: read it; if missing, say so and run no similar id.",
 		"its description clearly fits the request's purpose, target and negations",

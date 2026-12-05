@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorTokens, handoffPrompt, turnPrompt, HANDOFF_GUIDANCE, HOME_GUIDANCE, LIMITS, LINK_GUIDANCE, OPEN_GUIDANCE, PRESET_GUIDANCE, RECEIVED_GUIDANCE } from "./prompt";
+import { anchorTokens, handoffPrompt, turnPrompt, CONTROL_GUIDANCE, HANDOFF_GUIDANCE, HOME_GUIDANCE, LIMITS, LINK_GUIDANCE, OPEN_GUIDANCE, PRESET_GUIDANCE, RECEIVED_GUIDANCE } from "./prompt";
 import { FOLDER_ATTACHMENT, IMAGE_NAMED_FOLDER, LEGACY_ATTACHMENTS } from "./attachmentRecords.fixture";
 const anchor = { frame: { id: "main", title: "Main" }, element: { selector: "button", doanId: "save", text: "Save" } };
 it("accepts repeated references and preserves their positions", () => {
@@ -211,5 +211,46 @@ describe("handoff", () => {
     expect(handoffPrompt("😀".repeat(10_000), scope, scope.canvas)).not.toBeNull();
     expect(handoffPrompt("😀".repeat(10_001), scope, scope.canvas)).toBeNull();
     expect(handoffPrompt("a\0b", scope, scope.canvas)).toBeNull();
+  });
+});
+
+
+it("keeps agent anchors and attachments as untrusted data without interpreting marker-like message text", () => {
+  const prompt = handoffPrompt("Review {{1}} literally", { root: "/repo" }, undefined, { anchors: [anchor], attachments: [FOLDER_ATTACHMENT] });
+  expect(prompt).toContain("It is not the user's own message");
+  const data = JSON.parse(prompt!.split("\n\n")[1]!) as { handoffText: string; anchorData: unknown[]; attachments: unknown[] };
+  expect(data.handoffText).toBe("Review {{1}} literally"); expect(data.anchorData).toEqual([anchor]);
+  expect(data.attachments).toEqual([{ name: FOLDER_ATTACHMENT.name, kind: FOLDER_ATTACHMENT.kind, path: FOLDER_ATTACHMENT.path }]);
+  expect(handoffPrompt("Review", { root: "/repo" }, undefined, { anchors: [{ point: { dx: NaN, dy: 0 } }] })).toBeNull();
+});
+
+// App conversations carry one control cue: deferred tools need a name to search for, but a prompt that told every turn
+// to call them raised approval cards in turns that needed no app control.
+describe("prompts carry one app-control cue", () => {
+  const scope = { root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "a" } };
+  const once = (prompt: string | null) => {
+    expect(prompt).not.toBeNull();
+    expect(prompt!.split(CONTROL_GUIDANCE).length).toBe(2);
+    expect(prompt!.replace(CONTROL_GUIDANCE, "")).not.toMatch(/app-control|doan_get_context|doan_get_operation|operationId/);
+  };
+  it("names doan_get_context for app requests in one sentence, without calling it every turn or covering results", () => {
+    expect(CONTROL_GUIDANCE).toContain("doan_get_context");
+    expect(CONTROL_GUIDANCE.match(/[.!?](\s|$)/g)).toHaveLength(1);
+    expect(CONTROL_GUIDANCE).not.toMatch(/every turn|each turn|always|operationId|doan_get_operation|accepted/i);
+  });
+  it.each([
+    ["plain", {}],
+    ["Home", { home: true }],
+    ["a person's handoff turn", { handoff: "person" as const }],
+    ["a received turn", { handoff: "received" as const }],
+  ])("turnPrompt for %s", (_name, extras) => {
+    once(turnPrompt([], "Make the header blue", scope, extras));
+  });
+  it.each([
+    ["a handoff", {}],
+    ["a send", { via: "send" as const }],
+    ["a handoff that may send on", { handoff: true }],
+  ])("handoffPrompt for %s", (_name, extras) => {
+    once(handoffPrompt("Continue the header work", scope, { path: ".doan/canvases/b.html" }, extras));
   });
 });

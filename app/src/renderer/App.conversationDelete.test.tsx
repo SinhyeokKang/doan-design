@@ -71,6 +71,7 @@ const { ShellSidebar } = await import("./ShellSidebar");
 const { ProjectOverview } = await import("./ProjectOverview");
 const { CanvasConversationTitle } = await import("./CanvasConversationPanel");
 const { ConversationDeleteDialog } = await import("./ConversationDeleteDialog");
+const { ControlBatchDialog } = await import("./ControlBatchDialog");
 const { CanvasConversations } = await import("./RightPanel");
 const { OverviewRun } = await import("./overviewRun");
 const { CanvasRun } = await import("./canvasRun");
@@ -97,9 +98,9 @@ function reset() {
   harness.toast.show.mockClear(); harness.toast.setModal.mockClear();
   const on = (name: string) => vi.fn((listener: (...args: never[]) => void) => { listeners[name] = listener; return () => {}; });
   doan = {
-    onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), conversationResumeTarget: vi.fn(async () => ({ available: false, reason: "no_record" })), readConversation: vi.fn(() => new Promise(() => {})), takeConversationDraft: vi.fn(async () => null), onOpenAddProjects: on("openAddProjects"),
+    onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), readConversation: vi.fn(() => new Promise(() => {})), takeConversationDraft: vi.fn(async () => null), onOpenAddProjects: on("openAddProjects"),
     onOpenSettingsPage: on("openSettingsPage"), onNotificationClick: on("notificationClick"),
-    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: on("quitting"), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
+    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: on("quitting"), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onControlRequest: on("control"), onControlCancelled: vi.fn(() => () => {}), controlDecision: vi.fn(async () => {}), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setMenuState: vi.fn(async () => {}),
     readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null),
@@ -693,4 +694,24 @@ test("a deletion that ends with the window in the background focuses the compose
     expect(focused.calls).toEqual([first, redrawn, redrawn]);
     FIELDS[composer] = first!;
   } finally { vi.useRealTimers(); }
+});
+
+
+test("batch deletion preserves the new composer's draft while the list drops a confirmed conversation", async () => {
+  await openOverview();
+  const store = overview()!.run.store, reply = deferred<unknown>();
+  const draft = (text: string) => ({ segments: [{ kind: "text" as const, text }], preset: null, attachments: [], shape: "capsule" as const });
+  const kept = draft("New conversation draft");
+  store.setDrafts(drafts => new Map(drafts).set("root:/w/a", kept).set("conversation:c1", draft("Deleted conversation draft")));
+  doan.controlConfirmBatch = vi.fn(() => reply.promise);
+  doan.controlDecision = vi.fn(() => reply.promise.then(() => true));
+  listeners.control!({ id: "batch", nonce: "private", action: { kind: "confirm_batch", resource: "conversation", root: "/w/a", targets: [{ id: "c1", label: "Title c1", detail: "Claude Code" }] } } as never); render();
+  find<{ confirm(): void }>(ControlBatchDialog)[0]!.props.confirm(); render();
+  doan.listConversations!.mockResolvedValue([summary("c2")]);
+  listeners.conversationList!({ root: "/w/a" } as never); await flushAll();
+  expect(store.drafts.get("root:/w/a")).toBe(kept);
+  reply.resolve({ operationId: "batch", status: "completed", data: { items: [{ conversationId: "c1", outcome: "deleted" }] } }); await flushAll();
+  expect(store.drafts.get("conversation:c1")).toBeUndefined();
+  expect(store.drafts.get("root:/w/a")).toBe(kept);
+  expect(store.deleting("c1")).toBe(false);
 });

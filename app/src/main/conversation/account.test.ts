@@ -47,9 +47,8 @@ function version(provider: Provider) { mocks.run.mockResolvedValue({ exitCode: 0
 function harness(provider: Provider, id: string | null = "acct-1", versions?: VersionRecords) {
   const data = temp(), root = temp(), profile = join(temp(), "profile"); mkdirSync(profile);
   const auth = account(provider, profile, id); version(provider);
-  const external = vi.fn(async () => ({ runtime: provider as "claude" | "codex", configDir: "/external", cwd: root, command: "/external/cli", env: {} }));
   const toolsFailed = vi.fn<(provider: Provider) => void>();
-  const prepare = routePrepare(external, createAccountPrepare(auth.runtime, "/Applications/doan.app/Contents/Resources/bin/doan", toolsFailed, versions));
+  const prepare = routePrepare(createAccountPrepare(auth.runtime, "/Applications/doan.app/Contents/Resources/bin/doan", toolsFailed, versions));
   const exits: (() => void)[] = []; const runners: Runner[] = [];
   const open = vi.fn<OpenRunner>(async (input, _emit, exited, registerStop) => {
     registerStop(async () => {}); exits.push(exited);
@@ -58,7 +57,7 @@ function harness(provider: Provider, id: string | null = "acct-1", versions?: Ve
   });
   const store = new ConversationStore(data);
   const service = new ConversationService(store, prepare, open, () => {});
-  return { data, root, profile, auth, external, prepare, open, exits, runners, store, service, toolsFailed };
+  return { data, root, profile, auth, prepare, open, exits, runners, store, service, toolsFailed };
 }
 const start = (h: ReturnType<typeof harness>, provider: Provider) => h.service.start({ root: h.root, mode: "new", runtime: provider, text: "make a canvas", anchors: [] });
 function claudeTranscript(profile: string) { mkdirSync(join(profile, "projects", "repo"), { recursive: true }); mkdirSync(join(profile, "sessions"), { recursive: true }); writeFileSync(join(profile, "projects", "repo", `${CLAUDE_SESSION}.jsonl`), "{}\n"); }
@@ -73,7 +72,6 @@ it("starts a new conversation on the doan account and keeps the lease until the 
   const [input] = h.open.mock.calls[0]!;
   expect(input.configDir).toBe(h.profile); expect(input.command).toBe("/bin/claude");
   expect(input.env.PATH).toBe("/Applications/doan.app/Contents/Resources/bin:/shell/bin");
-  expect(h.external).not.toHaveBeenCalled();
   const [stored] = h.store.list();
   expect(stored).toMatchObject({ conversationId, owner: { kind: "doan", provider: "claude", connectionId: "conn-1", accountId: "acct-1", workspaceId: null, profile: "claude" }, session: { runtime: "claude", configDir: h.profile, sessionId: CLAUDE_SESSION, origin: "new" } });
   h.service.receive(conversationId, { type: "turn.done" });
@@ -109,7 +107,7 @@ it("reads retired Cursor history and handoff origins without preparing a send or
   expect(h.service.read(old.conversationId).events[0]).toMatchObject({ text: "Original" });
   expect(h.service.read(target.conversationId).events[0]).toMatchObject({ origin });
   await expect(h.service.send(old.conversationId, "Continue", [])).rejects.toThrow(/^session_unavailable$/);
-  await expect(h.prepare({ root: h.root, mode: "resume", text: "Continue", anchors: [] }, old)).rejects.toThrow(/^session_unavailable$/);
+  await expect(h.prepare({ root: h.root, mode: "send", text: "Continue", anchors: [] }, old)).rejects.toThrow(/^session_unavailable$/);
   expect(h.auth.runtime.acquire).not.toHaveBeenCalled();
   expect(h.open).not.toHaveBeenCalled();
 });
@@ -154,11 +152,11 @@ it.each([
   ["account mismatch", { error: { code: "account_mismatch" as const } }, "account_mismatch", "not_logged_in"],
   ["sign-in in progress", { attempt: { id: "a", kind: "signIn" as const, owner: 1, cancelled: false } }, "busy", "busy"],
   ["missing its server, which failed to install", {}, "cli_install_failed", "cli_install_failed"],
-] as [string, Partial<AuthState>, string, string][])("refuses a new run when the account is %s without falling back to the external profile", async (_label, next, refusal, code) => {
+] as [string, Partial<AuthState>, string, string][])("refuses a new run when the account is %s", async (_label, next, refusal, code) => {
   const h = harness("claude"); h.auth.set(next);
   (h.auth.runtime.acquire as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => { throw new Error(refusal); });
   await expect(start(h, "claude")).rejects.toThrow(code);
-  expect(h.external).not.toHaveBeenCalled(); expect(h.open).not.toHaveBeenCalled();
+  expect(h.open).not.toHaveBeenCalled();
 });
 
 it("checks a stored connection that has not been verified since launch before the first run", async () => {
@@ -280,12 +278,12 @@ it("resumes a Codex conversation with a stable account ID and releases the extra
   expect(h.open).toHaveBeenCalledTimes(2); expect(h.open.mock.calls[1]![0].sessionId).toBe(CODEX_SESSION);
 });
 
-it("keeps legacy external entries and resumed associations on the external profile", async () => {
+// A stored legacy external conversation ran on the person's own setup: it never runs, on any profile.
+it("refuses a stored legacy external conversation before taking any account lease", async () => {
   const h = harness("codex");
   const legacy: ConversationMetadata = { conversationId: "legacy-1", root: h.root, title: "t", owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "resumed", sessionId: CODEX_SESSION, configDir: "/external", cwd: h.root } };
-  await h.prepare({ root: h.root, mode: "resume", text: "x", anchors: [] }, legacy);
-  await h.prepare({ root: h.root, mode: "resume", text: "x", anchors: [] });
-  expect(h.external).toHaveBeenCalledTimes(2); expect(h.external.mock.calls[0]).toEqual([expect.anything(), legacy.session]);
+  await expect(h.prepare({ root: h.root, mode: "send", text: "x", anchors: [] }, legacy)).rejects.toThrow(/^session_unavailable$/);
+  await expect(h.prepare({ root: h.root, mode: "send", text: "x", anchors: [] }, legacy, undefined, true)).rejects.toThrow(/^session_unavailable$/);
   expect(h.auth.runtime.acquire).not.toHaveBeenCalled();
 });
 
@@ -439,16 +437,6 @@ it("closes an idle run that still holds its lease without adding events", async 
   await h.service.stopRuns("codex");
   expect(h.runners[0]!.close).toHaveBeenCalledTimes(1);
   expect(h.service.read(conversationId).events.map(e => e.type)).toEqual(["user.message", "turn.started", "turn.done"]);
-});
-
-it("leaves a run on the external profile alone when the doan account of the same provider signs out", async () => {
-  const h = harness("claude");
-  const legacy = (await h.service.start({ root: h.root, mode: "resume", text: "continue", anchors: [] })).conversationId;
-  const doan = (await start(h, "claude")).conversationId;
-  expect(h.store.list().map(m => [m.conversationId, m.owner.kind])).toEqual([[legacy, "legacy-external"], [doan, "doan"]]);
-  await h.service.stopRuns("claude");
-  expect(h.runners[0]!.close).not.toHaveBeenCalled();
-  expect(h.runners[1]!.close).toHaveBeenCalledTimes(1);
 });
 
 it("cancels a send waiting for the previous Claude process when its provider's runs are stopped", async () => {

@@ -4,9 +4,9 @@ import { chmod, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HandoffErrorCode, HandoffRequest, HandoffResponse, SendRequest, SendResponse, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, SortRequest, SortResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckResponse, WorkOther, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketErrorCode, SocketRequest, SocketResponse } from "../formats/types";
-import { checkRefusal } from "./renderCheckRequests";
-import { validateRenderCheckRequest, validateHandoffRequest, validateSendRequest, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateSortRequest, validateSortV12Request, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
+import type { HandoffErrorCode, HandoffRequest, HandoffResponse, SendRequest, SendResponse, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, SortRequest, SortResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckV13Request, WorkOther, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketErrorCode, SocketRequest, SocketResponse } from "../formats/types";
+import { checkRefusal, type CheckAnswer } from "./renderCheckRequests";
+import { validateRenderCheckRequest, validateRenderCheckV13Request, validateHandoffRequest, validateSendRequest, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateSortRequest, validateSortV12Request, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
 import { autoRegisterRoot } from "./autoFolders";
 import { canvasKind } from "../formats/canvasPath";
 import type { ConversationUpdate } from "./conversationWork";
@@ -57,7 +57,7 @@ export interface RuntimeState extends ActiveState {
   // `doan export --webp` (app-socket v10, renderRequests.ts) once schema and token passed, and for start the registered
   // root. Answers at once: start returns a requestId and the render goes on.
   render(request: RenderRequest): RenderResponse;
-  renderCheck(request: RenderCheckRequest): RenderCheckResponse;
+  renderCheck(request: RenderCheckRequest | RenderCheckV13Request): CheckAnswer;
   // Auto-registration (ARCHITECTURE §4 'Auto-registration'): `doan ls` is never killed early, so a late registration still
   // lands, and the registration must make `isOpen(root)` true before it returns so the start's work applies.
   roots(): readonly string[];
@@ -232,18 +232,20 @@ function workApplied(state: RuntimeState, request: WorkRequest): WorkResponse {
 }
 
 // Unknown versions keep the v1 refusal. No version exposes state before its token matched. conversation: the app
-// conversations' credential, accepted for v1, v3–v6 and v8–v12; onboarding and removal take the full token.
-type Answer = SocketResponse | OnboardingResponse | WorkResponse | OpenResponse | HandoffResponse | PrototypeResponse | RemoveResponse | SendResponse | SortResponse | RenderResponse | RenderCheckResponse;
+// conversations' credential, accepted for v1, v3–v6 and v8–v13; onboarding and removal take the full token.
+type Answer = SocketResponse | OnboardingResponse | WorkResponse | OpenResponse | HandoffResponse | PrototypeResponse | RemoveResponse | SendResponse | SortResponse | RenderResponse | CheckAnswer;
 export async function answerLine(line: string, token: string, state: RuntimeState, conversation?: string): Promise<Answer> {
   let value: unknown;
   try { value = JSON.parse(line); } catch { value = null; }
   const scoped = (given: string) => tokenMatches(given, token) || (conversation !== undefined && tokenMatches(given, conversation));
-  if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 11) {
-    if (!validateRenderCheckRequest(value)) return checkRefusal("bad_request");
-    if (!scoped(value.token)) return checkRefusal("bad_token");
-    if ("root" in value && !state.isOpen(value.root)) return checkRefusal("project_not_open");
-    try { return state.renderCheck(value); }
-    catch (error) { console.error("doan: render check request failed", error); return checkRefusal("render_failed"); }
+  const checkV: unknown = typeof value === "object" && value !== null && !Array.isArray(value) ? Reflect.get(value, "v") : undefined;
+  if (checkV === 11 || checkV === 13) {
+    const request = checkV === 11 ? (validateRenderCheckRequest(value) ? value : null) : validateRenderCheckV13Request(value) ? value : null;
+    if (request === null) return checkRefusal("bad_request", checkV);
+    if (!scoped(request.token)) return checkRefusal("bad_token", checkV);
+    if ("root" in request && !state.isOpen(request.root)) return checkRefusal("project_not_open", checkV);
+    try { return state.renderCheck(request); }
+    catch (error) { console.error("doan: render check request failed", error); return checkRefusal("render_failed", checkV); }
   }
   // status and read name a result by its unguessable requestId, so they carry no root.
   if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 10) {

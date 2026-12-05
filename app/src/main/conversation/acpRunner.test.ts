@@ -1,4 +1,5 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { doanOwner } from "./owner.fixture";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -30,7 +31,7 @@ afterEach(() => { for (const dir of made.splice(0)) rmSync(dir, { recursive: tru
 const CWD = realpathSync(mkdtempSync(join(tmpdir(), "doan-acp-")));
 afterAll(() => rmSync(CWD, { recursive: true, force: true }));
 function input(provider: "grok" | "copilot", over: Partial<Prepared> = {}, mode = ""): Prepared {
-  return { runtime: provider, command: process.execPath, args: [SERVER, join(__dirname, "fixtures", `acp-${provider}.json`)], cwd: CWD, configDir: "/profile",
+  return { runtime: provider, owner: doanOwner(provider), command: process.execPath, args: [SERVER, join(__dirname, "fixtures", `acp-${provider}.json`)], cwd: CWD, configDir: "/profile",
     env: { PATH: process.env.PATH ?? "", FAKE_ACP: mode }, ...over };
 }
 async function open(provider: "grok" | "copilot", answer: "allow" | "deny" | null, over: Partial<Prepared> = {}, mode = "") {
@@ -762,4 +763,18 @@ it.each([["hang-init", "initialize"], ["hang", "session/prompt"]])("cleans the p
     await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
     expect(await release.mock.results[0]?.value).toEqual({ config: false, token: false });
   } finally { await service.quit(); }
+});
+
+describe("Doan's built-in control server on an ACP run", () => {
+  it("gives it at session/new and reports the turn start when the prompt goes out", async () => {
+    const log = logFile(), turnStarted = vi.fn();
+    const control = () => ({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } });
+    const { runner } = await open("grok", "allow", { env: { FAKE_ACP_LOG: log }, control, turnStarted });
+    const created = logged(log).find(r => r.method === "session/new") as { params: { mcpServers: unknown[] } } | undefined;
+    expect(created?.params.mcpServers).toEqual([{ name: "__doan_control", command: "/doan", args: ["_control"], env: [{ name: "DOAN_CONTROL_KEY", value: "k" }] }]);
+    expect(turnStarted).not.toHaveBeenCalled();
+    await runner.send("hi", "turn-1");
+    expect(turnStarted).toHaveBeenCalledTimes(1);
+    await runner.close();
+  });
 });

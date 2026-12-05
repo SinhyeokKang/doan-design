@@ -29,7 +29,7 @@ Three files under `docs/features/<slug>/`. The slug is kebab-case.
 - **Non-goals**: what this round does not do (including what is deferred).
 
 ### `design.md` — how
-- **Affected components**: app (Electron + TS) / CLI (Go) / skills / formats (`.doan/config.json`, CLI responses, `runtime.json`, app socket messages, session associations `sessions.v1`).
+- **Affected components**: app (Electron + TS) / CLI (Go) / skills / formats (`.doan/config.json`, CLI responses, `runtime.json`, app socket messages).
 - **Parts to split out as pure functions**: these become `/tdd` targets. If this is empty, revisit the design.
 - **Format changes**: does it change the JSON Schema source (ARCHITECTURE §11 'Shared formats')? If so, whether the format version `v` goes up, and which fixtures TS and Go will both read.
 - **Conventions impact**: does it change ARCHITECTURE §1 'Conventions' (canvas conventions, agent rules) or add a `doan check` rule?

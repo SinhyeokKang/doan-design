@@ -1,9 +1,8 @@
 import { describe, expect, test } from "vitest";
 import type { ConversationSummary } from "../main/conversation/summary";
-import type { WorkItem } from "../main/workState";
 import {
-  canvasConversationError, canvasConversationMenu, DUPLICATE_CANVAS_TEXT, newConversationMode,
-  earliestWaiting, pickShownConversation, resumeHeld, shouldMarkSeen, sidebarRowRequest, titleMenuOrder, type ShownInput,
+  canvasConversationError, canvasConversationMenu, DUPLICATE_CANVAS_TEXT,
+  earliestWaiting, pickShownConversation, shouldMarkSeen, sidebarRowRequest, titleMenuOrder, type ShownInput,
 } from "./canvasConversation";
 import { dockedRefusal, type DockedMode } from "./dockedRules";
 import { startErrorView } from "./homeComposer";
@@ -86,44 +85,9 @@ describe("shouldMarkSeen", () => {
   });
 });
 
-describe("newConversationMode", () => {
-  const target = { available: true as const, runtime: "codex" as const };
-  test("a terminal session is offered and continued by default; the person may start a new conversation", () => {
-    expect(newConversationMode(target, {})).toEqual({ mode: "resume", offer: "codex", pending: false });
-    expect(newConversationMode(target, { choice: "new" })).toEqual({ mode: "new", offer: "codex", pending: false });
-  });
-
-  test("without a session, only a new conversation", () => {
-    expect(newConversationMode({ available: false, reason: "no_record" }, {})).toEqual({ mode: "new", offer: null, pending: false });
-    expect(newConversationMode({ error: "project_not_open" }, { choice: "resume" })).toEqual({ mode: "new", offer: null, pending: false });
-  });
-
-  test("a terminal session Doan could not check is not offered, and the line says why", () => {
-    expect(newConversationMode({ available: false, reason: "session_unverified", runtime: "claude" }, {})).toEqual({
-      mode: "new", offer: null, pending: false,
-      reason: "Can’t continue the Claude Code session from your terminal: Doan couldn’t check whether it’s still in use. Sending starts a new conversation.",
-    });
-    // Other refusals stay silent: a reason only when the session may still be in use.
-    expect(newConversationMode({ available: false, reason: "session_unavailable" }, {})).toEqual({ mode: "new", offer: null, pending: false });
-  });
-
-  test("before the resume target answers, a new conversation shows and Send waits", () => {
-    expect(newConversationMode(undefined, {})).toEqual({ mode: "new", offer: null, pending: true });
-  });
-
-  test("a refused terminal session's Start a new conversation switches to new", () => {
-    expect(newConversationMode(target, { choice: "new" }).mode).toBe("new");
-  });
-
-  test("a conversation working on the canvas never holds a new one: they run side by side", () => {
-    expect(newConversationMode(target, {})).not.toHaveProperty("busy");
-  });
-});
-
 describe("canvasConversationError", () => {
   const NEW: DockedMode = { kind: "new", root: "/code/acme", canvas: billing };
   const EXISTING: DockedMode = { kind: "existing", conversationId: "cur", provider: "claude" };
-  const RESUME: DockedMode = { kind: "resume", root: "/code/acme", canvas: billing, provider: "codex" };
 
   test.each(["not_logged_in", "cli_missing", "runtime_unsupported", "credential_override", "rate_limited", "session_unavailable", "session_in_use", "process_exited", "cli_install_failed", "bad_request", "unknown"])(
     "a refused start (%s) reads as on the Overview", code => {
@@ -161,7 +125,7 @@ describe("canvasConversationError", () => {
 
   test("a canvas not in the list, or sharing its id, blocks the composer with the draft kept", () => {
     const unlisted = { kind: "blocked", text: "This canvas isn’t listed in acme-web, so its conversation can’t continue." };
-    for (const mode of [NEW, EXISTING, RESUME]) expect(canvasConversationError("canvas_not_found", mode, "claude", "acme-web")).toEqual(unlisted);
+    for (const mode of [NEW, EXISTING]) expect(canvasConversationError("canvas_not_found", mode, "claude", "acme-web")).toEqual(unlisted);
     expect(canvasConversationError("canvas_duplicate", EXISTING, "claude", "acme-web")).toEqual({ kind: "blocked", text: DUPLICATE_CANVAS_TEXT });
   });
 
@@ -173,7 +137,7 @@ describe("canvasConversationError", () => {
   });
 
   test("a moved attachment marks its chips; too many files ask to remove some; nothing to queue behind sends instead", () => {
-    for (const mode of [NEW, EXISTING, RESUME]) {
+    for (const mode of [NEW, EXISTING]) {
       expect(canvasConversationError("attachment_missing", mode, "claude", "acme-web", ["a1", "a2"])).toEqual({ kind: "attachments", missing: ["a1", "a2"] });
       expect(canvasConversationError("not_running", mode, "claude", "acme-web")).toEqual({ kind: "resend" });
       expect(canvasConversationError("attachment_limit", mode, "claude", "acme-web")).toEqual({
@@ -182,60 +146,6 @@ describe("canvasConversationError", () => {
     }
     expect(canvasConversationError("attachment_missing", EXISTING, "claude", "acme-web")).toEqual({ kind: "attachments", missing: [] });
   });
-
-  test.each([
-    ["session_in_use", "Couldn’t continue the terminal session: Codex is still using it."],
-    ["no_session", "Couldn’t continue the terminal session: it’s no longer available."],
-    ["session_unavailable", "Couldn’t continue the terminal session: it isn’t available right now."],
-    ["not_logged_in", "Couldn’t continue the terminal session: sign in to Codex in Settings > Agents, then send again."],
-    ["cli_missing", "Couldn’t continue the terminal session: Codex isn’t installed on this Mac."],
-    ["runtime_unsupported", "Couldn’t continue the terminal session: Doan doesn’t support this version of Codex."],
-    ["process_exited", "Couldn’t continue the terminal session: Codex stopped before it could continue."],
-    ["rate_limited", "Couldn’t continue the terminal session: Codex reached a usage limit."],
-    ["busy", "Couldn’t continue the terminal session: Codex is finishing a previous run."],
-    ["unknown", "Couldn’t continue the terminal session."],
-    ["constructor", "Couldn’t continue the terminal session."],
-  ])("every terminal session refusal (%s) offers a new conversation, never another agent", (code, text) => {
-    const view = canvasConversationError(code, RESUME, "codex", "acme-web");
-    expect(view).toEqual({ kind: "notice", text, retry: false, startNew: true });
-    expect((view as { text: string }).text).not.toContain("Choose another agent");
-  });
-});
-
-// Identified sessions span roots; an anonymous one matches nothing.
-describe("resumeHeld", () => {
-  const reply = { available: true as const, runtime: "codex" as const, session: "s1" };
-  const item = (patch: Partial<WorkItem>): WorkItem => ({ session: "s1", provider: "codex", root: "/w/a", path: ".doan/canvases/a.html", touched: 0, turn: "none:t", ...patch });
-  test("the session working in a terminal holds the choice, whatever root or canvas it works on", () => {
-    expect(resumeHeld(reply, [item({})])).toBe(true);
-    expect(resumeHeld(reply, [item({ root: "/w/other", path: ".doan/ds/b.html" })])).toBe(true);
-  });
-  test("another session, another provider or an anonymous session does not hold it", () => {
-    expect(resumeHeld(reply, [item({ session: "s2" }), item({ provider: "claude" }), item({ touched: 0, turn: "none:t", session: null, provider: null })])).toBe(false);
-  });
-  test("the choice comes back when the session leaves the list", () => {
-    expect(resumeHeld(reply, [])).toBe(false);
-  });
-  // Main names a session a live terminal process holds (session_in_use), so it holds while it works.
-  test("a session a terminal process holds is held while it works, and only that refusal names one", () => {
-    const occupied = { available: false as const, reason: "session_in_use", runtime: "claude" as const, session: "s1" };
-    expect(resumeHeld(occupied, [item({ provider: "claude" })])).toBe(true);
-    expect(resumeHeld(occupied, [])).toBe(false);
-    expect(resumeHeld({ ...occupied, reason: "session_unavailable" }, [item({ provider: "claude" })])).toBe(false);
-  });
-  test("no answer yet, no terminal session, an error or an answer without a session never holds", () => {
-    const work = [item({})];
-    expect(resumeHeld(undefined, work)).toBe(false);
-    expect(resumeHeld({ available: false, reason: "no_record" }, work)).toBe(false);
-    expect(resumeHeld({ error: "project_not_open" }, work)).toBe(false);
-    expect(resumeHeld({ available: true, runtime: "codex" }, work)).toBe(false);
-  });
-});
-
-test("a start refused by the usage limit names the reset time in the canvas panel", () => {
-  const NEW: DockedMode = { kind: "new", root: "/code/acme", canvas: billing };
-  expect(canvasConversationError("rate_limited", NEW, "claude", "acme-web", [], "at 3:00\u202fPM"))
-    .toEqual({ kind: "notice", text: "Claude Code reached a usage limit. Send again after it resets at 3:00\u202fPM.", retry: false, startNew: false });
 });
 
 describe("pickShownConversation", () => {

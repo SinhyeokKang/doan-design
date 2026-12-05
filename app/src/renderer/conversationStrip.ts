@@ -2,6 +2,7 @@ import type { Provider } from "../main/agentAuth/types";
 import type { ConversationEvent, PermissionOption, PermissionRequest, QuestionRequest } from "../main/conversation/types";
 import { foldConversation } from "../main/conversation/state";
 import { PROVIDER_NAMES } from "./agentAuthView";
+import { interruptedBody, interruptedBy, type InterruptedBy } from "./threadItems";
 
 export type StripState =
   | { kind: "starting" }
@@ -11,7 +12,8 @@ export type StripState =
   // reply: it waits past its turn's end, so nothing is left to stop.
   | { kind: "question"; requestId: string; question: string; reply?: true }
   | { kind: "failed"; code: string; model?: string }
-  | { kind: "interrupted"; reason: "user" | "appQuit" | "crashed" }
+  // by: the conversation whose agent stopped the turn (the person's own Stop has none); self: that conversation is this one.
+  | ({ kind: "interrupted"; reason: "user" | "appQuit" | "crashed" } & InterruptedBy)
   | { kind: "done" };
 
 // A permission request and a question share signals, toasts and turn rules.
@@ -28,7 +30,10 @@ export function stripState(events: readonly ConversationEvent[]): StripState {
   const turn = events.filter(event => event.turnId === fold.turnId);
   switch (fold.turn) {
     case "idle": return { kind: "done" };
-    case "interrupted": return { kind: "interrupted", reason: fold.interruption! };
+    case "interrupted": {
+      const by = turn.find((event): event is Extract<ConversationEvent, { type: "interrupted" }> => event.type === "interrupted")?.by;
+      return { kind: "interrupted", reason: fold.interruption!, ...interruptedBy(by, conversationId) };
+    }
     case "failed": {
       const failed = turn.find((event): event is Extract<ConversationEvent, { type: "turn.failed" }> => event.type === "turn.failed")!;
       return { kind: "failed", code: failed.code, ...(failed.model !== undefined ? { model: failed.model } : {}) };
@@ -109,7 +114,7 @@ export function stripView(state: StripState, ctx: StripContext): StripView {
       const copy = (Object.hasOwn(FAILURES, state.code) ? FAILURES[state.code]! : STOPPED)(p);
       return view(copy.title, copy.body, recover);
     }
-    case "interrupted": return view("Stopped", state.reason === "user" ? "You stopped the agent." : "The agent stopped before it finished.", recover);
+    case "interrupted": return view("Stopped", interruptedBody(state), recover);
     // A handoff's toast says where the work went, so Done names no canvas.
     case "done": return view("Done", null, [dismiss]);
   }

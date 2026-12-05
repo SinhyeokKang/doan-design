@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { BAND_HEIGHT, checkBackgroundAnswer, checkTiles, MAX_MEASURE_LENGTH, parseDocument, parseMeasure, prototypeRenderViewport, renderRect, shadowOutsets, type Measured } from "./renderRect";
+import { BAND_HEIGHT, CHECK_TILE, checkBackgroundAnswer, checkScale, checkTiles, MAX_MEASURE_LENGTH, parseDocument, parseMeasure, prototypeRenderViewport, renderRect, shadowOutsets, type Measured } from "./renderRect";
 import { MAX_FRAME_BOTTOM } from "./thumbnailRect";
 
 const none = { top: 0, right: 0, bottom: 0, left: 0 };
@@ -264,5 +264,54 @@ describe("prototypeRenderViewport", () => {
   test("a size no mark can hold is render_failed", () => {
     for (const [width, height] of [[0, 844], [390, 0], [-1, 1], [100_000, 1], [1, 100_000], [1.5, 10], [10, 2.5], [Number.NaN, 1], [Number.POSITIVE_INFINITY, 1]] as const)
       expect(prototypeRenderViewport(width, height), `${width}x${height}`).toEqual({ kind: "render_failed" });
+  });
+});
+
+// A check renders at 2× only when its 2× image, outsets included and snapped to device pixels, fits one tile.
+describe("checkScale", () => {
+  const CANVAS = { width: 1440, height: 2000 };
+  test("a target whose 2× image is one tile or less is 2", () => {
+    expect(checkScale(box(0, 0, 966, 966), CANVAS)).toBe(2);
+    expect(checkScale(box(10, 20, 100, 50), CANVAS)).toBe(2);
+    expect(checkScale(box(0, 0, 0.5, 0.5), CANVAS)).toBe(2);
+  });
+
+  test("a fractional position that snaps the 2× image past one tile is 1", () => {
+    expect(renderRect(box(0.3, 0, 966, 10), 2, 8191, CANVAS)).toMatchObject({ width: CHECK_TILE + 1 });
+    expect(checkScale(box(0.3, 0, 966, 10), CANVAS)).toBe(1);
+    expect(checkScale(box(0, 0.3, 10, 966), CANVAS)).toBe(1);
+  });
+
+  test("a fractional size past half a tile is 1", () => {
+    expect(checkScale(box(0, 0, 966.4, 10), CANVAS)).toBe(1);
+    expect(checkScale(box(0, 0, 10, 966.4), CANVAS)).toBe(1);
+    expect(checkScale(box(0, 0, 967, 967), CANVAS)).toBe(1);
+  });
+
+  test("outsets count: a shadow that widens the image past one tile is 1", () => {
+    expect(checkScale(box(100, 100, 900, 100, { top: 0, right: 33, bottom: 0, left: 33 }), CANVAS)).toBe(2);
+    expect(checkScale(box(100, 100, 900, 100, { top: 0, right: 34, bottom: 0, left: 33 }), CANVAS)).toBe(1);
+    expect(checkScale(box(100, 100, 100, 900, { top: 40, right: 0, bottom: 40, left: 0 }), CANVAS)).toBe(1);
+  });
+
+  test("a target cut by the canvas edge keeps its whole size, so the part outside still counts", () => {
+    expect(checkScale(box(-500, 0, 900, 100), CANVAS)).toBe(2);
+    expect(checkScale(box(1000, 0, 966, 100), CANVAS)).toBe(2);
+    expect(checkScale(box(-500, 0, 1000, 100), CANVAS)).toBe(1);
+  });
+
+  test("a target the 1× render refuses is 1", () => {
+    expect(checkScale(box(2000, 0, 100, 100), CANVAS)).toBe(1);
+    expect(checkScale(box(0, 0, 0, 100), CANVAS)).toBe(1);
+    expect(checkScale(box(0, 0, 9000, 100), CANVAS)).toBe(1);
+  });
+
+  test("judging leaves the measurement and its 1× image as they were", () => {
+    const measured = box(0.3, 0.7, 120.4, 40.2, { top: 1, right: 2, bottom: 3, left: 4 });
+    const copy = structuredClone(measured);
+    const before = renderRect(measured, 1, 8191, CANVAS);
+    checkScale(measured, CANVAS);
+    expect(measured).toEqual(copy);
+    expect(renderRect(measured, 1, 8191, CANVAS)).toEqual(before);
   });
 });

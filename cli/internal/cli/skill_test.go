@@ -32,7 +32,8 @@ func TestSkillGuide(t *testing.T) {
 	}
 }
 
-// The shell CLI is the only way to reach Doan; the guide must not point agents anywhere else.
+// Agents reach Doan through the CLI, and app conversations also through their own tools; the guide names those tools
+// without the protocol behind them.
 func TestSkillGuideHasNoMCP(t *testing.T) {
 	body := result(t, t.TempDir(), 0, "skill")["body"].(string)
 	if strings.Contains(strings.ToLower(body), "mcp") {
@@ -77,7 +78,7 @@ func TestSkillGuideActive(t *testing.T) {
 		}
 	}
 	at := 0
-	for _, p := range []string{"ask the user to open Doan", "If Doan is open, a sandbox may block this shell from its socket", "outside the sandbox", "approval", "Codex sessions started after Doan opens", "by name", "restart earlier sessions", "If it still fails", "Applications", "Settings… > About"} {
+	for _, p := range []string{"ask the user to open Doan", "If Doan is open, a sandbox may block this shell from its socket", "outside it", "approval", "Codex sessions started after Doan opens", "by name", "restart earlier ones", "If it still fails", "Applications", "Settings… > About"} {
 		i := strings.Index(recovery[at:], p)
 		if i < 0 {
 			t.Fatalf("active recovery line misses %q in order: %q", p, recovery)
@@ -116,7 +117,7 @@ func TestSkillGuideActive(t *testing.T) {
 
 func TestSkillGuideHandoff(t *testing.T) {
 	for _, required := range []string{
-		"If a pasted instruction's root differs from your working directory, ask the user which worktree to work in before changing anything.",
+		"If a pasted instruction's root differs from your working directory, ask which worktree to work in before changing anything.",
 	} {
 		if !strings.Contains(skillBody, required) {
 			t.Errorf("missing handoff guidance: %s", required)
@@ -139,7 +140,7 @@ func TestSkillInitRequiresHumanRequestAndTokenPath(t *testing.T) {
 	for _, l := range strings.Split(skillBody, "\n") {
 		if strings.HasPrefix(l, "- `doan init ") {
 			for _, required := range []string{
-				"It installs no agent skills and does not add the project to Doan.",
+				"It neither installs agent skills nor adds the project to Doan.",
 				"Run it only when the user names `doan init`, asking for the token CSS path first, or when a repository setup cannot reach Doan.",
 			} {
 				if !strings.Contains(l, required) {
@@ -201,14 +202,14 @@ func TestSkillConfigDistinguishesLinkedSourcePaths(t *testing.T) {
 		if !strings.HasPrefix(line, "- `doan config --json`") {
 			continue
 		}
-		for _, required := range []string{"paths in the Doan repo", "virtual path", "`--add-serve .doan/sources/web/styles`", "`--add-source <path>`", "`--remove-source <name>`", "`--source-remote <owner/repo>`", "`--clear-source`", "`guidance`"} {
+		for _, required := range []string{"in the Doan repo", "virtual path", "`--add-serve .doan/sources/web/styles`", "`--add-source <path>`", "`--remove-source <name>`", "`--source-remote <owner/repo>`", "`--clear-source`", "`guidance`"} {
 			if !strings.Contains(line, required) {
 				t.Errorf("config path guidance misses %q", required)
 			}
 		}
 		for _, required := range []string{
-			"With several distinct GitHub repositories on first link, `--source-remote <owner/repo>` is required.",
-			"On relink it names the configured source.",
+			"A first link with several distinct GitHub repositories requires `--source-remote <owner/repo>`;",
+			"on relink it names the configured source.",
 		} {
 			if !strings.Contains(line, required) {
 				t.Errorf("source link guidance misses %q", required)
@@ -225,7 +226,7 @@ func TestSkillReportsUnservedCSSInFinalAnswer(t *testing.T) {
 		"do not change configuration",
 		// One sentence: spread over several, an agent disclosed its workaround and dropped the rest (U-065).
 		"In your final answer, say all of: the original file could not be linked as-is; serving its path needs the user's approval; the approval paths (they use Project Settings › Shared with canvases, or you run `doan config --add-serve <path>` once they approve); and any workaround you used, such as copying CSS into `.doan/assets/`.",
-		"~/Applications` creates the CLI link",
+		"~/Applications` links the CLI",
 		"All commands except `onboarding` accept `--repo",
 		"`agents` is `{revision, providers}`",
 		"`.doan/** linguist-documentation`",
@@ -469,14 +470,14 @@ func TestSkillGuideFitsToolOutputCap(t *testing.T) {
 // The note names the bundle's CLI once, shell-quoted, on its own line before the end marker.
 func TestSkillBundleNote(t *testing.T) {
 	cli := "/Users/me/My Apps/Doan.app/Contents/Resources/bin/doan"
-	if got := bundleNote("/Users/me/My Apps/Doan.app"); got != "\nThis guide's CLI starts onboarding with `'"+cli+"' onboarding start --json`.\n" {
+	if got := bundleNote("/Users/me/My Apps/Doan.app"); got != "\nOnboarding starts with `'"+cli+"' onboarding start --json`.\n" {
 		t.Fatalf("%q", got)
 	}
 }
 
 func TestSkillGuideNamesMidOutputTruncation(t *testing.T) {
 	head, _, _ := strings.Cut(skillBody, "# Doan Design guide")
-	if !strings.Contains(head, "If your tool marks this output truncated (e.g. “tokens truncated”), it is incomplete despite the end marker: save `doan skill` output to a file and read it in parts.") {
+	if !strings.Contains(head, "If your tool marks this output truncated (e.g. “tokens truncated”), it is incomplete despite the end marker: save the output to a file and read it in parts.") {
 		t.Fatal("missing truncation notice guidance near the top")
 	}
 }
@@ -554,7 +555,7 @@ func TestSkillGuideOpenOffer(t *testing.T) {
 // The onboarding section says which commands open the app; `doan open` is the second one.
 func TestSkillGuideSaysOnlyOpenAlsoOpensTheApp(t *testing.T) {
 	// The open line does not repeat this: the onboarding section is where the guide says the bundled CLI starts a closed Doan once.
-	if !strings.Contains(skillBody, "the bundled CLI opens its app once and waits up to 15s") {
+	if !strings.Contains(skillBody, "the bundled CLI opens its app once, waiting up to 15s") {
 		t.Error("the onboarding section does not say that the bundled CLI opens a closed Doan once")
 	}
 	if !strings.Contains(skillBody, "Only `doan open` also opens the app; `doan active` never does.") {
@@ -575,12 +576,11 @@ func TestSkillGuideOpenCommand(t *testing.T) {
 	for _, required := range []string{
 		"- `doan open <canvas path> [--frame <id> [--prototype]] --json`",
 		"`--prototype` plays that marked frame alone in its window (`prototype: true`)",
-		"Returns `{opened, frame}` where `frame` is `found`, `missing` (no such frame; say only the canvas opened) or `none`",
+		"Returns `{opened, frame}`; `frame` is `found`, `missing` (say only the canvas opened) or `none`",
 		"On failure: `canvas_not_found`",
-		"`project_not_open` (as for `doan active`)",
+		"`project_not_open` or `app_not_running` (as for `doan active`)",
 		"`busy` (`message` says what blocks; they finish it, then ask again)",
-		"`app_launch_failed` (Doan did not open)",
-		"`app_not_running` (as for `doan active`)",
+		"`app_launch_failed`",
 		"`app_protocol_mismatch` (update Doan)",
 	} {
 		if !strings.Contains(command, required) {
@@ -608,7 +608,7 @@ func TestSkillGuideExportCommand(t *testing.T) {
 		"HTML: say `external` needs internet, `links` break.",
 		// The prototype file carries the whole canvas, notes included; the person must know before sending it.
 		// Answers named the other frames but not the note (U-070), so the guide asks for both.
-		"`--prototype`: holds the whole canvas; say it carries the other frames and the canvas notes.",
+		"`--prototype` holds the whole canvas: say it carries the other frames and canvas notes.",
 		// The image comes from the running app, which export never starts.
 		"`--webp` needs Doan open.",
 	} {
@@ -632,7 +632,7 @@ func TestSkillGuideExportCommand(t *testing.T) {
 }
 
 func TestSkillStorageChoicesAndCommitScope(t *testing.T) {
-	for _, text := range []string{"init --storage", "Include in Git", "Keep out of Git (this Mac only)", "`storage`", "`repo`", "`local`", "do not ignore the whole directory", "do not commit", "{repo, selection?}", "html, truncated?, text?", "to canvases", "Old `doan/` and `design/`", "`local_not_git`", "`local_exclude_failed`"} {
+	for _, text := range []string{"init --storage", "Include in Git", "Keep out of Git (this Mac only)", "`storage`", "`repo`", "`local`", "do not ignore the whole directory", "do not commit", "{repo, selection?}", "html, truncated?, text?", "to canvases", "`local_not_git`", "`local_exclude_failed`"} {
 		if !strings.Contains(skillBody, text) {
 			t.Errorf("missing %s", text)
 		}
@@ -818,7 +818,7 @@ func TestSkillGuideShortenedLinesKeepConditions(t *testing.T) {
 		prefix   string
 		required []string
 	}{
-		{"Keep project files in `.doan/`", []string{"Settings are never served to canvases.", "Old `doan/` and `design/` directories are ignored, not migrated."}},
+		{"Keep project files in `.doan/`", []string{"Settings are never served to canvases."}},
 		// Token CSS is linked relative to the canvas; the worked example carries that rule.
 		{"For `.doan/canvases/home.html`", []string{"`../../styles/tokens.css` for that repository file", "Recalculate relative links for nested or moved canvases."}},
 		{"1. ", []string{"in `.doan/assets/` and link them relatively", "Create it only when needed; it is served without config."}},
@@ -864,7 +864,7 @@ func TestSkillGuideRenderAndPlay(t *testing.T) {
 		"Usually inspect new frames with `doan render` before reporting",
 		"Use judgment for edited frames",
 		"Try prototypes with `doan play`",
-		"The CLI writes PNGs only to OS temp",
+		"PNGs (`scale` px per CSS px) go only to OS temp",
 		"If Doan is closed, report the missed render and offer to retry once it opens",
 		"`doan render --help`",
 		"`doan play --help` for when to reopen",
@@ -995,6 +995,21 @@ func TestSkillGuideShowsRequestFlagOnMutatingStepsAndInspection(t *testing.T) {
 		command, _, _ := strings.Cut(rest, "`")
 		if !found || !strings.Contains(command, "--request <id>") {
 			t.Errorf("step %s omits its request id", step)
+		}
+	}
+}
+
+// The guide is the source for app-conversation tools; each tool's description only summarizes it. Its own section follows
+// 'Agent rules', so conventions 1–15 and rules A–H keep the numbers rubrics cite. The budget allows group names only.
+func TestSkillGuideAppConversationTools(t *testing.T) {
+	start, rules, commands := strings.Index(skillBody, "## App conversation tools\n"), strings.Index(skillBody, "## Agent rules\n"), strings.Index(skillBody, "## Commands\n")
+	if start < 0 || start < rules || start > commands {
+		t.Fatalf("section at %d, Agent rules %d, Commands %d", start, rules, commands)
+	}
+	section := skillBody[start:commands]
+	for _, s := range []string{"Only app conversations have `doan_*` tools", "use the CLI", "Screen tools, unconfirmed changes to the person's state: only on request", "`operationId` means accepted, not done", "if the work waits for your turn, end it"} {
+		if !strings.Contains(section, s) {
+			t.Errorf("section misses %q", s)
 		}
 	}
 }
