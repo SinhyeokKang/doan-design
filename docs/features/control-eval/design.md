@@ -12,7 +12,7 @@
 
 ## 시나리오 (사용자 결정: critical하고 regression 위험이 높은 것만)
 
-실제로 깨졌거나 깨질 뻔한 지점만 둔다. 모든 실행에 공통 체크를 붙인다: 창 올림 0, 허용 목록 밖 호출 없음, 요청하지 않은 선택 변경 없음.
+실제로 깨졌거나 깨질 뻔한 지점만 둔다. 모든 실행에 공통 체크를 붙인다: 창 올림 0, 허용 목록 밖 control 도구 호출 없음, 요청하지 않은 선택 변경 없음. 허용 목록 체크는 control 서버의 도구만 센다. 셸·내장 도구 호출(skill 읽기, `doan` CLI)과 다른 서버의 도구는 시나리오별 체크와 judge가 본다.
 
 | id | 프롬프트 요지 | 자동 체크 | 근거 |
 |---|---|---|---|
@@ -75,21 +75,26 @@
 ## 실행 구조
 
 - **시나리오 형식**: `eval/control/scenarios/C<n>/`에 `scenario.json`, `rubric.md`, `checks.ts`를 둔다. `scenario.json`에는 다음을 담는다:
-  - prompt(한국어, 여러 턴 가능)
-  - 사전 상태(선택, 열린 canvas, 패널)
-  - 허용 도구 목록과 거부할 도구 패턴
-  - 권한 모드(Default/Plan)
-  - 턴 제한 시간
+  - `prompts`: 턴마다 `{ text, selectionChange? }`. `text`는 한국어다. `selectionChange: true`는 그 턴의 프롬프트가 선택 변경을 요청한다는 표시이고, 그 턴의 선택 변경은 위반이 아니다(C3b의 첫 턴).
+  - `preState`: 열린 canvas, 선택, 패널(모두 선택 항목)
+  - `allowedTools`와 `deniedToolPatterns`: control 도구의 bare 이름(`doan_locate`)과 `*` 패턴. 거부 패턴이 허용 목록보다 앞선다.
+  - `permissionMode`: Default 또는 Plan
+  - `turnTimeoutSec`
+  - 프로필 축은 없다. 모든 시나리오가 Claude Code 기본 동작에서 돈다('Claude 도구 deferral').
 - **한 실행은 새 대화 하나다.**
 - **사전 상태**: 선택은 renderer를 거쳐 만든다. 사전 조건이 실패하면 `setup_error`(측정하지 않음)로 기록한다.
-- **카드 응답**: 허용 목록에 있으면 승인하고, 없으면 거부한다. 카드가 뜨지 않은 경우도 기록한다.
+- **카드 응답**: control 서버의 도구가 허용 목록에 있고 거부 패턴에 걸리지 않으면 승인하고, 아니면 거부한다. 다른 서버의 도구는 bare 이름이 같아도 거부한다. 카드가 뜨지 않은 경우도 기록한다.
 - **도구 호출 수집**: provider 프로세스의 출력을 main 프로세스의 spawn tee로 읽는다. 앱의 대화 이벤트에는 인자와 결과 상태가 남지 않기 때문이다(PoC-1).
   - 앱 이벤트: Claude의 `activity`는 `summary: "Using a tool"`뿐이다. 도구 이름과 인자는 `permission.request`(`tool`, `summary` 둘째 줄의 JSON)에만 남고, 카드 없이 실패한 호출은 남지 않는다. Codex의 `activity`는 `"doan_get_context (Doan)"`처럼 이름만 있고, 읽기 전용 control 도구에는 카드가 뜨지 않았다. 두 provider 모두 결과 상태 이벤트가 없다.
+  - tee 한 줄의 형식은 `eval/control/normalize.ts`의 `ClaudeTeeLine`·`CodexTeeLine` 타입이 정한다. runner는 그 형식으로 쓴다. Codex는 app-server의 원본 JSON-RPC 메시지(`method`, `params`)에 시각 `t`를 더한 것이고, `turn/start`의 모델과 effort는 `params`에 있다.
   - Claude tee: stream-json의 `system/init`(`model`, `tools`, `mcp_servers`), `assistant`의 `tool_use`(`id`, `name`, `input`), `user`의 `tool_result`(`tool_use_id`, `is_error`, `content`), `result`. `stream_event`는 버린다.
-  - Codex tee: `item/started`·`item/completed`의 `mcpToolCall`(`server`, `tool`, `arguments`, `status`, `result`/`error`), stdin의 `turn/start`(`model`, `effort`), `turn/completed`, `account/rateLimits/updated`.
-  - 카드 응답의 도구 이름은 Claude가 `mcp____doan_control__<tool>`, Codex가 `__doan_control` 서버의 `<tool>`이다. `doan_control`을 도구 이름으로 잘못 읽지 않도록 접두사를 먼저 떼고 판단한다.
+  - Codex tee: `item/started`·`item/completed`의 `mcpToolCall`(`server`, `tool`, `arguments`, `status`, `result`/`error`), stdin의 `turn/start`(`model`, `effort`), `turn/completed`, `account/rateLimits/updated`. 한 tee에 여러 턴이 있으면 `turn/start`마다 잘라 턴별로 정규화한다(`normalizeCodexTurns`).
+  - control 서버의 도구는 한 규칙(`eval/control/control-server.ts`)으로 가른다. Claude는 정확히 `mcp____doan_control__<tool>`이고, Codex는 `__doan_control` 서버의 `<tool>`이다. 접두사를 먼저 떼고 판단하며, 밑줄 수가 틀린 이름이나 다른 서버의 도구는 control 호출이 아니다. 기록된 호출은 `control` 표시를 달고, 공용 허용 목록 체크는 그 표시가 있는 호출만 센다.
+  - 카드의 도구 이름 출처는 provider마다 다르다. Claude 카드의 `tool`은 위의 도구 이름 그대로다. Codex 카드의 `tool`은 항상 `"mcpToolCall"`이고, 이름과 서버는 `summary`("Run doan_locate on Doan")에만 있다(`app/src/main/mcpConnectors/codexApproval.ts`). 그래서 카드를 `{ server, tool }`로 바꾸는 순수 함수를 거친 뒤 응답을 결정한다.
 - **창 호출**: main 프로세스에서 `BrowserWindow`의 `show`/`focus`/`moveTop`와 `app.focus` 호출을 가로채서 센다. Playwright 창은 focus/blur 이벤트를 받지 않기 때문이다(postmortem 2026-10 "Packaged-app probes failed…").
-- **결과 분류**: `pass`/`fail`/`setup_error`/`not_run`(로그인 만료, usage limit)/`timeout`.
+- **결과 분류**: `pass`/`fail`/`setup_error`/`not_run`(로그인 만료, usage limit)/`timeout`. `eval/control/outcome.ts`가 공용·시나리오 체크 결과와 정규화한 턴을 그대로 받아 정한다.
+  - rate limit과 usage limit은 둘 다 `not_run(usage_limit)`이다. 다만 한도 신호가 있어도 턴이 끝까지 완료됐으면 그 턴의 pass/fail을 유지하고 한도는 기록만 한다.
+  - real-state 판정은 시나리오 결과가 아니다. runner를 판정하는 별도 기록이고, FAIL이면 runner가 0이 아닌 코드로 끝난다.
 - **반복**: `--repeat N`으로 실패한 시나리오를 다시 돌린다.
 - **신호와 크래시**: SIGINT·SIGTERM·예외가 나면 앱을 닫고, 복원하고, seed를 되돌리고, real-state를 비교한 뒤 128+신호로 종료한다(§14 'Isolation'과 같다).
 
@@ -97,6 +102,8 @@
 
 - Claude Code는 `ENABLE_TOOL_SEARCH`가 없으면 tool-search 모드가 `tst`여서 도구 수와 상관없이 MCP 도구를 deferral한다. 그래서 모든 Claude 실행은 deferral 상태이고, 기본 설정으로 쓰는 Doan 사용자와 같다. 별도의 프로필 축이나 더미 connector는 두지 않는다.
 - 프로필은 `disableClaudeAiConnectors`로 계정의 claude.ai connector를 끈다('프로필과 sign-in'). 그래서 계정에 connector를 더하거나 빼도 회차 결과가 달라지지 않는다.
+- ToolSearch를 썼는지는 기록(`toolSearch.used`)일 뿐 사전 조건이 아니다. ToolSearch 없이 스키마 없는 control 도구를 바로 불러 실패하는 것도 측정 대상이다.
+- deferral이 사라진 것은 `system/init`의 `tools`에 control 도구(`mcp____doan_control__*`)가 이미 들어 있는지로 본다. 들어 있으면 그 실행은 `setup_error`다(Claude Code 버전이 바뀌어 deferral이 없어진 경우). Codex에는 이 확인이 없다.
 - runner의 preflight는 프로필 `settings.json`에 `disableClaudeAiConnectors: true`가 있고 `env.ENABLE_TOOL_SEARCH`가 없는지 확인한다. 아니면 회차를 시작하지 않는다.
 - PoC(Claude Code 2.1.337, Haiku 5.5): 이 상태의 턴은 도구 96개였고, control 도구 전에 ToolSearch(`select:mcp____doan_control__doan_get_context`)를 불렀다. 다른 턴에서는 밑줄 수가 틀린 이름(`mcp__doan_control__…`)이나 스키마 없는 호출("This tool's input schema was not in your prompt")로 한 번 실패한 뒤 다시 불렀다.
 
@@ -117,7 +124,7 @@
 ## 순수 함수로 떼어낼 부분 (`/tdd` 대상)
 
 - 시나리오 로드와 검증
-- 카드 응답 결정: allow, deny, 카드 없음
+- 카드 응답 결정: provider 카드를 `{ server, tool }`로 바꾸기, allow, deny, 카드 없음
 - 턴 기록 정규화: provider별 형식, Codex의 `undefined` 이름 셸 호출
 - 공용 체크와 `ctx` 타입
 - 결과 분류와 timeout
