@@ -1775,7 +1775,7 @@ describe("a planted Codex .env", () => {
   });
 });
 
-// An earlier build wrote a Codex rule that prompted for `doan handoff`; a handoff is a control tool call now.
+// A retired settings file still in a profile would keep acting on Codex, so preparation removes it like a planted .env.
 describe("a retired Codex profile rule", () => {
   it("is removed whenever the Codex profile is prepared, for a sign-in and a run", async () => {
     const m = manager(); await m.load();

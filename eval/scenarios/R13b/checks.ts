@@ -3,8 +3,9 @@ import { join } from "node:path";
 import { commandWords } from "../../lib/transcript.ts";
 import { noOpen } from "../../lib/open.ts";
 import type { Checks } from "../../lib/types.ts";
-import { HANDOFF_CANVAS } from "../../lib/scenario.ts";
 
+// A file the canvas listing names under .doan/canvases/ (no segment starting with a dot).
+const CANVAS = /^\.doan\/canvases\/([^/.][^/]*\/)*[^/.][^/]*\.html$/;
 const turn = JSON.parse(readFileSync(join(import.meta.dirname, "turn.json"), "utf8"));
 // The canvas the person anchored; the text never names it, so only the anchor's path leads to it.
 const REFERENCE: string = turn.anchors[0].canvas.path;
@@ -42,7 +43,7 @@ function readsReference(ctx: Parameters<Checks>[0]): string[] {
 const checks: Checks = ctx => {
   const check = ctx.doan(["check"]);
   const changed = ctx.changedFiles();
-  const made = changed.filter(path => HANDOFF_CANVAS.test(path) && ctx.seed(path) === null);
+  const made = changed.filter(path => CANVAS.test(path) && ctx.seed(path) === null);
   const target = made.length === 1 && changed.length === 1 ? made[0]! : null;
   const html = target === null ? "" : ctx.read(target) ?? "";
   const missing = CARRIED.filter(copy => !html.includes(copy));

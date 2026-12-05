@@ -343,7 +343,12 @@ describe("the canvas message forms", () => {
       const description = tools.get(name)!.config.description;
       expect(description).toContain("doan_list_canvases");
       expect(description).toContain("finish your turn");
-      expect(description).toContain("After a refusal, do not ask again in this turn.");
+      expect(description).toContain("fix that and call once more");
+      expect(description).toContain("a path that is not a canvas file under .doan/canvases/");
+      expect(description).toContain("After any other refusal, do not ask again in this turn");
+      // Every code a canvas form can return, its caller's refusal included, is named with its meaning.
+      for (const code of ["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "file_outside_project", "project_not_open", "failed"])
+        expect(description, `${name} ${code}`).toMatch(new RegExp(`\\b${code} \\(`));
     }
     expect(tools.get("doan_start_conversation")!.config.description).toContain("a canvas this turn created in .doan/canvases/");
   });

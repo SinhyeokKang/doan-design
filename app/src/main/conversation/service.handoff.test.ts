@@ -2205,6 +2205,30 @@ describe("a canvas control request", () => {
     failed.listed.push(b); failed.service.refreshed("/repo");
     expect(failed.prepare).toHaveBeenCalledOnce();
   });
+  it("releases the files of a request that waits for its judgement when the app quits, and starts nothing", async () => {
+    const h = fixture(); const id = await h.start(), { content, dispose } = held();
+    expect(h.ask(id, b.path, "/repo", "Go", content)).toBeNull();
+    h.service.receive(id, { type: "turn.done" });
+    expect(dispose).not.toHaveBeenCalled();
+    await h.service.quit();
+    expect(dispose).toHaveBeenCalledOnce();
+    h.listed.push(b); h.service.refreshed("/repo");
+    expect(h.prepare).toHaveBeenCalledOnce();
+  });
+  it("carries a queued send's files through the queue to the received message, and releases the request's own", async () => {
+    const files = { reissue: vi.fn(() => ["held"]), reclaim: vi.fn(() => ({ recheck: () => records, sent: () => {} })), consume: vi.fn(), release: vi.fn() };
+    const h = fixture({ listed: [a, b], files });
+    const target = await h.start({ canvas: b, text: "mine" }), id = await h.start(), { content, dispose } = held();
+    expect(h.send(id, b.path, "Review the brief.", "/repo", content)).toBeNull();
+    h.service.receive(id, { type: "turn.done" }); await vi.waitFor(() => expect(h.resolutions(id)).toHaveLength(1));
+    expect(h.last(id)).toMatchObject({ outcome: "sent", queued: true });
+    expect(h.service.inspectControl(target).queued).toMatchObject([{ text: "Review the brief.", anchors, attachments: records, origin: { conversationId: id, via: "send" } }]);
+    expect(files.reissue).toHaveBeenCalledWith(records);
+    expect(dispose).toHaveBeenCalledOnce();
+    h.service.receive(target, { type: "turn.done" });
+    await vi.waitFor(() => expect(messages(h, target)).toHaveLength(2));
+    expect(messages(h, target).at(-1)).toMatchObject({ text: "Review the brief.", anchors, attachments: records, origin: { conversationId: id, via: "send" } });
+  });
   it("leaves a request refused at its call with the caller, which still owns its files", async () => {
     const h = fixture(); const id = await h.start(), { content, dispose } = held();
     expect(h.ask(id, a.path, "/repo", "Go", content)).toBe("same_canvas");
