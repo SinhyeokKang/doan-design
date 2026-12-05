@@ -765,6 +765,7 @@ Reference: `.doan/canvases/00-upcoming/preset-read-activity.html` (frames `expan
 ### Documented differences from the draft
 
 - **Accent value.** `--text-accent` resolved to rgb(79,124,177) in the app and rgb(151,59,225) in the draft page: the token follows the chosen buddy's palette in the app and the default palette on the draft page. Both read the same token.
+- **Default panel fold.** At the 347 default panel the draft's mixed row folds to one group with the preset title about 4 px short (ellipsized), where the draft's static tile draws it whole; at 280 the fallback "18 steps · +1,204 −310" matches the draft (`ConversationThread.foldedHead.dom.test.tsx`).
 
 ### Not verified
 
