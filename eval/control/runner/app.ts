@@ -310,7 +310,7 @@ export async function followTurn<T extends TurnDrive>(request: FollowRequest, dr
     if (pending && !seen.has(pending.requestId)) {
       seen.add(pending.requestId);
       const card: ProviderCard = provider === "claude" ? { provider, tool: pending.tool } : { provider, tool: pending.tool, summary: pending.summary };
-      const decision = decideCard(cardTool(card), request.policy);
+      const decision = decideCard(cardTool(card), request.policy, { summary: pending.summary, root: request.root });
       const option = pending.options.find(o => o.kind === (decision.kind === "allow" ? "allow" : "deny"));
       drive.cards.push({ tool: pending.tool, summary: pending.summary.split("\n")[0]!.slice(0, 200), decision: decision.kind === "deny" ? `deny:${decision.reason}` : decision.kind, answered: option?.id ?? null });
       if (option) await session.call("answerConversationPermission", { conversationId, requestId: pending.requestId, optionId: option.id });

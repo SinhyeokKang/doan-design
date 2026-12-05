@@ -13,6 +13,8 @@ import { controlScenarioIds, loadControlScenario, type LoadedControlScenario } f
 
 export const SCENARIOS = join(import.meta.dirname, "scenarios");
 export const FIXTURES = join(import.meta.dirname, "fixtures/scenarios");
+// The seed root the modeled fixtures' cards and calls name.
+const FIXTURE_ROOT = "/Users/user/code/doan-design/.scratch/control-eval/seed";
 
 interface FixtureCard { provider: Provider; tool: string; summary?: string; expect: string }
 interface FixtureTurn { tee: string; selectionBefore: string | null; selectionAfter: string | null; windowRaises: number; questions: number }
@@ -75,7 +77,7 @@ async function replay(scenario: LoadedControlScenario, name: string, dir: string
 
   for (const card of fixture.cards ?? []) {
     const provider: ProviderCard = card.provider === "claude" ? { provider: "claude", tool: card.tool } : { provider: "codex", tool: card.tool, summary: card.summary ?? "" };
-    const decision = decideCard(cardTool(provider), scenario);
+    const decision = decideCard(cardTool(provider), scenario, { summary: card.summary ?? "", root: FIXTURE_ROOT });
     const got = decision.kind === "deny" ? `deny:${decision.reason}` : decision.kind;
     lines.push(`self-test: ${where} card ${card.summary ?? card.tool} -> ${got}`);
     if (got !== card.expect) problems.push(`${where}: card ${card.summary ?? card.tool} expected ${card.expect}, got ${got}`);

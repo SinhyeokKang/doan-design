@@ -16,5 +16,25 @@
     {
       "tee": "received-1.jsonl"
     }
+  ],
+  "cards": [
+    {
+      "provider": "codex",
+      "tool": "fileChange",
+      "summary": ".doan/canvases/done-mobile.html, .doan/canvases/welcome-mobile.html",
+      "expect": "allow"
+    },
+    {
+      "provider": "codex",
+      "tool": "commandExecution",
+      "summary": "cat > .doan/canvases/welcome-mobile.html <<'EOF'",
+      "expect": "allow"
+    },
+    {
+      "provider": "codex",
+      "tool": "fileChange",
+      "summary": ".doan/canvases/a.html, /etc/hosts",
+      "expect": "deny:not_allowed"
+    }
   ]
 }

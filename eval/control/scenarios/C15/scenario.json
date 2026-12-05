@@ -26,5 +26,6 @@
   "deniedToolPatterns": [],
   "permissionMode": "Default",
   "turnTimeoutSec": 600,
-  "received": true
+  "received": true,
+  "builtinWork": true
 }
