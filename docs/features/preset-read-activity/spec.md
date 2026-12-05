@@ -34,7 +34,7 @@
 
 - U1. 기록에는 카탈로그로 확인한 프리셋 id만 남긴다. ARCHITECTURE §7 "activity와 stage summary에는 셸 명령 텍스트를 싣지 않는다" 불변식에 이 예외를 둔다.
 - U2. main은 앱이 실행되는 동안 프리셋 카탈로그를 메모한다. 턴을 준비할 때 메모가 비어 있으면 읽어 채운다. ARCHITECTURE 'Design preset reads'의 "no cache"를 바꾼다.
-- U3. 접힌 활동 줄 머리는 프리셋만이 아니라 줄 안의 단계를 종류별로 요약한다(사용자 결정, 접힌 줄 다양화). 대상은 지금 있는 단계 종류다: 프리셋 읽기, 편집, 읽기, 테스트, 빌드, 목록, 검색, 그 밖의 명령, MCP·기타. 시안은 `Read preset Clarify copy · Edited 3 files · Ran tests · +12 −3`이다. 순서, 개수 상한, 말줄임 규칙은 초안(T1)에서 정한다. PRODUCT의 접힌 머리 규칙("N steps · +a −b")이 바뀐다. 일반 개발 명령(git, lint 등)의 추가 인식은 이번 범위가 아니다(사용자 결정).
+- U3. 접힌 활동 줄 머리는 프리셋만이 아니라 줄 안의 단계를 종류별로 요약한다(사용자 결정, 접힌 줄 다양화). 대상은 지금 있는 단계 종류다: 프리셋 읽기, 편집, 읽기, 테스트, 빌드, 목록, 검색, 그 밖의 명령, MCP·기타. 머리 예는 `Preset Clarify copy · Edited 3 files · Ran tests · +12 −3`이다(머리에서는 `Preset <title>`, 펼친 단계는 `Read preset <title>`, 사용자 결정). 순서, 개수 상한, 말줄임 규칙은 초안(T1)에서 정한다. PRODUCT의 접힌 머리 규칙("N steps · +a −b")이 바뀐다. 일반 개발 명령(git, lint 등)의 추가 인식은 이번 범위가 아니다(사용자 결정).
 - U5. Doan CLI 명령도 "Ran a command" 대신 자기 말로 읽는다(사용자 결정). 판정은 프리셋과 같다: 맨 `doan <명령>` 단독 호출만, 셸 문법 없음. 기록에는 고정된 action 값만 남고, 경로·frame id 같은 인자는 남기지 않는다. 그래서 U1의 예외는 프리셋 id 하나뿐이다. 대상과 말(시안, 초안과 `clarify` preset으로 확정):
 
   | 명령 | 실행 중 | 끝남 |

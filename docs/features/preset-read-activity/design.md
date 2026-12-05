@@ -59,18 +59,18 @@ spec '바뀌는 결정' U1–U5(사용자 결정)를 따른다. 한 feature로 �
 
 - 글만이고 아이콘은 없다(사용자 결정). 한 줄이다.
 - 끝난 줄의 머리는 종류별 묶음을 순서대로 ` · `로 잇는다. 순서는 프리셋 → 편집 → 테스트·빌드 → Doan 명령 → 그 밖의 명령 → 읽기·목록·검색 → 기타다.
-  - 프리셋: `Read preset <첫 title>`이고, 다른 프리셋이 있으면 ` +N`을 붙인다. `+N`은 줄어들지 않는 자기 span에 두고, 접근 이름에서는 `and N more presets`로 읽는다(lead 결정). 같은 프리셋을 두 번 읽으면 한 번으로 센다. 카탈로그가 없으면 id를 쓴다.
+  - 프리셋: 머리에서는 모든 폭에서 `Preset <첫 title>`이다(사용자 결정, 초안 A안). 펼친 단계와 접근 이름은 `Read preset <title>`을 유지한다. 다른 프리셋이 있으면 ` +N`을 붙인다. `+N`은 줄어들지 않는 자기 span에 두고, 접근 이름에서는 `and N more presets`로 읽는다(lead 결정). 같은 프리셋을 두 번 읽으면 한 번으로 센다. 카탈로그가 없으면 id를 쓴다.
   - 편집: `Edited a file` / `Edited N files`. 서로 다른 경로를 세고, 경로가 없는 편집은 각각 한 개로 센다. 읽기도 같은 규칙으로 `Read a file` / `Read N files`다.
   - 테스트·빌드: `Ran tests`, `Ran a build`. 여러 번이어도 한 번이다.
   - Doan 명령: 명령마다 끝난 말을 쓴다. 셀 수 있는 것만 개수를 붙인다(`Rendered N previews`, `Exported N canvases`). 나머지는 한 번이다(`Checked canvases`, `Played a prototype`, `Updated work status`). Doan 명령 묶음끼리는 줄에 처음 나온 순서로 둔다.
   - 그 밖의 명령: `Ran a command` / `Ran N commands`.
   - 목록·검색: `Listed files`, `Searched files`.
   - 기타(MCP·provider 도구): `Used a tool` / `Used N tools`.
-- 상한: 묶음은 세 개까지 보인다. 나머지는 ` · N more steps`(남은 단계 수)로 접는다. 그 뒤에 지금의 `+a −b`를 붙인다. 폭이 모자라면 머리가 들어갈 때까지 뒤쪽 묶음부터 ` · N more steps`로 접는다. 첫 묶음(대개 프리셋 title)만 말줄임하고, `+N`·`N more steps`·`+a −b`는 줄어들지 않는다. 묶음 조각(`E…`)은 보이지 않는다(lead 결정).
+- 상한: 묶음은 세 개까지 보인다. 나머지는 ` · N more steps`(남은 단계 수)로 접는다. 그 뒤에 지금의 `+a −b`를 붙인다. 폭이 모자라면 머리가 들어갈 때까지 뒤쪽 묶음부터 ` · N more steps`로 접는다. 첫 묶음(대개 프리셋 title)만 말줄임하고, `+N`·`N more steps`·`+a −b`는 줄어들지 않는다. 묶음 조각(`E…`)은 보이지 않는다(lead 결정). 어느 접기 단계도 들어가지 않으면 가장 좁은 단계를 쓴다. 그래도 첫 묶음이 첫 단어조차 지키지 못하면 머리는 지금의 `N steps · +a −b`로 돌아간다(사용자 결정, 초안 E안).
 - 단계가 하나뿐인 줄은 그 단계 자체를 머리로 둔다(새 동작이다. 지금은 "1 step"이다). 편집 하나뿐인 줄은 `Edited <path>`와 `+a −b`다.
 - Codex MCP 시작 줄: 턴이 도는 동안은 지금처럼 머리에서 돈다. 턴이 끝나면 시작 줄은 요약에서 빼고, 펼친 단계의 첫 줄로 남는다.
 - 실행 중에 머리가 표시기를 따르는 규칙은 그대로다. 표시기가 도구를 말하지 않는 동안에는 지금까지의 요약을 보인다(지금 "N steps" 자리).
-- 접근 이름: 잘리지 않은 요약 전체에, 줄 수가 있으면 `, N lines added, M removed`를 붙인다. 지금 `editHeadName`을 대신한다.
+- 접근 이름: 접기 전 요약 전체(프리셋은 `Read preset <title>`)에, 줄 수가 있으면 `, N lines added, M removed`를 붙인다. 지금 `editHeadName`을 대신한다.
 - 영향 받는 곳: `editLinesLabel.ts`(`editHeadName`, `stepCount`), `turnStatus.ts`(`activityRun`, `countHead`), `ThreadItem.head`(말줄임 우선순위를 위해 parts 구조로 바꾼다), `threadItems`가 요약에 쓸 카탈로그를 받는다.
 
 ## 순수 함수로 떼어낼 부분 (`/tdd` 대상)
