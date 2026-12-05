@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { CLAUDE_ALLOW_RULES, codexRuleText } from "../agentSetup/plan";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
 import { fakeCipher } from "./fixtures/cipher";
-import { PROVIDER_AUTH } from "./providers";
+import { CODEX_RETIRED_SETTINGS, PROVIDER_AUTH } from "./providers";
 import { AuthStorage } from "./storage";
 import { PROVIDERS } from "./types";
 
@@ -157,25 +157,21 @@ describe("provider auth adapters", () => {
   it("gives Claude and Codex dedicated profiles the doan discovery stub, plus the doan allowance and no other provider files", () => {
     const stub = readFileSync(join(__dirname, "../onboarding/SKILL.md"), "utf8");
     expect(Object.keys(PROVIDER_AUTH.claude.settings).sort()).toEqual(["settings.json", "skills/doan/SKILL.md"]);
-    expect(Object.keys(PROVIDER_AUTH.codex.settings).sort()).toEqual(["rules/doan-handoff.rules", "rules/doan.rules", "skills/doan/SKILL.md"]);
+    expect(Object.keys(PROVIDER_AUTH.codex.settings).sort()).toEqual(["rules/doan.rules", "skills/doan/SKILL.md"]);
     for (const provider of ["claude", "codex"] as const) expect(PROVIDER_AUTH[provider].settings["skills/doan/SKILL.md"]).toBe(stub);
   });
-  // ARCHITECTURE §7 'Agent authentication': Codex applies the strictest matching rule, so `doan handoff` asks in the asking modes
-  // while export and config follow the mode’s own settings.
-  it("gives only the Codex profile a prompt rule for doan handoff beside its doan allowance", () => {
-    expect(PROVIDER_AUTH.codex.settings["rules/doan-handoff.rules"]).toMatch(/^prefix_rule\(pattern=\["doan", "handoff"\], decision="prompt"\)$/m);
+  // A handoff or send is a control tool call now, approved by the permission mode, so no Codex rule prompts for it.
+  it("gives the Codex profile its doan allowance and no prompt rule", () => {
     expect(PROVIDER_AUTH.codex.settings["rules/doan.rules"]).toBe(codexRuleText());
     for (const command of ["render", "play"])
       expect(PROVIDER_AUTH.codex.settings["rules/doan.rules"]).toContain(`prefix_rule(pattern=["doan", "${command}"], decision="allow")`);
     expect(codexRuleText()).not.toContain("handoff");
-    // Full access never asks, so a prompt rule there refuses the command: export and config, which the person may want
-    // in that mode, carry none and follow the mode's sandbox like any other command.
+    // Full access never asks, so a prompt rule there would refuse the command.
     const prompts = Object.entries(PROVIDER_AUTH.codex.settings).filter(([name]) => name.endsWith(".rules"))
       .flatMap(([, text]) => [...String(text).matchAll(/^prefix_rule\(pattern=(\[.*\]), decision="prompt"\)$/gm)].map(([, pattern]) => pattern));
-    expect(prompts).toEqual(['["doan", "handoff"]']);
-    for (const provider of ["claude", "grok", "antigravity", "copilot"] as const) {
-      expect(Object.keys(PROVIDER_AUTH[provider].settings).some(name => name.includes("handoff")), provider).toBe(false);
-    }
+    expect(prompts).toEqual([]);
+    for (const provider of PROVIDERS) expect(Object.keys(PROVIDER_AUTH[provider].settings).some(name => name.includes("handoff")), provider).toBe(false);
+    expect(CODEX_RETIRED_SETTINGS).toEqual(["rules/doan-handoff.rules"]);
   });
   it("gives every dedicated profile the same stub bytes as the shared machine install", () => {
     const stub = readFileSync(join(__dirname, "../onboarding/SKILL.md"), "utf8");

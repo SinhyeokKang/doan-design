@@ -7,10 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConversationStore, type ConversationMetadata } from "./store";
 import { HANDOFF_GUIDANCE, RECEIVED_GUIDANCE } from "./prompt";
-import { ConversationService, resolveListedCanvas, type OpenRunner, type Prepare, type QueueFiles, type QueueOptions, type Runner, type StartRequest, type ConversationControl } from "./service";
+import { ConversationService, resolveListedCanvas, type OpenRunner, type Prepare, type QueueFiles, type QueueOptions, type Runner, type StartRequest, type ConversationControl, type HandoffContent } from "./service";
 import { foldConversation } from "./state";
 import { DraftStore, type QueuedItem } from "./drafts";
-import type { ConversationHandoffNotice } from "./handoff";
+import { heldReferences, type ConversationHandoffNotice } from "./handoff";
 import type { Canvas, ConversationEvent, EventPayload } from "./types";
 
 // The conversation service's half of a handoff, with fake runners.
@@ -20,7 +20,7 @@ const a = { path: ".doan/canvases/a.html", id: "a" }, b = { path: ".doan/canvase
 type Steering = Runner & { steer: NonNullable<Runner["steer"]> };
 // A runner opened with the control tools, as every Doan runner is when the app's control socket runs; null: without them.
 const controlStub = (): ConversationControl => ({ issue: () => ({ command: "/fake", args: [], env: {} }), revokeRunner: vi.fn(), turnEnded: vi.fn() });
-function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; files?: QueueFiles; fast?: QueueOptions["fast"]; defaultEffort?: QueueOptions["defaultEffort"]; draftsDir?: string; limitWindows?: QueueOptions["limitWindows"]; exitWaitMs?: number; control?: ConversationControl | null; sources?: QueueOptions["sources"] } = {}) {
+function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; files?: QueueFiles; fast?: QueueOptions["fast"]; defaultEffort?: QueueOptions["defaultEffort"]; draftsDir?: string; limitWindows?: QueueOptions["limitWindows"]; exitWaitMs?: number; control?: ConversationControl | null; sources?: QueueOptions["sources"]; entry?: "control" | "socket" } = {}) {
   const provider = options.provider ?? "codex";
   const dir = mkdtempSync(join(tmpdir(), "doan-handoff-")); paths.push(dir);
   const store = new ConversationStore(dir); const runners: Steering[] = []; let session = 0;
@@ -43,11 +43,17 @@ function fixture(options: { provider?: "claude" | "codex"; listed?: Canvas[]; fi
   };
   const service = new ConversationService(store, prepare, open, e => published.push(e), admit, options.exitWaitMs ?? 10_000, () => listed, () => {}, { drafts, ...(options.sources ? { sources: options.sources } : {}), ...(options.files ? { files: options.files } : {}), ...(options.fast ? { fast: options.fast } : {}), ...(options.defaultEffort ? { defaultEffort: options.defaultEffort } : {}), ...(options.limitWindows ? { limitWindows: options.limitWindows } : {}) }, undefined, undefined, notice => notices.push(notice), undefined, undefined, undefined, options.control === null ? undefined : options.control ?? controlStub());
   const sourceRequest: StartRequest = { root: "/repo", mode: "new", runtime: provider, canvas: a, text: "Make a checkout page", anchors: [], model: "gpt-x", effort: "high", permissionMode: "acceptEdits" };
-  const key = (runner: number) => open.mock.calls[runner]![0].env.DOAN_HANDOFF;
-  const ask = (handoff: string | undefined, path: string, root = "/repo", text = "The person wants a checkout flow; the cart is next.") =>
-    service.requestHandoff({ root, handoff: handoff ?? "", path, text });
-  const send = (handoff: string | undefined, path: string, text = "Use the new price on the summary.", root = "/repo") =>
-    service.requestSend({ root, handoff: handoff ?? "", path, text });
+  // entry: how a request comes in. control (the default): a canvas-form control tool call for the runner's conversation's
+  // current turn, as the control authority pins it; socket: `doan handoff` and `doan send` with the runner's DOAN_HANDOFF.
+  const via = options.entry ?? "control";
+  const key = (runner: number) => via === "socket" ? open.mock.calls[runner]![0].env.DOAN_HANDOFF : open.mock.calls[runner]![0].env.DOAN_CONVERSATION_ID;
+  const request = (kind: "handoff" | "send", handoff: string | undefined, path: string, root: string, text: string, content?: HandoffContent) => {
+    if (options.entry === "socket") return kind === "send" ? service.requestSend({ root, handoff: handoff ?? "", path, text }) : service.requestHandoff({ root, handoff: handoff ?? "", path, text });
+    const turnId = handoff ? store.read(handoff).filter(e => e.type === "turn.started").at(-1)?.turnId ?? "" : "";
+    return service.requestCanvas(handoff ?? "", turnId, { root, path, text, via: kind, ...(content ? { content } : {}) });
+  };
+  const ask = (handoff: string | undefined, path: string, root = "/repo", text = "The person wants a checkout flow; the cart is next.", content?: HandoffContent) => request("handoff", handoff, path, root, text, content);
+  const send = (handoff: string | undefined, path: string, text = "Use the new price on the summary.", root = "/repo", content?: HandoffContent) => request("send", handoff, path, root, text, content);
   const prompt = (runner: number, call = 0) => vi.mocked(runners[runner]!.send).mock.calls[call]![0];
   const entry = (id: string) => store.list().find(m => m.conversationId === id)!;
   const on = (canvas: Canvas) => store.list().find(m => m.canvas?.id === canvas.id);
@@ -126,7 +132,7 @@ it("cancels accepted source-dependent control work when the source event cannot 
 
 describe("the handoff key", () => {
   it("gives each runner of a Doan-connected conversation its own 64-hex DOAN_HANDOFF next to its id", async () => {
-    const h = fixture({ listed: [a, b] });
+    const h = fixture({ listed: [a, b], entry: "socket" });
     const first = await h.start(), second = await h.start({ canvas: b });
     expect(h.key(0)).toMatch(/^[0-9a-f]{64}$/);
     expect(h.key(1)).toMatch(/^[0-9a-f]{64}$/);
@@ -135,12 +141,12 @@ describe("the handoff key", () => {
     expect(h.open.mock.calls[1]![0].env.DOAN_CONVERSATION_ID).toBe(second);
   });
   it("gives a project conversation a key too", async () => {
-    const project = fixture();
+    const project = fixture({ entry: "socket" });
     await project.start({ mode: "newDesign" }, ["canvas"]);
     expect(project.key(0)).toMatch(/^[0-9a-f]{64}$/);
   });
   it("forgets a key once its runner's process is gone, and the next runner has a new one", async () => {
-    const h = fixture({ provider: "claude" });
+    const h = fixture({ provider: "claude", entry: "socket" });
     const id = await h.start(); const first = h.key(0)!;
     h.service.receive(id, { type: "turn.done" });
     h.open.mock.calls[0]![2]();
@@ -152,8 +158,13 @@ describe("the handoff key", () => {
     expect(h.ask(h.key(1), b.path)).toBeNull();
   });
   it("answers an unknown key as not an app conversation", async () => {
-    const h = fixture(); await h.start();
+    const h = fixture({ entry: "socket" }); await h.start();
     expect(h.ask("f".repeat(64), b.path)).toBe("not_app_conversation");
+  });
+  it("refuses a key whose turn ended as not running", async () => {
+    const h = fixture({ entry: "socket" }); const id = await h.start();
+    h.service.receive(id, { type: "turn.done" });
+    expect(h.ask(h.key(0), b.path)).toBe("not_running");
   });
 });
 
@@ -169,12 +180,12 @@ describe("a handoff request", () => {
     expect(h.ask(h.key(0), b.path)).toBe("already_requested");
     expect(h.ask(h.key(0), c.path)).toBe("already_requested");
   });
-  it("refuses a root that differs as a string, the conversation's own canvas and a turn that ended", async () => {
+  it("refuses a root that differs as a string, the conversation's own canvas and a caller whose turn ended", async () => {
     const h = fixture(); const id = await h.start();
     expect(h.ask(h.key(0), b.path, "/repo/")).toBe("root_mismatch");
     expect(h.ask(h.key(0), a.path)).toBe("same_canvas");
     h.service.receive(id, { type: "turn.done" });
-    expect(h.ask(h.key(0), b.path)).toBe("not_running");
+    expect(h.ask(h.key(0), b.path)).toBe("caller_expired");
   });
   it("takes a project conversation's request, whose turn carries the guidance, also for a canvas that already exists", async () => {
     const h = fixture(); const id = await h.start({ mode: "newDesign" }, ["canvas"]);
@@ -846,9 +857,8 @@ describe("a handoff a stop, a quit or a broken history meets", () => {
     h.open.mock.calls[0]![2]();
     h.listed.splice(h.listed.indexOf(b), 1);
     await h.service.send(id, "again", []);
-    const key = h.open.mock.calls.filter(call => call[0].env.DOAN_CONVERSATION_ID === id).at(-1)![0].env.DOAN_HANDOFF;
     h.listed.push(b);
-    expect(h.ask(key, b.path, "/repo", "From the second turn.")).toBeNull();
+    expect(h.ask(id, b.path, "/repo", "From the second turn.")).toBeNull();
     h.service.receive(id, { type: "turn.done" });
     await vi.waitFor(() => expect(gates).toHaveLength(2));
     gates[0]!();
@@ -2135,4 +2145,114 @@ it("Stop stays successful when draft inspection is unavailable", async () => {
   await h.service.interrupt(target);
   expect(h.store.read(target).at(-1)).toMatchObject({ type: "interrupted", reason: "user" });
   expect(errors.mock.calls.some(call => call[0] === "doan: conversation event persistence failed")).toBe(false);
+});
+
+// The control entry's own rules; every other handoff and send case above comes in through it too (fixture entry).
+describe("a canvas control request", () => {
+  const anchors = [{ frame: { id: "hero", title: "Hero" } }];
+  const records = [{ name: "brief.txt", kind: "file" as const, path: "/repo/brief.txt", size: 4 }];
+  const held = (withFiles = true) => {
+    const dispose = vi.fn(), sent = vi.fn();
+    return { dispose, sent, content: { anchors, ...(withFiles ? { files: heldReferences({ recheck: () => records, sent }, dispose) } : {}) } };
+  };
+  const messages = (h: ReturnType<typeof fixture>, id: string) => h.store.read(id).filter(e => e.type === "user.message");
+  it("starts the handoff with the sending agent's anchors and files on the received message and a first-line title, then releases the files", async () => {
+    const h = fixture(); const id = await h.start(); const { content, dispose, sent } = held();
+    expect(h.ask(id, b.path, "/repo", "Continue the hero.\nThe cart is next.", content)).toBeNull();
+    expect(dispose).not.toHaveBeenCalled();
+    h.listed.push(b); h.service.receive(id, { type: "turn.done" }); await h.settled();
+    const target = h.on(b)!.conversationId;
+    expect(messages(h, target)).toMatchObject([{ text: "Continue the hero.\nThe cart is next.", anchors, attachments: records, origin: { conversationId: id, via: "handoff", chain: [id] } }]);
+    expect(h.entry(target).title).toBe("Continue the hero.");
+    expect(h.prompt(1)).toContain('"anchorData":[{"frame":{"id":"hero","title":"Hero"}}]');
+    expect(h.prompt(1)).toContain('"attachments":[{"name":"brief.txt","kind":"file","path":"/repo/brief.txt"}]');
+    expect(h.last(id)).toMatchObject({ type: "handoff.resolved", outcome: "started" });
+    expect(sent).toHaveBeenCalledOnce(); expect(dispose).toHaveBeenCalledOnce();
+  });
+  it("sends anchors and files to the canvas's resting conversation, and anchors to a running one's queue", async () => {
+    const h = fixture({ listed: [a, b] });
+    const target = await h.start({ canvas: b, text: "mine" }); h.service.receive(target, { type: "turn.done" });
+    const id = await h.start(); const { content, dispose } = held();
+    expect(h.send(id, b.path, "Use the new price.", "/repo", content)).toBeNull();
+    h.service.receive(id, { type: "turn.done" });
+    await vi.waitFor(() => expect(messages(h, target)).toHaveLength(2));
+    expect(messages(h, target).at(-1)).toMatchObject({ text: "Use the new price.", anchors, attachments: records, origin: { conversationId: id, via: "send" } });
+    await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce());
+
+    const busy = await h.start(); const queued = held(false);
+    expect(h.send(busy, b.path, "And the badge.", "/repo", queued.content)).toBeNull();
+    h.service.receive(busy, { type: "turn.done" }); await vi.waitFor(() => expect(h.resolutions(busy)).toHaveLength(1));
+    expect(h.last(busy)).toMatchObject({ outcome: "sent", queued: true });
+    expect(h.service.inspectControl(target).queued).toMatchObject([{ text: "And the badge.", anchors, origin: { conversationId: busy, via: "send" } }]);
+  });
+  it("releases the files once whether the request is refused at its judgement, cancelled by its turn's end, or dropped with a failed history", async () => {
+    const refused = fixture(), r = await refused.start(), one = held();
+    expect(refused.ask(r, ".doan/canvases/never.html", "/repo", "Go", one.content)).toBeNull();
+    refused.service.receive(r, { type: "turn.done" }); refused.service.refreshed("/repo"); await refused.settled();
+    expect(refused.last(r)).toMatchObject({ outcome: "refused", reason: "not_listed" }); expect(one.dispose).toHaveBeenCalledOnce();
+
+    const stopped = fixture(), s = await stopped.start(), two = held();
+    expect(stopped.ask(s, b.path, "/repo", "Go", two.content)).toBeNull();
+    stopped.service.receive(s, { type: "interrupted", reason: "user" });
+    expect(stopped.last(s)).toMatchObject({ outcome: "cancelled" }); expect(two.dispose).toHaveBeenCalledOnce();
+
+    const failed = fixture(), f = await failed.start(), three = held();
+    expect(failed.ask(f, b.path, "/repo", "Go", three.content)).toBeNull();
+    vi.spyOn(failed.store, "append").mockImplementation(() => { throw new Error("disk full"); });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    failed.service.receive(f, { type: "turn.done" });
+    expect(three.dispose).toHaveBeenCalledOnce();
+    failed.listed.push(b); failed.service.refreshed("/repo");
+    expect(failed.prepare).toHaveBeenCalledOnce();
+  });
+  it("leaves a request refused at its call with the caller, which still owns its files", async () => {
+    const h = fixture(); const id = await h.start(), { content, dispose } = held();
+    expect(h.ask(id, a.path, "/repo", "Go", content)).toBe("same_canvas");
+    expect(h.store.read(id).some(e => e.type === "handoff.requested")).toBe(false);
+    expect(dispose).not.toHaveBeenCalled();
+  });
+  it("refuses a blank message, U+FEFF alone included, as bad_request", async () => {
+    const h = fixture(); const id = await h.start();
+    expect(() => h.ask(id, b.path, "/repo", "\uFEFF \n")).toThrow("bad_request");
+    expect(h.store.read(id).some(e => e.type === "handoff.requested")).toBe(false);
+  });
+  it("refuses a caller whose turn is over once the next turn runs, and leaves no card in either turn", async () => {
+    const h = fixture(); const id = await h.start(); const first = h.turnOf(id);
+    h.service.receive(id, { type: "turn.done" });
+    await h.service.send(id, "again", []);
+    expect(h.service.requestCanvas(id, first, { root: "/repo", path: b.path, text: "Late", via: "handoff" })).toBe("caller_expired");
+    expect(h.service.requestCanvas(id, first, { root: "/repo", path: b.path, text: "Late", via: "send" })).toBe("caller_expired");
+    expect(h.store.read(id).some(e => e.type === "handoff.requested")).toBe(false);
+  });
+  it("refuses a Claude report turn's request as not running and writes nothing", async () => {
+    const h = fixture({ provider: "claude" }); const id = await h.start();
+    h.service.receive(id, { type: "turn.done" });
+    const report = h.open.mock.calls[0]![0].reportTurn!(["t1"])!;
+    expect(report).toEqual(h.turnOf(id));
+    const before = h.store.read(id).length;
+    expect(h.service.requestCanvas(id, report, { root: "/repo", path: b.path, text: "Go", via: "handoff" })).toBe("not_running");
+    expect(h.store.read(id)).toHaveLength(before);
+  });
+  it("takes a request that comes while a Claude turn's end is held for an unreported steer, and judges it at that end", async () => {
+    const h = fixture({ provider: "claude" }); const id = await h.start();
+    const { itemId } = h.service.queue(id, { text: "also this", anchors: [] });
+    void h.service.sendNow(id, itemId).catch(() => {});
+    await vi.waitFor(() => expect(h.runners[0]!.steer).toHaveBeenCalled());
+    h.service.receive(id, { type: "turn.done" });
+    expect(h.store.read(id).some(e => e.type === "turn.done")).toBe(false);
+    expect(h.ask(id, b.path)).toBeNull();
+    h.listed.push(b);
+    await vi.waitFor(() => expect(h.on(b)).toBeDefined(), { timeout: 5_000 });
+    expect(h.store.read(id).some(e => e.type === "turn.done")).toBe(true);
+  });
+  it("teaches no handoff and writes no missed line on a runner opened without the control tools", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const h = fixture({ control: null }); const id = await h.start();
+    expect(h.prompt(0)).not.toContain(HANDOFF_GUIDANCE);
+    h.listed.push(c); h.edit(id, `/repo/${c.path}`);
+    h.service.receive(id, { type: "turn.done" });
+    vi.advanceTimersByTime(10_000);
+    expect(h.missed(id)).toEqual([]);
+    expect(h.store.read(id).some(e => e.type === "handoff.missed")).toBe(false);
+  });
 });
