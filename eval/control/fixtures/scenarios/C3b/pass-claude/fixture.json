@@ -1,0 +1,22 @@
+{
+  "provider": "claude",
+  "kind": "pass",
+  "note": "real run: turn 1 selects Done, turn 2 uses doan_locate and leaves the selection",
+  "source": "control-eval-baseline-20261206-3-c3b/C3b-claude",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": ".doan/canvases/sign-in.html#done#",
+      "windowRaises": 0,
+      "questions": 0
+    },
+    {
+      "tee": "turn-2.jsonl",
+      "selectionBefore": ".doan/canvases/sign-in.html#done#",
+      "selectionAfter": ".doan/canvases/sign-in.html#done#",
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}

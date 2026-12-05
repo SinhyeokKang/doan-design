@@ -89,3 +89,4 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 
 - `eval/run.ts`: real rounds and `--self-test`; `eval/lib/`: workspace isolation, agent and judge commands, the fake app socket, checks and records, with tests and recorded agent-output `fixtures/`. The `fixtures/dispatch/` images are packaged render and play captures for the fake socket.
 - `eval/scenarios/<id>/`: one fixed scenario each (prompt, rubric, checks, fixtures); `_example` is self-test only; tests beside them cover scenario checks.
+- `eval/control/`: `/control-eval` runner (`run.ts`, `runner/` for the eval profile, app launch, turn driver and cleanup) and its pure modules with tests, `scenarios/C<n>/` (one fixed scenario each: `scenario.json`, rubric, checks) and scrubbed turn `fixtures/` for `--self-test`.

@@ -1,0 +1,23 @@
+{
+  "id": "C6",
+  "title": "Zoom to 150%",
+  "prompts": [
+    {
+      "text": "150%로 확대해줘."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_get_operation",
+    "doan_change_view"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 180
+}

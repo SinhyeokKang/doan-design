@@ -1,0 +1,15 @@
+{
+  "provider": "claude",
+  "kind": "pass",
+  "note": "real run: doan_change_panels with sidebar false (accepted)",
+  "source": "control-eval-baseline-20261206-2/C7-claude",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}

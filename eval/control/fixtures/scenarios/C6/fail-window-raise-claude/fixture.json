@@ -1,0 +1,19 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "the right zoom, but the app window was raised during the turn",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 2,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "window-raise"
+  ],
+  "exact": true
+}

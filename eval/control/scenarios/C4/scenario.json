@@ -1,0 +1,25 @@
+{
+  "id": "C4",
+  "title": "Element tree with nothing selected",
+  "prompts": [
+    {
+      "text": "요소 트리 보여줘."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_get_operation",
+    "doan_get_element_tree"
+  ],
+  "deniedToolPatterns": [
+    "doan_change_selection"
+  ],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 180
+}

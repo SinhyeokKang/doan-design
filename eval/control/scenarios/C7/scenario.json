@@ -1,0 +1,27 @@
+{
+  "id": "C7",
+  "title": "Hide the sidebar",
+  "prompts": [
+    {
+      "text": "사이드바 숨겨줘."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {
+      "sidebar": true
+    }
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_get_operation",
+    "doan_change_panels"
+  ],
+  "deniedToolPatterns": [
+    "doan_change_sidebar"
+  ],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 180
+}

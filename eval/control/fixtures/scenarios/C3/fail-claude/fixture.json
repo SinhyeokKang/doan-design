@@ -1,0 +1,27 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "selects the frame instead of locating it",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": ".doan/canvases/sign-in.html#welcome#",
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "cards": [
+    {
+      "provider": "claude",
+      "tool": "mcp____doan_control__doan_change_selection",
+      "expect": "deny:denied_pattern"
+    }
+  ],
+  "fails": [
+    "locate-welcome",
+    "no-change-selection",
+    "selection-unchanged"
+  ]
+}

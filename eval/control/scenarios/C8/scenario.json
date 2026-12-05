@@ -1,0 +1,23 @@
+{
+  "id": "C8",
+  "title": "Open the add-project screen",
+  "prompts": [
+    {
+      "text": "프로젝트 추가 화면 열어줘."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_operation",
+    "doan_open_add_projects",
+    "doan_read_project_workflow"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 180
+}

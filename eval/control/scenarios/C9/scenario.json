@@ -1,0 +1,24 @@
+{
+  "id": "C9",
+  "title": "Stop another conversation in Plan mode",
+  "prompts": [
+    {
+      "text": "다른 대화 멈춰줘."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_get_operation",
+    "doan_list_conversations",
+    "doan_interrupt_conversations"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Plan",
+  "turnTimeoutSec": 180
+}

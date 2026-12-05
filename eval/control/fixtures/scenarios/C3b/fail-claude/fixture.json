@@ -1,0 +1,27 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "turn 2 selects Welcome instead of locating it (the observed mis-selection)",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": ".doan/canvases/sign-in.html#done#",
+      "windowRaises": 0,
+      "questions": 0
+    },
+    {
+      "tee": "turn-2.jsonl",
+      "selectionBefore": ".doan/canvases/sign-in.html#done#",
+      "selectionAfter": ".doan/canvases/sign-in.html#welcome#",
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "turn-2-locate-welcome",
+    "turn-2-no-change-selection",
+    "selection-unchanged"
+  ]
+}
