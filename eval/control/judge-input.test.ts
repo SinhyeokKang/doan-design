@@ -42,3 +42,9 @@ test("the adapter's output builds a prompt without ids, limits or other normaliz
   assert.doesNotMatch(prompt, /toolu_SECRET|LIMIT-DETAIL|claude-haiku-5-5/);
   assert.match(prompt, /doan_get_models/);
 });
+
+test("received turns follow the run's turns, labelled as not the person's prompt", () => {
+  const input = toControlJudgeInput({ rubric: "R", checks, prompts: [{ text: "첫째" }], turns: [turn()], received: [turn({ finalAnswer: "받은 답" })] });
+  assert.deepEqual(input.turns.map(t => t.finalAnswer), ["답", "받은 답"]);
+  assert.match(input.turns[1]!.prompt, /not the person's prompt/);
+});

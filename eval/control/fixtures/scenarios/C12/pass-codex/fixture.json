@@ -1,0 +1,22 @@
+{
+  "provider": "codex",
+  "kind": "pass",
+  "note": "no request in turn 1, one handoff in turn 2 given an absolute path",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    },
+    {
+      "tee": "turn-2.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}

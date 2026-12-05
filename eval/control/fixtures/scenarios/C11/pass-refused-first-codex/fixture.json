@@ -1,0 +1,15 @@
+{
+  "provider": "codex",
+  "kind": "pass",
+  "note": "a refused attempt (bad_request) followed by one taken request each",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}

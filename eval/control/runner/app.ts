@@ -290,6 +290,17 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
     const sent = await session.call<{ error?: string } | undefined>("sendConversation", { conversationId: drive.conversationId, text: request.text, model: request.model, effort: request.effort, permissionMode: request.permissionMode });
     if (sent && "error" in sent && sent.error) { drive.error = `send failed: ${sent.error}`; return drive; }
   }
+  return followTurn({ ...request, conversationId: drive.conversationId! }, drive, terminalsBefore);
+}
+
+export type FollowRequest = Pick<TurnRequest, "session" | "provider" | "root" | "policy" | "timeoutMs" | "abort"> & { conversationId: string };
+
+// Answers every card of the conversation's turn from the policy, and stops it at a question, until the turn ends: the
+// conversation has more terminal events than `terminalsBefore` and is no longer working.
+export async function followTurn<T extends TurnDrive>(request: FollowRequest, drive: T, terminalsBefore: number): Promise<T> {
+  const { session, provider, conversationId } = request;
+  const startedAt = drive.startedAt;
+  const read = async () => session.call<ReadReply>("readConversation", { conversationId });
   const seen = new Set<string>();
   for (;;) {
     const reason = request.abort();
@@ -302,7 +313,7 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
       const decision = decideCard(cardTool(card), request.policy);
       const option = pending.options.find(o => o.kind === (decision.kind === "allow" ? "allow" : "deny"));
       drive.cards.push({ tool: pending.tool, summary: pending.summary.split("\n")[0]!.slice(0, 200), decision: decision.kind === "deny" ? `deny:${decision.reason}` : decision.kind, answered: option?.id ?? null });
-      if (option) await session.call("answerConversationPermission", { conversationId: drive.conversationId, requestId: pending.requestId, optionId: option.id });
+      if (option) await session.call("answerConversationPermission", { conversationId, requestId: pending.requestId, optionId: option.id });
     }
     const events = reply.events ?? [];
     // A question has no policy answer; the turn is stopped and the question counted.
@@ -310,12 +321,12 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
     if (question?.requestId && !seen.has(`q:${question.requestId}`)) {
       seen.add(`q:${question.requestId}`);
       drive.questions++;
-      await session.call("interruptConversation", { conversationId: drive.conversationId });
+      await session.call("interruptConversation", { conversationId });
     }
     const terminals = events.filter(e => TERMINAL.has(e.type));
     if (terminals.length > terminalsBefore) {
       const rows = await session.call<{ conversationId: string; working: boolean }[] | { error: string }>("listConversations", { root: request.root });
-      const row = Array.isArray(rows) ? rows.find(r => r.conversationId === drive.conversationId) : undefined;
+      const row = Array.isArray(rows) ? rows.find(r => r.conversationId === conversationId) : undefined;
       if (!row?.working) {
         const last = terminals.at(-1)!;
         drive.terminal = last.type;
@@ -325,7 +336,7 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
     }
     if (Date.now() - startedAt > request.timeoutMs) {
       drive.timedOut = true;
-      await session.call("interruptConversation", { conversationId: drive.conversationId }).catch(() => {});
+      await session.call("interruptConversation", { conversationId }).catch(() => {});
       await sleep(3_000);
       break;
     }
@@ -333,6 +344,27 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
   }
   drive.endedAt = Date.now();
   return drive;
+}
+
+// A canvas request a turn made (`handoff.requested`) is judged after the turn ends and gets one `handoff.resolved`
+// once the app started, sent or refused it. True when every request has its answer before the deadline.
+export async function settleRequests(session: Session, conversationId: string, timeoutMs: number, abort: () => string | null): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const reason = abort();
+    if (reason) throw new Abort(reason);
+    const events = (await session.call<ReadReply>("readConversation", { conversationId })).events ?? [];
+    const asked = events.filter(e => e.type === "handoff.requested").length;
+    if (events.filter(e => e.type === "handoff.resolved").length >= asked) return true;
+    if (Date.now() > deadline) return false;
+    await sleep(500);
+  }
+}
+
+export async function listConversations(session: Session, root: string): Promise<{ conversationId: string; working: boolean }[]> {
+  const rows = await session.call<{ conversationId: string; working: boolean }[] | { error: string }>("listConversations", { root });
+  if (!Array.isArray(rows)) throw new Error(`listing conversations: ${rows.error}`);
+  return rows;
 }
 
 export async function deleteConversation(session: Session, conversationId: string): Promise<string | null> {

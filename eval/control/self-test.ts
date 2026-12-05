@@ -17,8 +17,8 @@ export const FIXTURES = join(import.meta.dirname, "fixtures/scenarios");
 interface FixtureCard { provider: Provider; tool: string; summary?: string; expect: string }
 interface FixtureTurn { tee: string; selectionBefore: string | null; selectionAfter: string | null; windowRaises: number; questions: number }
 // `fails`: the checks a fail fixture is meant to trip, so it cannot fail for an incidental reason; `exact` also requires that
-// no other check fails.
-interface Fixture { provider: Provider; kind: "pass" | "fail"; note: string; turns: FixtureTurn[]; cards?: FixtureCard[]; fails?: string[]; exact?: boolean }
+// no other check fails. `received`: a `received` scenario's started conversations, one tee file each.
+interface Fixture { provider: Provider; kind: "pass" | "fail"; note: string; turns: FixtureTurn[]; received?: { tee: string }[]; cards?: FixtureCard[]; fails?: string[]; exact?: boolean }
 
 export interface SelfTestResult { lines: string[]; problems: string[]; scenarios: number }
 
@@ -53,7 +53,10 @@ async function replay(scenario: LoadedControlScenario, name: string, dir: string
     prompt: scenario.prompts[i]!.text, record: turns[i]!, selectionBefore: turn.selectionBefore, selectionAfter: turn.selectionAfter,
     selectionChangeRequested: scenario.prompts[i]!.selectionChange === true, windowRaises: turn.windowRaises, questions: turn.questions,
   }));
-  const ctx: ControlCheckCtx = { scenarioId: scenario.id, provider: fixture.provider, allowedTools: scenario.allowedTools, turns: turnCtx };
+  if (fixture.received !== undefined && !scenario.received) { problems.push(`${where}: received turns for a scenario that is not received`); return null; }
+  const normalize = (tee: string) => { const text = readFileSync(join(dir, tee), "utf8"); return fixture.provider === "claude" ? normalizeClaude(text, { effort: "high" }) : normalizeCodex(text); };
+  const received = (fixture.received ?? []).map(turn => normalize(turn.tee));
+  const ctx: ControlCheckCtx = { scenarioId: scenario.id, provider: fixture.provider, allowedTools: scenario.allowedTools, turns: turnCtx, ...(scenario.received ? { received } : {}) };
   const checks = [...commonChecks(ctx), ...await scenarioChecks(scenario, ctx)];
   const outcome = classifyOutcome({ signedOut: false, setupError: null, timedOut: false, turns, checks });
   const failed = checks.filter(check => !check.pass).map(check => `${check.id} (${check.detail})`);
@@ -80,7 +83,7 @@ async function replay(scenario: LoadedControlScenario, name: string, dir: string
 
   // The judge path: the prompt is built from the same normalized turns and a fixed answer is parsed, as in /agent-eval's self-test.
   try {
-    const prompt = buildControlJudgePrompt(toControlJudgeInput({ rubric: scenario.rubric, checks, prompts: scenario.prompts, turns }));
+    const prompt = buildControlJudgePrompt(toControlJudgeInput({ rubric: scenario.rubric, checks, prompts: scenario.prompts, turns, received }));
     const answer = turns.at(-1)?.finalAnswer;
     // The prompt carries the answer JSON-encoded, so a real answer's newline appears as \n.
     if (answer && !prompt.includes(JSON.stringify(answer.slice(0, 40)).slice(1, -1))) problems.push(`${where}: the judge prompt lacks the final answer`);

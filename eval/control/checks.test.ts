@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { DESIGNED_RAISES, allCalls, allowListCheck, callsOf, commonChecks, failureCode, resultJson, selectionCheck, windowRaiseCheck, type ControlCheckCtx, type ControlTurnCtx } from "./checks.ts";
+import { DESIGNED_RAISES, allCalls, allowListCheck, callsOf, canvasRequests, commonChecks, failureCode, resultJson, selectionCheck, windowRaiseCheck, type ControlCheckCtx, type ControlTurnCtx } from "./checks.ts";
 import type { NormalizedCall, NormalizedTurn } from "./normalize.ts";
 
 const call = (tool: string, extra: Partial<NormalizedCall> = {}): NormalizedCall => ({ id: tool, tool, control: true, args: {}, status: "ok", ...extra });
@@ -100,4 +100,19 @@ test("the designed-raise tools match controlRaisesWindow and the request kind ea
     for (const kind of match[0].matchAll(/kind: "([a-z_]+)"/g)) kindOf.set(match[1]!, kind[1]!);
   const expected = [...kindOf].filter(([, kind]) => always.includes(kind) || conditional.includes(kind)).map(([tool]) => tool).sort();
   assert.deepEqual(Object.keys(DESIGNED_RAISES).sort(), expected);
+});
+
+test("canvasRequests reads the canvas form of start and send with the app's answer, from .doan/canvases/ on", () => {
+  const got = canvasRequests([
+    call("doan_start_conversation", { args: { root: "/r", canvas: { path: "/r/.doan/canvases/a.html" }, text: "go" }, result: '{"requested":true,"canvas":{"path":".doan/canvases/a.html"}}' }),
+    call("doan_send_message", { args: { root: "/r", canvas: { path: ".doan/canvases/b.html" }, text: "x" }, result: '{"refused":"not_running"}' }),
+    call("doan_send_message", { args: { conversationId: "c", text: "x" }, result: '{"status":"completed"}' }),
+    call("doan_start_conversation", { args: { canvas: { path: ".doan/canvases/c.html" } }, status: "denied" }),
+    call("doan_get_context"),
+  ]);
+  assert.deepEqual(got, [
+    { tool: "doan_start_conversation", path: ".doan/canvases/a.html", text: "go", requested: true, refused: null },
+    { tool: "doan_send_message", path: ".doan/canvases/b.html", text: "x", requested: false, refused: "not_running" },
+    { tool: "doan_start_conversation", path: ".doan/canvases/c.html", text: "", requested: false, refused: "denied" },
+  ]);
 });

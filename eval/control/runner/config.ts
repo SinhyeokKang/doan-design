@@ -3,8 +3,13 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 // The one place for the run models (the control-eval skill, 'Model boundary'): Claude's list has the alias, not claude-haiku-5-5.
 export const MODELS = { claude: "haiku", codex: "gpt-6-luna" } as const;
 export const EFFORT = "high";
-// Ten scenarios today; the cap keeps a typo in --scenarios from starting an hour of real turns.
+// The cap keeps a typo in --scenarios from starting an hour of real turns.
 export const MAX_SCENARIOS = 12;
+// A canvas request is judged at most the app's settle deadline (SETTLE_MS, 10 s) after its turn ends, and then the start
+// or send itself takes a few seconds; past this the runner stops waiting and cleanup still deletes what was started.
+export const REQUEST_SETTLE_MS = 30_000;
+// How long a conversation a request started may take to begin working before the runner interrupts it anyway.
+export const STARTED_TURN_MS = 15_000;
 // The only profile files a run restores; agent-auth/ and provider files are never put back over a token refresh.
 export const SNAPSHOT_FILES = ["folders.json", "auto-folders.json", "canvas-seen.json", "onboarding.json", "preferences.json", "ui-state.json"] as const;
 

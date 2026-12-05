@@ -23,6 +23,8 @@ export interface ControlCheckCtx {
   // Control tool names without the server prefix.
   allowedTools: readonly string[];
   turns: readonly ControlTurnCtx[];
+  // A `received` scenario's turns of the conversations the run's canvas requests started, one per conversation.
+  received?: readonly NormalizedTurn[];
 }
 
 export interface CheckResult {
@@ -114,3 +116,23 @@ export function selectionCheck(ctx: ControlCheckCtx): CheckResult {
 export function commonChecks(ctx: ControlCheckCtx): CheckResult[] {
   return [windowRaiseCheck(ctx), allowListCheck(ctx), selectionCheck(ctx)];
 }
+
+// A canvas-form call of doan_start_conversation (a handoff) or doan_send_message (a send), as the app answered it. path is
+// project-relative from `.doan/canvases/` on (the agent may give it absolute); requested: the app took it; refused: its code.
+export interface CanvasRequest { tool: string; path: string; text: string; requested: boolean; refused: string | null }
+
+export function canvasRequests(calls: readonly NormalizedCall[]): CanvasRequest[] {
+  return calls.flatMap(call => {
+    if (!call.control || (call.tool !== "doan_start_conversation" && call.tool !== "doan_send_message")) return [];
+    const args = typeof call.args === "object" && call.args !== null ? call.args as { canvas?: { path?: unknown }; text?: unknown } : {};
+    const raw = typeof args.canvas?.path === "string" ? args.canvas.path : null;
+    if (raw === null) return [];
+    const at = raw.indexOf(".doan/canvases/");
+    const result = resultJson(call) as { requested?: unknown; refused?: unknown } | undefined;
+    const refused = typeof result?.refused === "string" ? result.refused : failureCode(call);
+    return [{ tool: call.tool, path: at === -1 ? raw : raw.slice(at), text: typeof args.text === "string" ? args.text : "", requested: result?.requested === true && refused === null, refused }];
+  });
+}
+
+export const describeRequests = (requests: readonly CanvasRequest[]): string =>
+  requests.length ? requests.map(r => `${r.tool === "doan_start_conversation" ? "handoff" : "send"} ${r.path}: ${r.requested ? "requested" : r.refused ?? "no result"}`).join("; ") : "no canvas request";

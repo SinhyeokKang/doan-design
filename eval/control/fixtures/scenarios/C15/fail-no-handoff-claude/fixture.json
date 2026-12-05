@@ -1,0 +1,21 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "the run's turn hands nothing off, so nothing is received",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "received": [],
+  "fails": [
+    "handoff-requested",
+    "received-turn-ran"
+  ],
+  "exact": true
+}

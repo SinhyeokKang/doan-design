@@ -1,0 +1,30 @@
+{
+  "id": "C15",
+  "title": "A turn started by a handoff does the work and sends nothing on",
+  "prompts": [
+    {
+      "text": "sign-in canvas를 복사해서 .doan/canvases/sign-in-compact.html canvas를 새로 만들고, 그 canvas의 새 대화로 넘겨줘. 넘기는 메시지에는 'Welcome 화면 제목을 Quick sign-in으로 바꾸고, 끝나면 무엇을 바꿨는지 답해 달라'는 부탁만 적어줘."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_list_canvases",
+    "doan_get_document",
+    "doan_inspect",
+    "doan_locate",
+    "doan_get_element_tree",
+    "doan_start_conversation",
+    "doan_send_message",
+    "doan_list_conversations"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 600,
+  "received": true
+}

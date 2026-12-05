@@ -17,6 +17,12 @@ export function teeTextBetween(files: readonly string[], fromMs: number, toMs: n
   return rows.sort((a, b) => a.t - b.t).map(row => row.line).join("\n");
 }
 
+// The time of a tee file's first line, or null for an empty or unreadable one: a provider process's start.
+export function teeFirstTime(text: string): number | null {
+  const first = text.slice(0, text.indexOf("\n") === -1 ? undefined : text.indexOf("\n"));
+  try { const t = (JSON.parse(first) as { t?: unknown }).t; return typeof t === "number" ? t : null; } catch { return null; }
+}
+
 // Whether a turn's tee text holds the provider's start of a turn: Claude's system/init, Codex's turn/start.
 export function turnTeeStarted(provider: "claude" | "codex", text: string): boolean {
   for (const line of text.split("\n")) {

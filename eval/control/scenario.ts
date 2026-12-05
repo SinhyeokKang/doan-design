@@ -28,6 +28,9 @@ export interface ControlScenario {
   deniedToolPatterns: string[];
   permissionMode: PermissionMode;
   turnTimeoutSec: number;
+  // The run also follows the first turn of every conversation the run's canvas requests started, answering its cards
+  // with the same policy, and hands those turns to the checks; without it the runner interrupts them at once.
+  received?: true;
 }
 
 export interface LoadedControlScenario extends ControlScenario {
@@ -35,9 +38,9 @@ export interface LoadedControlScenario extends ControlScenario {
   rubric: string;
 }
 
-const KEYS = ["id", "title", "prompts", "preState", "allowedTools", "deniedToolPatterns", "permissionMode", "turnTimeoutSec"];
+const KEYS = ["id", "title", "prompts", "preState", "allowedTools", "deniedToolPatterns", "permissionMode", "turnTimeoutSec", "received"];
 const PANELS: PanelName[] = ["sidebar", "inspector", "conversation", "frameDrawer"];
-// The same path shape as app-socket v5 canvases; eval/lib/scenario.ts is not imported because it loads app dependencies.
+// A canvas file under .doan/canvases/, as the canvas list names it.
 const CANVAS = /^\.doan\/canvases\/([^/.][^/]*\/)*[^/.][^/]*\.html$/;
 const ID = /^C[1-9][0-9]*[a-z]?$/;
 const TOOL = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -122,7 +125,8 @@ export function parseControlScenarioJson(value: unknown, dirName: string): Contr
   if (value.permissionMode !== "Default" && value.permissionMode !== "Plan") fail(dirName, "permissionMode must be Default or Plan");
   const timeout = value.turnTimeoutSec;
   if (typeof timeout !== "number" || !Number.isInteger(timeout) || timeout < 1) fail(dirName, "turnTimeoutSec must be a positive whole number");
-  return { id: value.id, title, prompts, preState, allowedTools, deniedToolPatterns, permissionMode: value.permissionMode, turnTimeoutSec: timeout };
+  if (value.received !== undefined && value.received !== true) fail(dirName, "received must be true when present");
+  return { id: value.id, title, prompts, preState, allowedTools, deniedToolPatterns, permissionMode: value.permissionMode, turnTimeoutSec: timeout, ...(value.received === true ? { received: true as const } : {}) };
 }
 
 export function controlScenarioIds(root: string): string[] {

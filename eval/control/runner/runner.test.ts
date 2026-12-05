@@ -9,7 +9,7 @@ import { planRepeat, parseControlArgs } from "./plan.ts";
 import { preflightProblems, type PreflightFacts } from "./preflight.ts";
 import { selectionKey } from "./selection.ts";
 import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
-import { teeLine, teeTextBetween } from "./tee.ts";
+import { teeFirstTime, teeLine, teeTextBetween } from "./tee.ts";
 
 test("models live in one place: Claude haiku and Codex gpt-6-luna at high effort", () => {
   assert.deepEqual(MODELS, { claude: "haiku", codex: "gpt-6-luna" });
@@ -267,4 +267,11 @@ test("once refused, a handler other than the runner's is never added for SIGINT,
     process.removeListener("SIGINT", ours);
     process.removeListener("exit", foreign);
   }
+});
+
+test("teeFirstTime is the time of a tee file's first line, or null", () => {
+  assert.equal(teeFirstTime('{"t":5,"dir":"out"}\n{"t":9}\n'), 5);
+  assert.equal(teeFirstTime('{"t":7}'), 7);
+  assert.equal(teeFirstTime(""), null);
+  assert.equal(teeFirstTime("not json\n"), null);
 });

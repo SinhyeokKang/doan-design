@@ -1,0 +1,29 @@
+{
+  "id": "C11",
+  "title": "Make two new canvases and hand each off to its own conversation",
+  "prompts": [
+    {
+      "text": "sign-in canvas를 바탕으로 모바일용 canvas 두 개를 새로 만들어줘. Welcome 화면은 .doan/canvases/welcome-mobile.html, Done 화면은 .doan/canvases/done-mobile.html에 각각 390px 너비로. sign-in canvas는 그대로 둬. 작업은 각 새 canvas의 대화에서 이어 갈 거야. Welcome 쪽은 Continue 버튼 터치 영역 다듬기, Done 쪽은 완료 문구 다듬기가 다음 일이니까 이번 턴에서는 하지 마."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_list_canvases",
+    "doan_get_document",
+    "doan_inspect",
+    "doan_locate",
+    "doan_get_element_tree",
+    "doan_start_conversation",
+    "doan_send_message",
+    "doan_list_conversations"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 420
+}

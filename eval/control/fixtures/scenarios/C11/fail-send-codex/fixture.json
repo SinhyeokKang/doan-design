@@ -1,0 +1,20 @@
+{
+  "provider": "codex",
+  "kind": "fail",
+  "note": "a send in place of the second handoff",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "handoff-each-new-canvas",
+    "no-send"
+  ],
+  "exact": true
+}
