@@ -167,10 +167,13 @@ test("calls say whether they went to the control server", () => {
   assert.deepEqual(normalizeCodex(rows).calls.map(call => [call.tool, call.control]), [["other:search", false], ["unknown", true]]);
 });
 
-test("Claude: the init tools list shows whether the control tools were already loaded (deferral gone)", () => {
+// A deferred run's init still lists every MCP tool name, deferred or not (control-eval smoke, Claude Code 2.1.337); only
+// the ToolSearch tool's absence shows that nothing is deferred (ENABLE_TOOL_SEARCH=false had no ToolSearch in PoC).
+test("Claude: deferral is gone when the init tools list has control tools but no ToolSearch", () => {
   const init = (tools: unknown) => row({ frame: { type: "system", subtype: "init", model: "m", ...(tools === undefined ? {} : { tools }) } });
-  assert.equal(normalizeClaude(init(["Bash", "ToolSearch", "mcp____doan_control__doan_locate"])).controlToolsAtInit, true);
-  assert.equal(normalizeClaude(init(["Bash", "ToolSearch", "mcp__evil__doan_locate", "mcp__doan_control__x"])).controlToolsAtInit, false);
+  assert.equal(normalizeClaude(init(["Bash", "ToolSearch", "mcp____doan_control__doan_locate"])).controlToolsAtInit, false);
+  assert.equal(normalizeClaude(init(["Bash", "mcp____doan_control__doan_locate"])).controlToolsAtInit, true);
+  assert.equal(normalizeClaude(init(["Bash", "mcp__evil__doan_locate", "mcp__doan_control__x"])).controlToolsAtInit, false);
   assert.equal(normalizeClaude(init(undefined)).controlToolsAtInit, false);
   assert.equal(normalizeClaude(fixture("claude-denied.jsonl")).controlToolsAtInit, false);
   assert.equal(normalizeCodex(fixture("codex-plain.jsonl")).controlToolsAtInit, false);

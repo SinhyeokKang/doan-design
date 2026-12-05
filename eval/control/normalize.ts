@@ -37,8 +37,8 @@ export interface NormalizedTurn {
   calls: NormalizedCall[];
   // Recorded only: a run that skipped ToolSearch is still measured.
   toolSearch: { used: boolean; queries: string[] };
-  // Claude: the init tools list already holds control tools, so Claude Code did not defer them and the run no longer
-  // measures the deferred default. Always false for Codex and when no tools list was recorded.
+  // Claude: the init tools list holds control tools but no ToolSearch, so Claude Code did not defer them and the run no
+  // longer measures the deferred default. Always false for Codex and when no tools list was recorded.
   controlToolsAtInit: boolean;
   finalAnswer: string | null;
   limit: LimitSignal | null;
@@ -103,7 +103,8 @@ export function normalizeClaude(text: string, options: NormalizeOptions = {}): N
     if (type === "system" && frame.subtype === "init") {
       const model = str(frame.model);
       if (model) turn.model = model;
-      if (Array.isArray(frame.tools)) turn.controlToolsAtInit = frame.tools.some(name => typeof name === "string" && name.startsWith(CLAUDE_CONTROL_PREFIX));
+      // A deferred run's init still names every MCP tool; without ToolSearch nothing is deferred.
+      if (Array.isArray(frame.tools)) turn.controlToolsAtInit = !frame.tools.includes("ToolSearch") && frame.tools.some(name => typeof name === "string" && name.startsWith(CLAUDE_CONTROL_PREFIX));
     } else if (type === "assistant") {
       const content = isObj(frame.message) ? frame.message.content : undefined;
       if (!Array.isArray(content)) continue;
