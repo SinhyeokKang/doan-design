@@ -3377,8 +3377,15 @@ describe("internal control caller lifetime", () => {
     const control: ConversationControl = { issue(runner, turn) { const grant = authority.issue(runner, turn); return { command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: grant.key } }; }, revokeRunner, turnEnded };
     return { authority, control, revokeRunner, turnEnded };
   };
+  const owner = { kind: "doan" as const, provider: "codex" as const, connectionId: "conn-1", accountId: "acct-1", workspaceId: null, profile: "codex" };
+  // A Doan-account run: only such runs get the built-in control server.
+  const owned = (control?: ConversationControl, runtime: "codex" | "claude" = "codex") => {
+    const h = fixture(control);
+    h.prepare.mockImplementation(async () => ({ runtime, configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {}, owner: { ...owner, provider: runtime, profile: runtime } }));
+    return h;
+  };
   it.each(["plan", "default"] as const)("pins a %s send while the opposite next-send mode is picked during preparation", async permissionMode => {
-    const { authority, control } = controlled(), h = fixture(control);
+    const { authority, control } = controlled(), h = owned(control);
     const id = (await h.service.start(request)).conversationId;
     h.service.receive(id, { type: "turn.done" });
     let resume!: () => void;
@@ -3394,7 +3401,7 @@ describe("internal control caller lifetime", () => {
   });
 
   it("acts for the turn only after the provider's start signal", async () => {
-    const { authority, control } = controlled(), h = fixture(control);
+    const { authority, control } = controlled(), h = owned(control);
     await h.service.start(request);
     const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
     expect(() => authority.authorize(key)).toThrow("caller_expired");
@@ -3403,8 +3410,7 @@ describe("internal control caller lifetime", () => {
   });
 
   it("applies a verified Claude Plan approval to the executing turn even when the next-send picker changed", async () => {
-    const { authority, control } = controlled(), h = fixture(control);
-    h.prepare.mockResolvedValue({ runtime: "claude", configDir: "/profile", cwd: "/repo", sessionId: "same-session", command: "/fake", env: {} });
+    const { authority, control } = controlled(), h = owned(control, "claude");
     const id = (await h.service.start({ ...request, permissionMode: "plan" })).conversationId;
     const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
     input.turnStarted!();
@@ -3420,7 +3426,7 @@ describe("internal control caller lifetime", () => {
   });
 
   it("judges a reused runner's later turn by that turn, never by the earlier turn's connection or the picker", async () => {
-    const { authority, control, revokeRunner, turnEnded } = controlled(), h = fixture(control);
+    const { authority, control, revokeRunner, turnEnded } = controlled(), h = owned(control);
     const id = (await h.service.start({ ...request, permissionMode: "plan" })).conversationId;
     const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
     input.turnStarted!();
@@ -3443,6 +3449,114 @@ describe("internal control caller lifetime", () => {
     expect(revokeRunner).not.toHaveBeenCalled();
     await h.service.interrupt(id);
     expect(() => authority.authorize(key)).toThrow("caller_expired");
+  });
+  it("gives a legacy external run no control server and issues no credential", async () => {
+    const { control } = controlled(), issue = vi.spyOn(control, "issue"), h = fixture(control);
+    await h.service.start(request);
+    expect(h.open.mock.calls[0]![0].control).toBeUndefined();
+    expect(issue).not.toHaveBeenCalled();
+  });
+
+  it("issues one credential per runner, and a runner that could not get one goes on without control tools", async () => {
+    const { control } = controlled(), issue = vi.spyOn(control, "issue").mockImplementation(() => { throw new Error("session_unavailable"); });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const h = owned(control), id = (await h.service.start(request)).conversationId;
+    expect(h.open.mock.calls[0]![0].control).toBeUndefined();
+    h.service.receive(id, { type: "turn.done" });
+    await h.service.send(id, "Second turn", []);
+    expect(h.runners[0]!.send).toHaveBeenCalledTimes(2);
+    expect(issue).toHaveBeenCalledTimes(1);
+  });
+
+  it("settles deferred control work on every turn end path", async () => {
+    const { control, turnEnded } = controlled(), h = owned(control);
+    const id = (await h.service.start(request)).conversationId, turnOf = () => h.store.read(id).at(-1)!.turnId;
+    let turn = turnOf();
+    h.service.receive(id, { type: "turn.done" });
+    expect(turnEnded).toHaveBeenLastCalledWith(id, turn, false);
+    await h.service.send(id, "Fails", []); turn = turnOf();
+    h.service.receive(id, { type: "turn.failed", code: "unknown" });
+    expect(turnEnded).toHaveBeenLastCalledWith(id, turn, true);
+    await h.service.send(id, "Stopped", []); turn = turnOf();
+    await h.service.interrupt(id);
+    expect(turnEnded).toHaveBeenCalledWith(id, turn, true);
+    turnEnded.mockClear();
+    h.service.receive(id, { type: "interrupted", reason: "user" });
+    await h.service.send(id, "Write fails", []); turn = turnOf();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(h.store, "append").mockImplementationOnce(() => { throw new Error("disk full"); });
+    h.service.receive(id, { type: "activity", kind: "read", summary: "Read a.html" });
+    expect(turnEnded).toHaveBeenLastCalledWith(id, turn, true);
+  });
+
+  it("settles a turn whose runner exited before its end", async () => {
+    const { control, turnEnded } = controlled(), h = owned(control);
+    const id = (await h.service.start(request)).conversationId, turn = h.store.read(id).at(-1)!.turnId;
+    h.exits[0]!();
+    expect(turnEnded).toHaveBeenCalledWith(id, turn, true);
+  });
+
+  it("revokes by runner id when the runner exits, so its credential's calls fail", async () => {
+    const { authority, control, revokeRunner } = controlled(), issue = vi.spyOn(control, "issue"), h = owned(control);
+    await h.service.start(request);
+    const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
+    input.turnStarted!();
+    const caller = authority.authorize(key);
+    h.exits[0]!();
+    expect(revokeRunner).toHaveBeenCalledWith(issue.mock.calls[0]![0].runnerId);
+    expect(authority.connection(key)).toBeNull();
+    expect(() => authority.requireActive(caller)).toThrow("caller_expired");
+  });
+
+  it("a sign-out's stop closes the runner and refuses its later calls", async () => {
+    const { authority, control, turnEnded } = controlled(), h = owned(control);
+    const id = (await h.service.start(request)).conversationId, turn = h.store.read(id).at(-1)!.turnId;
+    const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
+    input.turnStarted!();
+    await h.service.stopRuns("codex");
+    expect(h.runners[0]!.close).toHaveBeenCalled();
+    expect(turnEnded).toHaveBeenCalledWith(id, turn, true);
+    expect(() => authority.authorize(key)).toThrow("caller_expired");
+    h.exits[0]!();
+    expect(authority.connection(key)).toBeNull();
+  });
+
+  it("refuses every call once the app quits", async () => {
+    const { authority, control } = controlled(), h = owned(control);
+    await h.service.start(request);
+    const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
+    input.turnStarted!();
+    await h.service.quit();
+    expect(() => authority.authorize(key)).toThrow("caller_expired");
+  });
+
+  it("refuses a Claude background call after the done turn when Doan takes no report turn", async () => {
+    const { authority, control } = controlled(), h = owned(control, "claude");
+    const id = (await h.service.start(request)).conversationId;
+    const input = h.open.mock.calls[0]![0], key = input.control!().env.DOAN_CONTROL_KEY!;
+    input.turnStarted!();
+    h.service.receive(id, { type: "turn.done" });
+    // Claude Code's own report turn starts (its system/init) with no turn of Doan's running.
+    input.turnStarted!();
+    expect(() => authority.authorize(key)).toThrow("caller_expired");
+  });
+
+  it("records an agent's stop with the stopping conversation and the person's Stop without it", async () => {
+    const h = owned();
+    const id = (await h.service.start(request)).conversationId;
+    expect(await h.service.interruptInspected(request.root, id, undefined, "source-conversation")).toBe("stopped");
+    h.service.receive(id, { type: "interrupted", reason: "user" });
+    expect(h.store.read(id).at(-1)).toMatchObject({ type: "interrupted", reason: "user", by: "source-conversation" });
+    await h.service.send(id, "Again", []);
+    await h.service.interrupt(id);
+    h.service.receive(id, { type: "interrupted", reason: "user" });
+    expect(h.store.read(id).at(-1)).toEqual(expect.objectContaining({ type: "interrupted", reason: "user" }));
+    expect(h.store.read(id).at(-1)).not.toHaveProperty("by");
+  });
+
+  it("offers no agent-started resume of a terminal session", async () => {
+    const h = owned(), id = (await h.service.start(request)).conversationId;
+    expect(() => h.service.controlStart(id, h.store.read(id).at(-1)!.turnId, { root: request.root, mode: "resume" as never, text: "Go on" })).toThrow("bad_request");
   });
 });
 
