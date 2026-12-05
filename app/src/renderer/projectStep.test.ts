@@ -161,47 +161,6 @@ test("Separate folder waits for an explicit source when local remotes disagree a
   expect(phase(h)).toEqual({ kind: "ready", root: "/code/shop-doan" });
 });
 
-test("a URL setup uses the requested repository and a clone writes the inspected Doan folder", async () => {
-  const h = harness([], "/code");
-  const url = "https://github.com/acme/app";
-  h.session.setUrl(url);
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([]) })), ok(op("project_inspect", { inspection: inspection([], "/code/app") })));
-  h.api.previewSeparateFolder.mockResolvedValueOnce(separate("acme/app", "/code/app-doan"));
-  await h.session.findRepository();
-  expect(h.api.previewSeparateFolder).toHaveBeenLastCalledWith("/code/app", undefined, undefined, url);
-  h.session.setStorage("separate");
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: { inspectionId: "separate", candidates: [], clone: { destination: "/code/app", doanFolder: "/code/app-doan", changes: [".git/", ".git/info/doan-source"] } } })));
-  h.queue.clone!.push(ok(op("project_clone", { project: { root: "/code/app-doan" } })));
-  await h.session.clone();
-  expect(h.api.inspectOnboardingProject).toHaveBeenLastCalledWith(expect.objectContaining({ url, destination: "/code/app", doanFolder: "/code/app-doan" }));
-  expect(h.api.cloneOnboardingProject).toHaveBeenCalledWith(expect.objectContaining({ inspectionId: "separate", destination: "/code/app", doanFolder: "/code/app-doan" }));
-  expect(h.api.cloneOnboardingProject.mock.calls[0]![0]).not.toHaveProperty("includeRoots");
-});
-
-test("failed changeDestination clears stale separate plan and keeps destination error and Clone disabled", async () => {
-  const h = harness([], "/code");
-  const url = "https://github.com/acme/app";
-  h.session.setUrl(url);
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([]) })), ok(op("project_inspect", { inspection: inspection([], "/code/app") })));
-  h.api.previewSeparateFolder.mockResolvedValueOnce(separate("acme/app", "/code/app-doan"));
-  await h.session.findRepository();
-  h.session.setStorage("separate");
-  expect(h.session.state.separate?.plan?.doanFolder).toBe("/code/app-doan");
-
-  h.api.chooseOnboardingFolder.mockResolvedValueOnce("/occupied");
-  h.queue.inspect!.push(refused("destination_exists"));
-  await h.session.changeDestination();
-  expect(h.session.state.error?.code).toBe("destination_exists");
-  expect(h.session.state.separate).toBeUndefined();
-  expect(projectFooter("addPage", h.session.state, { busy: false, agentReady: true })?.primary?.disabled).toBe(true);
-  expect(projectFooter("onboarding", h.session.state, { busy: false, agentReady: true })?.primary?.disabled).toBe(true);
-
-  // Even if state somehow holds a separate plan with inspectionId: null, footer must stay disabled.
-  const staleState = { ...h.session.state, error: null, separate: separate("acme/app", "/occupied/app-doan", "/occupied/app") };
-  expect(projectFooter("addPage", staleState, { busy: false, agentReady: true })?.primary?.disabled).toBe(true);
-  expect(projectFooter("onboarding", staleState, { busy: false, agentReady: true })?.primary?.disabled).toBe(true);
-});
-
 test("Choose folder: a picked set-up folder is inspected and selected; a cancelled picker changes nothing", async () => {
   const h = harness();
   await h.session.chooseFolder();
@@ -230,26 +189,6 @@ test("a folder that needs setup asks first, and Set up and continue sends initia
   expect(h.api.selectOnboardingProject.mock.calls[0]![0]).toMatchObject({ path: "/code/plain", initialize: true });
   expect(phase(h)).toEqual({ kind: "ready", root: "/code/plain" });
 });
-
-test("several checkouts of the URL are not offered as a list: one is picked (no setup, then main checkout, then newest)", async () => {
-  const h = harness(["/code/studio-main", "/wt/studio-old", "/wt/studio-new", "/code/plain"], "/Users/ada", ["/code/studio-main"]);
-  h.session.setUrl("https://github.com/acme/studio");
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/code/plain", [".doan/config.json"]], ["/wt/studio-old"], ["/code/studio-main"], ["/wt/studio-new"]]) })));
-  await h.session.findRepository();
-  expect(phase(h)).toMatchObject({ kind: "candidates", url: "https://github.com/acme/studio", candidates: [{ path: "/code/studio-main", changes: [] }], choice: "/code/studio-main" });
-  h.queue.select!.push(ok(op("project_select", { project: { root: "/code/studio-main" } })));
-  await h.session.select();
-  expect(h.api.selectOnboardingProject.mock.calls[0]![0]).toMatchObject({ path: "/code/studio-main" });
-  expect(h.api.inspectOnboardingProject).toHaveBeenCalledTimes(1);
-  expect(h.api.selectOnboardingProject.mock.calls[0]![0]).not.toHaveProperty("roots");
-  // Without a main checkout among them, the most recently registered one wins.
-  const g = harness(["/wt/studio-old", "/wt/studio-new"]);
-  g.session.setUrl("https://github.com/acme/studio");
-  g.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/wt/studio-old"], ["/wt/studio-new"]]) })));
-  await g.session.findRepository();
-  expect(g.session.state.phase).toMatchObject({ candidates: [{ path: "/wt/studio-new" }] });
-});
-
 
 test("an invalid URL is refused locally; editing it clears the error", async () => {
   const h = harness();
@@ -341,8 +280,9 @@ test("clone: progress, Cancel with cleanup, cancelled, then Retry plans and clon
   await cloning;
   expect(phase(h)).toEqual({ kind: "cloneCancelled", url: "https://github.com/acme/studio", destination: "/Users/ada/studio" });
   const plan = inspection([], "/Users/ada/studio");
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: plan })));
-  h.queue.clone!.push(ok(op("project_clone", { project: { root: "/Users/ada/studio" } })));
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: plan })), ok(op("project_inspect", { inspection: inspection([["/Users/ada/studio"]]) })));
+  h.queue.clone!.push(ok(op("project_clone", { checkout: "/Users/ada/studio" } as Partial<OnboardingOperation>)));
+  h.queue.select!.push(ok(op("project_select", { project: { root: "/Users/ada/studio" } })));
   await h.session.retry();
   expect(h.api.cloneOnboardingProject.mock.calls[1]![0]).toMatchObject({ inspectionId: plan.inspectionId, destination: "/Users/ada/studio" });
   expect(phase(h)).toEqual({ kind: "ready", root: "/Users/ada/studio" });
@@ -493,13 +433,15 @@ test("events of another session are ignored and dispose unsubscribes", async () 
   void finding;
 });
 
-test("when every checkout needs setup, the picked one goes to the setup screen without a select", async () => {
+test("when every checkout needs setup, the main one is checked first and nothing is selected", async () => {
   const h = harness(["/code/studio", "/wt/plain"], "/Users/ada", ["/code/studio"]);
   h.session.setUrl("https://github.com/acme/studio");
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/wt/plain", [".doan/config.json"]], ["/code/studio", [".doan/config.json"]]]) })));
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/wt/plain", [".doan/config.json"]], ["/code/studio", [".doan/config.json"]]]) })),
+    ok(op("project_inspect", { inspection: inspection([["/code/studio", [".doan/config.json"]]]) })));
   await h.session.findRepository();
+  expect(h.api.inspectOnboardingProject.mock.calls[1]![0]).toMatchObject({ path: "/code/studio", url: "https://github.com/acme/studio" });
   expect(h.api.selectOnboardingProject).not.toHaveBeenCalled();
-  expect(phase(h)).toMatchObject({ kind: "setup", path: "/code/studio", url: "https://github.com/acme/studio" });
+  expect(phase(h)).toMatchObject({ kind: "candidates", choice: "/code/studio", selected: { path: "/code/studio" } });
 });
 
 test("repositories found inside a picked folder are still a list", async () => {
@@ -511,7 +453,7 @@ test("repositories found inside a picked folder are still a list", async () => {
 });
 
 
-test("Clone and continue is busy before main answers, so a second click sends nothing and the reply is kept", async () => {
+test("Clone is busy before main answers, so a second click sends nothing and the reply is kept", async () => {
   const h = harness();
   await planned(h);
   let release: (r: OnboardingResponse) => void = () => {};
@@ -528,7 +470,9 @@ test("Clone and continue is busy before main answers, so a second click sends no
   release(ok(running));
   await flush();
   expect(phase(h)).toMatchObject({ kind: "cloning", operationId: running.operationId });
-  h.emit([{ ...running, state: "succeeded", project: { root: "/Users/ada/studio" } }]);
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/Users/ada/studio"]]) })));
+  h.queue.select!.push(ok(op("project_select", { project: { root: "/Users/ada/studio" } })));
+  h.emit([{ ...running, state: "succeeded", checkout: "/Users/ada/studio" } as OnboardingOperation]);
   await first;
   expect(phase(h)).toEqual({ kind: "ready", root: "/Users/ada/studio" });
 });
@@ -620,10 +564,11 @@ test("Retry on a cancelled clone plans the current destination, not an older fai
   await h.session.cancelClone();
   h.emit([{ ...running, state: "cancelled" }]);
   await cloning;
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([], "/Volumes/work/studio") })));
-  h.queue.clone!.push(ok(op("project_clone", { project: { root: "/Volumes/work/studio" } })));
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([], "/Volumes/work/studio") })), ok(op("project_inspect", { inspection: inspection([["/Volumes/work/studio"]]) })));
+  h.queue.clone!.push(ok(op("project_clone", { checkout: "/Volumes/work/studio" } as Partial<OnboardingOperation>)));
+  h.queue.select!.push(ok(op("project_select", { project: { root: "/Volumes/work/studio" } })));
   await h.session.retry();
-  expect(h.api.inspectOnboardingProject.mock.calls.at(-1)![0]).toMatchObject({ destination: "/Volumes/work/studio" });
+  expect(h.api.inspectOnboardingProject.mock.calls.at(-2)![0]).toMatchObject({ destination: "/Volumes/work/studio" });
   expect(phase(h)).toEqual({ kind: "ready", root: "/Volumes/work/studio" });
 });
 
@@ -757,9 +702,9 @@ test("Back from a cancelled or failed clone returns to the editable URL, and the
   expect(phase(h)).toEqual({ kind: "choose" });
   expect(h.session.state.url).toBe("https://github.com/acme/studio");
   // With the old inspection discarded, Retry looks the URL up again instead of re-planning the old clone.
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/code/studio"]]) })));
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/code/studio"]]) })), ok(op("project_inspect", { inspection: inspection([["/code/studio"]]) })));
   await h.session.retry();
-  expect(h.api.inspectOnboardingProject.mock.calls.at(-1)![0]).toEqual({ sessionId: "s1", requestId: expect.any(String), url: "https://github.com/acme/studio", storage: "repo" });
+  expect(h.api.inspectOnboardingProject.mock.calls.at(-2)![0]).toEqual({ sessionId: "s1", requestId: expect.any(String), url: "https://github.com/acme/studio", storage: "repo", includeRoots: true });
   expect(phase(h)).toMatchObject({ kind: "candidates" });
   await planned(h);
   h.queue.clone!.push(ok(op("project_clone", { state: "failed", error: { code: "clone_failed", message: "x" } })));
@@ -774,10 +719,10 @@ test("V re-check: Retry on the access error inspects an edited URL, like Enter, 
   await h.session.clone();
   expect(h.session.state.error).toEqual({ code: "access_failed", source: "url" });
   h.session.setUrl("https://github.com/git/git");
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/code/git"]]) })));
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/code/git"]]) })), ok(op("project_inspect", { inspection: inspection([["/code/git"]]) })));
   await h.session.retry();
   expect(h.api.cloneOnboardingProject).toHaveBeenCalledTimes(1);
-  expect(h.api.inspectOnboardingProject.mock.calls.at(-1)![0]).toEqual({ sessionId: "s1", requestId: expect.any(String), url: "https://github.com/git/git", storage: "repo" });
+  expect(h.api.inspectOnboardingProject.mock.calls.at(-2)![0]).toEqual({ sessionId: "s1", requestId: expect.any(String), url: "https://github.com/git/git", storage: "repo", includeRoots: true });
   expect(phase(h)).toMatchObject({ kind: "candidates", url: "https://github.com/git/git" });
 });
 
@@ -787,10 +732,11 @@ test("V re-check: Retry on the access error with the URL unchanged clones that r
   h.queue.clone!.push(ok(op("project_clone", { state: "failed", error: { code: "repository_unreachable", message: "x" } })));
   await h.session.clone();
   const plan = inspection([], "/Users/ada/studio");
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: plan })));
-  h.queue.clone!.push(ok(op("project_clone", { project: { root: "/Users/ada/studio" } })));
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: plan })), ok(op("project_inspect", { inspection: inspection([["/Users/ada/studio"]]) })));
+  h.queue.clone!.push(ok(op("project_clone", { checkout: "/Users/ada/studio" } as Partial<OnboardingOperation>)));
+  h.queue.select!.push(ok(op("project_select", { project: { root: "/Users/ada/studio" } })));
   await h.session.retry();
-  expect(h.api.inspectOnboardingProject.mock.calls.at(-1)![0]).toMatchObject({ url: "https://github.com/acme/studio", destination: "/Users/ada/studio" });
+  expect(h.api.inspectOnboardingProject.mock.calls.at(-2)![0]).toMatchObject({ url: "https://github.com/acme/studio", destination: "/Users/ada/studio" });
   expect(h.api.cloneOnboardingProject.mock.calls.at(-1)![0]).toMatchObject({ inspectionId: plan.inspectionId });
   expect(phase(h)).toEqual({ kind: "ready", root: "/Users/ada/studio" });
 });
@@ -863,6 +809,11 @@ test("the main checkout is read from the folder list's git facts", () => {
   expect(isMainCheckout(entries, "/wt/s")).toBe(false);
   expect(isMainCheckout(entries, "/x")).toBe(false);
   expect(isMainCheckout(entries, "/unregistered")).toBe(false);
+  // A checkout's top that is no project itself: projects below it name its .git as their common directory, and `main`
+  // is the project's own path in the main worktree, not the top.
+  const below = [list("/code/p/apps/b2e", { common: "/code/p/.git", main: "/code/p/apps/b2e", worktrees: [] }), list("/wt/p/apps/b2e", { common: "/code/p/.git", main: "/code/p/apps/b2e", worktrees: [] })];
+  expect(isMainCheckout(below, "/code/p")).toBe(true);
+  expect(isMainCheckout(below, "/wt/p")).toBe(false);
 });
 
 test("UX: inspecting a chosen folder is 'checking', not the setup progress; nothing is written then", async () => {
@@ -882,7 +833,7 @@ test("UX: inspecting a chosen folder is 'checking', not the setup progress; noth
 test("Back from a URL setup screen returns to the editable URL; a folder setup does not", async () => {
   const h = harness(["/code/studio"], "/Users/ada", ["/code/studio"]);
   h.session.setUrl("https://github.com/acme/studio");
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/wt/a", [".doan/config.json"]], ["/code/studio", [".doan/config.json"]]]) })));
+  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([["/code/studio", [".doan/config.json"]]]) })), ok(op("project_inspect", { inspection: inspection([["/code/studio", [".doan/config.json"]]]) })));
   await h.session.findRepository();
   expect(phase(h)).toMatchObject({ kind: "setup", url: "https://github.com/acme/studio" });
   expect(h.session.backToUrl()).toBe(true);
@@ -910,12 +861,11 @@ test("first run's footer is Back and the step's action, as before the Add Projec
   expect(projectFooter("onboarding", footerState({ kind: "inspecting", url: "u" }), { busy: true, agentReady: true })).toEqual({ back: back(true), primary: openDoan(true) });
   expect(projectFooter("onboarding", footerState(cand), idle)).toEqual({ back: back(false), primary: { label: "Use this folder", action: "select", disabled: false } });
   expect(projectFooter("onboarding", footerState(cand), { busy: true, agentReady: true })).toEqual({ back: back(true), primary: { label: "Use this folder", action: "select", disabled: true } });
-  const clone = (disabled: boolean) => ({ label: "Clone and continue", action: "clone", disabled });
-  expect(projectFooter("onboarding", footerState(clonePlan), idle)).toEqual({ back: back(false), primary: clone(false) });
-  expect(projectFooter("onboarding", footerState(unplannedClone), idle)).toEqual({ back: back(false), primary: clone(true) });
-  expect(projectFooter("onboarding", footerState(clonePlan, { code: "destination_exists" }), idle)).toEqual({ back: back(false), primary: clone(true) });
-  expect(projectFooter("onboarding", footerState(cloning), { busy: true, agentReady: true })).toEqual({ back: back(true), primary: clone(true) });
-  expect(projectFooter("onboarding", footerState(cancelled), idle)).toEqual({ back: back(false), primary: clone(true) });
+  // A clone is pressed in its dialog; behind it the footer is the URL screen's.
+  expect(projectFooter("onboarding", footerState(clonePlan), idle)).toEqual({ back: back(false), primary: openDoan(true) });
+  expect(projectFooter("onboarding", footerState(unplannedClone), idle)).toEqual({ back: back(false), primary: openDoan(true) });
+  expect(projectFooter("onboarding", footerState(cloning), { busy: true, agentReady: true })).toEqual({ back: back(true), primary: openDoan(true) });
+  expect(projectFooter("onboarding", footerState(cancelled), idle)).toEqual({ back: back(false), primary: openDoan(true) });
   expect(projectFooter("onboarding", footerState({ kind: "ready", root: "/w/a" }), idle)).toEqual({ back: back(false), primary: openDoan(false) });
   expect(projectFooter("onboarding", footerState({ kind: "ready", root: "/w/a" }), { busy: false, agentReady: false })).toEqual({ back: back(false), primary: openDoan(true) });
   expect(projectFooter("onboarding", footerState({ kind: "ready", root: "/w/a" }, { code: "completion_unsupported_version" }), idle)).toEqual({ back: back(false), primary: openDoan(true) });
@@ -933,15 +883,12 @@ test("the Add Projects page footer is Cancel and Add project, enabled only when 
   expect(projectFooter("addPage", footerState(cand), idle)).toEqual({ back: cancel, primary: { label: "Add project", action: "select", disabled: false } });
   // The setup panel's press is the consent, for the inspection the screen was rendered with.
   expect(projectFooter("addPage", footerState(setup), idle)).toEqual({ back: cancel, primary: { label: "Add project", action: "setUp", inspectionId: "i", disabled: false } });
-  expect(projectFooter("addPage", footerState(clonePlan), idle)).toEqual({ back: cancel, primary: { label: "Add project", action: "clone", disabled: false } });
-  // A cancelled clone can still be cloned: its notice is a status, and the press clones again.
-  expect(projectFooter("addPage", footerState(cancelled), idle)).toEqual({ back: cancel, primary: { label: "Add project", action: "clone", disabled: false } });
-  expect(projectFooter("addPage", footerState(unplannedClone), idle)!.primary).toMatchObject({ action: "clone", disabled: true });
+  // A clone is pressed in its dialog; a cancelled one is cloned again from Find repository.
+  for (const phase of [clonePlan, cancelled, unplannedClone]) expect(projectFooter("addPage", footerState(phase), idle)).toEqual(off);
   expect(projectFooter("addPage", footerState(cand), { busy: true, agentReady: true })!.primary).toMatchObject({ action: "select", disabled: true });
   expect(projectFooter("addPage", footerState(setup), { busy: true, agentReady: true })!.primary).toMatchObject({ action: "setUp", disabled: true });
   expect(projectFooter("addPage", footerState(cand, { code: "remote_mismatch" }), idle)!.primary).toMatchObject({ disabled: true });
   expect(projectFooter("addPage", footerState(setup, { code: "init_failed" }), idle)!.primary).toMatchObject({ disabled: true });
-  expect(projectFooter("addPage", footerState(clonePlan, { code: "destination_exists" }), idle)!.primary).toMatchObject({ disabled: true });
   expect(projectFooter("addPage", footerState({ kind: "choose" }, { code: "invalid_url", source: "url" }), idle)).toEqual(off);
   expect(projectFooter("addPage", footerState({ kind: "selecting", path: "/w/a" }), idle)).toBeNull();
   expect(projectFooter("addPage", footerState(cloning), idle)).toBeNull();
@@ -1110,29 +1057,6 @@ test("a refused local setup keeps the choice and its reason on the setup screen"
   expect(h.session.state).toMatchObject({ storage: "local", phase: { kind: "setup", path: "/code/notes" }, error: { code: "local_not_git" } });
 });
 
-test("a clone planned for one mode is planned again for the one chosen, and the choice cannot change while it runs", async () => {
-  const h = harness();
-  h.session.setUrl("https://github.com/acme/studio");
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([]) })));
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([], "/Users/ada/studio") })));
-  await h.session.findRepository();
-  expect(phase(h)).toMatchObject({ kind: "clone", planned: "repo" });
-  h.session.setStorage("local");
-  const plan = { inspectionId: "i-clone", candidates: [], clone: { destination: "/Users/ada/studio", changes: LOCAL as never, storage: "local" as const } };
-  h.queue.inspect!.push(ok(op("project_inspect", { inspection: plan })));
-  let finish!: (reply: OnboardingResponse) => void;
-  h.queue.clone!.push(new Promise(resolve => { finish = resolve; }));
-  const cloning = h.session.clone();
-  await flush();
-  expect(h.api.inspectOnboardingProject.mock.calls.at(-1)![0]).toMatchObject({ url: "https://github.com/acme/studio", destination: "/Users/ada/studio", storage: "local" });
-  expect(h.api.cloneOnboardingProject.mock.calls[0]![0]).toMatchObject({ inspectionId: "i-clone", destination: "/Users/ada/studio", storage: "local" });
-  h.session.setStorage("repo");
-  expect(h.session.state.storage).toBe("local");
-  finish(ok(op("project_clone", { project: { root: "/Users/ada/studio" } })));
-  await cloning;
-  expect(phase(h)).toEqual({ kind: "ready", root: "/Users/ada/studio" });
-});
-
 // Outside Git the choice plans again at once: consent never covers a .git/ the screen did not show, and a
 // failed creation re-reads the folder, since a .git it left makes it a repository.
 const CREATE = [".doan/canvases/", ".doan/config.json", ".git/", ".git/info/exclude"];
@@ -1253,7 +1177,8 @@ test("a folder's notice sits under the card, a URL's after the URL field, and an
   expect(at({ kind: "choose" }, { code: "access_failed", source: "url" })).toBe("url");
   expect(at({ kind: "choose" }, null)).toBeNull();
   expect(at(setup, { code: "init_failed", source: "folder" })).toBe("screen");
-  expect(at(clonePlan, { code: "clone_failed", source: "url" })).toBe("screen");
+  expect(at(clonePlan, { code: "clone_failed", source: "url" })).toBe("url");
+  expect(at(clonePlan, { code: "destination_exists" })).toBe("dialog");
   expect(at(cand, { code: "project_unavailable", source: "folder" })).toBe("screen");
 });
 
@@ -1328,7 +1253,7 @@ test("Choose local folder after a cancelled clone keeps that screen and records 
   await h.session.chooseExisting();
   expect(h.doan.inspectAddPageProject.mock.calls.at(-1)![0]).toMatchObject({ path: "/code/other", url: "https://github.com/acme/studio" });
   expect(h.session.state).toMatchObject({ phase: { kind: "cloneCancelled" }, error: { code: "remote_mismatch", path: "/code/other", source: "folder" } });
-  expect(projectFooter("addPage", h.session.state, { busy: false, agentReady: true })!.primary).toMatchObject({ action: "clone", disabled: true });
+  expect(projectFooter("addPage", h.session.state, { busy: false, agentReady: true })!.primary).toMatchObject({ action: null, disabled: true });
 });
 
 // New folder's default location is the clone's: the last registered project's parent, else HOME, else the root.
@@ -1680,49 +1605,30 @@ describe("registering the roots of a worktree", () => {
     expect(button(h)).toMatchObject({ label: "Add project", action: "setUp" });
   });
 
-  test("a clone shows the returned roots and kept-mode note until Go to Home", async () => {
+  test("a clone adds the projects its checkout holds and shows them until Go to Home", async () => {
     const h = pageHarness(), url = "https://github.com/acme/shop";
     h.session.setUrl(url);
-    h.session.setStorage("local");
     h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([]) })), ok(op("project_inspect", { inspection: {
-      inspectionId: "clone", candidates: [], clone: { destination: "/Users/ada/shop", changes: [], storage: "local" },
-    } })));
+      inspectionId: "clone", candidates: [], clone: { destination: tree, changes: [] },
+    } })), inspectionOf());
     await h.session.findRepository();
-    h.queue.clone!.push(ok(op("project_clone", { project: result })));
+    h.queue.clone!.push(ok(op("project_clone", { checkout: tree } as Partial<OnboardingOperation>)));
+    h.queue.select!.push(saved());
     await h.session.clone();
-    expect(h.doan.cloneAddPageProject).toHaveBeenCalledWith(expect.objectContaining({ includeRoots: true }));
-    expect(h.session.state).toMatchObject({ phase: { kind: "ready", root: primary }, group: { roots: registered }, keptCloneMode: true });
+    expect(h.doan.cloneAddPageProject).toHaveBeenCalledWith(expect.not.objectContaining({ includeRoots: true }));
+    expect(h.session.state).toMatchObject({ phase: { kind: "ready", root: primary }, group: { roots: registered } });
     expect(h.completed).not.toHaveBeenCalled();
     expect(button(h)).toMatchObject({ label: "Go to Home", action: "complete", disabled: false });
     await h.session.complete();
     expect(h.completed).toHaveBeenCalledWith(primary);
   });
 
-  test("a failed save before clone setup can retry the inspected destination in its chosen mode", async () => {
-    const h = harness([], "/code"), url = "https://github.com/acme/shop";
-    h.session.setUrl(url);
-    h.session.setStorage("local");
-    h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([]) })),
-      ok(op("project_inspect", { inspection: { inspectionId: "plan", candidates: [], clone: { destination: tree, changes: [".doan/config.json", ".git/info/exclude"], storage: "local" } } })),
-      ok(op("project_inspect", { inspection: { inspectionId: "local-folder", candidates: [
-        { path: tree, worktreeRoot: tree, changes: [".doan/config.json", ".git/info/exclude"], storage: "local" },
-      ] } })));
-    h.queue.clone!.push(ok(op("project_clone", { state: "failed", error: { code: "project_save_failed", message: "Cannot save", failedRoot: tree } })));
-    await h.session.findRepository();
-    await h.session.clone();
-    expect(h.session.state).toMatchObject({ phase: { kind: "setup", path: tree }, error: { code: "project_save_failed", path: tree } });
-    h.queue.select!.push(ok(op("project_select", { project: { root: tree } })));
-    await h.session.retry();
-    expect(h.api.selectOnboardingProject).toHaveBeenCalledWith(expect.objectContaining({ inspectionId: "local-folder", path: tree, initialize: true, storage: "local" }));
-    expect(h.api.cloneOnboardingProject).toHaveBeenCalledTimes(1);
-    expect(h.session.state.phase).toEqual({ kind: "ready", root: tree });
-  });
-
-  test("Retry after a published clone opens the downloaded folder and never runs another clone", async () => {
+  test("Retry after a save failure in a clone's checkout adds the rest and never runs another clone", async () => {
     const h = harness([], "/code"), url = "https://github.com/acme/shop";
     h.session.setUrl(url);
     h.queue.inspect!.push(ok(op("project_inspect", { inspection: inspection([]) })), ok(op("project_inspect", { inspection: inspection([], tree) })), inspectionOf());
-    h.queue.clone!.push(partial("project_clone"));
+    h.queue.clone!.push(ok(op("project_clone", { checkout: tree } as Partial<OnboardingOperation>)));
+    h.queue.select!.push(partial("project_select"));
     await h.session.findRepository();
     await h.session.clone();
     expect(h.session.state.error).toMatchObject({ code: "project_save_failed", path: paths[2] });
@@ -1730,6 +1636,7 @@ describe("registering the roots of a worktree", () => {
     await h.session.retry();
     expect(h.api.inspectOnboardingProject).toHaveBeenLastCalledWith(expect.objectContaining({ path: tree, url }));
     expect(h.api.cloneOnboardingProject).toHaveBeenCalledTimes(1);
+    expect(h.api.selectOnboardingProject).toHaveBeenCalledTimes(2);
     expect(h.session.state).toMatchObject({ phase: { kind: "ready", root: primary }, group: { roots: registered } });
   });
 });

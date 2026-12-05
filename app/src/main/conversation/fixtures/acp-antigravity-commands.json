@@ -1,0 +1,417 @@
+{
+ "source": "command-activity-labels task 1 (2026-12-05); see README.md",
+ "turn": [
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "call-1",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm test",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm test"
+     },
+     "status": "in_progress",
+     "kind": "execute",
+     "title": "npm test",
+     "rawInput": {
+      "CommandLine": "npm test",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm test"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-1",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm test",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm test"
+     },
+     "status": "pending",
+     "kind": "execute",
+     "title": "npm test",
+     "rawInput": {
+      "CommandLine": "npm test",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm test"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-1",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm test",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm test"
+     },
+     "status": "in_progress",
+     "kind": "execute",
+     "title": "npm test",
+     "rawInput": {
+      "CommandLine": "npm test",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm test"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-1",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm test",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm test"
+     },
+     "status": "completed",
+     "kind": "execute",
+     "title": "npm test",
+     "rawInput": {
+      "CommandLine": "npm test",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm test"
+     },
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "call-2",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm run build",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm build"
+     },
+     "status": "in_progress",
+     "kind": "execute",
+     "title": "npm run build",
+     "rawInput": {
+      "CommandLine": "npm run build",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm build"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-2",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm run build",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm build"
+     },
+     "status": "pending",
+     "kind": "execute",
+     "title": "npm run build",
+     "rawInput": {
+      "CommandLine": "npm run build",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm build"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-2",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm run build",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm build"
+     },
+     "status": "in_progress",
+     "kind": "execute",
+     "title": "npm run build",
+     "rawInput": {
+      "CommandLine": "npm run build",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm build"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-2",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm run build",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm build"
+     },
+     "status": "completed",
+     "kind": "execute",
+     "title": "npm run build",
+     "rawInput": {
+      "CommandLine": "npm run build",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm build"
+     },
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "call-3",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm run lint",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm lint"
+     },
+     "status": "in_progress",
+     "kind": "execute",
+     "title": "npm run lint",
+     "rawInput": {
+      "CommandLine": "npm run lint",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm lint"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-3",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm run lint",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm lint"
+     },
+     "status": "pending",
+     "kind": "execute",
+     "title": "npm run lint",
+     "rawInput": {
+      "CommandLine": "npm run lint",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm lint"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-3",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm run lint",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm lint"
+     },
+     "status": "in_progress",
+     "kind": "execute",
+     "title": "npm run lint",
+     "rawInput": {
+      "CommandLine": "npm run lint",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm lint"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-3",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "npm run lint",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm lint"
+     },
+     "status": "completed",
+     "kind": "execute",
+     "title": "npm run lint",
+     "rawInput": {
+      "CommandLine": "npm run lint",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "Run npm lint"
+     },
+     "rawOutput": {
+      "exit_code": 1
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "call-4",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "ls",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "List directory contents"
+     },
+     "status": "in_progress",
+     "kind": "execute",
+     "title": "ls",
+     "rawInput": {
+      "CommandLine": "ls",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "List directory contents"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-4",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "ls",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "List directory contents"
+     },
+     "status": "pending",
+     "kind": "execute",
+     "title": "ls",
+     "rawInput": {
+      "CommandLine": "ls",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "List directory contents"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-4",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "ls",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "List directory contents"
+     },
+     "status": "in_progress",
+     "kind": "execute",
+     "title": "ls",
+     "rawInput": {
+      "CommandLine": "ls",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "List directory contents"
+     }
+    }
+   }
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/update",
+   "params": {
+    "sessionId": "session-1",
+    "update": {
+     "sessionUpdate": "tool_call_update",
+     "toolCallId": "call-4",
+     "name": "run_command",
+     "args": {
+      "CommandLine": "ls",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "List directory contents"
+     },
+     "status": "completed",
+     "kind": "execute",
+     "title": "ls",
+     "rawInput": {
+      "CommandLine": "ls",
+      "WaitMsBeforeAsync": 10000,
+      "toolSummary": "List directory contents"
+     },
+     "rawOutput": {
+      "exit_code": 0
+     }
+    }
+   }
+  }
+ ]
+}

@@ -11,6 +11,7 @@ import { foldersToOpen, openGroup, toggleGroup, withFolders, type GroupId, type 
 import { canvasLabel, moveExpanded } from "./canvasTree";
 import type { Selection } from "../formats/types";
 import type { CanvasRow, FolderEntry, ReadStateProblem } from "../main/view";
+import type { MarkReadRequest } from "../main/readState";
 import { projectKeepsLocal } from "../main/storage";
 import type { WorkItem } from "../main/workState";
 import type { ConversationWork } from "../main/conversationWork";
@@ -1799,6 +1800,38 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     };
     window.doan.exportCanvas(root, row.path).then(done, () => done({ kind: "failed", reason: "failed" }));
   }
+  // Copy path: main writes the path of the canvas it lists now; the toast comes only once the write settled, and never
+  // takes focus from the menu's button.
+  function copyCanvasPath(root: string, row: CanvasRow) {
+    const failed = "Couldn’t copy the path.";
+    window.doan.copyCanvasPath({ root, path: row.path }).then(reply => live.current.toast.show(reply.kind === "success" ? "Path copied" : failed), () => live.current.toast.show(failed));
+  }
+  // Mark all as read: main marks what is still unread of the targets; what it could not save stays unread and Retry
+  // sends those again at the versions main judged, so a later change or ending stays unread. A failure without those
+  // versions (no reply, or a target main could not judge) is never sent again: the menu judges afresh.
+  const [markingRoots, setMarkingRoots] = useState<ReadonlySet<string>>(new Set());
+  async function sendMarkRead(request: MarkReadRequest): Promise<MarkReadRequest | "unjudged" | null> {
+    const { root } = request;
+    setMarkingRoots(previous => new Set(previous).add(root));
+    const reply = await window.doan.markAllRead(request).catch(() => null);
+    setMarkingRoots(previous => { const next = new Set(previous); next.delete(root); return next; });
+    if (reply === false) return null;
+    if (reply === null || reply.canvases.some(item => item.hash === undefined) || reply.conversations.some(item => item.seq === undefined)) return "unjudged";
+    return reply.canvases.length || reply.conversations.length ? { root, ...reply } : null;
+  }
+  async function markAllRead(root: string, canvases: string[], conversations: string[]) {
+    const first = await sendMarkRead({ root, canvases: canvases.map(path => ({ path })), conversations: conversations.map(conversationId => ({ conversationId })) });
+    if (!first) return;
+    if (first === "unjudged") { live.current.toast.show("Couldn’t save all read marks. Choose Mark all as read again."); return; }
+    let left: MarkReadRequest | null = first;
+    const message = "Couldn’t save all read marks.";
+    live.current.toast.retry(message, "Retry", "Saving read state…", "Retrying", async () => {
+      const next = left && await sendMarkRead(left);
+      // A Retry that got no answer keeps its versioned targets for the next press.
+      if (next !== "unjudged") left = next;
+      return left ? message : null;
+    });
+  }
   // The board menu's Export as WebP… and Export prototype…, as the canvas Export: main's panel and run, one reply, the
   // item unavailable from main's running event to the reply. A refusal because one already runs leaves that one's state.
   function exportBoard(kind: BoardExportKind) {
@@ -2958,7 +2991,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   };
   const sidebar = (home: boolean) => sidebarHidden ? null : <ShellSidebar id={sidebarId(home)} cards={cards} projects={shellProjects} loaded={loadedRoot} canvas={state.shown ?? undefined} unlisted={state.unlisted} homeDirectory={homeDirectory} search={search} toggle={key => void toggleProject(key)} disclose={discloseProject} toggleGroup={toggleShellGroup} setFolders={setShellFolders} sort={setShellSort} worktree={enter} open={(root, row, listed) => openSidebarCanvas(root, row, undefined, listed)} overview={showShellOverview} action={action} remove={removeProject} reorder={reorderProject} reorderable={cardsSettled(allEntries)}
     projectSettings={root => openProjectSettings(root)}
-    canvasMenu={{ blocked: trashWorking, exporting: (root, path) => exporting.has(`${root}\n${path}`), exportCanvas, trash: openTrash }}
+    canvasMenu={{ blocked: trashWorking, exporting: (root, path) => exporting.has(`${root}\n${path}`), exportCanvas, copyPath: copyCanvasPath, trash: openTrash }}
+    markRead={{ saving: root => markingRoots.has(root), mark: (root, canvases, conversations) => void markAllRead(root, canvases, conversations) }}
     chipDrag={{ reason: (root, row) => chipTarget(root, row), judge: chipTarget, add: addCanvasChip }}
     home={home} homeCurrent={screen === "home"} goHome={() => live.current.home()} slots={shellSlots} highlight={highlight} locked={pageLocked} lockReason={lockReason} {...(onSettings ? { settings: { section: settings.section, select: selectSection, mcp: mcpShown !== false } } : {})}
     resize={{ width: shownSidebar, bounds: SIDEBAR_BOUNDS, preview: previewSidebar, onResize: width => { sidebarTouched.current = true; setSidebarSaved(width); } }}

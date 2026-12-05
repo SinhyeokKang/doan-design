@@ -4,6 +4,7 @@ import type { CanvasRow, FolderEntry } from "../main/view";
 import type { WorkItem } from "../main/workState";
 import { conversationWork, scheduledOf, slotsFromList, stripFromList, withTerminalSlots } from "./conversationList";
 import { slotKey, type Slot } from "./homeConversations";
+import { localClock, scheduledSlot } from "./limitReset";
 import { projectSlot } from "./ShellSidebar";
 
 const summary = (patch: Partial<ConversationSummary>): ConversationSummary => ({
@@ -196,6 +197,22 @@ describe("scheduledOf", () => {
     const clock = { timeZone: "Asia/Seoul", hour12: true };
     expect(scheduledOf(summary({ scheduledAt: "2026-11-13T06:00:00.000Z" }), now, clock)).toEqual({ kind: "scheduled", label: "Queued — sends when the limit resets at 3:00\u202fPM" });
     expect(scheduledOf(summary({}), now, clock)).toBeNull();
+  });
+
+  test("with no clock given, only a scheduled conversation builds a formatter", () => {
+    const now = Date.parse("2026-11-13T01:00:00.000Z");
+    const at = "2026-11-13T06:00:00.000Z";
+    const Real = Intl.DateTimeFormat;
+    let built = 0;
+    Intl.DateTimeFormat = new Proxy(Real, {
+      construct: (target, args, newTarget) => { built++; return Reflect.construct(target, args, newTarget) as object; },
+      apply: (target, self, args) => { built++; return Reflect.apply(target, self, args) as unknown; },
+    });
+    try {
+      expect(scheduledOf(summary({}), now)).toBeNull();
+      expect(built).toBe(0);
+    } finally { Intl.DateTimeFormat = Real; }
+    expect(scheduledOf(summary({ scheduledAt: at }), now)).toEqual(scheduledSlot(at, now, localClock()));
   });
 
   test("the sidebar slots show it for Home conversations; the strip never does", () => {

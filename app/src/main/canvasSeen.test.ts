@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import {
-  absorbFirst, convertRaw, createLocalSeen, judge, localSeenText, markShown, mergeRoots, migrateRoot, parseLocalSeen,
+  absorbFirst, convertRaw, createLocalSeen, judge, localSeenText, markRead, markShown, mergeRoots, migrateRoot, parseLocalSeen,
   type RootMemory, type RootRecord, type SeenReads, type SeenRow, type Verdict,
 } from "./canvasSeen";
 import type { RecordRead } from "./seenRecords";
@@ -309,6 +309,34 @@ describe("judge", () => {
     expect(markShown(record, rows[1]!, H("z"), rows)).toBe(record);
     expect(absorbFirst(record, rows)).toBe(record);
     expect(local(record, [row("c.html", "dup", H("c"))])).toEqual({ "c.html": "changed" });
+  });
+});
+
+describe("markRead", () => {
+  const unread = (path: string, id: string | undefined, fingerprint: string | null, unseen = true) => ({ path, id, fingerprint, unseen });
+  test("records each unread target at the content judged, and skips targets already seen or gone", () => {
+    const record = LOCAL({ a: { unseen: "new" }, b: { html: H("x") }, c: { html: H("c") } });
+    const rows = [unread("a.html", "a", H("a")), unread("b.html", "b", H("b")), unread("c.html", "c", H("c"), false)];
+    const { record: next, failed } = markRead(record, rows, [{ path: "a.html" }, { path: "b.html" }, { path: "c.html" }, { path: "gone.html" }]);
+    expect(next).toEqual(LOCAL({ a: { html: H("a") }, b: { html: H("b") }, c: { html: H("c") } }));
+    expect(failed).toEqual([]);
+    expect(record.canvases.a).toEqual({ unseen: "new" });
+  });
+
+  test("a retry's hash records only while the canvas still holds that content", () => {
+    const record = LOCAL({ a: { html: H("x") }, b: { html: H("x") } });
+    const rows = [unread("a.html", "a", H("a")), unread("b.html", "b", H("n"))];
+    const { record: next, failed } = markRead(record, rows, [{ path: "a.html", hash: H("a") }, { path: "b.html", hash: H("b") }]);
+    expect(next).toEqual(LOCAL({ a: { html: H("a") }, b: { html: H("x") } }));
+    expect(failed).toEqual([]);
+  });
+
+  test("fails a target with a missing or duplicated ID or unreadable content, keeping what it judged", () => {
+    const record = LOCAL({});
+    const rows = [unread("n.html", undefined, H("n")), unread("d1.html", "d", H("d")), unread("d2.html", "d", H("e")), unread("u.html", "u", null)];
+    const { record: next, failed } = markRead(record, rows, rows.map(item => ({ path: item.path })));
+    expect(next).toBe(record);
+    expect(failed).toEqual([{ path: "n.html", hash: H("n") }, { path: "d1.html", hash: H("d") }, { path: "d2.html", hash: H("e") }, { path: "u.html" }]);
   });
 });
 

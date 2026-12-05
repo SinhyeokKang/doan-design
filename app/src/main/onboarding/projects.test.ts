@@ -7,7 +7,7 @@ import { folderState, initOutcome, type FolderState } from "../folderState";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
 import type { ProjectInitResult } from "../shell";
 import { readGitRemotes } from "./gitConfig";
-import { canonicalFolder, cloneDestination, leftoverPresent, cloneProject, confirmProject, destinationState, inspectPath, inspectUrl, newFolderTarget, plannedChanges, registerClone, selectProject, type ProjectDeps } from "./projects";
+import { canonicalFolder, cloneCheckout, cloneDestination, leftoverPresent, cloneProject, confirmProject, destinationState, inspectPath, inspectUrl, newFolderTarget, plannedChanges, registerClone, selectProject, type ProjectDeps } from "./projects";
 
 // newFolderTarget's mkdir can be intercepted to stage what happens between its lstat and mkdir; otherwise the real one.
 const fsHook = vi.hoisted(() => ({ mkdir: null as null | ((path: string) => Promise<void>) }));
@@ -446,6 +446,55 @@ describe("paths", () => {
     expect(await destinationState(join(dir, "new"))).toBe("absent");
     expect(await destinationState(dir)).toBe("exists");
     expect(await destinationState(join(dir, "missing", "new"))).toBe("no_parent");
+  });
+});
+
+describe("inspectUrl checkouts", () => {
+  it("matches a project below its checkout's top by the checkout's remotes and names the checkout; a project at its top names none", async () => {
+    const checkout = repo(temp(), { remote: "git@github.com:acme/platform.git" });
+    const b2e = join(checkout, "apps/b2e");
+    mkdirSync(join(b2e, ".doan"), { recursive: true });
+    writeFileSync(join(b2e, ".doan/config.json"), "{}");
+    const top = repo(temp(), { remote: "https://github.com/acme/platform", config: "{}" });
+    const d = deps([b2e, top]);
+    expect(await inspectUrl({ owner: "acme", repository: "platform" }, d.deps)).toEqual([
+      { path: b2e, changes: [], worktreeRoot: checkout }, { path: top, changes: [] },
+    ]);
+  });
+
+  it("selects a URL candidate below its checkout's top, checking the checkout's remotes as the inspection did", async () => {
+    const checkout = repo(temp(), { remote: "git@github.com:acme/platform.git" });
+    const b2e = join(checkout, "apps/b2e");
+    mkdirSync(join(b2e, ".doan"), { recursive: true });
+    writeFileSync(join(b2e, ".doan/config.json"), "{}");
+    const d = deps([b2e]);
+    const repository = { owner: "acme", repository: "platform" };
+    expect(await inspectUrl(repository, d.deps)).toMatchObject([{ path: b2e }]);
+    expect(await selectProject(b2e, false, repository, d.deps)).toEqual({ ok: true, root: b2e });
+    expect(await selectProject(b2e, false, { owner: "acme", repository: "other" }, d.deps)).toMatchObject({ ok: false, code: "remote_mismatch" });
+  });
+});
+
+describe("cloneCheckout", () => {
+  const ok = { git: "/usr/bin/git", env: { PATH: "/usr/bin" } };
+  it("only downloads: answers the published checkout and registers or sets up nothing", async () => {
+    const destination = repo(temp());
+    const d = deps();
+    const commit = vi.fn(() => true);
+    const run = vi.fn(async (request: { commit?: () => boolean }) => { expect(request.commit).toBe(commit); return { kind: "cloned" as const, destination }; });
+    expect(await cloneCheckout("u", destination, new AbortController().signal, { git: async () => ok, run }, commit)).toEqual({ ok: true, path: destination });
+    expect(d.registered).toEqual([]);
+    expect(d.deps.initialize).not.toHaveBeenCalled();
+    expect(d.deps.ls).not.toHaveBeenCalled();
+  });
+  it("passes missing git, failures, leftovers and cancels through", async () => {
+    const signal = new AbortController().signal;
+    const run = vi.fn();
+    expect(await cloneCheckout("u", "/tmp/x", signal, { git: async () => null, run })).toEqual({ ok: false, code: "git_missing" });
+    expect(run).not.toHaveBeenCalled();
+    expect(await cloneCheckout("u", "/tmp/y", signal, { git: async () => ok, run: async () => ({ kind: "failed", code: "repository_unreachable" }) })).toEqual({ ok: false, code: "repository_unreachable" });
+    expect(await cloneCheckout("u", "/tmp/y", signal, { git: async () => ok, run: async () => ({ kind: "cancelled" }) })).toEqual({ ok: false, cancelled: true });
+    expect(await cloneCheckout("u", "/tmp/y", signal, { git: async () => ok, run: async () => ({ kind: "failed", code: "cleanup_failed", leftovers: ["/tmp/.y.doan-clone-1"] }) })).toEqual({ ok: false, code: "cleanup_failed", leftovers: ["/tmp/.y.doan-clone-1"] });
   });
 });
 

@@ -655,7 +655,7 @@ test("forgets an open folder only when every worktree of the project was read an
 const withSort = (sort: unknown) => parse({ screen: "home", shellProjects: { common: { roots: ["/repo/a"], expanded: true, sort } } })?.shellProjects?.common;
 
 test("keeps a sidebar project's sort orders for groups and folders", () => {
-  const sort = { ".doan/ds": "name", ".doan/canvases": "name", ".doan/ds/inputs": "edited", ".doan/canvases/admin/members": "name", ".doan/ds/입력 폼": "edited" };
+  const sort = { ".doan/ds": "name", ".doan/canvases": "name-desc", ".doan/ds/inputs": "edited", ".doan/canvases/admin/members": "name", ".doan/ds/입력 폼": "edited", ".doan/ds/z": "name-desc" };
   expect(withSort(sort)?.sort).toEqual(sort);
 });
 

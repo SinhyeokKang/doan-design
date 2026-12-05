@@ -109,7 +109,7 @@ export class OnboardingService {
   }
 
   async answer(request: OnboardingRequest): Promise<OnboardingResponse> {
-    let reply = await this.dispatch(request);
+    let reply = await this.dispatch(request, false);
     if (reply.ok && (reply.op === "start" || reply.op === "status")) {
       reply = { ...reply, result: { ...reply.result, operations: reply.result.operations.map(legacyInspection) } };
     }
@@ -117,24 +117,24 @@ export class OnboardingService {
     return rootReply(request, reply);
   }
 
-  private async dispatch(request: OnboardingRequest): Promise<OnboardingResponse> {
-    if (request.op === "start") return { v: 2, ok: true, op: "start", result: this.build(await this.agents()) };
+  private async dispatch(request: OnboardingRequest, window: boolean): Promise<OnboardingResponse> {
+    if (request.op === "start") return { v: 2, ok: true, op: "start", result: this.build(await this.agents(), this.book.list(window)) };
     if (request.sessionId !== this.sessionId) return refuse("session_stale");
     if (request.op === "status") {
       // The operation and the revision are read after the auth read, from one moment of the session.
       const agents = await this.agents();
-      if (request.operationId === undefined) return { v: 2, ok: true, op: "status", result: this.build(agents) };
-      const operation = this.book.find(request.operationId);
+      if (request.operationId === undefined) return { v: 2, ok: true, op: "status", result: this.build(agents, this.book.list(window)) };
+      const operation = this.book.find(request.operationId, window);
       if (!operation) return refuse("operation_not_found");
       return { v: 2, ok: true, op: "status", result: this.build(agents, [operation]) };
     }
-    return this.book.once(request, () => this.write(request));
+    return this.book.once(request, () => this.write(request, window));
   }
 
   // The app's own window (main's onboarding IPC): the same answers, with a failure's window-only detail. `answer` is
   // the socket's, whose replies must never carry it (app-socket v2 refuses the field; OperationBook.forWindow).
   async answerWindow(request: OnboardingRequest): Promise<OnboardingResponse> {
-    return this.book.windowReply(await this.dispatch(request));
+    return this.book.windowReply(await this.dispatch(request, true));
   }
 
   // Every agent-auth publish: sign-ins and checks of this session follow their attempts.
@@ -161,14 +161,15 @@ export class OnboardingService {
   // Running clones stop and clean up before the app goes (bounded; a timeout is not proof of cleanup).
   quit(): Promise<void> { return this.adder.quit(); }
 
-  private async write(request: WriteRequest): Promise<OnboardingResponse> {
+  // window: the app's own window, whose clone only downloads (ProjectAdder.clone).
+  private async write(request: WriteRequest, window: boolean): Promise<OnboardingResponse> {
     switch (request.op) {
       case "check": return this.check(request.requestId, request.provider);
       case "sign_in": return this.signIn(request.requestId, request.provider);
-      case "cancel": return this.cancel(request.operationId);
-      case "project_inspect": return this.adder.inspect(request);
+      case "cancel": return this.cancel(request.operationId, window);
+      case "project_inspect": return this.adder.inspect(request, window);
       case "project_select": return this.adder.select(request);
-      case "project_clone": return this.adder.clone(request);
+      case "project_clone": return this.adder.clone(request, window);
       case "complete": return this.complete(request.requestId);
     }
   }
@@ -226,8 +227,8 @@ export class OnboardingService {
   }
 
   // Only the attempt this operation started: the window's own sign-ins share the owner but have no operation here.
-  private async cancel(operationId: string): Promise<OnboardingResponse> {
-    const tracked = this.book.get(operationId);
+  private async cancel(operationId: string, window: boolean): Promise<OnboardingResponse> {
+    const tracked = this.book.get(operationId, window);
     if (!tracked) return refuse("operation_not_found");
     const auth = this.options.auth, owner = this.options.mainOwner(), provider = tracked.operation.provider;
     if (auth && owner !== null && provider && tracked.operation.kind === "sign_in" && tracked.attemptId !== null &&

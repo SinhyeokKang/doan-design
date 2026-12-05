@@ -1,5 +1,4 @@
 import { Children, isValidElement, type ReactNode } from "react";
-import { AlertIcon } from "./AlertIcon";
 import { Info, RotateCw } from "lucide-react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CANVAS_DRAG_TYPE, canvasDragging, canvasDragOf, endCanvasDrag } from "./canvasChipDrag";
@@ -9,7 +8,7 @@ import type { SidebarSlot } from "./canvasNotice";
 import type { CanvasMenu } from "./ShellSidebar";
 import { toolShortcut } from "./canvasTool";
 import { drawn, keydownOn } from "./drawnTarget.test-support";
-const NO_CANVAS_MENU: CanvasMenu = { blocked: () => false, exporting: () => false, exportCanvas: () => {}, trash: () => {} };
+const NO_CANVAS_MENU: CanvasMenu = { blocked: () => false, exporting: () => false, exportCanvas: () => {}, copyPath: () => {}, trash: () => {} };
 type Effect = { deps: unknown[] | undefined; cleanup?: () => void };
 // `stable`: refs keep their place across renders (a real render's), for the tests that run effects; the others rely on a
 // fresh ref per call. `pending`: effects waiting for `commit`.
@@ -35,9 +34,16 @@ vi.mock("react", async original => ({
     hooks.pending.push(() => { previous?.cleanup?.(); const cleanup = run(); if (typeof cleanup === "function") effect.cleanup = cleanup as () => void; });
   },
 }));
+// A pass-through spy, so a test can count how often the sidebar computes the viewed canvas's list.
+const viewed = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("./sidebarConversations", async original => {
+  const real = await original<typeof import("./sidebarConversations")>();
+  return { ...real, viewedCanvasConversations: (...args: Parameters<typeof real.viewedCanvasConversations>) => { viewed.calls++; return real.viewedCanvasConversations(...args); } };
+});
 beforeEach(() => { hooks.refs = []; hooks.states = []; hooks.cursor = 0; hooks.stable = false; hooks.stableRefs = []; hooks.refCursor = 0; hooks.effects = []; hooks.effectCursor = 0; hooks.pending = []; });
 function elements(node: ReactNode): Record<string, unknown>[] {
-  return Children.toArray(node).flatMap(child => isValidElement<{ children?: ReactNode; [key: string]: unknown }>(child) ? [child.props, ...elements(child.props.children)] : []);
+  // A drawn sidebar item renders its `draw()`, so that output is walked too.
+  return Children.toArray(node).flatMap(child => isValidElement<{ children?: ReactNode; draw?: () => ReactNode; [key: string]: unknown }>(child) ? [child.props, ...elements(child.props.children), ...(typeof child.props.draw === "function" ? elements(child.props.draw()) : [])] : []);
 }
 // The project menu's items, which end with Remove from Doan; the canvas rows' own menus follow in the tree.
 function projectItems(rendered: Record<string, unknown>[]) {
@@ -361,9 +367,9 @@ it("a closed head's slot has no action of its own: pressing the head opens the g
   const tree = groupsFixture({ ds: false }, undefined, { slots });
   const head = tree.row("Design system");
   const parts = elements(head.children as ReactNode);
-  // The mark is the canvas rows' own SlotMark (its markup: ShellSidebar.test.tsx), handed the slot and no handler.
+  // The mark is the rows' own RowSlotMark (its markup: ShellSidebar.test.tsx), handed the slot, no tooltip and no handler.
   const mark = parts.find(item => "slot" in item)!;
-  expect(mark).toEqual({ slot: { kind: "permission", label: "Codex needs your answer" } });
+  expect(mark).toEqual({ slot: { kind: "permission", label: "Codex needs your answer" }, tip: false });
   (head.onClick as () => void)();
   expect(tree.props.toggleGroup).toHaveBeenCalledWith("common", "ds");
   expect(tree.props.open).not.toHaveBeenCalled();
@@ -442,7 +448,7 @@ it("a project row's canvas notice or terminal spinner does not change its click 
 // Move to Trash.
 const CANVAS = ".doan/canvases/a.html", CANVAS_KEY = `/a\n${CANVAS}`;
 function canvasMenuFixture(menu: Partial<CanvasMenu> = {}, extra: Record<string, unknown> = {}, row: Record<string, unknown> = { path: CANVAS, url: "u" }) {
-  const canvasMenu = { blocked: vi.fn(() => false), exporting: vi.fn(() => false), exportCanvas: vi.fn(), trash: vi.fn(), ...menu };
+  const canvasMenu = { blocked: vi.fn(() => false), exporting: vi.fn(() => false), exportCanvas: vi.fn(), copyPath: vi.fn(), trash: vi.fn(), ...menu };
   const { props } = fixture();
   props.cards[0]!.rows[0] = { path: "/a", kind: "list", servedRev: 0, canvases: [row as never] };
   const all = { ...props, canvas: undefined, canvasMenu, ...extra };
@@ -500,6 +506,101 @@ it("lists Export… then Move to Trash, each acting on the row as the list holds
   expect(tree.canvasMenu.trash).toHaveBeenCalledOnce();
 });
 
+it("lists Copy path after Add to message and before Export…, with the Copy icon, acting on the row as the list holds it now", () => {
+  const tree = canvasMenuFixture();
+  tree.open();
+  const [copyItem, exportItem] = tree.rendered().filter(item => typeof item.onSelect === "function").slice(-3);
+  expect(text(copyItem!)).toEqual(["Copy path"]);
+  expect(text(exportItem!)).toEqual(["Export…"]);
+  expect(copyItem!["aria-disabled"]).toBeUndefined();
+  (copyItem!.onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
+  expect(tree.canvasMenu.copyPath).toHaveBeenCalledWith("/a", expect.objectContaining({ path: CANVAS }));
+  const live = [...hooks.refs].reverse().find(ref => ref.current === tree.props)!;
+  live.current = { ...tree.props, cards: [] };
+  (copyItem!.onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
+  expect(tree.canvasMenu.copyPath).toHaveBeenCalledOnce();
+});
+
+// The project menu's Mark all as read, after Overview: the worktree the menu shows, folded rows and other signals included.
+describe("Mark all as read", () => {
+  const unread = (path: string, unseen?: "new" | "changed") => ({ path, url: "u", ...(unseen ? { unseen } : {}) });
+  const ended = (conversationId: string, unseen: boolean) => ({ conversationId, title: "", owner: "doan", provider: "claude", fromHome: false, phase: "ended", unseen, queued: 0, working: false, lastActivityAt: "", preview: "" });
+  function markFixture(options: { a?: FolderEntry; b?: FolderEntry; list?: unknown; saving?: boolean } = {}) {
+    hooks.stable = true;
+    const { props } = fixture("/a", false);
+    props.cards[0]!.rows[0] = options.a ?? { path: "/a", kind: "list", servedRev: 0, canvases: [unread(".doan/canvases/deep/folded.html", "changed"), unread(".doan/canvases/seen.html")] };
+    props.cards[0]!.rows[1] = options.b ?? { path: "/b", kind: "list", servedRev: 0, canvases: [unread(".doan/canvases/other.html", "new")] };
+    const markRead = { saving: vi.fn(() => options.saving ?? false), mark: vi.fn() };
+    const lists: Record<string, unknown> = { "/a": options.list ?? [ended("c-a", true), ended("c-read", false)], "/b": [ended("c-b", true)] };
+    const conversations = { list: (root: string) => lists[root], shown: null, seen: new Set<string>(), now: 0, folded: false, bare: new Map(), fold: vi.fn(), open: vi.fn(), remove: vi.fn() };
+    const all = { ...props, markRead, conversations } as typeof props;
+    let rendered: Record<string, unknown>[] = [];
+    const draw = () => { hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; rendered = elements(ShellSidebar(all)); return rendered; };
+    draw();
+    const menuRoot = () => rendered.filter(item => typeof item.onOpenChange === "function")[0]!;
+    (menuRoot().onOpenChange as (open: boolean) => void)(true);
+    draw();
+    const item = () => projectItems(rendered).find(entry => elements([entry.children as ReactNode]).some(child => [child.children].flat().includes("Mark all as read")) || [entry.children].flat().includes("Mark all as read"))!;
+    return { props: all, markRead, draw, item, rendered: () => rendered };
+  }
+  afterEach(() => { hooks.stable = false; });
+
+  it("comes right after Overview and marks the selected worktree's unread canvases and endings, folded ones included", () => {
+    const tree = markFixture();
+    const items = projectItems(tree.rendered()), at = items.indexOf(tree.item());
+    expect([items[at - 1]!.children].flat()).toContain("Overview");
+    expect(tree.item()["aria-disabled"]).toBeUndefined();
+    (tree.item().onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
+    expect(tree.markRead.mark).toHaveBeenCalledExactlyOnceWith("/a", [".doan/canvases/deep/folded.html"], ["c-a"]);
+  });
+
+  it.each([
+    ["nothing is unread", { a: { path: "/a", kind: "list", servedRev: 0, canvases: [] } as FolderEntry, list: [] }, "Nothing unread in this worktree."],
+    ["the worktree is still read", { a: { path: "/a", kind: "loading" } as FolderEntry }, "Reading this worktree…"],
+    ["the conversation list is still read", { list: "loading" }, "Reading this worktree…"],
+    ["a mark is being saved", { saving: true }, "Saving read state…"],
+  ] as const)("keeps its place unavailable with its reason when %s", (_name, options, reason) => {
+    const tree = markFixture(options);
+    const item = tree.item();
+    expect(item).toMatchObject({ "aria-disabled": true, "aria-label": "Mark all as read", className: "doan-menu-item shell-menu-reasoned" });
+    expect(tree.rendered().find(element => element.id === item["aria-describedby"])).toMatchObject({ className: "shell-menu-reason", children: reason });
+    const event = { preventDefault: vi.fn() };
+    (item.onSelect as (event: unknown) => void)(event);
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(tree.markRead.mark).not.toHaveBeenCalled();
+  });
+
+  it("is unavailable for a worktree the menu repairs, even with an unread ending there", () => {
+    const tree = markFixture({ b: { path: "/b", kind: "notFound" } });
+    const broken = projectItems(tree.rendered()).find(entry => entry["aria-current"] === undefined && entry.className === "doan-menu-item shell-worktree")!;
+    const event = { preventDefault: vi.fn() };
+    (broken.onSelect as (event: unknown) => void)(event);
+    expect(event.preventDefault).toHaveBeenCalled();
+    tree.draw();
+    const item = tree.item();
+    expect(item).toMatchObject({ "aria-disabled": true, "aria-label": "Mark all as read" });
+    expect(tree.rendered().find(element => element.id === item["aria-describedby"])).toMatchObject({ children: "Can’t read this worktree." });
+    (item.onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
+    expect(tree.markRead.mark).not.toHaveBeenCalled();
+  });
+
+  it("is not drawn while the project menu is closed", () => {
+    const tree = markFixture();
+    (tree.rendered().filter(item => typeof item.onOpenChange === "function")[0]!.onOpenChange as (open: boolean) => void)(false);
+    tree.draw();
+    expect(projectItems(tree.rendered()).some(entry => [entry.children].flat().includes("Mark all as read") || entry["aria-label"] === "Mark all as read")).toBe(false);
+  });
+
+  it("does nothing for a worktree switched after the menu opened", () => {
+    const tree = markFixture();
+    tree.props.projects = { common: { roots: ["/a", "/b"], selectedRoot: "/b", expanded: false } };
+    tree.props.loaded = "/b";
+    tree.draw();
+    (tree.item().onSelect as (event: unknown) => void)({ preventDefault: vi.fn() });
+    expect(tree.markRead.mark).not.toHaveBeenCalled();
+  });
+});
+
 it.each([
   ["Move to Trash while an agent works on the canvas", { blocked: vi.fn(() => true) }, {}, 1, "An agent is working on this canvas."],
   ["Export on a row ls could not read", {}, { error: { code: "bad", message: "Unreadable" } }, 0, "Can’t read this canvas."],
@@ -523,18 +624,11 @@ it.each([
   expect(tree.canvasMenu.trash).not.toHaveBeenCalled();
 });
 
-// ErrorDetails is a component the shallow tree never expands, so its render prop is called with the open state by hand.
-it("an unreadable canvas's open Details block is selectable, its Details button is not", () => {
+// PRODUCT §5 'Row read errors': the row's slot warns; nothing under the row shows the raw error.
+it("an unreadable canvas row draws no error line or Details, only the warning in its slot", () => {
   const tree = canvasMenuFixture({}, {}, { path: CANVAS, url: "u", error: { code: "bad", message: "Unreadable" } });
-  const details = tree.rendered().find(item => typeof item.children === "function" && item.detail === "bad: Unreadable")!;
-  const open = (details.children as (button: ReactNode, detail: string | null) => ReactNode)(null, "bad: Unreadable");
-  const block = elements(open).find(item => item.children === "bad: Unreadable")!;
-  expect(block.className).toBe("selectable");
-  // No `btn` class: no rule reads it, the button is a plain doan-button.
-  expect(details.className).toBeUndefined();
-  // DESIGN 'No coloured edge stripes': the unreadable line leads with the alert icon.
-  const line = tree.rendered().find(item => item.className === "shell-canvas-error")!;
-  expect(Children.toArray(line.children as ReactNode).some(child => isValidElement(child) && child.type === AlertIcon)).toBe(true);
+  expect(tree.rendered().some(item => item.className === "shell-canvas-error" || item.detail !== undefined)).toBe(false);
+  expect(tree.rendered().some(item => (item.slot as { kind?: string } | undefined)?.kind === "problem")).toBe(true);
 });
 
 it("keeps a locked row's button in the focus order as aria-disabled, and it opens nothing", () => {
@@ -1188,6 +1282,25 @@ describe("the viewed canvas's conversation list", () => {
       rendered = render(props, PRICING);
       expect(titles(rendered)).toEqual(["Title b1", "Title b2"]);
       expect(canvasRowOf(rendered, "pricing")["aria-expanded"]).toBe(true);
+    });
+
+    it("a render whose list inputs did not change (a scroll, a pointer entering) does not compute the list again; new inputs do", () => {
+      hooks.stable = true;
+      const props = conversations();
+      // The cards as App keeps them between renders: the same canvas list.
+      const { props: base } = fixture();
+      base.cards[0]!.rows[0] = { path: "/a", kind: "list", servedRev: 0, canvases: [{ path: CHECKOUT, url: "c" }, { path: PRICING, url: "p" }] };
+      const render = (over: ReturnType<typeof conversations>) => { hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; return elements(ShellSidebar({ ...base, canvas: CHECKOUT, conversations: over } as never)); };
+      expect(titles(render(props))).toEqual(["Title c1", "Title c2", "Title c3"]);
+      const calls = viewed.calls;
+      // App sends a new conversations object and seen set each render; equal contents count as the same inputs.
+      expect(titles(render({ ...props, seen: new Set(props.seen) }))).toEqual(["Title c1", "Title c2", "Title c3"]);
+      expect(viewed.calls).toBe(calls);
+      props.setList([conversation("c1", 1), conversation("c2", 5)]);
+      expect(titles(render(props))).toEqual(["Title c1", "Title c2"]);
+      expect(viewed.calls).toBe(calls + 1);
+      render({ ...props, now: props.now + 60_000 });
+      expect(viewed.calls).toBe(calls + 2);
     });
 
     it("a press below while the list is folded moves the chevron to the new canvas at once", () => {

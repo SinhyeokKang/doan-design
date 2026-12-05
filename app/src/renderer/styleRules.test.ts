@@ -27,10 +27,9 @@ describe("sidebar secondary lines are captions", () => {
     for (const declaration of caption) expect(body).toContain(declaration);
     expect(body).toContain("margin-top: var(--space-half);");
   });
-  test("the canvas group's empty and read-error lines are captions", () => {
-    const body = rule(styles, ".shell-empty, .shell-canvas-error");
+  test("the canvas group's empty line is a caption", () => {
+    const body = rule(styles, ".shell-empty");
     for (const declaration of caption) expect(body).toContain(declaration);
-    expect(rule(styles, ".shell-empty")).not.toContain("line-height");
   });
   test("a project skill row's description carries caption tracking", () => {
     expect(rule(styles, ".preset-desc")).toContain("letter-spacing: var(--type-caption-letter-spacing);");
@@ -67,14 +66,11 @@ describe("scrollers carry .doan-scroll in markup", () => {
 
 // DESIGN 'No coloured edge stripes': a narrow list's read failure is an inline error.
 describe("narrow list read failures are inline errors", () => {
-  test.each([".rp-error", ".conv-error", ".shell-canvas-error"])("%s takes the danger ink", selector => {
+  test.each([".rp-error", ".conv-error"])("%s takes the danger ink", selector => {
     expect(rule(styles, selector)).toContain("color: var(--text-danger);");
   });
   test.each(["./ProjectOverview.tsx", "./CanvasConversationPanel.tsx", "./prototype/PrototypeConversation.tsx", "./CanvasConversationList.tsx"])("%s leads its failure line with the alert icon", name => {
     expect(read(name)).toMatch(/className="(?:conv|rp)-error" role="status"><AlertIcon \/>/);
-  });
-  test("the sidebar's icon is the small icon, centred on the caption line", () => {
-    expect(rule(styles, ".shell-canvas-error .doan-alert-icon")).toBe("width: var(--size-icon-sm); height: var(--size-icon-sm); margin-block: calc((var(--type-caption-line-height) - var(--size-icon-sm)) / 2);");
   });
 });
 

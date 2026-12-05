@@ -62,6 +62,7 @@ function fakeProjects(): OnboardingProjects & { [K in keyof OnboardingProjects]:
     inspectUrl: vi.fn(async () => []),
     select: vi.fn(async (path: string) => ({ ok: true as const, root: path })),
     clone: vi.fn(async (_url: string, destination: string) => ({ ok: true as const, root: destination })),
+    checkout: vi.fn(async (_url: string, destination: string) => ({ ok: true as const, path: destination })),
     confirm: vi.fn(async (root: string) => ({ ok: true as const, root })),
     saveCompletion: vi.fn(() => ({ ok: true as const })),
   };
@@ -1093,5 +1094,125 @@ describe("renderer requests", () => {
 
   it("name channels in the onboarding namespace without reusing the old wizard's", () => {
     expect(Object.values(ONBOARDING_CHANNELS)).toEqual(["onboarding:start", "onboarding:status", "onboarding:check", "onboarding:cancel", "onboarding:inspect", "onboarding:select", "onboarding:clone", "onboarding:complete", "onboarding:changed"]);
+  });
+});
+
+describe("the window's clone", () => {
+  const URL = "https://github.com/acme/studio";
+  const window = (request: Record<string, unknown>) => ({ v: 2, token: "", ...request }) as OnboardingRequest;
+  async function planned(t: ReturnType<typeof setup>, destination = "/Users/ada/studio") {
+    const id = await session(t);
+    const op = operation(await t.service.answerWindow(window({ op: "project_inspect", sessionId: id, requestId: "wi1", url: URL, destination })));
+    return { id, inspectionId: op.inspection!.inspectionId, destination };
+  }
+
+  it("only downloads: the window learns the checkout, nothing is registered, and no socket reply carries it", async () => {
+    const t = setup();
+    const { id, inspectionId, destination } = await planned(t);
+    const reply = operation(await t.service.answerWindow(window({ op: "project_clone", sessionId: id, requestId: "wc1", inspectionId, destination })));
+    expect(reply).toMatchObject({ kind: "project_clone", state: "succeeded", checkout: destination });
+    expect(reply.project).toBeUndefined();
+    expect(t.projects.checkout).toHaveBeenCalledWith(URL, destination, expect.any(AbortSignal), expect.any(Function));
+    expect(t.projects.clone).not.toHaveBeenCalled();
+    expect(t.projects.select).not.toHaveBeenCalled();
+    // The socket's replies (validated against app-socket v2 by ask) never show the window's own clone, whose success has
+    // no project.
+    const all = state(await t.ask({ op: "status", sessionId: id }));
+    expect(all.project).toBeNull();
+    expect(JSON.stringify(all)).not.toContain("checkout");
+    expect(await t.ask({ op: "status", sessionId: id, operationId: reply.operationId })).toMatchObject({ ok: false, error: { code: "operation_not_found" } });
+    expect(await t.ask({ op: "cancel", sessionId: id, requestId: "x9", operationId: reply.operationId })).toMatchObject({ ok: false, error: { code: "operation_not_found" } });
+    // A reconnected window restores the same result from its own read and from the published state.
+    expect(state(await t.service.answerWindow(window({ op: "status", sessionId: id, operationId: reply.operationId }))).operations[0]).toMatchObject({ checkout: destination });
+    expect(t.published.at(-1)!.operations.find(o => o.operationId === reply.operationId)).toMatchObject({ checkout: destination });
+    // completion has no project to save until one is selected.
+    t.ready();
+    expect(await t.ask({ op: "complete", sessionId: id, requestId: "done" })).toMatchObject({ ok: false, error: { code: "no_project" } });
+  });
+
+  it("runs once under a duplicate submit and concurrent CLI status reads", async () => {
+    const t = setup();
+    const { id, inspectionId, destination } = await planned(t);
+    const held = deferred<{ ok: true; path: string }>();
+    t.projects.checkout.mockImplementationOnce(() => held.promise);
+    const request = window({ op: "project_clone", sessionId: id, requestId: "wc1", inspectionId, destination });
+    const first = t.service.answerWindow(request);
+    const reads = [t.ask({ op: "status", sessionId: id }), t.ask({ op: "status", sessionId: id })];
+    const second = t.service.answerWindow(request);
+    const running = [operation(await first), operation(await second)];
+    await Promise.all(reads);
+    expect(running[0]).toMatchObject({ state: "running" });
+    expect(running[1]!.operationId).toBe(running[0]!.operationId);
+    // Another request id is more project work, which waits for this one.
+    expect(await t.service.answerWindow(window({ op: "project_clone", sessionId: id, requestId: "wc2", inspectionId, destination }))).toMatchObject({ ok: false, error: { code: "busy" } });
+    held.resolve({ ok: true, path: destination });
+    await settle();
+    expect(t.projects.checkout).toHaveBeenCalledOnce();
+    expect(operation(await t.service.answerWindow(request))).toMatchObject({ state: "succeeded", checkout: destination });
+  });
+
+  it("refuses a request made with the inspection of an earlier destination", async () => {
+    const t = setup();
+    const { id, inspectionId } = await planned(t);
+    await t.service.answerWindow(window({ op: "project_inspect", sessionId: id, requestId: "wi2", url: URL, destination: "/Users/ada/elsewhere" }));
+    expect(await t.service.answerWindow(window({ op: "project_clone", sessionId: id, requestId: "wc1", inspectionId, destination: "/Users/ada/studio" }))).toMatchObject({ ok: false, error: { code: "inspection_stale" } });
+    expect(t.projects.checkout).not.toHaveBeenCalled();
+  });
+
+  it("a cancel before the checkout is published cleans up and leaves nothing to restore", async () => {
+    const t = setup();
+    const { id, inspectionId, destination } = await planned(t);
+    let signal: AbortSignal | undefined;
+    t.projects.checkout.mockImplementationOnce((_u: string, _d: string, s: AbortSignal) => { signal = s; return new Promise(resolve => s.addEventListener("abort", () => resolve({ ok: false, cancelled: true }))); });
+    const op = operation(await t.service.answerWindow(window({ op: "project_clone", sessionId: id, requestId: "wc1", inspectionId, destination })));
+    await t.service.answerWindow(window({ op: "cancel", sessionId: id, requestId: "x1", operationId: op.operationId }));
+    expect(signal?.aborted).toBe(true);
+    await settle();
+    const after = state(await t.service.answerWindow(window({ op: "status", sessionId: id, operationId: op.operationId }))).operations[0];
+    expect(after).toMatchObject({ state: "cancelled" });
+    expect(after).not.toHaveProperty("checkout");
+  });
+
+  it("the CLI's clone keeps registering what it cloned, and its v2 reply is unchanged", async () => {
+    const t = setup();
+    const id = await session(t);
+    const plan = operation(await t.ask({ op: "project_inspect", sessionId: id, requestId: "i1", url: URL, destination: "/Users/ada/studio", includeRoots: true }));
+    const reply = operation(await t.ask({ op: "project_clone", sessionId: id, requestId: "c1", inspectionId: plan.inspection!.inspectionId, destination: "/Users/ada/studio", includeRoots: true }));
+    expect(reply).toEqual({ operationId: reply.operationId, requestId: "c1", kind: "project_clone", state: "succeeded", project: { root: "/Users/ada/studio" } });
+    expect(t.projects.clone).toHaveBeenCalledWith(URL, "/Users/ada/studio", expect.any(AbortSignal), expect.any(Function), null, undefined, true);
+    expect(t.projects.checkout).not.toHaveBeenCalled();
+  });
+
+  it("the CLI's Separate folder clone keeps its plan and reply", async () => {
+    const t = setup();
+    const id = await session(t);
+    const destination = "/Users/ada/studio", doanFolder = "/Users/ada/studio-doan";
+    const plan = { path: destination, doanFolder, remote: "acme/studio", newFolder: true, existingProject: false, changes: [".git/" as const, ".git/info/doan-source" as const] };
+    t.projects.previewSeparate = vi.fn(async () => ({ repositories: [{ remote: "acme/studio", names: ["origin"] }], plan }));
+    t.projects.clone.mockResolvedValueOnce({ ok: true, root: doanFolder });
+    const inspected = operation(await t.ask({ op: "project_inspect", sessionId: id, requestId: "i1", url: URL, destination, doanFolder }));
+    expect(inspected.inspection?.clone).toEqual({ destination, doanFolder, changes: plan.changes });
+    const reply = operation(await t.ask({ op: "project_clone", sessionId: id, requestId: "c1", inspectionId: inspected.inspection!.inspectionId, destination, doanFolder }));
+    expect(reply).toEqual({ operationId: reply.operationId, requestId: "c1", kind: "project_clone", state: "succeeded", project: { root: doanFolder } });
+    expect(t.projects.clone).toHaveBeenCalledWith(URL, destination, expect.any(AbortSignal), expect.any(Function), null, plan);
+    expect(t.projects.checkout).not.toHaveBeenCalled();
+  });
+
+  it("names each URL match's checkout for the window only", async () => {
+    const t = setup();
+    const id = await session(t);
+    t.projects.inspectUrl.mockResolvedValue([{ path: "/code/platform/apps/b2e", changes: [], worktreeRoot: "/code/platform" }]);
+    const socket = operation(await t.ask({ op: "project_inspect", sessionId: id, requestId: "i1", url: URL, includeRoots: true }));
+    expect(socket.inspection?.candidates).toEqual([{ path: "/code/platform/apps/b2e", changes: [] }]);
+    const own = operation(await t.service.answerWindow(window({ op: "project_inspect", sessionId: id, requestId: "i2", url: URL, includeRoots: true })));
+    expect(own.inspection?.candidates).toEqual([{ path: "/code/platform/apps/b2e", changes: [], worktreeRoot: "/code/platform" }]);
+    // The socket's status (the CLI asks with includeRoots) lists the window's inspection without the checkout; the
+    // window's own read keeps it.
+    for (const read of [state(await t.ask({ op: "status", sessionId: id, includeRoots: true })), state(await t.ask({ op: "status", sessionId: id, operationId: own.operationId, includeRoots: true }))]) {
+      expect(read.operations.find(o => o.operationId === own.operationId)?.inspection?.candidates).toEqual([{ path: "/code/platform/apps/b2e", changes: [] }]);
+    }
+    const windowRead = state(await t.service.answerWindow(window({ op: "status", sessionId: id, operationId: own.operationId })));
+    expect(windowRead.operations[0]?.inspection?.candidates[0]).toMatchObject({ worktreeRoot: "/code/platform" });
+    expect(t.published.at(-1)!.operations.find(o => o.operationId === own.operationId)?.inspection?.candidates[0]).toMatchObject({ worktreeRoot: "/code/platform" });
   });
 });

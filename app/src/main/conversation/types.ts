@@ -61,6 +61,9 @@ export const TASK_STATUSES = ["completed", "failed", "stopped"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 // agent: a subagent (Claude's Agent tool, a Codex subagent); command: a background shell command.
 export type TaskKind = "agent" | "command";
+// A fixed action, never the command or its arguments, and only on its own kind (ACTIVITY_ACTIONS).
+export type ActivityAction = "test" | "build" | "list" | "search";
+export const ACTIVITY_ACTIONS: Readonly<Record<ActivityAction, "command" | "read">> = { test: "command", build: "command", list: "read", search: "read" };
 export type EventPayload =
   | { type: "user.message"; text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; origin?: HandoffOrigin }
   // report: only on a turn the agent's CLI opened by itself when top-level background work ended, with no person's
@@ -69,8 +72,9 @@ export type EventPayload =
   | { type: "message.delta"; messageId: string; text: string }
   | { type: "message.done"; messageId: string; text: string }
   // callId: an edit's, the key of its activity.result (ARCHITECTURE §7 'Edit line counts'); Claude's Agent call's, the
-  // tool_use_id its task.done names.
-  | { type: "activity"; kind: "edit" | "read" | "command" | "other"; path?: string; insideDesign?: boolean; summary: string; callId?: string }
+  // tool_use_id its task.done names. action: what the call was, a test or build on a command, a list or search on a
+  // read; absent in records from before it existed.
+  | { type: "activity"; kind: "edit" | "read" | "command" | "other"; path?: string; insideDesign?: boolean; summary: string; callId?: string; action?: ActivityAction }
   // An older Doan cannot read a history that holds one.
   | { type: "activity.result"; callId: string; path?: string; lines: EditLines }
   | PermissionRequest
@@ -158,7 +162,7 @@ export type FastUnused = Extract<EventPayload, { type: "fast.unused" }>;
 // activity rules: a path, a summary of at most 512 characters, no shell command text, no connector tool input.
 export type TurnStage =
   | { kind: "thinking" }
-  | { kind: "tool"; activity: "read" | "edit" | "command" | "other"; path?: string; summary: string }
+  | { kind: "tool"; activity: "read" | "edit" | "command" | "other"; path?: string; summary: string; action?: ActivityAction }
   // Every call the turn runs only waits on subagents; the count is the renderer's, from the turn's live agent tasks.
   | { kind: "subagents" }
   | { kind: "general" };

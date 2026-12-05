@@ -940,7 +940,7 @@ func TestSkillGuideSortCommand(t *testing.T) {
 		t.Fatalf("want one doan sort line, got %d", len(command))
 	}
 	for _, required := range []string{
-		"- `doan sort <.doan/ds, .doan/canvases or a folder in either> [name|edited] --json`",
+		"- `doan sort <.doan/ds, .doan/canvases or a folder in either> [name|name-desc|edited] --json`",
 		"Only when asked to change sidebar sort.",
 		// Without an order the command reads; an agent asked only for the current order must not set one.
 		"Omit order to read.",

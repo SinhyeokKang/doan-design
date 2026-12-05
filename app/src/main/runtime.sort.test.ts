@@ -4,18 +4,19 @@ import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import type { OnboardingResponse, SortRequest, SortResponse } from "../formats/types";
-import { validateSortResponse } from "../formats/validate";
+import type { OnboardingResponse, SortRequest, SortResponse, SortV9Request } from "../formats/types";
+import { validateSortResponse, validateSortV12Response } from "../formats/validate";
 import { OPEN_ANSWER_TIMEOUT_MS } from "./deepLinks";
 import { answerLine, LINE_WAIT_MS, startRuntime, type Runtime } from "./runtime";
 import { sortRequests, type SortAsk, type SortRequestsHost } from "./sortRequests";
 import type { FolderState } from "./folderState";
 
-// App-socket v9 (`doan sort`): answerLine checks schema, token (the app's or a conversation's) and registered root;
+// App-socket v9 and v12 (`doan sort`): answerLine checks schema, token (the app's or a conversation's) and registered root;
 // sortRequests then answers readiness and the folder itself and asks the renderer, by id, to apply or read the order.
 const token = "secret", conversation = "c".repeat(64), root = "/repo";
-const request: SortRequest = { v: 9, token, root, path: ".doan/ds", order: "name" };
+const request: SortV9Request = { v: 9, token, root, path: ".doan/ds", order: "name" };
 const fixtures = join(__dirname, "../../../schema/fixtures/app-socket-v9/request");
+const v12Fixtures = join(__dirname, "../../../schema/fixtures/app-socket-v12");
 const state = (sort: (request: SortRequest) => Promise<SortResponse> = async () => ({ v: 9, ok: true, order: "name", own: true })) => ({
   isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
   onboarding: vi.fn(async (): Promise<OnboardingResponse> => ({ v: 2, ok: false, error: { code: "bad_request", message: "unused" } })),
@@ -27,7 +28,7 @@ const state = (sort: (request: SortRequest) => Promise<SortResponse> = async () 
   renderCheck: vi.fn(), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }),
   roots: () => [root], readRoot: vi.fn(async (): Promise<FolderState> => ({ kind: "uninitialized" })), adopt: vi.fn(),
 });
-const valid = (response: SortResponse) => { expect(validateSortResponse(response)).toBe(true); return response; };
+const valid = (response: SortResponse) => { expect((response.v === 9 ? validateSortResponse : validateSortV12Response)(response)).toBe(true); return response; };
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 test("v9 validates schema, then token, then registered root, before the sort handler runs", async () => {
@@ -88,8 +89,41 @@ test("v1 to v8 never reach the sort handler and keep their own replies; an unkno
     expect(service.sort, `v${value.v}`).not.toHaveBeenCalled();
   }
   const service = state();
-  expect(await answerLine(JSON.stringify({ ...request, v: 12 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  expect(await answerLine(JSON.stringify({ ...request, v: 13 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(service.sort).not.toHaveBeenCalled();
+});
+
+test("v12 validates schema, then token, then registered root, and refuses in v12", async () => {
+  const service = state(async () => ({ v: 12, ok: true, order: "name-desc", own: true }));
+  const v12: SortRequest = { v: 12, token, root, path: ".doan/ds", order: "name-desc" };
+  const response = (value: unknown) => answerLine(JSON.stringify(value), token, service, conversation);
+  expect(await response({ ...v12, order: "desc", token: "wrong" })).toEqual({ v: 12, ok: false, error: { code: "bad_request", message: "The request is not an app-socket v12 request." } });
+  expect(await response({ ...v12, token: "wrong", root: "/closed" })).toEqual({ v: 12, ok: false, error: { code: "bad_token", message: "The token does not match this app." } });
+  expect(await response({ ...v12, root: "/closed" })).toEqual({ v: 12, ok: false, error: { code: "project_not_open", message: "The project is not open in Doan." } });
+  expect(service.sort).not.toHaveBeenCalled();
+  expect(valid(await response({ ...v12, token: conversation }) as SortResponse)).toEqual({ v: 12, ok: true, order: "name-desc", own: true });
+  // v9 stays closed to name-desc: its refusal is a v9 bad_request and the handler never runs.
+  expect(await response({ ...request, order: "name-desc" })).toEqual({ v: 9, ok: false, error: { code: "bad_request", message: "The request is not an app-socket v9 request." } });
+  expect(service.sort).toHaveBeenCalledOnce();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  expect(await answerLine(JSON.stringify(v12), token, state(async () => { throw new Error("x"); }))).toEqual({ v: 12, ok: false, error: { code: "bad_request", message: "Doan could not handle this request." } });
+});
+
+test("every shared invalid v12 request fixture is refused as a v12 bad request, and every valid one reaches the handler", async () => {
+  for (const name of readdirSync(join(v12Fixtures, "request", "invalid"))) {
+    const value: unknown = JSON.parse(readFileSync(join(v12Fixtures, "request", "invalid", name), "utf8"));
+    if (typeof value !== "object" || value === null || Array.isArray(value) || Reflect.get(value, "v") !== 12) continue;
+    const service = state();
+    expect(await answerLine(JSON.stringify(value), token, service), name).toMatchObject({ v: 12, ok: false, error: { code: "bad_request" } });
+    expect(service.sort, name).not.toHaveBeenCalled();
+  }
+  for (const name of readdirSync(join(v12Fixtures, "request", "valid"))) {
+    const value = JSON.parse(readFileSync(join(v12Fixtures, "request", "valid", name), "utf8")) as SortRequest;
+    const service = state(async () => ({ v: 12, ok: true, order: "edited", own: false }));
+    service.isOpen.mockReturnValue(true);
+    expect(await answerLine(JSON.stringify({ ...value, token }), token, service), name).toMatchObject({ v: 12, ok: true });
+    expect(service.sort, name).toHaveBeenCalledWith({ ...value, token });
+  }
 });
 
 // sortRequests: the host is everything it can touch. It reads readiness and the folder list and sends the renderer a
@@ -153,6 +187,49 @@ test("a shown folder is sent to the renderer with an id, its root, its path, the
   requests.answer({ id: asked[1]!.id, kind: "sorted", order: "edited", own: false });
   expect(valid(await set)).toEqual({ v: 9, ok: true, order: "edited", own: true });
   expect(valid(await read)).toEqual({ v: 9, ok: true, order: "edited", own: false });
+});
+
+test("v12 forwards name-desc to the renderer and answers every outcome in v12", async () => {
+  const { host: value, asked } = host();
+  const requests = sortRequests(value);
+  const v12: SortRequest = { v: 12, token, root, path: ".doan/canvases/web", order: "name-desc" };
+  const set = requests.sort(v12);
+  expect(asked.at(-1)).toMatchObject({ root, path: ".doan/canvases/web", order: "name-desc" });
+  requests.answer({ id: asked.at(-1)!.id, kind: "sorted", order: "name-desc", own: true });
+  expect(valid(await set)).toEqual({ v: 12, ok: true, order: "name-desc", own: true });
+  const { order: _order, ...readOnly } = v12;
+  const read = requests.sort(readOnly);
+  requests.answer({ id: asked.at(-1)!.id, kind: "sorted", order: "edited", own: false });
+  expect(valid(await read)).toEqual({ v: 12, ok: true, order: "edited", own: false });
+  const busy = requests.sort(v12);
+  requests.answer({ id: asked.at(-1)!.id, kind: "busy", reason: "dialog" });
+  expect(valid(await busy)).toMatchObject({ v: 12, ok: false, error: { code: "busy" } });
+  expect(valid(await requests.sort({ ...v12, path: ".doan/ds/missing" }))).toMatchObject({ v: 12, ok: false, error: { code: "folder_not_found" } });
+  expect(valid(await sortRequests(host({ ready: vi.fn(() => false) }).host).sort(v12))).toMatchObject({ v: 12, ok: false, error: { code: "not_ready" } });
+});
+
+// An earlier CLI reads only v9: a v9 bad_request becomes its fixed internal error, while a v12 reply fails its version
+// check as app_protocol_mismatch with the update step.
+test("a v9 read whose order is name-desc gets the v12 reply; name and edited stay v9", async () => {
+  const { host: value, asked } = host();
+  const requests = sortRequests(value);
+  const { order: _order, ...readOnly } = request;
+  const desc = requests.sort(readOnly);
+  requests.answer({ id: asked.at(-1)!.id, kind: "sorted", order: "name-desc", own: false });
+  const reply = await desc;
+  expect(reply).toEqual(JSON.parse(readFileSync(join(v12Fixtures, "response", "valid", "read-name-desc-inherited.json"), "utf8")));
+  expect(validateSortV12Response(reply)).toBe(true);
+  expect(validateSortResponse(reply)).toBe(false);
+  for (const order of ["name", "edited"] as const) {
+    const plain = requests.sort(readOnly);
+    requests.answer({ id: asked.at(-1)!.id, kind: "sorted", order, own: true });
+    expect(valid(await plain)).toEqual({ v: 9, ok: true, order, own: true });
+  }
+  // A v9 set of name or edited still applies and answers v9.
+  const set = requests.sort({ ...request, order: "edited" });
+  expect(asked.at(-1)).toMatchObject({ order: "edited" });
+  requests.answer({ id: asked.at(-1)!.id, kind: "sorted", order: "edited", own: true });
+  expect(valid(await set)).toEqual({ v: 9, ok: true, order: "edited", own: true });
 });
 
 // Sort leaves dialogs open, so its dialog sentence must not say a close was tried (doan open's does).

@@ -251,7 +251,7 @@ test("Choose your project: local folder card, divider, URL field and a disabled 
   // New folder follows Choose folder in one row (and in Tab order), both subtle sm, without an ellipsis.
   expect(html).toMatch(/<div class="doan-panel ob-local-option"><span class="ob-folder-icon"><svg[^>]*lucide-folder[^>]*>.*?<\/svg><\/span><div><strong>Use a folder on your Mac<\/strong><p>Choose a project folder you already have, or create a new one\.<\/p><\/div><div class="ob-local-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Choose folder<\/button><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm" data-new-folder="">New folder<\/button><\/div><\/div>/);
   expect(html).toContain('<div class="ob-divider"><span>or use GitHub</span></div><label class="ob-field-label" for="ob-project-url">Repository URL</label>');
-  expect(html).toMatch(/<div class="ob-url-action"><button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm" disabled="">Find repository<svg/);
+  expect(html).toMatch(/<div class="ob-url-action"><button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm" disabled="" data-find="">Find repository<svg/);
   expect(html).toMatch(/data-ui-variant="prominent" disabled="" data-consent="">Open Doan<svg/);
   expect(html).not.toContain("Your projects");
   expect(html).not.toMatch(/…/);
@@ -297,10 +297,10 @@ test("an edited URL asks to be checked again", () => {
 
 test("an existing checkout: Already on your Mac, the chosen card and Use this folder", () => {
   const html = screen({ url: "https://github.com/acme/doan-design", phase: { kind: "candidates", inspectionId: "i", url: "https://github.com/acme/doan-design", candidates: [{ path: "/Users/ada/code/doan-design", changes: [] }], choice: "/Users/ada/code/doan-design" } });
-  expect(html).toContain('<h2 tabindex="-1">Already on your Mac</h2><p>This GitHub repository matches a local project.</p>');
+  expect(html).toContain('<h2 tabindex="-1">Already on your Mac</h2><p>This GitHub repository is on your Mac.</p>');
   expect(html).toMatch(/<div class="doan-panel ob-chosen"><span class="shell-thumbnail onboarding-thumbnail hue-indigo" aria-hidden="true">D<\/span><div><strong>doan-design<\/strong><p class="ob-path selectable">~\/code\/doan-design<\/p><\/div><svg/);
   expect(html).toContain('<p class="ob-fine">Use your existing files and current branch.</p>');
-  expect(html).toContain('>Choose another folder</button><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Edit repository URL</button>');
+  expect(html).toContain('>Use a copy on this Mac</button><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Edit repository URL</button>');
   expect(html).toMatch(/data-ui-variant="prominent" data-consent="">Use this folder<svg/);
 });
 
@@ -322,22 +322,6 @@ test("a folder that needs setup asks before writing", () => {
   expect(html).toContain('data-ui-size="sm" data-consent="">Set up and continue</button>');
 });
 
-test("clone: Save to with Change, progress with Cancel, cleanup with everything held, cancelled with Retry", () => {
-  const clone = { url: "https://github.com/acme/studio", destination: "/Users/ada/code/studio" };
-  const plan = screen({ url: clone.url, phase: { kind: "clone", ...clone, inspectionId: "i" } });
-  expect(plan).toContain('<h2 tabindex="-1">Clone repository</h2><p>Bring this project onto your Mac.</p>');
-  expect(plan).toContain('<div class="ob-field-label ob-spaced">Save to</div><div class="doan-panel ob-destination"><span class="shell-thumbnail onboarding-thumbnail hue-');
-  expect(plan).toContain('<div class="ob-destination-name"><strong>studio</strong><p class="ob-path selectable">~/code/studio</p></div><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Change</button>');
-  expect(plan).toMatch(/data-ui-variant="prominent" data-consent="" aria-describedby="ob-clone-storage-note">Clone and continue<svg/);
-  const cloning = screen({ phase: { kind: "cloning", ...clone, operationId: "o", cancelling: false } }, { busy: true });
-  expect(cloning).toContain('<strong class="ob-notice-title">Cloning studio</strong><span class="ob-notice-body">~/code/studio</span>');
-  expect(cloning).toContain('data-ui-size="sm">Cancel</button>');
-  const cleaning = screen({ phase: { kind: "cloning", ...clone, operationId: "o", cancelling: true } }, { busy: true });
-  expect(cleaning).toContain("Stopping clone and cleaning up");
-  expect(cleaning).toContain('data-ui-size="sm" disabled="">Choose local folder</button>');
-  const cancelled = screen({ phase: { kind: "cloneCancelled", ...clone } });
-  expect(cancelled).toContain("Cloning was cancelled. Choose a folder or try again.");
-});
 
 test("ready: Your project is ready with Open doan; no ready agent blocks it with Back to agents", () => {
   const ready = screen({ phase: { kind: "ready", root: "/Users/ada/code/doan-design" } });
@@ -414,10 +398,10 @@ test("design-sync: onboarding text drops the shell's tabular figures and the ste
   expect(css).toMatch(/\.ob-page-help \{[^}]*color: var\(--text-subtle\);/);
 });
 
-test("Cancel waits until main names the clone", () => {
+test("the dialog's Cancel waits until main names the clone, keeping focus meanwhile", () => {
   const clone = { url: "https://github.com/acme/studio", destination: "/Users/ada/code/studio" };
-  expect(screen({ phase: { kind: "cloning", ...clone, operationId: null, cancelling: false } }, { busy: true })).toContain('data-ui-size="sm" disabled="">Cancel</button>');
-  expect(screen({ phase: { kind: "cloning", ...clone, operationId: "o", cancelling: false } }, { busy: true })).toContain('data-ui-size="sm">Cancel</button>');
+  expect(screen({ phase: { kind: "cloning", ...clone, operationId: null, cancelling: false } }, { busy: true })).toContain('data-clone-cancel="" autofocus="" aria-disabled="true" data-disabled="">Cancel</button>');
+  expect(screen({ phase: { kind: "cloning", ...clone, operationId: "o", cancelling: false } }, { busy: true })).toContain('data-clone-cancel="" autofocus="">Cancel</button>');
 });
 
 test("a folder of another repository offers Edit repository URL and Choose another folder", () => {
@@ -435,12 +419,13 @@ test("folder recoveries on a URL screen choose an existing folder of that reposi
   }
 });
 
-test("first run's cancelled clone keeps its recovery in the notice and Edit repository URL with the URL", () => {
+test("first run's cancelled or failed clone is told under its editable URL, with no Edit repository URL", () => {
   const html = screen({ url: "https://github.com/acme/studio", phase: { kind: "cloneCancelled", url: "https://github.com/acme/studio", destination: "/Users/ada/code/studio" } });
-  expect(html).toContain('<div class="ob-notice-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Choose local folder</button><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm" data-consent="">Retry</button></div></div>');
-  expect(html).toContain('<div class="ob-small-action url-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Edit repository URL</button></div><hr class="url-divider"/>');
+  expect(html).toContain('<div class="ob-notice-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Choose local folder</button></div></div>');
+  expect(html).not.toContain("Edit repository URL");
+  expect(html).not.toMatch(/id="ob-project-url"[^>]*readOnly/);
   const failed = screen({ url: "https://github.com/acme/studio", phase: { kind: "clone", url: "https://github.com/acme/studio", inspectionId: null, destination: "/Users/ada/code/studio" }, error: { code: "clone_failed" } });
-  expect(failed).toContain(">Edit repository URL</button>");
+  expect(failed).not.toContain(">Edit repository URL</button>");
 });
 
 
@@ -477,9 +462,8 @@ test("buttons that write or consent are marked, so focus recovery skips them", (
   const setup = screen({ phase: { kind: "setup", inspectionId: "i", url: null, path: "/p", changes: [".doan/config.json"] } });
   expect(setup).toMatch(/<button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm" data-consent="">Set up and continue<\/button>/);
   const clone = screen({ url: "https://github.com/acme/studio", phase: { kind: "clone", url: "https://github.com/acme/studio", inspectionId: "i", destination: "/Users/ada/code/studio" } });
-  expect(clone).toMatch(/data-ui-variant="prominent" data-consent="" aria-describedby="ob-clone-storage-note">Clone and continue<svg/);
+  expect(clone).toMatch(/data-ui-variant="prominent" data-consent="">Clone<\/button>/);
   expect(screen({ phase: { kind: "ready", root: "/r" } })).toMatch(/data-ui-variant="prominent" data-consent="">Open Doan<svg/);
-  expect(screen({ phase: { kind: "cloneCancelled", url: "u", destination: "/d" } })).toContain('data-ui-size="sm" data-consent="">Retry</button>');
   expect(screen({ url: "u", error: { code: "access_failed" } })).toContain('data-ui-size="sm" data-consent="">Retry</button>');
   const stop = renderToStaticMarkup(<StopDialog view={stopDialog("claude", "signOut")} busy={false} confirm={noop} close={noop} />);
   expect(stop).toContain('data-ui-variant="prominent" data-consent="">Stop and sign out</button>');
@@ -558,32 +542,30 @@ test("a notice's recovery actions and the screen's own actions never repeat", ()
   const blocked = screen({ phase: { kind: "ready", root: "/Users/ada/code/doan-design" } }, { agentReady: false });
   expect(count(blocked, "Choose another folder")).toBe(0);
   expect(count(blocked, "Back to agents")).toBe(1);
-  // The notice offers both, so the 'Already have this repository?' row goes.
+  // A copy of another repository picked from the clone dialog is told under the editable URL.
   const mismatch = screen({ ...clone, error: { code: "remote_mismatch", path: "/Users/ada/code/other" } });
-  expect(mismatch).not.toContain("Already have this repository?");
-  expect(mismatch).not.toContain(">Choose existing folder</button>");
-  expect(count(mismatch, "Edit repository URL")).toBe(1);
+  expect(count(mismatch, "Edit repository URL")).toBe(0);
   expect(count(mismatch, "Choose another folder")).toBe(1);
   const found = screen({ url, phase: { kind: "candidates", inspectionId: "i", url, candidates: [{ path: "/Users/ada/code/studio", changes: [] }], choice: "/Users/ada/code/studio" }, error: { code: "remote_mismatch", path: "/Users/ada/code/other" } });
   expect(count(found, "Edit repository URL")).toBe(1);
   expect(count(found, "Choose another folder")).toBe(1);
-  // Use existing folder answers 'Already have this repository?'; Change location replaces the card's Change.
+  // In the dialog Use existing folder replaces Use a copy on this Mac, and Change location the card's Change.
   const exists = screen({ ...clone, error: { code: "destination_exists" } });
-  expect(exists).not.toContain("Already have this repository?");
-  expect(exists).not.toContain(">Choose existing folder</button>");
-  expect(count(exists, "Edit repository URL")).toBe(1);
   expect(count(exists, "Change")).toBe(0);
   expect(count(exists, "Change location")).toBe(1);
-  // Only the card's Change repeats Change location; the row stays.
-  for (const html of [screen({ ...clone, error: { code: "path_unavailable" } }, { projects: ["/Users/ada/code"] }), screen({ ...clone, error: { code: "clone_failed" } })]) {
-    expect(count(html, "Change")).toBe(0);
-    expect(count(html, "Change location")).toBe(1);
-    expect(html).toContain("Use a copy on this Mac");
-  }
-  // Retry repeats nothing, so the screen is unchanged.
+  expect(count(exists, "Use existing folder")).toBe(1);
+  expect(exists).not.toContain("Use a copy on this Mac");
+  const inside = screen({ ...clone, error: { code: "path_unavailable" } }, { projects: ["/Users/ada/code"] });
+  expect(count(inside, "Change")).toBe(0);
+  expect(count(inside, "Change location")).toBe(1);
+  expect(inside).toContain("Use a copy on this Mac");
+  // A failure that closed the dialog keeps only the notice's own actions.
+  const failed = screen({ ...clone, error: { code: "clone_failed" } });
+  expect(count(failed, "Change location")).toBe(1);
+  expect(failed).not.toContain("Use a copy on this Mac");
   const cleanup = screen({ ...clone, error: { code: "cleanup_failed", message: "Couldn’t remove /Users/ada/.studio.doan-clone-x. Remove it, then try again." } });
-  expect(count(cleanup, "Change")).toBe(1);
-  expect(cleanup).toContain("Use a copy on this Mac");
+  expect(count(cleanup, "Retry")).toBe(1);
+  expect(cleanup).not.toContain("Use a copy on this Mac");
   // The same rule wherever a notice sits next to a small-action row.
   const setup = screen({ url, phase: { kind: "setup", inspectionId: "i", url, path: "/Users/ada/code/studio", changes: [".doan/config.json"] }, error: { code: "init_failed" } });
   expect(count(setup, "Choose another folder")).toBe(1);
@@ -606,7 +588,7 @@ test("a mismatch names the chosen folder on both URL screens", () => {
 test("Cloning was cancelled is a status notice panel like the other states, holding its actions", () => {
   const url = "https://github.com/acme/studio";
   const cancelled = screen({ url, phase: { kind: "cloneCancelled", url, destination: "/Users/ada/code/studio" } });
-  expect(cancelled).toMatch(/<div class="doan-notice doan-panel stacked ob-project-notice" role="status" tabindex="-1"><svg[^>]*>.*?<\/svg><span class="ob-notice-text selectable">Cloning was cancelled\. Choose a folder or try again\.<\/span><div class="ob-notice-actions">/);
+  expect(cancelled).toMatch(/<div class="doan-notice doan-panel ob-project-notice" role="status" tabindex="-1"><svg[^>]*>.*?<\/svg><span class="ob-notice-text selectable">Cloning was cancelled\. Choose a folder or try again\.<\/span><div class="ob-notice-actions">/);
   expect(cancelled).not.toContain("ob-state-actions");
   expect(cancelled).not.toContain('<p class="ob-provider-help">Cloning was cancelled');
 });
@@ -631,12 +613,6 @@ test("the steps scroll as one full-width surface around the 560px column, with t
   expect(css).toMatch(/\.ob-welcome-main \{ flex: 1;/);
 });
 
-test("first run's cloning says why Back and the steps wait", () => {
-  const clone = { url: "https://github.com/acme/studio", destination: "/Users/ada/code/studio" };
-  const cloning = screen({ phase: { kind: "cloning", ...clone, operationId: "o", cancelling: false } }, { busy: true });
-  expect(cloning).toMatch(/data-ui-size="sm">Cancel<\/button><\/div><p class="ob-fine">Stay on this page until the clone finishes, or cancel it\.<\/p><div class="ob-footer">/);
-  expect(screen({ phase: { kind: "clone", ...clone, inspectionId: "i" } })).not.toContain("Stay on this page");
-});
 
 // Read-only text is selectable (the `selectable` class); buttons and titles are not.
 const noSelectableButton = (html: string) => expect(html).not.toMatch(/<button[^>]*selectable/);
@@ -670,7 +646,7 @@ test("selectable: a project notice's text and detail path, a clone's progress te
   const url = "https://github.com/acme/studio";
   const failed = screen({ url, phase: { kind: "clone", url, inspectionId: null, destination: "/Users/ada/code/studio" }, error: { code: "clone_failed" } });
   expect(failed).toMatch(/<span class="ob-notice-text selectable">(<strong class="ob-notice-title">[^<]*<\/strong><span class="ob-notice-body">)?Couldn’t clone this repository/);
-  expect(failed).toContain('<span class="ob-notice-reason selectable">/Users/ada/code/studio</span>');
+  expect(failed).toContain('<span class="ob-notice-reason selectable">~/code/studio</span>');
   noSelectableButton(failed);
   const cloning = screen({ phase: { kind: "cloning", url, destination: "/Users/ada/code/studio", operationId: "o", cancelling: false } }, { busy: true });
   expect(cloning).toContain('<span class="selectable"><strong class="ob-notice-title">Cloning studio</strong>');
@@ -779,13 +755,12 @@ test("Choose folder, New folder and Find repository are sm, the footer buttons k
   const html = screen({ url: "https://github.com/acme/studio" }, { use: "addPage" });
   expect(html).toContain('data-ui-variant="subtle" data-ui-size="sm">Choose folder</button>');
   expect(html).toContain('data-ui-variant="subtle" data-ui-size="sm" data-new-folder="">New folder</button>');
-  expect(html).toMatch(/<div class="ob-url-action"><button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm">Find repository<svg/);
+  expect(html).toMatch(/<div class="ob-url-action"><button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm" data-find="">Find repository<svg/);
   expect(html).toMatch(/<div class="ob-footer add-footer"><button type="button" class="doan-button" data-ui-variant="subtle">Cancel<\/button><button type="button" class="doan-button" data-ui-variant="prominent" disabled="" data-consent="">Add project<svg/);
 });
 
-test("the cancelled clone's notice: the page keeps only Choose local folder, first run keeps Retry too", () => {
-  expect(cancelledNotice("addPage")).toEqual({ status: true, body: "Cloning was cancelled. Choose a folder or try again.", actions: [{ command: "chooseExisting", label: "Choose local folder" }] });
-  expect(cancelledNotice("onboarding").actions).toEqual([{ command: "chooseExisting", label: "Choose local folder" }, { command: "retry", label: "Retry" }]);
+test("the cancelled clone's notice keeps only Choose local folder: Find repository beside it opens the clone again", () => {
+  expect(cancelledNotice()).toEqual({ status: true, body: "Cloning was cancelled. Choose a folder or try again.", actions: [{ command: "chooseExisting", label: "Choose local folder" }] });
 });
 
 test("the notice's text, actions and second line, the stacked layout's design-system rule, and no orphan rows", async () => {
@@ -800,7 +775,7 @@ test("the notice's text, actions and second line, the stacked layout's design-sy
 test("first run: after a cancelled clone, a chosen folder's failure shows its own alert instead of the cancelled status", () => {
   const url = "https://github.com/acme/studio";
   const html = screen({ url, phase: { kind: "cloneCancelled", url, destination: "/Users/ada/code/studio" }, error: { code: "remote_mismatch", path: "/Users/ada/code/other", source: "folder" } });
-  expect(html).toMatch(/<div class="doan-notice error doan-panel stacked ob-project-notice" role="alert" tabindex="-1">.*?other belongs to a different repository\.<\/span><div class="ob-notice-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Edit repository URL<\/button><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Choose another folder<\/button><\/div><\/div>/);
+  expect(html).toMatch(/<div class="doan-notice error doan-panel ob-project-notice" role="alert" tabindex="-1">.*?other belongs to a different repository\.<\/span><div class="ob-notice-actions"><button type="button" class="doan-button" data-ui-variant="subtle" data-ui-size="sm">Choose another folder<\/button><\/div><\/div>/);
   expect(html).not.toContain("Cloning was cancelled");
 });
 
@@ -880,10 +855,11 @@ const shopRoots = {
 const mobile = shopRoots.roots[0]!.path;
 const shopPhase: ProjectStepState["phase"] = { kind: "candidates", inspectionId: "shop", choice: mobile, url: null, candidates: [{ path: mobile, changes: [] }] };
 
-test("the project count heading scales to 1.17 times the panel text", async () => {
+test("the project count label takes the field label's size, like Repository URL above it", async () => {
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
-  expect(css).toMatch(/\.ob-roots-label \{[^}]*font-size: 1\.17em;/);
+  expect(css).toMatch(/\.ob-roots-label \{[^}]*\}/);
+  expect(css).not.toMatch(/\.ob-roots-label \{[^}]*font-size/);
 });
 
 test("a single named list shows the count, distinguishes equal project names by path and marks existing and broken roots", () => {
@@ -945,21 +921,15 @@ test("a parent folder keeps its repository radios above the selected repository'
   expect(html).toContain(">Add 3 projects<");
 });
 
-test.each(["onboarding", "addPage"] as const)("the %s clone choice explains when the selected storage mode applies", use => {
-  const url = "https://github.com/acme/shop";
-  const html = screen({ url, storage: "local", phase: { kind: "clone", url, destination: shop, inspectionId: "clone" } }, { use });
-  expect(html).toContain('id="ob-clone-storage-note">This choice is used only if the repository doesn’t have Doan set up yet. A repository that already has it keeps its own setting.</p>');
-  expect(html).toMatch(/<button[^>]*aria-describedby="ob-clone-storage-note"[^>]*>(?:Add project|Clone and continue)</);
-});
 
 test.each(["onboarding", "addPage"] as const)("the %s result marks every registered root and keeps recovery and navigation relevant", use => {
-  const state = { group: { ...shopRoots, belowTruncated: true as const }, phase: { kind: "ready" as const, root: mobile }, keptCloneMode: true as const };
+  const state = { group: { ...shopRoots, belowTruncated: true as const }, phase: { kind: "ready" as const, root: mobile } };
   const html = screen(state, { use });
   expect(html).toContain(`>${use === "onboarding" ? "Your projects are ready" : "4 projects added"}</h2>`);
   expect(html.match(/>Added</g)).toHaveLength(4);
   expect(html).toContain(">Config error<");
   expect(html).toContain("To add one it missed, add its folder from Add Projects.");
-  expect(html).toContain("shop’s Doan files are already in Git, so Doan kept them there. To keep them out of Git on this Mac, change it in Project Settings.");
+  expect(html).not.toContain("Doan files are already in Git");
   expect(html).not.toMatch(/Choose another folder|Your selected project will be ready on Home/);
   if (use === "addPage") {
     expect(html).toContain("Doan found them in the repository you just cloned.");
@@ -969,6 +939,4 @@ test.each(["onboarding", "addPage"] as const)("the %s result marks every registe
     expect(html).toContain("Back</button>");
     expect(html).toContain(">Open Doan<");
   }
-  const { keptCloneMode: _kept, ...unchanged } = state;
-  expect(screen(unchanged, { use })).not.toContain("Doan kept them there");
 });

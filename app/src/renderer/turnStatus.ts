@@ -1,4 +1,4 @@
-import type { ConversationEvent, LiveTask, StageSignal, TasksSignal, TurnStage } from "../main/conversation/types";
+import { ACTIVITY_ACTIONS, type ConversationEvent, type LiveTask, type StageSignal, type TasksSignal, type TurnStage } from "../main/conversation/types";
 import { activityPath, countHead, runningHead, sameItem, waitsForPerson, type ActivityStep, type ThreadItem } from "./threadItems";
 
 // threadItems already folds streaming, waiting cards, ends and crashes, so none of it is decided again here.
@@ -22,19 +22,36 @@ export function turnOf(events: readonly ConversationEvent[], live: boolean): Tur
   const started = opening ?? latest;
   if (!started) return null;
   let lastSeq = started.seq, ended = false;
+  // After Allow the stage held before the request goes on: an ACP agent stages the permitted call just before asking,
+  // and its own activity comes only once the call completes.
+  const allowed = allowedRequests(events, started.turnId);
   for (const event of events) {
     if (event.turnId !== started.turnId) continue;
     // These events can land while another tool runs and are not the agent acting, so they age no stage.
-    if (event.type !== "canvas.drawn" && event.type !== "activity.result" && event.type !== "task.done") lastSeq = Math.max(lastSeq, event.seq);
+    if (event.type !== "canvas.drawn" && event.type !== "activity.result" && event.type !== "task.done" && !((event.type === "permission.request" || event.type === "permission.resolved") && allowed.has(event.requestId))) lastSeq = Math.max(lastSeq, event.seq);
     if (event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted") ended = true;
   }
   return { turnId: started.turnId, at: started.at, lastSeq, live, ended };
 }
 
-// Main leaves the folder out of a Codex listFiles or search, which reads as "Reading files".
+function allowedRequests(events: readonly ConversationEvent[], turnId: string): Set<string> {
+  const kinds = new Map<string, readonly { id: string; kind: string }[]>(), allowed = new Set<string>();
+  for (const event of events) {
+    if (event.turnId !== turnId) continue;
+    if (event.type === "permission.request") kinds.set(event.requestId, event.options);
+    else if (event.type === "permission.resolved") {
+      const kind = kinds.get(event.requestId)?.find(option => option.id === event.optionId)?.kind;
+      if (kind === "allow" || kind === "allowAlways") allowed.add(event.requestId);
+    }
+  }
+  return allowed;
+}
+
+// An action counts only on its own kind, as in a stored step.
 function stageTool(stage: Extract<TurnStage, { kind: "tool" }>, root: string, sources?: ReadonlyArray<{ name?: string; path?: string }>): TurnStatus {
   const path = stage.path ? activityPath(stage.path, root, sources) : null;
-  return { kind: "tool", activity: stage.activity, text: runningHead({ key: "", kind: stage.activity, verb: stage.summary, path }) };
+  const action = stage.action && ACTIVITY_ACTIONS[stage.action] === stage.activity ? { action: stage.action } : {};
+  return { kind: "tool", activity: stage.activity, text: runningHead({ key: "", kind: stage.activity, verb: stage.summary, path, ...action }) };
 }
 const eventTool = (step: ActivityStep): TurnStatus => ({ kind: "tool", activity: step.kind, text: runningHead(step), step: step.key });
 
@@ -82,8 +99,9 @@ export function activityRun(items: readonly ThreadItem[], status: TurnStatus, ac
   if (last?.sentence) {
     if (status.kind !== "none") next = { ...base, running: true, head: runningHead(last) };
   } else if (status.kind === "tool" && (acp === null || (fromStage(status) && fromStage(acp) && statusKey(status) === statusKey(acp)))) {
-    const own = last !== undefined && last.kind === "command" && status.step === last.key;
-    next = { ...base, running: true, head: status.text, ...(own ? { steps: [...row.steps.slice(0, -1), { ...last, verb: "Running a command" }] } : {}) };
+    // A step with its own running words takes them while it is the one running; a read or edit keeps its path's verb.
+    const own = last !== undefined && (last.kind === "command" || last.action !== undefined) && status.step === last.key;
+    next = { ...base, running: true, head: status.text, ...(own ? { steps: [...row.steps.slice(0, -1), { ...last, verb: runningHead(last) }] } : {}) };
   }
   if (next.running === row.running && next.head === row.head && sameItem(next.total, row.total) && next.steps === row.steps) return items;
   return items.map((item, i) => i === at ? next : item);
