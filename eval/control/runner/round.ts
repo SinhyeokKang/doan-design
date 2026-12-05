@@ -42,10 +42,19 @@ async function keychainDump(): Promise<string> {
   catch { return ""; }
 }
 
+// Back to the seed commit, staged and ignored files included. No repository-configured hook, fsmonitor or filter runs:
+// an agent can write them into the seed's .git (postmortem 2026-10-25, same overrides as eval/lib/context.ts checkedGit).
 export async function resetSeed(seed: string): Promise<void> {
-  // Repository-configured hooks and helpers never run (postmortem 2026-10 "Eval inspection executed repository-configured helpers").
   const env = { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
-  for (const args of [["checkout", "-q", "--", "."], ["clean", "-qfd"]]) await run("git", ["-C", seed, "-c", "core.hooksPath=/dev/null", ...args], { env, timeout: 30_000 });
+  let filters = "";
+  try { filters = (await run("git", ["-C", seed, "config", "--null", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"], { env, timeout: 30_000 })).stdout; }
+  catch (error) { if ((error as { code?: unknown }).code !== 1) throw error; }
+  const overrides = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
+  for (const entry of filters.split("\0").filter(Boolean)) {
+    const key = entry.split("\n")[0]!;
+    overrides.push("-c", `${key}=${key.endsWith(".required") ? "false" : ""}`);
+  }
+  for (const args of [["reset", "-q", "--hard", "HEAD"], ["clean", "-qfdx"]]) await run("git", ["-C", seed, ...overrides, ...args], { env, timeout: 30_000 });
 }
 
 export interface SessionResult<T> { value: T | null; error: string | null; cleanup: CleanupReport; startedAt: number; endedAt: number; userAppPid: number | null }
