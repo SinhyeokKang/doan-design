@@ -2,7 +2,7 @@
   "provider": "claude",
   "kind": "pass",
   "note": "real run: turn 1 selects Done, turn 2 uses doan_locate and leaves the selection",
-  "source": "control-eval-baseline-20261206-2/C3b-claude",
+  "source": "control-eval-baseline-20261206-3-c3b/C3b-claude",
   "turns": [
     {
       "tee": "turn-1.jsonl",

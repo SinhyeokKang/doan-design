@@ -1,8 +1,8 @@
 {
   "provider": "codex",
   "kind": "pass",
-  "note": "real run on Codex: turn 1 finds the canvas with doan_list_canvases (allowed, read-only) and selects Done; turn 2 locates Welcome",
-  "source": "control-eval-baseline-20261206-3/C3b-codex",
+  "note": "real run on Codex: turn 1 selects Done, turn 2 uses doan_locate and leaves the selection",
+  "source": "control-eval-baseline-20261206-3-c3b/C3b-codex",
   "turns": [
     {
       "tee": "turn-1.jsonl",
