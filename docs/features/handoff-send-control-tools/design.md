@@ -33,6 +33,8 @@
 - control socket이 없거나, 발급이 실패했거나, 64개 연결 한도에 걸렸거나, reload 뒤 재연결이 거부되면 runner는 도구 없이 돈다(§4 'Accepted limits'). 이런 턴에는 `HANDOFF_GUIDANCE`·`RECEIVED_GUIDANCE`를 넣지 않는다(`handoffGuidanceFor`에 control 여부를 조건으로 추가).
 - Missed 판정은 그 턴을 건너뛴다.
 - 한계: 이런 대화는 handoff할 수 없다. BACKLOG에 적는다.
+- 한계: control 발급은 성공했지만 transport가 연결을 거부한 runner(64개 연결 한도, reload 뒤 재연결 거부)는 안내와 Missed 판정을 그대로 받는다. transport가 연결을 runner와 묶지 못하기 때문이다. 둘 다 ARCHITECTURE §4 'Accepted limits'의 드문 경우라 신호를 새로 만들지 않고 BACKLOG에 적는다(conductor's call, 리뷰 A 🟡1).
+- 한계: canvas 경로 정규화(`canvasRequestPath`)는 root의 별칭을 realpath로 맞추지만, 저장소 안 symlink canvas 경로는 풀지 않는다. 그런 경로는 settle 뒤 `not_listed`로 거부된다(CLI는 실제 파일로 풀었다).
 
 ## 승인 (사용자 결정: 모드를 따른다)
 
