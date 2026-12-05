@@ -81,6 +81,13 @@ describe("threadItems", () => {
     ]);
   });
 
+  // `by` names the conversation whose agent stopped the turn; the person's own Stop carries none.
+  test("a stop another conversation's agent made keeps who made it on its end item", () => {
+    seq = 0;
+    const stopped = [...turn("t1"), ev("t1", { type: "interrupted", reason: "user", by: "c-other" })];
+    expect(threadItems(stopped, ROOT, true).slice(1)).toEqual([{ kind: "end", key: "e3", seq: 3, end: { kind: "interrupted", reason: "user", by: "c-other" } }]);
+  });
+
   test("a crash-folded last turn ends as stopped before it finished once main holds no live turn", () => {
     seq = 0;
     const options = [{ id: "a", label: "Allow once", kind: "allow" }];

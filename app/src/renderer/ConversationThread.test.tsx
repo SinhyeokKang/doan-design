@@ -269,6 +269,11 @@ describe("thread items", () => {
     expect(endView({ kind: "failed", code: "process_exited" }, "codex")).toMatchObject({ title: "Codex stopped unexpectedly", body: "It may have changed files before it stopped." });
   });
 
+  // A stop another conversation's agent made (`by`) reads apart from the person's Stop.
+  test("an agent's stop of this turn is worded apart from the person's Stop", () => {
+    expect(endView({ kind: "interrupted", reason: "user", by: "c-other" }, "codex")).toEqual({ title: "Stopped", body: "Another agent stopped this turn.", tone: null, signIn: false });
+  });
+
   // The message stays in the thread above the notice, so Edit and resend brings it back to the composer as for any failed
   // turn that began with the person's message.
   test("a message Claude Code never picked up fails with its own title, the send-again body and Edit and resend", () => {
