@@ -271,7 +271,7 @@ describe("thread items", () => {
 
   // A stop another conversation's agent made (`by`) reads apart from the person's Stop.
   test("an agent's stop of this turn is worded apart from the person's Stop", () => {
-    expect(endView({ kind: "interrupted", reason: "user", by: "c-other" }, "codex")).toEqual({ title: "Stopped", body: "Another agent stopped this turn.", tone: null, signIn: false });
+    expect(endView({ kind: "interrupted", reason: "user", by: "c-other" }, "codex")).toEqual({ title: "Stopped", body: "An agent in another conversation stopped this turn.", tone: null, signIn: false });
     expect(endView({ kind: "interrupted", reason: "user", by: "c-own", self: true }, "codex")).toEqual({ title: "Stopped", body: "The agent stopped itself.", tone: null, signIn: false });
   });
 
