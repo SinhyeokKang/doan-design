@@ -7115,8 +7115,17 @@ describe("the inspector's element tree", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it("refuses an app-control tree with nothing selected instead of answering an empty tree", async () => {
+    const h = harness();
+    try {
+      await expect(h.controller.controlTree({ root: "/repo", path: h.row.path, document: "doc" })).resolves.toEqual({ outcome: "no_selection" });
+      expect(posted(h).some(message => message.type === "element-tree")).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
   it("returns a bound app-control tree without replacing the inspector's listener", async () => {
     const h = harness(), listener = vi.fn();
+    h.controller.selectElement({ selector: "#cta", doanId: "cta" }); h.select(1);
     h.controller.onElementTree(listener);
     const result = h.controller.controlTree({ root: "/repo", path: h.row.path, document: "doc" });
     h.receive(answer());
