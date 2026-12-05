@@ -15,6 +15,7 @@
 - task 10의 실제 sign-in은 main checkout의 `.scratch/provider-profile/userData`(실제 HOME)를 재사용하고, 만료됐으면 사용자가 브라우저에서 승인한다 — 사용자 결정.
 - 에이전트가 멈춘 턴에서도 Stop이 focus를 쥔 채 사라지면 Dismiss로 넘긴다; 다른 대화의 에이전트 문구는 "An agent in another conversation stopped this turn."(제목 없음) — 사용자 결정(S1B 표시 리뷰 🟡1·🟡2). design.md '표시' 줄을 고쳤다.
 - task 10: Doan 커넥터는 https+OAuth만 Connect되므로 stdio 더미는 보관 프로필 설정에 직접 등록하고(바이트 단위 복원), 3번 항목은 턴 중 https 더미 Remove로 같은 커넥터 세대 증가를 일으켜 확인한다 — conductor 판단(계획과 코드의 차이, 같은 reload 경로). 확인 중 설치된 Doan.app 종료 — 사용자 허용.
+- 가이드 실제 여유는 2 tokens(번들 경로 JSON 기준)라 새 절은 묶음 이름 길이로 두고, rubric이 가리키지 않는 줄의 문구를 뜻을 바꾸지 않고 줄여 자리를 만든다. `skillOutputBudget`은 그대로 — conductor 판단(spec의 가이드 절 요구와 예산 테스트를 함께 지키는 유일한 길, eval로 확인).
 - 사전 질문 없음: 열린 결정은 spec '사용자 결정'과 feature-review 두 번이 이미 답했다.
 
 ## 배치
