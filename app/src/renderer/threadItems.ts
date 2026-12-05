@@ -109,10 +109,11 @@ export function fastUnusedText(event: { reason?: FastUnusedReason; turnedOff?: t
 const DONE_VERB = { read: "Read", edit: "Edited" } as const;
 const RUNNING_VERB = { read: "Reading", edit: "Editing" } as const;
 // The words name the call, never whether it passed.
-const ACTION_WORDS = {
+// An action without words here reads with its kind's words.
+const ACTION_WORDS: Partial<Record<ActivityAction, { running: string; done: string }>> = {
   test: { running: "Running tests", done: "Ran tests" }, build: { running: "Running a build", done: "Ran a build" },
   list: { running: "Listing files", done: "Listed files" }, search: { running: "Searching files", done: "Searched files" },
-} as const;
+};
 type ActivityEvent = Extract<ConversationEvent, { type: "activity" }>;
 
 // main's label (`source/<rel>`, `sources/<name>/<rel>`) is kept when the path still ends with its <rel>: it was made for the
@@ -136,8 +137,8 @@ export function activityPath(path: string, root: string, sources: ReadonlyArray<
 // A command's text is never shown, only that one ran or the action main named (transport.ts).
 function step(event: ActivityEvent, root: string, sources?: ReadonlyArray<{ name?: string; path?: string }>): ActivityStep {
   const path = event.path && (event.kind === "read" || event.kind === "edit") ? activityPath(event.path, root, sources, event.summary) : null;
-  const action = event.action && ACTIVITY_ACTIONS[event.action] === event.kind && !path ? event.action : undefined;
-  const verb = action ? ACTION_WORDS[action].done : event.kind === "command" ? "Ran a command" : event.kind === "other" || !path ? event.summary : DONE_VERB[event.kind];
+  const action = event.action && ACTIVITY_ACTIONS[event.action] === event.kind && !path && ACTION_WORDS[event.action] ? event.action : undefined;
+  const verb = action ? ACTION_WORDS[action]!.done : event.kind === "command" ? "Ran a command" : event.kind === "other" || !path ? event.summary : DONE_VERB[event.kind];
   const sentence = event.kind === "other" && startupServers(event.summary) !== null;
   return { key: `s${event.seq}`, kind: event.kind, verb, path, ...(sentence ? { sentence: true as const } : {}), ...(action ? { action } : {}) };
 }
@@ -180,7 +181,8 @@ function endsWaiting(previous: ActivityStep, next: ActivityStep): boolean {
   return after.names.every(waited) && (after.cut === null || begins(after.cut));
 }
 export function runningHead(last: ActivityStep): string {
-  if (last.action) return ACTION_WORDS[last.action].running;
+  const words = last.action && ACTION_WORDS[last.action];
+  if (words) return words.running;
   if (last.kind === "command") return "Running a command";
   return (last.kind === "read" || last.kind === "edit") && last.path ? `${RUNNING_VERB[last.kind]} ${last.path}` : last.verb;
 }
