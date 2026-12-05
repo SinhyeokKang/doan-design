@@ -23,11 +23,6 @@ func canvasPathRule(dirs string) *regexp.Regexp {
 
 var workCanvasPath = canvasPathRule(`(canvases|ds)`)
 
-// pathRefusal is a path refused by its spelling, so handoff and send can name their own narrower directory instead.
-type pathRefusal struct{ path string }
-
-func (e pathRefusal) Error() string { return workPathError(e.path) }
-
 // workPathError is the refusal of a path outside workCanvasPath, for work, open and open --prototype alike.
 func workPathError(path string) string {
 	return "Expected a lower-case .html canvas in .doan/canvases/ or .doan/ds/, or a subfolder of either, with no file or folder name starting with a dot: " + path
@@ -59,7 +54,7 @@ func workTarget(root, path string) (string, error) {
 		return "", fmt.Errorf("expected a canvas path")
 	}
 	if !typedBelowCanvasDir(path) {
-		return "", pathRefusal{path}
+		return "", fmt.Errorf("%s", workPathError(path))
 	}
 	candidate := path
 	if !filepath.IsAbs(candidate) {
@@ -80,7 +75,7 @@ func workTarget(root, path string) (string, error) {
 		return "", err
 	}
 	if !workCanvasPath.MatchString(filepath.ToSlash(relative)) {
-		return "", pathRefusal{path}
+		return "", fmt.Errorf("%s", workPathError(path))
 	}
 	// Resolve the nearest existing ancestor before appending missing components;
 	// a dangling symlink must not be mistaken for a not-yet-created canvas.

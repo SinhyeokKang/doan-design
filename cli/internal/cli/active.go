@@ -15,6 +15,8 @@ import (
 
 // One budget covers dial, write and read, so an app that accepts but never answers still ends the command.
 const activeTimeout = 2 * time.Second
+
+// The app's LINE_LIMIT (app/src/main/runtime.ts), the socket's one line cap; line_limit_test.go reads it.
 const maxResponseLine = 64 << 10
 
 // The app writes about 200 bytes; the cap keeps a device like /dev/zero from filling memory.

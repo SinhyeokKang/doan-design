@@ -151,7 +151,7 @@ func notOpenMessage(root string) string {
 	return "Doan does not have the folder " + quoteName(root) + " open"
 }
 
-// notOpenSteps is the project_not_open guidance open, open --prototype and handoff share; after follows adding the folder.
+// notOpenSteps is the project_not_open guidance open and open --prototype share; after follows adding the folder.
 // The second step is conditional: the CLI cannot tell a folder never added from another checkout of an added one.
 func notOpenSteps(after string) []string {
 	return []string{
