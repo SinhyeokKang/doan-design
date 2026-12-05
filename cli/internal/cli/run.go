@@ -136,7 +136,7 @@ Storage: repo = Include in Git; local = Keep out of Git (this Mac only).
 // appConversation reports a shell inside a Doan app conversation, whose agent cannot use onboarding or remove projects
 // (PRODUCT §3 'Resume and permissions'). Refusing before dialling says so; the app's bad_token would read as not running.
 func appConversation() bool { return os.Getenv("DOAN_APP_CONVERSATION") == "1" }
-func conversationRefused(command string) *Error {
+func conversationRefused(command, _ string) *Error {
 	return &Error{Code: "conversation_refused", Message: "`doan " + command + "` cannot run from a Doan app conversation", NextSteps: []string{"Ask the user to run `doan " + command + "` in a terminal, outside Doan's conversations"}}
 }
 func internal(err error) *Error { return &Error{Code: "internal_error", Message: err.Error()} }
@@ -382,7 +382,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 						}
 					case "onboarding":
 						if appConversation() {
-							failure = conversationRefused("onboarding")
+							failure = conversationRefused("onboarding", "")
 						} else if ctx.RuntimePath, ctx.RuntimeExplicit, failure = onboardingRuntime(); failure == nil {
 							o, failure = Onboarding(ctx, f, pos[1:])
 						}
@@ -404,7 +404,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 						}
 					case "remove":
 						if appConversation() {
-							failure = conversationRefused("remove")
+							failure = conversationRefused("remove", "")
 						} else if ctx.RuntimePath, failure = runtimePath(); failure == nil {
 							o, failure = Remove(ctx, f, pos[1:])
 						}

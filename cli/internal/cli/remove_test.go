@@ -249,8 +249,9 @@ func TestRemoveNeverLaunches(t *testing.T) {
 	}
 }
 
-// An agent in an app conversation cannot remove projects (PRODUCT §5 item 10): the CLI refuses before it dials, with a
-// code that says where the command can run instead of reporting the running app as not running.
+// An agent in an app conversation cannot remove projects (PRODUCT §5 item 10): the CLI refuses before it dials instead
+// of reporting the running app as not running, and names the app-conversation tool that asks the person to confirm the
+// removal in Doan, and what to ask the person when the conversation has no such tool.
 func TestRemoveInAnAppConversationIsRefusedBeforeTheApp(t *testing.T) {
 	root := realPath(t, initialized(t))
 	app := startRemoveApp(t)
@@ -260,8 +261,14 @@ func TestRemoveInAnAppConversationIsRefusedBeforeTheApp(t *testing.T) {
 	if _, exit := runRemove(t, root); exit != 2 {
 		t.Fatalf("exit %d", exit)
 	}
-	if !strings.Contains(failure["message"].(string), "app conversation") || !strings.Contains(strings.Join(stringsOf(failure["nextSteps"]), " "), "terminal") {
+	steps := strings.Join(stringsOf(failure["nextSteps"]), "\n")
+	if !strings.Contains(failure["message"].(string), "app conversation") || strings.Contains(strings.ToLower(failure["message"].(string)+steps), "mcp") {
 		t.Fatal(failure)
+	}
+	for _, s := range []string{"`doan_remove_project`", "Otherwise", "Remove from Doan", "`doan remove`", "terminal"} {
+		if !strings.Contains(steps, s) {
+			t.Errorf("nextSteps miss %q: %v", s, failure["nextSteps"])
+		}
 	}
 	app.silent(t)
 }

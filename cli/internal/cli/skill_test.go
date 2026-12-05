@@ -998,3 +998,18 @@ func TestSkillGuideShowsRequestFlagOnMutatingStepsAndInspection(t *testing.T) {
 		}
 	}
 }
+
+// The guide is the source for app-conversation tools; each tool's description only summarizes it. Its own section follows
+// 'Agent rules', so conventions 1–15 and rules A–H keep the numbers rubrics cite, and tells a terminal agent there are none.
+func TestSkillGuideAppConversationTools(t *testing.T) {
+	start, rules, commands := strings.Index(skillBody, "## App conversation tools\n"), strings.Index(skillBody, "## Agent rules\n"), strings.Index(skillBody, "## Commands\n")
+	if start < 0 || start < rules || start > commands {
+		t.Fatalf("section at %d, Agent rules %d, Commands %d", start, rules, commands)
+	}
+	section := skillBody[start:commands]
+	for _, s := range []string{"terminal", "use the CLI", "Only when the person asks", "doan_locate", "interrupt", "queue", "settings", "clipboard", "`operationId`", "accepted", "is not done", "end your turn"} {
+		if !strings.Contains(section, s) {
+			t.Errorf("section misses %q", s)
+		}
+	}
+}

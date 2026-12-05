@@ -1041,11 +1041,13 @@ func TestBundleIDIsTheAppID(t *testing.T) {
 }
 
 // An agent in an app conversation cannot use Doan's onboarding (PRODUCT §3 'Resume and permissions'): every onboarding
-// command is refused before it dials or launches, with a code that says where it can run instead.
+// command is refused before it dials or launches. Project and sign-in commands name the app-conversation tool that opens
+// the person's screen for them and what to ask the person without it; the rest say where they can run instead.
 func TestOnboardingInAnAppConversationIsRefusedBeforeTheApp(t *testing.T) {
 	app := startOnboardingApp(t, shortTempDir(t), func(map[string]any) string { return fixtureReply(t, "start-fresh") })
 	t.Setenv("DOAN_RUNTIME", app.runtime)
 	t.Setenv("DOAN_APP_CONVERSATION", "1")
+	tools := map[string]string{"project_inspect": "doan_open_add_projects", "project_select": "doan_open_add_projects", "project_clone": "doan_open_add_projects", "check": "doan_request_connection", "sign_in": "doan_request_connection"}
 	for op, call := range onboardingCalls {
 		code, env, out := runOnboarding(t, call.args...)
 		failure, _ := env["error"].(map[string]any)
@@ -1053,12 +1055,35 @@ func TestOnboardingInAnAppConversationIsRefusedBeforeTheApp(t *testing.T) {
 			t.Errorf("%s: %d %s", op, code, out)
 			continue
 		}
-		if !strings.Contains(failure["message"].(string), "app conversation") || !strings.Contains(strings.Join(stringsOf(failure["nextSteps"]), " "), "terminal") {
+		steps := strings.Join(stringsOf(failure["nextSteps"]), "\n")
+		if !strings.Contains(failure["message"].(string), "app conversation") || strings.Contains(strings.ToLower(out), "mcp") {
 			t.Errorf("%s: %s", op, out)
+		}
+		if tool := tools[op]; tool != "" {
+			if !strings.Contains(steps, "`"+tool+"`") || !strings.Contains(steps, "Otherwise") {
+				t.Errorf("%s: want %s and a fallback: %s", op, tool, out)
+			}
+		} else if !strings.Contains(steps, "terminal") || strings.Contains(steps, "doan_") {
+			t.Errorf("%s: want the terminal and no tool: %s", op, out)
 		}
 	}
 	if n := len(app.received()); n != 0 {
 		t.Fatalf("%d requests sent", n)
+	}
+}
+
+// Outside an app conversation nothing is refused: a terminal agent's onboarding reaches the app.
+func TestOnboardingInATerminalIsNotRefused(t *testing.T) {
+	app := startOnboardingApp(t, shortTempDir(t), func(map[string]any) string { return fixtureReply(t, "start-fresh") })
+	t.Setenv("DOAN_RUNTIME", app.runtime)
+	t.Setenv("DOAN_APP_CONVERSATION", "")
+	for op, call := range onboardingCalls {
+		if _, env, out := runOnboarding(t, call.args...); env["ok"] == false && env["error"].(map[string]any)["code"] == "conversation_refused" {
+			t.Errorf("%s: %s", op, out)
+		}
+	}
+	if len(app.received()) == 0 {
+		t.Fatal("no request reached the app")
 	}
 }
 
