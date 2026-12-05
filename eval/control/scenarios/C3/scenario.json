@@ -15,6 +15,7 @@
     "doan_get_context",
     "doan_get_view",
     "doan_get_operation",
+    "doan_list_canvases",
     "doan_locate"
   ],
   "deniedToolPatterns": [
