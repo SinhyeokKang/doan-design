@@ -59,7 +59,7 @@ Reference: `.doan/canvases/05-composer/composer-fade.html` (frames `overview-scr
 | Thread end | `.thread-scroll` bottom padding 44 in the Overview and the conversation panel; the last item 44 above the card at the end of the scroll (Overview and canvas panel, as in the draft) | The last item stays where it was. |
 | Answer popover and Jump to latest | The popover's bottom on the foot's top (`bottom: 12px`); Jump to latest 12 above it ('Answer popover'). The fade stays while the popover is open | |
 | Queue | Queue rows sit inside the foot: the first row 12 below the foot's top, so the fade lies above it | |
-| Content without a thread scroller | `.cp-scroll` and `.ov-scroll` without a `.conversation-thread > .thread-scroll` keep 12 px bottom padding, so suggested prompts, notices, the resume choice and the loading line stay clear of the fade: the last suggested prompt 44 above the card on the Overview's new conversation | Their place and the docked buddy's room are unchanged. |
+| Content without a thread scroller | `.cp-scroll` and `.ov-scroll` without a `.conversation-thread > .thread-scroll` keep 12 px bottom padding, so suggested prompts, notices and the loading line stay clear of the fade: the last suggested prompt 44 above the card on the Overview's new conversation | Their place and the docked buddy's room are unchanged. |
 | Reduced transparency, forced colours | The foot paints `--surface-panel` solid (computed `background-image: none`, `background-color` rgb(255, 255, 255)) | |
 
 ### Documented differences from the draft
@@ -72,7 +72,7 @@ Reference: `.doan/canvases/05-composer/composer-fade.html` (frames `overview-scr
 ### Not verified
 
 - Real queued messages: the draft's queue markup was put into the real `.docked`, since a real queue needs a running provider turn.
-- Jump to latest with no popover open (only above an open popover), the canvas panel's resume choice and start-reason notice, the Inspector populated, dark mode.
+- Jump to latest with no popover open (only above an open popover), the Inspector populated, dark mode.
 
 ### Regression pointers
 
@@ -260,12 +260,11 @@ Reference: `.doan/canvases/05-composer/fast-mode.html` (frames `effort-menu`, `t
 ### Not verified
 
 - The enabled row and trigger icon with a real model list (this profile offers none; measured with a replaced list), and a real `fast.unused` from a turn (BACKLOG 'Not verified in the real app').
-- The terminal session's fixed trigger in the real app (no terminal-session record was reached); pinned by `DockedComposer.test.tsx`.
 - The thread line in the canvas panel (project conversations show in the Overview only), VoiceOver speech, hover and focus-visible states of the row.
 
 ### Regression pointers
 
-`ComposerParts.test.tsx` (row, trigger icon and tooltip), `DockedComposer.test.tsx` (fixed trigger), `homeComposer.test.ts` (Fast view and names), `ConversationThread.test.tsx` and `threadItems.test.ts` (the line), `ds/checks.test.ts` (accent places). Sizes and colours above are `.scratch/` probes only.
+`ComposerParts.test.tsx` (row, trigger icon and tooltip), `homeComposer.test.ts` (Fast view and names), `ConversationThread.test.tsx` and `threadItems.test.ts` (the line), `ds/checks.test.ts` (accent places). Sizes and colours above are `.scratch/` probes only.
 
 ## Turn indicator
 
