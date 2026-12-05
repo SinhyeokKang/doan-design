@@ -44,6 +44,10 @@ export interface NormalizedTurn {
   // Claude: the init tools list holds control tools but no ToolSearch, so Claude Code did not defer them and the run no
   // longer measures the deferred default. Always false for Codex and when no tools list was recorded.
   controlToolsAtInit: boolean;
+  // Claude only, recorded and never judged: how the turn's first control call was reached. afterToolSearch: a ToolSearch
+  // call came before it; schemaNotLoaded: it failed because its schema was not loaded (called without ToolSearch).
+  // null when the turn made no control call.
+  firstControlCall?: { afterToolSearch: boolean; schemaNotLoaded: boolean } | null;
   finalAnswer: string | null;
   limit: LimitSignal | null;
   // Whether the provider reported the end of the turn.
@@ -85,6 +89,7 @@ const clipResult = (s: string) => (s.length > MAX_RESULT ? `${s.slice(0, MAX_RES
 
 const DENIED_TEXT = /^(Denied by the user|user cancelled|The user (doesn't want|declined|denied)|Permission to use .* has been denied)/i;
 const UNKNOWN_TOOL = /No such tool available/i;
+const SCHEMA_NOT_LOADED = /input schema was not in your prompt/i;
 
 function limitFromText(text: string): LimitSignal | null {
   if (/usage limit|hit your limit|limit reached|out of (credits|usage)/i.test(text)) return { kind: "usage_limit", detail: clip(text) };
@@ -94,11 +99,12 @@ function limitFromText(text: string): LimitSignal | null {
 
 export function normalizeClaude(text: string, options: NormalizeOptions = {}): NormalizedTurn {
   const turn: NormalizedTurn = {
-    provider: "claude", calls: [], toolSearch: { used: false, queries: [] }, controlToolsAtInit: false, finalAnswer: null, limit: null, completed: false,
+    provider: "claude", calls: [], toolSearch: { used: false, queries: [] }, controlToolsAtInit: false, firstControlCall: null, finalAnswer: null, limit: null, completed: false,
     ...(options.effort !== undefined && { effort: options.effort }),
   };
   const byId = new Map<string, NormalizedCall>();
   const denied = new Set<string>();
+  let firstControlId: string | null = null;
   let lastText: string | null = null;
   for (const row of parseLines(text)) {
     if (str(row.dir) === "in") continue;
@@ -131,6 +137,7 @@ export function normalizeClaude(text: string, options: NormalizeOptions = {}): N
         // Unanswered until a tool_result arrives: a timeout leaves it visible as an error.
         const tool = stripControlPrefix(name);
         const call: NormalizedCall = { id, tool, control: tool !== name, args: block.input ?? {}, status: "error", error: "no result recorded" };
+        if (call.control && turn.firstControlCall === null) { turn.firstControlCall = { afterToolSearch: turn.toolSearch.used, schemaNotLoaded: false }; firstControlId = id; }
         byId.set(id, call);
         turn.calls.push(call);
       }
@@ -147,6 +154,7 @@ export function normalizeClaude(text: string, options: NormalizeOptions = {}): N
           call.status = DENIED_TEXT.test(body) ? "denied" : "error";
           call.error = clip(body);
           if (UNKNOWN_TOOL.test(body)) call.unknownTool = true;
+          if (call.id === firstControlId && SCHEMA_NOT_LOADED.test(body)) turn.firstControlCall!.schemaNotLoaded = true;
         } else {
           call.status = "ok";
           delete call.error;

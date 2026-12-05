@@ -241,3 +241,13 @@ test("a very long result is cut, so a check that parses it finds no JSON rather 
   const result = normalizeClaude(text).calls[0]?.result ?? "";
   assert.ok(result.length < 21_000 && result.endsWith("…"));
 });
+
+// Recorded beside D10's init rule, which reads deferral only indirectly: how the turn's first control call was reached.
+test("Claude: the first control call records whether ToolSearch came first and whether its schema was not loaded", () => {
+  assert.deepEqual(normalizeClaude(fixture("claude-denied.jsonl")).firstControlCall, { afterToolSearch: true, schemaNotLoaded: false });
+  assert.deepEqual(normalizeClaude(fixture("claude-schema-missing.jsonl")).firstControlCall, { afterToolSearch: false, schemaNotLoaded: true });
+  // A wrong-count prefix is not a control call; the first real one came after ToolSearch.
+  assert.deepEqual(normalizeClaude(fixture("claude-wrong-name-toolsearch.jsonl")).firstControlCall, { afterToolSearch: true, schemaNotLoaded: false });
+  assert.equal(normalizeClaude(row({ frame: { type: "result", result: "no tools" } })).firstControlCall, null);
+  assert.equal(normalizeCodex(fixture("codex-plain.jsonl")).firstControlCall, undefined);
+});
