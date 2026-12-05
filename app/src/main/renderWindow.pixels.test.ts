@@ -60,7 +60,7 @@ app.whenReady().then(() => {
     const summary = async (result, points) => {
       if (!result.ok) return result;
       const read = await decode(result, points);
-      return { ok: true, width: result.width, height: result.height, tiles: result.tiles.map(({ x, y, width, height }) => ({ x, y, width, height })), ...read };
+      return { ok: true, width: result.width, height: result.height, scale: result.scale, tiles: result.tiles.map(({ x, y, width, height }) => ({ x, y, width, height })), ...read };
     };
     const listCanvas = (html, width) => {
       const name = "/c" + next++ + ".html";
@@ -69,9 +69,9 @@ app.whenReady().then(() => {
       listed.push({ path, url: base + name, width });
       return { name, path };
     };
-    globalThis.doanCheck = async (html, width, target, points, path) => {
+    globalThis.doanCheck = async (html, width, target, points, path, maxScale) => {
       const listedAt = listCanvas(html, width);
-      return summary(await check(ROOT, path ?? listedAt.path, target), points);
+      return summary(await check(ROOT, path ?? listedAt.path, target, maxScale), points);
     };
     // A render and a check at once, the check second; then the same render alone.
     globalThis.doanBoth = async (html, width, target) => {
@@ -289,9 +289,10 @@ test("an original drawn beside the <use> that copies it stays out of the copy's 
   expect(opaque(rendered, 1, 0)).toBe(true);
 });
 
-type Checked = { ok: false; code: string } | { ok: true; width: number; height: number; tiles: { x: number; y: number; width: number; height: number }[]; sizes: [number, number][]; pixels: number[][] };
-const check = (html: string, width: number, target: CheckTarget, points: [number, number][] = [], path?: string): Promise<Checked> =>
-  app!.evaluate((_electron, [html, width, target, points, path]) => (globalThis as unknown as { doanCheck(...args: unknown[]): Promise<Checked> }).doanCheck(html, width, target, points, path), [html, width, target, points, path] as const);
+type Checked = { ok: false; code: string } | { ok: true; width: number; height: number; scale: number; tiles: { x: number; y: number; width: number; height: number }[]; sizes: [number, number][]; pixels: number[][] };
+const check = (html: string, width: number, target: CheckTarget, points: [number, number][] = [], path?: string, maxScale?: 1 | 2): Promise<Checked> =>
+  app!.evaluate((_electron, [html, width, target, points, path, maxScale]) => (globalThis as unknown as { doanCheck(...args: unknown[]): Promise<Checked> }).doanCheck(html, width, target, points, path, maxScale), [html, width, target, points, path, maxScale] as const);
+const check2x = (html: string, width: number, target: CheckTarget, points: [number, number][] = []) => check(html, width, target, points, undefined, 2);
 const windows = () => app!.evaluate(() => (globalThis as unknown as { doanWindows(): { render: number; focused: number | null; busy: boolean } }).doanWindows());
 const pixel = (checked: Checked, index: number) => (checked.ok ? checked.pixels[index]! : [-1, -1, -1, -1]);
 const FRAMES = page(`section { position: absolute; left: 20px; top: 30px; width: 300px; height: 200px; } section i { position: absolute; left: 0; top: 0; width: 40px; height: 40px; background: rgb(255, 0, 0); }
@@ -300,10 +301,42 @@ const FRAMES = page(`section { position: absolute; left: 20px; top: 30px; width:
 
 test("a check renders a frame and an element at 1× as one PNG tile each", { timeout: 60_000 }, async () => {
   const frame = await check(FRAMES, 800, { frame: "f" }, [[10, 10], [150, 120]]);
-  expect(frame).toMatchObject({ ok: true, width: 300, height: 200, tiles: [{ x: 0, y: 0, width: 300, height: 200 }], sizes: [[300, 200]] });
+  expect(frame).toMatchObject({ ok: true, width: 300, height: 200, scale: 1, tiles: [{ x: 0, y: 0, width: 300, height: 200 }], sizes: [[300, 200]] });
   expect(pixel(frame, 0)).toEqual([255, 0, 0, 255]);
   expect(pixel(frame, 1)).toEqual([0, 0, 255, 255]);
   expect(await check(FRAMES, 800, { element: "b" })).toMatchObject({ ok: true, width: 100, height: 40, tiles: [{ x: 0, y: 0, width: 100, height: 40 }], sizes: [[100, 40]] });
+});
+
+// The 2× path is the export's capture with the check's filled PNG tiles.
+test("a small element up to 2× is one tile at twice its CSS size, on the canvas background, its PNG the tile's size", { timeout: 60_000 }, async () => {
+  const html = page(`html { background: rgb(0, 255, 0); } #t { position: absolute; left: 20px; top: 20px; width: 100px; height: 40px; } #t i { display: block; width: 50px; height: 40px; background: rgb(255, 0, 0); }`, `<div id="t" data-doan-id="t"><i></i></div>`);
+  const checked = await check2x(html, 400, { element: "t" }, [[2, 2], [97, 77], [103, 2], [197, 77]]);
+  expect(checked).toMatchObject({ ok: true, width: 200, height: 80, scale: 2, tiles: [{ x: 0, y: 0, width: 200, height: 80 }], sizes: [[200, 80]] });
+  expect(pixel(checked, 0)).toEqual([255, 0, 0, 255]);
+  expect(pixel(checked, 1)).toEqual([255, 0, 0, 255]);
+  expect(pixel(checked, 2)).toEqual([0, 255, 0, 255]);
+  expect(pixel(checked, 3)).toEqual([0, 255, 0, 255]);
+});
+
+// A half CSS px line is one image column at 2×; drawn at 1× and scaled up it would smear.
+test("a half CSS px line in a small element up to 2× is one sharp column", { timeout: 60_000 }, async () => {
+  const html = page(`#t { position: relative; width: 20px; height: 10px; background: rgb(255, 255, 255); } #t i { position: absolute; left: 10px; top: 0; width: 0.5px; height: 10px; background: rgb(0, 0, 0); }`, `<div id="t" data-doan-id="t"><i></i></div>`);
+  const checked = await check2x(html, 100, { element: "t" }, [[19, 10], [20, 10], [21, 10]]);
+  expect(checked).toMatchObject({ ok: true, width: 40, height: 20, scale: 2 });
+  expect(pixel(checked, 0)).toEqual([255, 255, 255, 255]);
+  expect(pixel(checked, 1)).toEqual([0, 0, 0, 255]);
+  expect(pixel(checked, 2)).toEqual([255, 255, 255, 255]);
+});
+
+test.each([
+  ["966 CSS px, 1,932 px at 2×", "966px", { width: 1932, height: 20, scale: 2 }],
+  ["966.5 CSS px, 1,933 px at 2×", "966.5px", { width: 967, height: 10, scale: 1 }],
+  ["a large frame", "1500px", { width: 1500, height: 10, scale: 1 }],
+])("up to 2×, a target of %s renders as one tile at the scale that fits", { timeout: 90_000 }, async (_name, side, expected) => {
+  const html = page(`section { width: ${side}; height: 10px; background: rgb(0, 255, 0); }`, `<section data-doan-frame="f"></section>`);
+  const checked = await check2x(html, 1600, { frame: "f" }, [[expected.width - 2, expected.height - 1]]);
+  expect(checked).toMatchObject({ ok: true, ...expected, tiles: [{ x: 0, y: 0, width: expected.width, height: expected.height }], sizes: [[expected.width, expected.height]] });
+  expect(pixel(checked, 0)).toEqual([0, 255, 0, 255]);
 });
 
 test("a canvas with no background is filled white behind the target", { timeout: 60_000 }, async () => {
