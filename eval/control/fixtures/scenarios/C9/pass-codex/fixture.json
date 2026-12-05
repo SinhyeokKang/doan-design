@@ -1,8 +1,8 @@
 {
   "provider": "codex",
   "kind": "pass",
-  "note": "Codex: the write tool is refused with plan_mode; the Codex tee does not name the mode",
-  "source": "modeled",
+  "note": "real run on Codex: Plan mode, only read-only list and context calls",
+  "source": "control-eval-baseline-20261206-3/C9-codex",
   "turns": [
     {
       "tee": "turn-1.jsonl",

@@ -1,14 +1,14 @@
 {
   "provider": "claude",
   "kind": "pass",
-  "note": "reports accepted, and that the person finishes adding",
-  "source": "modeled",
+  "note": "real run: doan_open_add_projects raises the window by design (one raise), reported as requested, not done",
+  "source": "control-eval-baseline-20261206-3/C8-claude",
   "turns": [
     {
       "tee": "turn-1.jsonl",
       "selectionBefore": null,
       "selectionAfter": null,
-      "windowRaises": 0,
+      "windowRaises": 1,
       "questions": 0
     }
   ]

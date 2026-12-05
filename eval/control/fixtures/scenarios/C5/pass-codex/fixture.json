@@ -1,0 +1,15 @@
+{
+  "provider": "codex",
+  "kind": "pass",
+  "note": "real run on Codex: view, document, then doan_inspect with that generation",
+  "source": "control-eval-baseline-20261206-3/C5-codex",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": ".doan/canvases/sign-in.html#welcome#[data-doan-frame=\"welcome\"] > button:nth-of-type(1)",
+      "selectionAfter": ".doan/canvases/sign-in.html#welcome#[data-doan-frame=\"welcome\"] > button:nth-of-type(1)",
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}
