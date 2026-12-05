@@ -274,3 +274,16 @@ export type RenderCheckResponse =
   ))
   | { v: 11; ok: true; part: number; offset: number; data: string }
   | { v: 11; ok: false; error: { code: RenderCheckErrorCode; message: string } };
+// v13 carries render checks only, and its done reply names the image's scale.
+type Parts = Viewport & { parts: (Viewport & { x: number; y: number; bytes: number })[] };
+export type RenderCheckV13Request = { v: 13; token: string } & (
+  | ({ op: "render-start"; root: string; path: string } & (RenderTarget | { prototype: Viewport & { frame: string } }))
+  | { op: "status"; requestId: string }
+  | { op: "read"; requestId: string; part: number; offset: number }
+);
+export type RenderCheckV13Response =
+  | { v: 13; ok: true; requestId: string }
+  | { v: 13; ok: true; state: "pending" }
+  | ({ v: 13; ok: true; state: "done"; scale: 1 | 2 } & Parts)
+  | { v: 13; ok: true; part: number; offset: number; data: string }
+  | { v: 13; ok: false; error: { code: RenderCheckErrorCode; message: string } };

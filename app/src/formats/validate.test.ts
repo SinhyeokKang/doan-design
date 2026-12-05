@@ -34,6 +34,8 @@ import {
   validateSortResponse,
   validateSortV12Request,
   validateSortV12Response,
+  validateRenderCheckV13Request,
+  validateRenderCheckV13Response,
   validateWorkRequest,
   validateWorkResponse,
 } from "./validate";
@@ -80,6 +82,8 @@ const groups: { name: string; validate: Validate }[] = [
   { name: "app-socket-v10/response", validate: validateRenderResponse },
   { name: "app-socket-v12/request", validate: validateSortV12Request },
   { name: "app-socket-v12/response", validate: validateSortV12Response },
+  { name: "app-socket-v13/request", validate: validateRenderCheckV13Request },
+  { name: "app-socket-v13/response", validate: validateRenderCheckV13Response },
 ];
 
 for (const { name, validate } of groups) {
@@ -336,6 +340,51 @@ describe("app-socket v12 stays apart from v1 to v11", () => {
     expect(reply).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
     expect(validateSocketResponse(reply)).toBe(true);
     expect(validateSortV12Response(reply)).toBe(false);
+  });
+});
+
+// v13 names the scale v11 cannot carry, so an earlier CLI never takes a v13 reply.
+describe("app-socket v13 stays apart from v1 to v12", () => {
+  const others: { kind: string; label: string; dir: string; validate: Validate }[] = [
+    { kind: "request", label: "v1", dir: "app-socket/request", validate: validateSocketRequest },
+    { kind: "request", label: "v2", dir: "app-socket-v2/request", validate: validateOnboardingRequest },
+    { kind: "request", label: "v3", dir: "app-socket-v3/request", validate: validateWorkRequest },
+    { kind: "request", label: "v4", dir: "app-socket-v4/request", validate: validateOpenRequest },
+    { kind: "request", label: "v5", dir: "app-socket-v5/request", validate: validateHandoffRequest },
+    { kind: "request", label: "v6", dir: "app-socket-v6/request", validate: validatePrototypeRequest },
+    { kind: "request", label: "v7", dir: "app-socket-v7/request", validate: validateRemoveRequest },
+    { kind: "request", label: "v8", dir: "app-socket-v8/request", validate: validateSendRequest },
+    { kind: "request", label: "v9", dir: "app-socket-v9/request", validate: validateSortRequest },
+    { kind: "request", label: "v10", dir: "app-socket-v10/request", validate: validateRenderRequest },
+    { kind: "request", label: "v11", dir: "app-socket-v11/request", validate: validateRenderCheckRequest },
+    { kind: "request", label: "v12", dir: "app-socket-v12/request", validate: validateSortV12Request },
+    { kind: "response", label: "v1", dir: "app-socket/response", validate: validateSocketResponse },
+    { kind: "response", label: "v2", dir: "app-socket-v2/response", validate: validateOnboardingResponse },
+    { kind: "response", label: "v3", dir: "app-socket-v3/response", validate: validateWorkResponse },
+    { kind: "response", label: "v4", dir: "app-socket-v4/response", validate: validateOpenResponse },
+    { kind: "response", label: "v5", dir: "app-socket-v5/response", validate: validateHandoffResponse },
+    { kind: "response", label: "v6", dir: "app-socket-v6/response", validate: validatePrototypeResponse },
+    { kind: "response", label: "v7", dir: "app-socket-v7/response", validate: validateRemoveResponse },
+    { kind: "response", label: "v8", dir: "app-socket-v8/response", validate: validateSendResponse },
+    { kind: "response", label: "v9", dir: "app-socket-v9/response", validate: validateSortResponse },
+    { kind: "response", label: "v10", dir: "app-socket-v10/response", validate: validateRenderResponse },
+    { kind: "response", label: "v11", dir: "app-socket-v11/response", validate: validateRenderCheckResponse },
+    { kind: "response", label: "v12", dir: "app-socket-v12/response", validate: validateSortV12Response },
+  ];
+  for (const { kind, label, dir, validate } of others) {
+    const v13 = kind === "request" ? validateRenderCheckV13Request : validateRenderCheckV13Response;
+    for (const file of fixtureFiles(dir, "valid")) {
+      test(`${label} ${kind} ${file} is not v13`, () => expect(v13(readJson(new URL(file, fixtureDirectory(dir, "valid"))))).toBe(false));
+    }
+    for (const file of fixtureFiles(`app-socket-v13/${kind}`, "valid")) {
+      test(`v13 ${kind} ${file} is not ${label}`, () => expect(validate(readJson(new URL(file, fixtureDirectory(`app-socket-v13/${kind}`, "valid"))))).toBe(false));
+    }
+  }
+  test("an earlier app's v1 bad_request is not a v13 response", () => {
+    const reply = readJson(new URL("v1-bad-request.json", fixtureDirectory("app-socket-v13/response", "invalid")));
+    expect(reply).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+    expect(validateSocketResponse(reply)).toBe(true);
+    expect(validateRenderCheckV13Response(reply)).toBe(false);
   });
 });
 

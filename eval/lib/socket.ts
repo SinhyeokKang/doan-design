@@ -78,7 +78,7 @@ const ajvFromApp = createRequire(join(import.meta.dirname, "../../app/package.js
 // which do not change what validates.
 const ajv = new ajvFromApp.default({ logger: false });
 // Add every file before the first getSchema: v3's frame $refs v4's frameId by its absolute $id.
-for (const version of ["v2", "v3", "v4", "v5", "v6", "v8", "v9", "v10", "v11"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
+for (const version of ["v2", "v3", "v4", "v5", "v6", "v8", "v9", "v10", "v11", "v13"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
 const V2 = "https://doan.design/schema/app-socket.v2.schema.json";
 const requestSchema = ajv.getSchema(`${V2}#/$defs/request`);
 const responseSchema = ajv.getSchema(`${V2}#/$defs/response`);
@@ -450,6 +450,9 @@ function sortFolderShown(cli: string, root: string, runtime: string, path: strin
 const V11 = "https://doan.design/schema/app-socket.v11.schema.json";
 const validPlaybackRequest = ajv.getSchema(`${V11}#/$defs/request`);
 const validPlaybackResponse = ajv.getSchema(`${V11}#/$defs/response`);
+const V13 = "https://doan.design/schema/app-socket.v13.schema.json";
+const validPlaybackV13Request = ajv.getSchema(`${V13}#/$defs/request`);
+const validPlaybackV13Response = ajv.getSchema(`${V13}#/$defs/response`);
 
 const V10 = "https://doan.design/schema/app-socket.v10.schema.json";
 const validRenderRequest = ajv.getSchema(`${V10}#/$defs/request`);
@@ -620,11 +623,14 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
       appendFileSync(prototypeLog, JSON.stringify({ request, response, at: new Date().toISOString(), hashes }) + "\n", { mode: 0o600 });
       return response;
     }
-    if (isObj(parsed) && parsed.v === 11 && playback) {
-      const fail = (code: string) => ({ v: 11, ok: false, error: { code, message: code.replaceAll("_", " ") } });
-      const response = !validPlaybackRequest(parsed) ? fail("bad_request")
-        : parsed.token !== token && parsed.token !== o.conversationToken ? fail("bad_token") : playback(parsed);
-      if (!validPlaybackResponse(response)) throw new Error("the eval fake app built an invalid v11 reply");
+    if (isObj(parsed) && (parsed.v === 11 || parsed.v === 13) && playback) {
+      const v = parsed.v;
+      const fail = (code: string) => ({ v, ok: false, error: { code, message: code.replaceAll("_", " ") } });
+      // v13 renders as v11 does; the scripted images are fixed PNGs, so a done reply names scale 1.
+      const inV = (reply: Record<string, unknown>) => v === 11 ? reply : { ...reply, v, ...(reply.state === "done" && "parts" in reply && { scale: 1 }) };
+      const response = !(v === 11 ? validPlaybackRequest : validPlaybackV13Request)(parsed) ? fail("bad_request")
+        : parsed.token !== token && parsed.token !== o.conversationToken ? fail("bad_token") : inV(playback(parsed));
+      if (!(v === 11 ? validPlaybackResponse : validPlaybackV13Response)(response)) throw new Error(`the eval fake app built an invalid v${v} reply`);
       logRenderExchange(join(o.dir, "render.jsonl"), parsed, response,
         response.ok && parsed.op === "render-start" ? contents(parsed.path as string)?.toString("utf8") : undefined);
       return response;

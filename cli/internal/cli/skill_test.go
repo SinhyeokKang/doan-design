@@ -864,7 +864,7 @@ func TestSkillGuideRenderAndPlay(t *testing.T) {
 		"Usually inspect new frames with `doan render` before reporting",
 		"Use judgment for edited frames",
 		"Try prototypes with `doan play`",
-		"The CLI writes PNGs only to OS temp",
+		"PNGs (`scale` px per CSS px) go only to OS temp",
 		"If Doan is closed, report the missed render and offer to retry once it opens",
 		"`doan render --help`",
 		"`doan play --help` for when to reopen",

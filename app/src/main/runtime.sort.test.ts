@@ -89,7 +89,7 @@ test("v1 to v8 never reach the sort handler and keep their own replies; an unkno
     expect(service.sort, `v${value.v}`).not.toHaveBeenCalled();
   }
   const service = state();
-  expect(await answerLine(JSON.stringify({ ...request, v: 13 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  expect(await answerLine(JSON.stringify({ ...request, v: 14 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(service.sort).not.toHaveBeenCalled();
 });
 

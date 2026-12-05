@@ -8,6 +8,7 @@ import (
 
 const renderHelp = `Usage: doan render <canvas path> (--frame <id> | --element <doan-id>) [--prototype [--viewport <W>x<H>]] [--repo <path>] [--json]
 Render a listed frame or element as PNG tiles in the temporary directory. Doan must be running.
+A frame or element whose 2x image fits one 1932 px tile renders at 2x, otherwise at 1x. Sizes are PNG pixels; scale gives PNG pixels per CSS pixel.
 Use --prototype with a marked frame to render its first state. The viewport defaults to the marked size.
 `
 const playHelp = `Usage: doan play open <canvas path> --frame <id> [--viewport <W>x<H>] [--repo <path>] [--json]
@@ -37,12 +38,17 @@ func runRenderCheck(ctx Context, command string, f Flags, args []string) (Outcom
 	if e != nil {
 		return Outcome{}, e
 	}
-	req := map[string]any{"v": 11, "op": spec.op, "session": spec.session}
+	v := 11
+	if spec.op == "render-start" {
+		v = 13
+	}
+	req := map[string]any{"v": v, "op": spec.op, "session": spec.session}
 	if spec.op == "render-start" || spec.op == "play-open" {
 		req, e = spec.targetRequest(ctx, f)
 		if e != nil {
 			return Outcome{}, e
 		}
+		req["v"] = v
 	} else if spec.action != nil {
 		req["action"] = spec.action
 	}
@@ -57,7 +63,7 @@ func runRenderCheck(ctx Context, command string, f Flags, args []string) (Outcom
 	if err = pruneRenderDirs(base, ctx.Now()); err != nil {
 		return Outcome{}, internal(err)
 	}
-	client := checkClient{ctx: ctx, command: command, end: ctx.Now().Add(busyWait + renderWait)}
+	client := checkClient{ctx: ctx, command: command, end: ctx.Now().Add(busyWait + renderWait), v: v}
 	if spec.op == "play-close" {
 		_, e := busyRetry(ctx, client.end, func(deadline time.Time) (map[string]any, *Error) { return client.ask(req, spec.op, deadline) })
 		if e != nil {
@@ -66,6 +72,10 @@ func runRenderCheck(ctx Context, command string, f Flags, args []string) (Outcom
 		return Outcome{Result: map[string]any{"closed": true}}, nil
 	}
 	result, id, e := client.job(req)
+	if e == earlierCheckApp {
+		client.v, req["v"] = 11, 11
+		result, id, e = client.job(req)
+	}
 	if e != nil {
 		return Outcome{}, e
 	}
@@ -107,10 +117,17 @@ func runRenderCheck(ctx Context, command string, f Flags, args []string) (Outcom
 	result = map[string]any{"tiles": tiles, "width": image["width"], "height": image["height"]}
 	out := Outcome{Result: result}
 	if spec.op == "render-start" {
+		// A v11 reply carries no scale: an earlier app renders at 1×.
+		scale := max(checkNumber(image, "scale"), 1)
 		result["target"] = map[string]string{spec.kind: spec.id}
 		result["prototype"] = spec.prototype
+		result["scale"] = scale
+		noun := "tiles"
+		if len(tiles) == 1 {
+			noun = "tile"
+		}
 		var text strings.Builder
-		fmt.Fprintf(&text, "Rendered %s %s %s (%sx%s, %d tiles)", spec.path, spec.kind, spec.id, image["width"], image["height"], len(tiles))
+		fmt.Fprintf(&text, "Rendered %s %s %s (%sx%s px at %dx, %d %s)", spec.path, spec.kind, spec.id, image["width"], image["height"], scale, len(tiles), noun)
 		for _, tile := range tiles {
 			fmt.Fprintf(&text, "\n%s (%d, %d)", tile.Path, tile.X, tile.Y)
 		}
@@ -142,7 +159,7 @@ func (c checkClient) job(req map[string]any) (map[string]any, string, *Error) {
 		id = started["requestId"].(string)
 		var result map[string]any
 		_, e = awaitRenderUntil(earlierDeadline(c.ctx.Now().Add(renderWait), c.end), c.ctx.Now, c.ctx.Sleep, func(deadline time.Time) (renderAnswer, *Error) {
-			reply, e := c.ask(map[string]any{"v": 11, "op": "status", "requestId": id}, op, deadline)
+			reply, e := c.ask(map[string]any{"v": c.v, "op": "status", "requestId": id}, op, deadline)
 			if e != nil {
 				return renderAnswer{}, e
 			}

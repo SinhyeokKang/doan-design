@@ -4,13 +4,13 @@ import type { AnchorRequest } from "../renderer/selection";
 import { runReport } from "./prototype/reports";
 import { prototypeFrameNavigationAllowed } from "./prototypeFrame";
 import { LATE_FRAME_MS, prototypeScriptSource } from "./prototypeScript";
-import { BAND_HEIGHT, CHECK_TILE, checkBackgroundAnswer, checkTiles, MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseDocument, parseMeasure, prototypeRenderViewport, renderRect, WEBP_SIDE_LIMIT, type Measured, type RenderArea } from "./renderRect";
+import { BAND_HEIGHT, CHECK_TILE, checkBackgroundAnswer, checkScale, checkTiles, MAX_MEASURE_LENGTH, MAX_SHADOW_LENGTH, parseDocument, parseMeasure, prototypeRenderViewport, renderRect, WEBP_SIDE_LIMIT, type Measured, type RenderArea } from "./renderRect";
 import type { Rect, Size } from "./thumbnailRect";
 import type { FolderEntry } from "./view";
 
 // A frame or element of a freshly loaded canvas as a 2× lossless WebP with transparency (Export as WebP…,
-// `doan export --webp`), or as a 1× check in PNG tiles on the canvas background, a prototype frame's first state
-// included. Its own windows and lock, apart from the thumbnails', so a render never waits behind thumbnails and a stuck
+// `doan export --webp`), or as a check in PNG tiles on the canvas background: 2× when that fits one tile, else 1×, and a
+// prototype frame's first state at 1×. Its own windows and lock, apart from the thumbnails', so a render never waits behind thumbnails and a stuck
 // one never blocks them.
 
 // The CLI names a frame or data-doan-id that the file holds once; the app menu names the selection's anchor.
@@ -20,7 +20,7 @@ export type RenderResult = { ok: true; webp: Buffer; width: number; height: numb
 // What an agent checks: a frame or element, or a prototype frame as its run's first state at the caller's viewport.
 export type CheckTarget = { frame: string } | { element: string } | { prototype: { frame: string; width: number; height: number } };
 export interface CheckTile { png: Buffer; x: number; y: number; width: number; height: number }
-export type CheckResult = { ok: true; tiles: CheckTile[]; width: number; height: number } | { ok: false; code: RenderFailure };
+export type CheckResult = { ok: true; tiles: CheckTile[]; width: number; height: number; scale: 1 | 2 } | { ok: false; code: RenderFailure };
 export interface Renderer {
   // One render at a time: a request while one runs answers `busy`.
   render(url: string, width: number, target: RenderTarget): Promise<RenderResult>;
@@ -29,15 +29,16 @@ export interface Renderer {
   close(): void;
 }
 export interface CheckRenderer extends Renderer {
-  // At 1×, the canvas background behind it, cut into PNG tiles; shares render's lock.
-  renderCheck(url: string, width: number, target: CheckTarget): Promise<CheckResult>;
+  // The canvas background behind it, cut into PNG tiles; shares render's lock. Up to `maxScale` 2, a frame or element
+  // whose 2× image fits one tile is drawn again at 2×, falling back to the 1× capture.
+  renderCheck(url: string, width: number, target: CheckTarget, maxScale?: 1 | 2): Promise<CheckResult>;
 }
 
 export const RENDER_WINDOW_TITLE = "Doan render";
 // Fixed whatever the display's scale. The CDP override does not reach the out-of-process canvas frame, which would
 // rasterize at the display's scale and be scaled up, so the window is offscreen at this scale.
 export const RENDER_SCALE = 2;
-// A check is read by an agent at the canvas's own CSS px.
+// A check is read by an agent at the canvas's own CSS px, or at RENDER_SCALE when that fits one tile (checkScale).
 export const CHECK_SCALE = 1;
 // An 8,191 CSS px square takes about 13 s.
 export const RENDER_JOB_LIMIT_MS = 30_000;
@@ -330,10 +331,10 @@ export interface RenderSession {
   outer(): WebFrameMain | undefined;
   going(): boolean;
   answerLimitMs: number;
-  scale: number;
+  scale: 1 | 2;
 }
 
-async function openSession(window: BrowserWindow, scale: number, live: () => boolean, answerLimitMs: number): Promise<RenderSession | Failure> {
+async function openSession(window: BrowserWindow, scale: 1 | 2, live: () => boolean, answerLimitMs: number): Promise<RenderSession | Failure> {
   await window.loadURL(hostPage());
   if (!live()) return failed();
   const contents = window.webContents;
@@ -429,15 +430,33 @@ export async function captureCheck(session: RenderSession, outer: WebFrameMain, 
     if (!isPng(png, tile.width, tile.height)) return failed();
     tiles.push({ png, ...tile });
   }
-  return { ok: true, tiles, width: area.width, height: area.height };
+  return { ok: true, tiles, width: area.width, height: area.height, scale: session.scale };
 }
 
-async function checkJob(session: RenderSession, url: string, width: number, target: { frame: string } | { element: string }): Promise<CheckResult> {
+// A target that renders at 1× never fails because of its 2× attempt.
+export function pickCheck(oneX: CheckResult, twoX: CheckResult): CheckResult {
+  return twoX.ok ? twoX : oneX;
+}
+
+type Checked = Extract<CheckResult, { ok: true }> & { fits2x: boolean };
+// `fits2x` judges this load's measurement; at 2× a target measured past one tile (the file or a late layout changed it
+// since the 1× load) is refused before capture.
+async function checkJob(session: RenderSession, url: string, width: number, target: { frame: string } | { element: string }): Promise<Checked | Failure> {
   // Read before the target is prepared, which clears the root's and the body's backgrounds.
   const found = await measureTarget(session, url, width, target, outer => answer(outer, READ_BACKGROUND, session.answerLimitMs));
   if (isFailure(found)) return found;
-  return captureCheck(session, found.outer, found.measured, { width, height: found.height }, checkBackgroundAnswer(found.early));
+  const bounds = { width, height: found.height };
+  const fits2x = checkScale(found.measured, bounds) === RENDER_SCALE;
+  if (session.scale === RENDER_SCALE && !fits2x) return failed("target_too_large");
+  const result = await captureCheck(session, found.outer, found.measured, bounds, checkBackgroundAnswer(found.early));
+  return result.ok ? { ...result, fits2x } : result;
 }
+
+const checkedResult = (checked: Checked | Failure): CheckResult => {
+  if (isFailure(checked)) return checked;
+  const { fits2x: _fits2x, ...result } = checked;
+  return result;
+};
 
 // The run's first state at the caller's viewport: the prototype window's injection (prototypeWindow.ts) and navigation
 // gate, no height fit and no hiding (the script isolates the frame), the whole iframe as the target.
@@ -520,9 +539,10 @@ export function createWindowRenderer(lock: RenderLock, jobLimitMs = RENDER_JOB_L
   let closed = false;
   let current: BrowserWindow | undefined;
 
-  // A new window at `scale` under the lock, closed on every exit.
-  const inWindow = <T extends object>(scale: number, run: (session: RenderSession) => Promise<T | Failure>): Promise<T | Failure> => lock.hold(async () => {
-    if (closed) return failed();
+  // A new window at `scale` until the job's deadline, closed on every exit; the caller holds the lock.
+  const inWindow = async <T extends object>(scale: 1 | 2, deadline: number, run: (session: RenderSession) => Promise<T | Failure>): Promise<T | Failure> => {
+    const left = deadline - Date.now();
+    if (closed || left <= 0) return failed();
     let ended = false;
     let timer: NodeJS.Timeout | undefined;
     let window: BrowserWindow | undefined;
@@ -542,7 +562,7 @@ export function createWindowRenderer(lock: RenderLock, jobLimitMs = RENDER_JOB_L
       const stopped = new Promise<"stopped">((resolve) => {
         created.on("closed", () => resolve("stopped"));
         created.webContents.on("render-process-gone", () => resolve("stopped"));
-        timer = setTimeout(() => resolve("stopped"), jobLimitMs);
+        timer = setTimeout(() => resolve("stopped"), left);
       });
       const live = () => !ended && !closed && !created.isDestroyed();
       const work = (async () => {
@@ -557,18 +577,29 @@ export function createWindowRenderer(lock: RenderLock, jobLimitMs = RENDER_JOB_L
       if (window !== undefined && !window.isDestroyed()) window.destroy();
       current = undefined;
     }
+  };
+  // One hold of the lock and one deadline for every window the job opens, one after another.
+  const inJob = <T extends object>(run: (open: <U extends object>(scale: 1 | 2, step: (session: RenderSession) => Promise<U | Failure>) => Promise<U | Failure>) => Promise<T | Failure>): Promise<T | Failure> => lock.hold(async () => {
+    if (closed) return failed();
+    const deadline = Date.now() + jobLimitMs;
+    return run((scale, step) => inWindow(scale, deadline, step));
   });
 
   return {
-    render: (url, width, target) => inWindow(RENDER_SCALE, session => job(session, url, width, target)),
-    renderCheck: async (url, width, target) => {
+    render: (url, width, target) => inJob(open => open(RENDER_SCALE, session => job(session, url, width, target))),
+    renderCheck: async (url, width, target, maxScale = CHECK_SCALE) => {
       if ("prototype" in target) {
         const { frame, width: viewportWidth, height: viewportHeight } = target.prototype;
         const viewport = prototypeRenderViewport(viewportWidth, viewportHeight);
         if (viewport.kind !== "rect") return failed(viewport.kind);
-        return inWindow(CHECK_SCALE, session => prototypeJob(session, url, viewport.rect, frame));
+        return inJob(open => open(CHECK_SCALE, session => prototypeJob(session, url, viewport.rect, frame)));
       }
-      return inWindow(CHECK_SCALE, session => checkJob(session, url, width, target));
+      // A new window rather than a CDP scale change: the out-of-process canvas frame keeps the window's offscreen scale.
+      return inJob(async open => {
+        const first = await open(CHECK_SCALE, session => checkJob(session, url, width, target));
+        if (isFailure(first) || maxScale === CHECK_SCALE || !first.fits2x) return checkedResult(first);
+        return pickCheck(checkedResult(first), checkedResult(await open(RENDER_SCALE, session => checkJob(session, url, width, target))));
+      });
     },
     busy: () => lock.busy(),
     // Closes the lock too: no later job of any holder opens a window.
@@ -598,11 +629,11 @@ export function createRenderTarget(entries: () => readonly FolderEntry[], render
 
 // A prototype supplies its own viewport even on a canvas without a listed width.
 export function createRenderCheck(entries: () => readonly FolderEntry[], renderer: Pick<CheckRenderer, "renderCheck">) {
-  return async (root: string, path: string, target: CheckTarget): Promise<CheckResult> => {
+  return async (root: string, path: string, target: CheckTarget, maxScale: 1 | 2 = CHECK_SCALE): Promise<CheckResult> => {
     const row = listedRow(entries, root, path);
     if (row === undefined) return failed("canvas_not_found");
     const width = "prototype" in target ? target.prototype.width : row.width;
     if (width === undefined) return failed();
-    return renderer.renderCheck(row.url, width, target);
+    return renderer.renderCheck(row.url, width, target, maxScale);
   };
 }

@@ -130,6 +130,13 @@ export function renderRect(rect: Measured, scale: number, limit: number, bounds:
   };
 }
 
+// A check is drawn at 2× only when its 2× image, outsets included and snapped, is one tile: an agent reads one image,
+// and a larger target keeps native 1× pixels instead of a 2× raster cut down.
+export function checkScale(rect: Measured, bounds: Size): 1 | 2 {
+  const area = renderRect(rect, 2, WEBP_SIDE_LIMIT, bounds);
+  return area.kind === "area" && area.width <= CHECK_TILE && area.height <= CHECK_TILE ? 2 : 1;
+}
+
 // The checked image cut row by row into tiles of at most `limit` px a side, positioned in the image.
 export function checkTiles(rect: Size, limit: number): Rect[] {
   const tiles: Rect[] = [];
