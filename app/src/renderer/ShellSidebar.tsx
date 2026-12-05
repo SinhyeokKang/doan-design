@@ -342,6 +342,9 @@ export function ShellSidebar(props: Props) {
   // later move to the same canvas never reuses it.
   const pressedRow = useRef<{ key: string; arrived: boolean } | null>(null);
   const drawn = useRef<string[] | null>(null);
+  // The viewed canvas's list and what it was computed from: it reads every conversation of the root against every canvas,
+  // so a render with the same inputs (a scroll, a pointer entering) reuses it. App sends a new seen set each render.
+  const viewedList = useRef<{ list: unknown; root: string; path: string; canvases: readonly CanvasRow[]; seen: ReadonlySet<string>; now: number; frozen: string | null; value: SidebarConversation[] } | null>(null);
   const canvasMenuAfter = useRef<(() => void) | null>(null);
   // The element last focused in the sidebar and the orders last drawn: a sort that moves the focused row keeps its focus.
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -537,8 +540,14 @@ export function ShellSidebar(props: Props) {
   const at = conversations ? listPlace(placed.current, viewedKey, rows.map(row => row.key), sidebarPointer ? pressedRow.current?.key ?? null : null) : null;
   const placedRow = at === null ? undefined : canvasRows.get(at);
   const holding = at !== null && (listPointer === at || listFocus === at);
-  const listItems: SidebarConversation[] = conversations && placedRow
-    ? viewedCanvasConversations(conversations.list(placedRow.root), placedRow.root, placedRow.row.path, placedRow.canvases, conversations.seen, conversations.now, holding ? drawn.current : null) : [];
+  const listItems: SidebarConversation[] = conversations && placedRow ? (() => {
+    const list = conversations.list(placedRow.root), frozen = holding ? drawn.current : null, last = viewedList.current;
+    if (last && last.list === list && last.root === placedRow.root && last.path === placedRow.row.path && last.canvases === placedRow.canvases && last.now === conversations.now
+      && last.frozen === (frozen?.join("\n") ?? null) && last.seen.size === conversations.seen.size && [...last.seen].every(id => conversations.seen.has(id))) return last.value;
+    const value = viewedCanvasConversations(list, placedRow.root, placedRow.row.path, placedRow.canvases, conversations.seen, conversations.now, frozen);
+    viewedList.current = { list, root: placedRow.root, path: placedRow.row.path, canvases: placedRow.canvases, seen: conversations.seen, now: conversations.now, frozen: frozen?.join("\n") ?? null, value };
+    return value;
+  })() : [];
   drawn.current = listItems.length ? listItems.map(c => c.conversationId) : null;
   if (at !== null && canvasDisclosure(true, listItems.length)) listAt = at;
   const listShown = listAt !== null && !conversations?.folded;
