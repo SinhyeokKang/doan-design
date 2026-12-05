@@ -20,6 +20,7 @@
 | D10 | ToolSearch 사용은 기록만 한다. Claude `system/init` 도구 목록에 control 도구가 바로 실려 있으면(deferral 없음) `setup_error`다 | 사용자 결정 (R1 🟡2) |
 | D11 | 공용 체크 '허용 목록 밖 호출 없음'은 control 서버 도구만 본다. 셸·내장 도구와 `doan` CLI 우회는 시나리오 체크와 judge가 본다 | 사용자 결정 (R1 🟡9) |
 | D12 | real-state 판정은 시나리오 결과(outcome)에 넣지 않고 따로 기록한다. FAIL이면 runner가 0이 아닌 코드로 끝난다 | conductor 판단 — real-state는 에이전트가 아니라 runner를 판정한다 |
+| D15 | R3 결정(사용자 취침 중, conductor 판단): C8 자동 fail은 모호하지 않은 완료 주장만 막고 나머지는 judge에 맡긴다. judge 입력에 호출 결과를 잘라 싣는다(rubric이 결과 대조를 요구한다). usage limit이 오면 runner는 그 provider의 남은 실행을 건너뛰고 exit 1로 끝난다(skill 문구와 `/agent-eval`에 맞춘다) | conductor 판단 — design 표의 규칙을 그대로 구현하는 범위이고, 새 제품 결정이 아니다 |
 | D5 | T10은 모든 C 시나리오를 에이전트(Claude Code, Codex)마다 한 번씩 돌리는 첫 기준 회차다. 회차를 기록하고 PR까지 간다. 사용자가 꼭 필요한 일(로그인 만료, Keychain 프롬프트, 새 제품·범위 결정)만 멈추고, 나머지를 먼저 끝낸 뒤 PR 본문이나 lead 메일로 남긴다 | lead 전달(사용자 취침 중 계속 진행 요청) |
 | D13 | R2 🟡6: deferral 소실 기준은 'init에 control 도구가 있고 ToolSearch 도구가 없음'이다. 첫 control 호출 전 ToolSearch 여부와 스키마 없음 오류는 기록만 한다. R2 ⚪7: `--repeat`는 design대로 실패 뒤 최대 N번 재시도이고, 요약에 시도 수를 보인다 | conductor 판단 — D10의 의도를 지키는 기술적 교정, design의 기존 규칙 |
 | D14 | judge 판정이 최종 결과를 정한다(`/agent-eval` finalResult와 같다) | conductor 판단 — spec 완료 조건 4 |
@@ -56,3 +57,5 @@
 - 프로필 준비: B4가 eval 프로필 목록에서 bugshot-2를 빼고 seed를 등록했다(conductor 판단, eval 전용 프로필이고 repo는 건드리지 않는다).
 - 통합 HEAD `4570d9d27`에서 `verify.mjs --eval` PASS(첫 실행은 내 체크아웃의 Electron 바이너리 준비 누락으로 app-test가 실패했고, 준비 후 PASS). 로그 `.scratch/verify-integration.log`.
 - 병렬 진행: B10(T10 첫 기준 회차, B4 worker), R3(T6–T9와 R2 수정 리뷰, Sonnet high, 실제 실행 없음), B11a(T11 문서 승격 중 USABILITY-EVAL과 feature 디렉터리 삭제를 뺀 부분, B1 worker).
+- R3(Sonnet high, `0c66eec94..4570d9d27`): 🔴0 🟡7 ⚪9. 보고서 사본 `.scratch/control-eval-handoffs/review-R3.md`. 시나리오·judge·self-test·skill 항목은 B1 worker에게, runner 항목(🟡4·🟡5, ⚪4–7)은 B10이 끝난 뒤 B4 worker에게 보낸다.
+- B10 회차는 R3 수정 전 코드로 돈다. 바뀌는 체크(C1·C4·C8)와 judge 입력에 영향 받는 결과는 수정 통합 뒤 다시 돌리고, 기준 회차 기록은 수정 뒤 결과로 남긴다.
