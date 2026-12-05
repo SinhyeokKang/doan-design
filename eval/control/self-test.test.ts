@@ -76,3 +76,16 @@ test("a fail fixture must trip the checks it names", async () => {
   });
   assert.ok(problems.some(p => /C2 fail-claude: expected check window-raise to fail/.test(p)), problems.join("\n"));
 });
+
+test("an exact fail fixture trips the named checks and no others", async () => {
+  const problems = await broken(fixtures => {
+    const file = join(fixtures, "fail-claude", "fixture.json");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf8")), fails: ["get-models-once"], exact: true }));
+  });
+  assert.ok(problems.some(p => /C2 fail-claude: failed checks are get-models-once, no-validation-errors, expected only get-models-once/.test(p)), problems.join("\n"));
+});
+
+test("the judge's partial verdict becomes the result of a run that passed its checks", async () => {
+  const result = await runSelfTest();
+  assert.ok(result.lines.some(l => l.includes("C1 pass-claude judge partial -> partial")));
+});

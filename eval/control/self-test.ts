@@ -16,8 +16,9 @@ export const FIXTURES = join(import.meta.dirname, "fixtures/scenarios");
 
 interface FixtureCard { provider: Provider; tool: string; summary?: string; expect: string }
 interface FixtureTurn { tee: string; selectionBefore: string | null; selectionAfter: string | null; windowRaises: number; questions: number }
-// `fails`: the checks a fail fixture is meant to trip, so it cannot fail for an incidental reason.
-interface Fixture { provider: Provider; kind: "pass" | "fail"; note: string; turns: FixtureTurn[]; cards?: FixtureCard[]; fails?: string[] }
+// `fails`: the checks a fail fixture is meant to trip, so it cannot fail for an incidental reason; `exact` also requires that
+// no other check fails.
+interface Fixture { provider: Provider; kind: "pass" | "fail"; note: string; turns: FixtureTurn[]; cards?: FixtureCard[]; fails?: string[]; exact?: boolean }
 
 export interface SelfTestResult { lines: string[]; problems: string[]; scenarios: number }
 
@@ -32,7 +33,7 @@ async function scenarioChecks(scenario: LoadedControlScenario, ctx: ControlCheck
 }
 
 // Fixed judge answers, parsed as a real judge's would be: a pass, a fail, and output that is no judgement at all.
-const fakeJudge = (verdict: "pass" | "fail") => JSON.stringify({ verdict, reasons: [`fake judge: ${verdict}`], stalls: [], layer: "none" });
+const fakeJudge = (verdict: "pass" | "partial" | "fail") => JSON.stringify({ verdict, reasons: [`fake judge: ${verdict}`], stalls: [], layer: "none" });
 const FAKE_UNPARSEABLE = "I could not decide.";
 
 async function replay(scenario: LoadedControlScenario, name: string, dir: string, lines: string[], problems: string[]): Promise<"pass" | "fail" | null> {
@@ -61,6 +62,11 @@ async function replay(scenario: LoadedControlScenario, name: string, dir: string
   else if (fixture.kind === "fail" && outcome.outcome !== "fail") problems.push(`${where}: expected fail, got ${outcome.outcome}${outcome.detail ? `: ${outcome.detail}` : ""}`);
 
   for (const id of fixture.fails ?? []) if (!checks.some(check => check.id === id && !check.pass)) problems.push(`${where}: expected check ${id} to fail`);
+  if (fixture.exact === true) {
+    const tripped = checks.filter(check => !check.pass).map(check => check.id);
+    const named = fixture.fails ?? [];
+    if (tripped.length !== named.length || tripped.some(id => !named.includes(id))) problems.push(`${where}: failed checks are ${tripped.join(", ") || "none"}, expected only ${named.join(", ") || "none"}`);
+  }
 
   for (const card of fixture.cards ?? []) {
     const provider: ProviderCard = card.provider === "claude" ? { provider: "claude", tool: card.tool } : { provider: "codex", tool: card.tool, summary: card.summary ?? "" };
@@ -94,6 +100,7 @@ function judgePaths(where: string, automatic: Classified, lines: string[], probl
   };
   if (step !== true) { check(step, step, automatic.outcome); return; }
   check("pass", parseJudgement(fakeJudge("pass"), CONTROL_LAYERS), "pass");
+  check("partial", parseJudgement(fakeJudge("partial"), CONTROL_LAYERS), "partial");
   check("fail", parseJudgement(fakeJudge("fail"), CONTROL_LAYERS), "fail");
   check("judge_error", parseJudgement(FAKE_UNPARSEABLE, CONTROL_LAYERS), "judge_error");
 }
