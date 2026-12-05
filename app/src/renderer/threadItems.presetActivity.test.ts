@@ -239,4 +239,32 @@ describe("ACP replay through threadItems and turnStatus", () => {
     expect(seen[2]!.row).toMatchObject({ running: true, head: "Checking canvases", steps: [{ verb: "Read preset Clarify copy" }] });
     expect(seen[3]!.row).toMatchObject({ running: false, head: "Preset Clarify copy · Checked canvases" });
   });
+  // The runner stages the permitted call (pending) just before its request; after Allow that stage goes on, so the
+  // indicator names the command, never the finished preset read above it.
+  test("Allow order: a doan check asked after a preset read reads Checking canvases once allowed", () => {
+    seq = 0;
+    let state: AcpTransport = initialAcp("t1"), stage: StageSignal | null = null;
+    const events = turn("t1");
+    const apply = (u: Record<string, unknown>) => {
+      const r = normalizeAcp(state, u as never, ROOT);
+      state = r.state;
+      for (const payload of r.events) events.push(ev("t1", payload));
+      if (r.stage) stage = signal("t1", r.stage, seq);
+    };
+    const status = () => {
+      const items = threadItems(events, ROOT, true, undefined, undefined, undefined, CATALOG);
+      const shown = turnStatus(items, turnOf(events, true), stage, ROOT, false, 0, undefined, CATALOG);
+      return { shown, row: rows(activityRun(items, shown, shown))[0] };
+    };
+    apply(execute("p", "doan design-skill clarify")); apply(end("p"));
+    apply(execute("c", "doan check"));
+    const options = [{ id: "a", label: "Allow once", kind: "allow" }, { id: "d", label: "Deny", kind: "deny" }];
+    events.push(ev("t1", { type: "permission.request", requestId: "r1", tool: "Run command", summary: "doan check", options }));
+    expect(status().shown).toEqual({ kind: "waiting" });
+    events.push(ev("t1", { type: "permission.resolved", requestId: "r1", optionId: "a" }));
+    expect(status().shown).toEqual({ kind: "tool", activity: "command", text: "Checking canvases" });
+    apply(end("c"));
+    expect(status().shown).toEqual({ kind: "general" });
+    expect(rows(threadItems(events, ROOT, true, undefined, undefined, undefined, CATALOG)).flatMap(row => row.steps.map(step => step.verb))).toEqual(["Read preset Clarify copy", "Checked canvases"]);
+  });
 });

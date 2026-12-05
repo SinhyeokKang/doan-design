@@ -728,7 +728,7 @@ function keptWidth(span: HTMLElement): number {
 // layout; if even the narrowest fold leaves the first group under its first words, the head is the step count.
 function FoldedHead({ summary }: { summary: HeadSummary }) {
   const levels = headLevels(summary);
-  const id = levels.map(level => level.groups.length).join() + summary.name;
+  const id = `${levels.map(level => level.groups.length).join()}|${summary.steps}|${summary.name}`;
   const [fold, setFold] = useState({ id, level: 0, count: false, width: -1 });
   const current = fold.id === id ? fold : { id, level: 0, count: false, width: fold.width };
   const first = useRef<HTMLSpanElement>(null), last = levels.length - 1;

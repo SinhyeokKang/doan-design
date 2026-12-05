@@ -216,7 +216,7 @@ const PROGRESS = new Set<ConversationEvent["type"]>(["message.delta", "message.d
 // Re-exported where turnStatus.ts reads it; it lives beside the head's accessible name.
 export { stepCount };
 
-// The folded head (design 'collapsed head summary'): groups by kind in a fixed order, text only. more: a preset group's
+// The folded head: groups by kind in a fixed order, text only. more: a preset group's
 // other presets. steps: how many of the row's steps the group stands for, which "N more steps" counts.
 export interface HeadGroup { text: string; steps: number; more?: number }
 // name: the accessible name before any folding, without the line counts (headName adds them).
