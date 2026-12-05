@@ -58,8 +58,12 @@ func TestCheckWritesNothingUnderUserData(t *testing.T) {
 					return code, out.String(), err.String()
 				}
 
-				code, out, errOut := run()
+				// Taken before any run, so a write without a session id is caught too.
 				before := userDataSnapshot(t, home)
+				code, out, errOut := run()
+				if got := userDataSnapshot(t, home); strings.Join(got, "\n") != strings.Join(before, "\n") {
+					t.Fatalf("check wrote under the user data folder:\nbefore %v\nafter  %v", before, got)
+				}
 				t.Setenv("CLAUDE_CODE_SESSION_ID", "session literal $(no-shell)")
 				c, o, e := run()
 				if c != code || o != out || e != errOut {
