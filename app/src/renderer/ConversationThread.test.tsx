@@ -272,6 +272,7 @@ describe("thread items", () => {
   // A stop another conversation's agent made (`by`) reads apart from the person's Stop.
   test("an agent's stop of this turn is worded apart from the person's Stop", () => {
     expect(endView({ kind: "interrupted", reason: "user", by: "c-other" }, "codex")).toEqual({ title: "Stopped", body: "Another agent stopped this turn.", tone: null, signIn: false });
+    expect(endView({ kind: "interrupted", reason: "user", by: "c-own", self: true }, "codex")).toEqual({ title: "Stopped", body: "The agent stopped itself.", tone: null, signIn: false });
   });
 
   // The message stays in the thread above the notice, so Edit and resend brings it back to the composer as for any failed

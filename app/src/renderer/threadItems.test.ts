@@ -87,6 +87,12 @@ describe("threadItems", () => {
     const stopped = [...turn("t1"), ev("t1", { type: "interrupted", reason: "user", by: "c-other" })];
     expect(threadItems(stopped, ROOT, true).slice(1)).toEqual([{ kind: "end", key: "e3", seq: 3, end: { kind: "interrupted", reason: "user", by: "c-other" } }]);
   });
+  // The agent of this very conversation stopped its own turn: `by` is this conversation's id.
+  test("a stop the conversation's own agent made is marked as its own", () => {
+    seq = 0;
+    const stopped = [...turn("t1"), ev("t1", { type: "interrupted", reason: "user", by: "c1" })];
+    expect(threadItems(stopped, ROOT, true).slice(1)).toEqual([{ kind: "end", key: "e3", seq: 3, end: { kind: "interrupted", reason: "user", by: "c1", self: true } }]);
+  });
 
   test("a crash-folded last turn ends as stopped before it finished once main holds no live turn", () => {
     seq = 0;
