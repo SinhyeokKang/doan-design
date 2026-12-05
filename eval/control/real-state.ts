@@ -1,4 +1,5 @@
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
+import { join } from "node:path";
 import { keychainItems, keychainState } from "../../app/runtime/real-state.ts";
 
 // What a changed real-state key is about: a path, or a Keychain item as `service|account`, with its modification time when known.
@@ -63,13 +64,24 @@ export function keychainSubjects(beforeDump: string, afterDump: string): Subject
   });
 }
 
+// A directory's own mtime misses nested rewrites, so it is the newest mtime in its tree.
+async function newestMtime(path: string): Promise<number> {
+  const info = await lstat(path);
+  if (!info.isDirectory()) return info.mtimeMs;
+  const children = await Promise.all((await readdir(path)).map(name => newestMtime(join(path, name)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return 0;
+    throw error;
+  })));
+  return Math.max(info.mtimeMs, ...children);
+}
+
 // I/O edge: the mtime of each changed key's path; absent paths and pathless keys carry no evidence.
 export async function observeSubjects(keys: string[]): Promise<Record<string, Subject[]>> {
   const result: Record<string, Subject[]> = {};
   for (const key of keys) {
     const path = keyPath(key);
     if (!path) continue;
-    try { result[key] = [{ path, modifiedMs: (await lstat(path)).mtimeMs }]; }
+    try { result[key] = [{ path, modifiedMs: await newestMtime(path) }]; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; result[key] = [{ path }]; }
   }
   return result;

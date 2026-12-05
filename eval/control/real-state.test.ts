@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -137,5 +137,23 @@ test("observeSubjects reads each changed key's path mtime and leaves absent and 
       [`${file}:kind`]: [{ path: file, modifiedMs: at.getTime() }],
       [join(dir, "absent.json")]: [{ path: join(dir, "absent.json") }],
     });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+// A directory's own mtime does not move when a nested file is rewritten; the newest entry in the tree is the evidence.
+test("observeSubjects takes a directory key's newest mtime across its tree", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "doan-control-state-"));
+  try {
+    const conversations = join(dir, "conversations");
+    await mkdir(join(conversations, "nested"), { recursive: true });
+    const file = join(conversations, "nested", "session.jsonl");
+    await writeFile(file, "{}");
+    const old = new Date(START - 86_400_000);
+    for (const path of [conversations, join(conversations, "nested")]) await utimes(path, old, old);
+    const during = new Date(START + 60_000);
+    await utimes(file, during, during);
+    const subjects = await observeSubjects([conversations]);
+    assert.deepEqual(subjects, { [conversations]: [{ path: conversations, modifiedMs: during.getTime() }] });
+    assert.equal(judgeRealState({ before: { [conversations]: "a" }, after: { [conversations]: "b" }, window, subjects }).verdict, "fail");
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
