@@ -342,7 +342,8 @@ export function claudePermissionSummary(tool: string, input: Record<string, unkn
   const doan = doanToolSummary(tool, labels);
   if (doan) return doan;
   const mcp = tool.match(MCP_TOOL);
-  if (mcp) return clip(`Run ${mcp[2]} on ${mcp[1]}${Object.keys(input).length ? `\n${JSON.stringify(input)}` : ""}`, PERMISSION_SUMMARY_MAX);
+  // Only a labelled server (Doan's own control server) is renamed; a doan- lookalike keeps its name.
+  if (mcp) return clip(`Run ${mcp[2]} on ${Object.hasOwn(labels, mcp[1]!) ? labels[mcp[1]!] : mcp[1]}${Object.keys(input).length ? `\n${JSON.stringify(input)}` : ""}`, PERMISSION_SUMMARY_MAX);
   const path = claudePath(input) || text(input.notebook_path);
   return clip(text(input.command) || (path && displayPath(path, root)) || text(input.pattern) || text(input.url) || GENERIC_SUMMARY[claudeKind(tool)], PERMISSION_SUMMARY_MAX);
 }

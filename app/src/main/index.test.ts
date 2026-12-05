@@ -1231,7 +1231,7 @@ describe("menus", () => {
   // renderer's state, a page lock keeps it, a modal turns it off.
   test("View > Hide/Show Sidebar follows the validated sidebar state and tells the renderer", async () => {
     const contents = window().webContents;
-    expect(submenu("View").slice(0, 3).map((entry) => [entry.label ?? entry.type, entry.accelerator])).toEqual([["Hide Sidebar", "CmdOrCtrl+B"], ["Hide UI", "CmdOrCtrl+\\"], ["separator", undefined]]);
+    expect(submenu("View").slice(0, 4).map((entry) => [entry.label ?? entry.type, entry.accelerator])).toEqual([["Hide Sidebar", "CmdOrCtrl+B"], ["Collapse All Projects", undefined], ["Hide UI", "CmdOrCtrl+\\"], ["separator", undefined]]);
     // The test app starts in first run, which turns it off.
     expect(menuEnabled("Hide Sidebar")).toBe(false);
     await completeFirstRun();
@@ -1264,15 +1264,42 @@ describe("menus", () => {
     click("Hide UI");
     expect(contents.send).toHaveBeenCalledWith("menu-command", "toggleUi");
     await invoke("menu:state", contents, null, { ...state("canvas"), sidebarHidden: true, uiHidden: true });
-    expect(submenu("View")[1]).toMatchObject({ label: "Show UI", accelerator: "CmdOrCtrl+\\" });
+    expect(submenu("View")[2]).toMatchObject({ label: "Show UI", accelerator: "CmdOrCtrl+\\" });
     expect(menuEnabled("Show UI")).toBe(true);
     await invoke("menu:state", contents, null, { ...state("canvas", true), uiHidden: true });
     expect(menuEnabled("Show UI")).toBe(false);
     await invoke("menu:state", contents, null, { ...state("canvas"), uiHidden: "true" });
-    expect(submenu("View")[1]?.label).toBe("Show UI");
+    expect(submenu("View")[2]?.label).toBe("Show UI");
     expect(menuEnabled("Show UI")).toBe(false);
     await invoke("menu:state", contents, null, state("canvas"));
-    expect(submenu("View")[1]?.label).toBe("Hide UI");
+    expect(submenu("View")[2]?.label).toBe("Hide UI");
+  });
+
+  // View > Collapse All Projects has no key equivalent: the renderer takes ⌥L outside text fields, which a macOS key
+  // equivalent would take from them too. `collapsible` is a validated menu input like the others.
+  test("View > Collapse All Projects follows the validated collapsible state, has no accelerator, and tells the renderer", async () => {
+    const contents = window().webContents;
+    await completeFirstRun();
+    expect(item("Collapse All Projects").accelerator).toBeUndefined();
+    await invoke("menu:state", contents, null, state("home"));
+    expect(menuEnabled("Collapse All Projects")).toBe(false);
+    await invoke("menu:state", contents, null, { ...state("home"), collapsible: true });
+    expect(menuEnabled("Collapse All Projects")).toBe(true);
+    click("Collapse All Projects");
+    expect(contents.send).toHaveBeenCalledWith("menu-command", "collapseAll");
+    await invoke("menu:state", contents, null, { ...state("settings"), collapsible: true, locked: true, projectSettings: true, sidebarHidden: true });
+    expect(menuEnabled("Collapse All Projects")).toBe(true);
+    await invoke("menu:state", contents, null, { ...state("settings"), collapsible: true });
+    expect(menuEnabled("Collapse All Projects")).toBe(false);
+    await invoke("menu:state", contents, null, { ...state("canvas", true), collapsible: true });
+    expect(menuEnabled("Collapse All Projects")).toBe(false);
+    await invoke("menu:state", contents, null, { ...state("canvas"), collapsible: true });
+    for (const bad of [{ ...state("canvas"), collapsible: "true" }, { ...state("canvas"), collapsible: 1 }]) {
+      await invoke("menu:state", contents, null, bad);
+      expect(menuEnabled("Collapse All Projects")).toBe(true);
+    }
+    await invoke("menu:state", contents, null, state("canvas"));
+    expect(menuEnabled("Collapse All Projects")).toBe(false);
   });
 
   test("Pick from Canvas follows the validated picker state, without a selection", async () => {

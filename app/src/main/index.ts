@@ -1,5 +1,5 @@
 import { ControlAttachments } from "./controlAttachments";
-import { AppControl } from "./controlTools";
+import { AppControl, contextView, shownCanvasAfter } from "./controlTools";
 import { ControlAuthority } from "./controlAuthority";
 import { ControlOperations } from "./controlOperations";
 import { startControlTransport, type ControlTransport } from "./controlTransport";
@@ -150,10 +150,10 @@ export type TokenCssChoice = { kind: "selected"; choiceId: string; path: string 
 
 export type ViewCommand = "zoomIn" | "zoomOut" | "actualSize" | "fit" | "zoomSelection" | "reload";
 // Menu items whose work belongs to the renderer's screen state.
-export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "toggleSidebar" | "toggleUi";
-// What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project
-// Settings, which enables the menu as Settings does; only `doan remove`'s busy sentence tells them apart.
-export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean }
+export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "toggleSidebar" | "toggleUi" | "collapseAll";
+// What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project Settings,
+// which enables the menu as Settings does except Collapse All Projects (`collapsible`: the sidebar has a row to fold).
+export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean; collapsible?: boolean }
 export type RemoveResult = { kind: "removed" } | { kind: "unavailable" } | { kind: "busy" } | { kind: "loading" } | { kind: "groupChanged"; paths: string[] };
 export type LocateResult = { kind: "located"; root: string } | { kind: "refused"; message: string } | { kind: "cancelled" } | { kind: "unavailable" };
 // The onboarding Project step's folder picker: a path only. Inspection, registration and setup go through the
@@ -300,6 +300,8 @@ let inspector: Inspector | undefined;
 // One selection app-wide; the socket answers it only for
 // its own project. Memory only, never written to disk.
 let selection: Selection | null = null;
+// The canvas page's canvas as read state accepted it (read-state:showing).
+let shownCanvas: { root: string; path: string } | null = null;
 const documents = new DocumentBindings();
 // First run is open from a launch without a v1 completion record (the legacy `{}` is not one) until the session
 // reports completion. Settings and the menu wait for it.
@@ -504,7 +506,7 @@ function editHistory(kind: "undo" | "redo"): NonNullable<MenuItemConstructorOpti
 // Page zoom and reload roles would act on the whole window; the view commands go to the renderer, which zooms the
 // board and reloads only the canvas. The menu is rebuilt whenever its enablement changes.
 function menuEnabledNow() {
-  return menuState(menuInputs.screen, menuInputs.modal, { wizardOpen: onboardingOpen || buddyIntroOpen, choose: menuInputs.choose === true, locked: menuInputs.locked === true, overview: menuInputs.overview === true, pickerAvailable: menuInputs.pickerAvailable === true, prototypeFocused });
+  return menuState(menuInputs.screen, menuInputs.modal, { wizardOpen: onboardingOpen || buddyIntroOpen, choose: menuInputs.choose === true, locked: menuInputs.locked === true, overview: menuInputs.overview === true, pickerAvailable: menuInputs.pickerAvailable === true, prototypeFocused, collapsible: menuInputs.collapsible === true, projectSettings: menuInputs.projectSettings === true });
 }
 
 function setMenu(): void {
@@ -555,6 +557,8 @@ function setMenu(): void {
         submenu: [
           // Their names follow the renderer's columns, which is why `sidebarHidden` and `uiHidden` are menu inputs.
           { label: menuInputs.sidebarHidden === true ? "Show Sidebar" : "Hide Sidebar", accelerator: "CmdOrCtrl+B", enabled: enabled.toggleSidebar, click: command("toggleSidebar") },
+          // No key equivalent: on macOS it would take ⌥L's "¬" from text fields, so the renderer handles ⌥L itself.
+          { label: "Collapse All Projects", enabled: enabled.collapseAll, click: command("collapseAll") },
           { label: menuInputs.uiHidden === true ? "Show UI" : "Hide UI", accelerator: "CmdOrCtrl+\\", enabled: enabled.toggleUi, click: command("toggleUi") },
           { type: "separator" },
           { label: "Zoom In", accelerator: "CmdOrCtrl+=", enabled: enabled.canvasView, click: view("zoomIn") },
@@ -600,12 +604,12 @@ const realHomeDirectory = (): string => realHome(homeDirectory());
 function setMenuInputs(next: MenuInputs): void {
   if (next.screen === menuInputs.screen && next.modal === menuInputs.modal &&
     next.choose === menuInputs.choose && next.locked === menuInputs.locked && next.overview === menuInputs.overview &&
-    next.pickerAvailable === menuInputs.pickerAvailable && next.sidebarHidden === menuInputs.sidebarHidden && next.uiHidden === menuInputs.uiHidden && next.projectSettings === menuInputs.projectSettings) return;
+    next.pickerAvailable === menuInputs.pickerAvailable && next.sidebarHidden === menuInputs.sidebarHidden && next.uiHidden === menuInputs.uiHidden && next.projectSettings === menuInputs.projectSettings && next.collapsible === menuInputs.collapsible) return;
   menuInputs = next;
   setMenu();
 }
 
-const MENU_FLAGS = ["choose", "locked", "overview", "pickerAvailable", "sidebarHidden", "uiHidden", "projectSettings"] as const;
+const MENU_FLAGS = ["choose", "locked", "overview", "pickerAvailable", "sidebarHidden", "uiHidden", "projectSettings", "collapsible"] as const;
 function parseMenuInputs(value: unknown): MenuInputs | null {
   if (typeof value !== "object" || value === null || !("screen" in value) || !("modal" in value)) return null;
   const flags = MENU_FLAGS.filter(flag => flag in value);
@@ -699,8 +703,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { selection = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
-  window.webContents.on("did-navigate", () => { selection = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("render-process-gone", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("did-navigate", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -1500,7 +1504,7 @@ async function start(): Promise<void> {
       return shown ? { generation: shown.generation, fingerprint: shown.hash } : null;
     },
     inspect: (root, path, selector) => inspector?.inspect({ canvas: { root, path }, selector, seq: 0 }) ?? Promise.resolve({ ok: false, reason: "unavailable" }),
-    view: () => selection ? { root: selection.root, canvas: selection.canvas, frame: selection.frame, element: selection.element ? { doanId: selection.element.doanId, selector: selection.element.selector } : null } : null });
+    view: () => contextView(menuInputs, shownCanvas, selection) });
   // A start, send or queue carries the sender's draft attachments, which main checks are that window's own and, once
   // accepted, takes from its draft (attachmentHandlers.ts).
   const carriesAttachments = (method: string): boolean => method === "start" || method === "send" || method === "queue";
@@ -1606,7 +1610,11 @@ async function start(): Promise<void> {
   handle("window:fullscreen", null, event => fromWindow(event) ? { fullScreen: win!.isFullScreen() } : null);
   handle("folders:get", [], (event) => (fromWindow(event) ? seen.decorate(ready.entries()) : []));
   handle("folders:save-again", false, (event) => (fromWindow(event) ? ready.saveAgain() : false));
-  handle("read-state:showing", false, (event, value: unknown) => fromWindow(event) ? seen.showing(value) : false);
+  handle("read-state:showing", false, (event, value: unknown) => {
+    if (!fromWindow(event)) return false;
+    const accepted = seen.showing(value); shownCanvas = shownCanvasAfter(value, accepted);
+    return accepted;
+  });
   handle("read-state:retry", false, (event, value: unknown) => fromWindow(event) ? seen.retry(value) : false);
   handle("canvas:copy-path", { kind: "stale" }, (event, value: unknown) => fromWindow(event) ? copyCanvasPath(shellEntries(), value, text => clipboard.writeText(text)) : { kind: "stale" });
   const flow = createAddFlow({

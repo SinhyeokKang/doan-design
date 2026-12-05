@@ -58,6 +58,8 @@ export const LINK_GUIDANCE = "When your reply names a frame or element, write it
 export const HANDOFF_GUIDANCE = "For every new canvas this turn created in `.doan/canvases/`, run `doan handoff <path> --message '<message>'` once, consecutively as your last step. For a canvas that already existed, run `doan handoff <path> --message '<message>'` only when the user tells you to hand the work off to it, and `doan send <path> --message '<message>'` only when the user tells you to pass something to that canvas's conversation: send adds your message to the latest conversation there instead of starting a new one. Run each as its own plain command (not joined with `&&` or `;`), with the message as a single quoted argument (no heredoc, pipe or redirection; write a single quote inside it as `'\\''`): the user's request, what was decided, what you made (for a change, what it was before and what it is now) and what is left, written so the next agent can continue from it alone. Do not hand off if the user asked not to hand off or to stay on this canvas or in this conversation. After handing off or sending, reply with the result in one line, even if a design preset asks for a fuller report.";
 // The guidance of a turn another conversation's message started, at steps 1 to 4; none at step 5.
 export const RECEIVED_GUIDANCE = "Run `doan handoff <path> --message '<message>'` or `doan send <path> --message '<message>'` only if the message you received explicitly asks you to hand off or pass something on, at most once in this turn, and never back to the canvas or conversation it came from. Run it as one plain command (not joined with `&&` or `;`), with the message as a single quoted argument (no heredoc, pipe or redirection; write a single quote inside it as `'\\''`), written so the next agent can continue from it alone. After handing off or sending, reply with the result in one line.";
+// One cue only: Doan's tools sit behind tool search and need a name, but telling every turn to call them raised approval cards.
+export const CONTROL_GUIDANCE = "For a request about Doan's own screen, conversations, projects or settings, start with doan_get_context when it is available.";
 // handoff: the turn's guidance (handoff.ts handoffGuidanceFor).
 export interface PromptExtras { home?: boolean; attachments?: readonly AttachmentRecord[]; handoff?: HandoffGuidance }
 // Builds a person request with bounded untrusted references and the fixed in-app guidance.
@@ -86,6 +88,7 @@ export function turnPrompt(anchors: readonly Anchor[], text: string, scope: { ro
     PRESET_GUIDANCE,
     OPEN_GUIDANCE,
     LINK_GUIDANCE,
+    CONTROL_GUIDANCE,
     "After editing, make `doan check <edited canvas, CSS and config paths> --json` pass.",
     ...(extras.handoff === "person" ? [HANDOFF_GUIDANCE] : extras.handoff === "received" ? [RECEIVED_GUIDANCE] : []),
   ].join("\n\n");
@@ -110,6 +113,7 @@ export function handoffPrompt(text: string, scope: { root: string; canvas?: Canv
     PRESET_GUIDANCE,
     OPEN_GUIDANCE,
     LINK_GUIDANCE,
+    CONTROL_GUIDANCE,
     "After editing, make `doan check <edited canvas, CSS and config paths> --json` pass.",
     ...(extras.handoff ? [RECEIVED_GUIDANCE] : []),
   ].join("\n\n");
