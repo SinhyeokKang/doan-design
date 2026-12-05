@@ -89,6 +89,8 @@ async function main(): Promise<number> {
       paths, root: realpathSync(paths.seed), launch: { electron: paths.electron, appDir: join(ROOT, "app"), profile: paths.profile, env },
       abort: () => (interrupted ? `interrupted by ${interrupted}` : keychain ? "a Keychain prompt appeared; it was not answered" : null),
     };
+    const stop = ctx.abort();
+    if (stop) throw new Abort(stop);
     const pre = await preflight(ctx, join(out, "preflight"), agents);
     if (pre.length) { for (const p of pre) console.error(`control-eval preflight: ${p}`); return 1; }
     for (const scenario of scenarios)

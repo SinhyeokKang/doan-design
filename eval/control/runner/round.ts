@@ -58,13 +58,13 @@ export async function session<T>(ctx: RoundContext, dir: string, body: (session:
   const dumpBefore = await keychainDump();
   let userAppPid = (await userApps())[0] ?? null;
   await takeSnapshot(ctx.paths.profile, ctx.paths.snapshot);
-  await resetSeed(ctx.paths.seed);
   let app: Session | null = null;
   let value: T | null = null;
   let error: string | null = null;
   let cleanup: CleanupReport | null = null;
   try {
     await runGuarded(async () => {
+      await resetSeed(ctx.paths.seed);
       app = await launchApp({ ...ctx.launch, teeDir: join(dir, "tee"), logFile: join(dir, "app.log") });
       value = await body(app);
     }, {
@@ -179,7 +179,7 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
       if (drive.error && /sign.?in|signed.?out|not signed|auth/i.test(drive.error)) state.signedOut = true;
       // A small margin after the turn's end: the provider's last frames are written as the turn closes.
       await new Promise(r => setTimeout(r, 1_000));
-      const text = teeTextBetween(await teeFiles(join(dir, "tee"), provider), drive.startedAt - 1_000, Date.now());
+      const text = teeTextBetween(await teeFiles(join(dir, "tee"), provider), drive.startedAt, Date.now());
       const normalized = provider === "claude" ? normalizeClaude(text, { effort: EFFORT }) : normalizeCodex(text);
       turns.push({
         prompt: prompt.text, startedAt: drive.startedAt, endedAt: drive.endedAt, timedOut: drive.timedOut, terminal: drive.terminal, error: drive.error,
