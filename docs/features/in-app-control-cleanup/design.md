@@ -144,6 +144,16 @@
 
 - **연결 유지**: Codex app-server와 Claude SDK에서 runner를 열 때 한 번 주입한 stdio 서버로 다음을 확인한다. (1) 2·3턴의 실제 도구 호출이 그 턴의 caller로 판정된다. (2) 커넥터 reload 뒤에도 control 도구가 남고 같은 자격 증명으로 인증된다. (3) 턴 사이에 몇 분 쉬어도 연결이나 재연결이 유지된다. (4) Stop 직후 바로 다음 턴을 시작해도 이전 턴의 호출이 새 턴으로 승인되지 않는다. (5) Claude가 background 작업 때문에 프로세스를 재사용하는 경우의 실제 동작. 1단계 첫 task다. (1)~(4) 중 하나라도 성립하지 않으면 멈추고 사용자에게 묻는다.
 
+결과(2026-12-05, `.scratch/poc-iacc/`, 커밋 없음): (1)~(4)가 Codex·Claude 모두에서 성립했다.
+
+- **방법**: 실제 `codex app-server`(codex-cli 0.173.0)와 앱의 Agent SDK(0.3.312)로 띄운 실제 Claude Code(2.1.337)에 로컬 가짜 모델 서버(Responses API·Messages API)를 붙였다. 사용자 sign-in을 복제하지 않았다. 원본 sign-in은 Claude가 Keychain에만, Codex가 만료된 access token에 있어 복제본이 refresh하면 실제 세션이 풀릴 수 있었기 때문이다. 가짜 모델은 프롬프트의 지시대로 도구 호출을 낸다. control 서버 대역은 stdio MCP 서버로, 호출 시작에 harness가 쓴 "runner의 진행 중인 턴"을 고정하고 await 뒤 다시 읽어 다르면 거절한다(설계의 `controlGrant`와 같은 판정). 턴은 provider의 턴 시작 신호(Codex `turn/started`, Claude 그 턴의 `system/init`)부터 끝(`turn/completed`·`result`)이나 Stop까지만 진행 중으로 둔다. 자격 증명은 runner를 열 때 한 번 주입했다(Codex `thread/start`의 `config.mcp_servers`, Claude `mcpServers`).
+- **(1)** 1·2·3턴의 호출이 모두 그 턴으로 고정됐다. control 서버 프로세스는 runner당 하나(같은 pid·같은 키)였다.
+- **(2)** Codex: 턴 사이에 커넥터를 추가하고 `config/mcpServer/reload`를 보내자 새 커넥터만 떴고, control 서버는 다시 뜨지 않고 같은 연결로 남아 다음 턴 호출이 통과했다. Claude: `setMcpServers`로 control 항목을 그대로 둔 채 서버를 더해도 control 서버는 다시 뜨지 않았다.
+- **(3)** 턴 사이 240초를 쉰 뒤에도 같은 control 프로세스·연결로 다음 턴 호출이 통과했다(둘 다).
+- **(4)** 6초 걸리는 호출 중 Stop하고 곧바로 다음 턴을 시작하면, provider는 진행 중인 MCP 호출을 취소하지 않았고 그 호출은 await 뒤 재확인에서 거절됐다(고정한 턴 ≠ 현재 턴). 새 턴의 호출은 새 턴으로 고정됐다. 모델의 도구 호출이 오기 전에 Stop하면 이전 턴의 늦은 응답 스트림은 버려져 호출이 생기지 않았다. Claude에서 앱처럼 프로세스를 abort하면 그 runner의 control 서버가 함께 끝나고, 다음 runner는 새 키로 떴다.
+- **(5)** Claude는 background Bash가 끝나면 사람의 send 없이 `system/init`으로 report 턴을 열고 그 안에서 도구를 부른다. 진행 중인 턴이 없는 runner에서는 이 호출이 거절됐다. 앱이 report 턴을 받아들이면(`reportTurn`) 그 init이 턴 시작 신호가 되므로, 그 호출은 report 턴의 권한으로 처리된다('한계'의 첫 항목).
+- **확인하지 못한 것**: 실제 모델이 내는 호출 시점과 실제 계정의 요청. 앱 안의 실제 provider 턴은 task 10(`/runtime-test`)에서 본다.
+
 ## 한계
 
 - 이전 턴의 background 작업 때문에 재사용된 Claude 프로세스는 그 background가 다음 턴의 권한으로 도구를 부를 수 있다(사용자 결정).
