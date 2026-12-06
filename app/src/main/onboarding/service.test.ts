@@ -507,6 +507,20 @@ describe("kept operations", () => {
     // A left-out operation still answers by id.
     expect(state(await t.ask({ op: "status", sessionId: id, operationId: inspected[0]!.operationId })).operations[0]!.operationId).toBe(inspected[0]!.operationId);
   });
+  // Only the aggregate reply may leave operations out: a read by id answers that operation or refuses, never an empty list.
+  it.each([false, true])("never answers a read by id with an empty operation list (includeRoots %s)", async includeRoots => {
+    const t = setup({ auth: false });
+    const id = await session(t);
+    const long = "x".repeat(300);
+    const inspected = deferred<{ ok: true; candidates: { path: string; changes: never[] }[] }>();
+    t.projects.inspectPath.mockReturnValueOnce(inspected.promise);
+    // Still running when the write answers, so the write reply itself stays small.
+    const op = operation(await t.ask({ op: "project_inspect", sessionId: id, requestId: "i0", path: "/Users/ada/p", ...(includeRoots ? { includeRoots } : {}) }));
+    inspected.resolve({ ok: true, candidates: Array.from({ length: 200 }, (_, i) => ({ path: `/Users/ada/${long}/child-${i}`, changes: [] })) });
+    await vi.waitFor(() => { if (t.service.snapshot().operations.find(o => o.operationId === op.operationId)?.state !== "succeeded") throw new Error("running"); });
+    const reply = await t.ask({ op: "status", sessionId: id, operationId: op.operationId, ...(includeRoots ? { includeRoots } : {}) });
+    if (reply.ok) expect(state(reply).operations.map(o => o.operationId)).toEqual([op.operationId]);
+  });
 });
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));

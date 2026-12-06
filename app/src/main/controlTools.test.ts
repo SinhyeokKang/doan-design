@@ -498,9 +498,25 @@ describe("the canvas path arguments of the document, export and Trash tools", ()
     await call(h.tools.get("doan_change_prototype")!.handler, { root: "/repo", path: `/repo/${path}`, gen: 1, change: { kind: "reload" } });
     expect(control).toHaveBeenCalledWith({ root: "/repo", path, gen: 1 }, { kind: "reload" });
   });
+  it("filters conversations, start drafts and canvases by an absolute canvas or folder path as by the relative one", async () => {
+    const row = { conversationId: "c1", title: "Hero", provider: "codex", phase: "ended", lastActivityAt: "2026-12-07T00:00:00.000Z", canvas: { path, id: "b" } };
+    const inspectStartDraft = vi.fn(() => null);
+    const h = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [{ path, id: "b" }, { path: ".doan/ds/button.html", id: "button" }] }], fingerprint: async () => ({ fingerprint: "f" }),
+      conversations: { list: () => [{ conversationId: "target" }], controlList: () => [row], inspectStartDraft } } as unknown as Partial<ControlHost>);
+    for (const canvas of [path, `/repo/${path}`, "b"]) {
+      const listed = (await call(h.tools.get("doan_list_conversations")!.handler, { root: "/repo", limit: 10, filter: { canvas } })).structuredContent;
+      expect((listed.items as unknown[]).length, canvas).toBe(1);
+    }
+    await call(h.tools.get("doan_read_start_draft")!.handler, { root: "/repo", canvas: { path: `/repo/${path}` }, limit: 10 });
+    expect(inspectStartDraft).toHaveBeenCalledWith("/repo", { path });
+    for (const folder of [".doan/canvases", "/repo/.doan/canvases/"]) {
+      const listed = (await call(h.tools.get("doan_list_canvases")!.handler, { root: "/repo", folder, limit: 10 })).structuredContent;
+      expect((listed.items as { path: string }[]).map(item => item.path), folder).toEqual([path]);
+    }
+  });
   it("says each of them takes a path relative to the project or absolute", () => {
     const tools = registered().tools;
-    for (const name of ["doan_get_document", "doan_inspect", "doan_export", "doan_inspect_trash", "doan_trash_canvases", "doan_change_view", "doan_change_selection", "doan_capture_area", "doan_get_element_tree", "doan_copy_selection_text", "doan_read_selection_text", "doan_locate", "doan_open_new_composer", "doan_change_prototype"])
+    for (const name of ["doan_list_conversations", "doan_read_start_draft", "doan_list_canvases", "doan_get_document", "doan_inspect", "doan_export", "doan_inspect_trash", "doan_trash_canvases", "doan_change_view", "doan_change_selection", "doan_capture_area", "doan_get_element_tree", "doan_copy_selection_text", "doan_read_selection_text", "doan_locate", "doan_open_new_composer", "doan_change_prototype"])
       expect(tools.get(name)!.config.description, name).toContain("relative to the project or absolute");
   });
 });
