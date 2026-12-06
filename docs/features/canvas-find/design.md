@@ -107,3 +107,7 @@
   - Select 버튼을 없앤다. ⌘Return은 ⌘-click(direct) 규칙으로 현재 일치의 요소를 선택한다. Hand이거나 frame 밖 일치면 ⌘Return은 아무것도 하지 않고 이유도 보이지 않는다. 다른 tooltip에 ⌘Return을 적지 않는다.
   - 개수 칸은 "3/12", 일치가 없으면 "0/0", 전체가 99를 넘으면 "3/99+"다. 내부 상한은 1,000개 그대로다. `role="status"`는 문장으로 읽는다("3 of 12, in Checkout", "No results", "3 of more than 99").
 - 지킬 것: 출시된 chrome(헤더, toolbar, notice 열, inspector, 대화 패널, tooltip, `ds/`의 버튼과 입력란)을 그대로 옮긴다. Light only, Accent places, 색 띠 금지, tokens first, 'No overlap'. 아이콘은 lucide search, arrow-up·down, x. UI 문구는 영어이고 spec에서 정한 문구를 쓴다.
+
+## 초안 확인
+
+- 2026-12-06 사용자가 초안(`.doan/canvases/00-upcoming/canvas-find.html`, develop `895384aab`)을 확정했다. 독립 리뷰를 두 번 받았고 두 번째에 통과했다. 그 뒤의 수정은 모두 사용자 지시에 따른 것이다.
