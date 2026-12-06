@@ -64,11 +64,10 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
 .bubble-tip.on-add { right: calc(var(--space-4) + var(--size-control-xs) + var(--space-1)); }
 
 /* ── New, not in code: the union box the multi bubble hangs under ── */
-/* Alternative A (recommended): no line; the box only places the bubble. */
-.union { position: absolute; box-sizing: content-box; margin: -1.5px; border: 1.5px solid transparent; pointer-events: none; }
-/* Alternative B: a 1px accent line, thinner than the 1.5px selection line so the two read apart. */
-.union.lined { border-width: 1px; margin: -1px; border-color: color-mix(in srgb, var(--text-accent) 50%, transparent); }
-/* While measuring the union box takes the measuring marks' 1px red inset line and no accent line. */
+/* As in Figma: the box around all selected nodes takes the selection outline itself (.mark: 1.5px solid accent), no
+   handles (Doan does not resize); each node keeps its own outline. */
+.union { position: absolute; box-sizing: content-box; margin: -1.5px; border: 1.5px solid var(--text-accent); pointer-events: none; }
+/* While measuring the union box keeps its outline and takes the measuring marks' 1px red inset line inside it. */
 .union.measuring { box-shadow: inset 0 0 0 1px var(--border-measure); }
 
 /* ── Mock canvas on the board (example content; colours from mock.css, sizes are its own) ── */
@@ -161,13 +160,13 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
 
 <header class="intro">
   <h1>board-multi-select <span class="draft-pill">Not in code</span></h1>
-  <p>In Select, Shift-click adds a frame, element or note to the selection and Shift-click on a selected one removes it, up to 32. Each selected node keeps its own outline; one size bubble hangs under the box around all of them. The inspector shows the values they share and “Mixed” where they differ. No marquee (drag to select). Feature documents: <code>docs/features/board-multi-select/</code>.</p>
+  <p>In Select, Shift-click adds a frame, element or note to the selection and Shift-click on a selected one removes it, up to 32. Each selected node keeps its own outline, the box around all of them takes the same outline, and one size bubble hangs under that box. The inspector shows the values they share and “Mixed” where they differ. No marquee (drag to select). Feature documents: <code>docs/features/board-multi-select/</code>.</p>
   <ul>
     <li><b>Frames /design-sync compares (all new):</b> <code>multi-selection</code>, <code>shift-hover</code>, <code>bubble-states</code>, <code>inspector-mixed</code>, <code>measuring-union</code>, <code>board-menu-multi</code>, <code>drag-ghost</code>, <code>toasts</code>. The single-selection tiles inside them are copies for comparison and do not change.</li>
     <li><b>Copied from shipped screens:</b> selection and hover marks, the size bubble and its buttons, measuring lines and labels (<code>.mark</code>, <code>.dims</code>, <code>.bubble-button</code>, <code>.measure-*</code> in <code>app/src/renderer/styles.css</code>); the inspector column (<code>InspectorPanel.tsx</code> and its <code>styles.css</code> rules, head and body stacked here without the fade head); the board menu (<code>BoardContextMenu.tsx</code>, <code>board-context-menu.html</code>); composer chips and the drag ghost (<code>select-drag-chip.html</code>); toasts (<code>Toast.tsx</code>); shipped copy “Reading styles”, “Couldn’t read the styles.”, “The selection is no longer in the canvas.”, “No room for the inspector. …”.</li>
     <li><b>New, not in code:</b> the union box, the multi bubble (“N selected” · W×H, no Play), the inspector’s “N selected” head and Mixed rows, the union-box measuring line, the multi board menu reasons, the “N items” ghost, four toasts and the “N selected” status.</li>
     <li><b>References:</b> Figma Help Center, checked: Shift-click adds and Shift-click again removes (help.figma.com/hc/en-us/articles/360040449873), several containers at once (…/21635177948567), Esc clears all, measuring by bounds (…/360039956974). Not in Figma’s docs, so drawn from the user’s decisions in the feature spec: the union box, “Mixed”, measuring from the union, parent/child replacement.</li>
-    <li><b>Open choices for the person:</b> frame 01 draws the union box two ways, A without a line (recommended) and B with a thin line; whether Play prototype and Export prototype… show in the board menu when no marked prototype frame is among the selection (frame 06 draws the case with one).</li>
+    <li><b>Confirmed by the person:</b> as in Figma (the person’s screenshot of a Figma multi-selection), the box around all selected nodes takes the shipped selection outline, with no handles, while each node keeps its own outline and the size bubble keeps its shipped look; in the board menu Play prototype and Export prototype… show, unavailable with their reasons, only when a marked prototype frame is among the selection.</li>
   </ul>
 </header>
 
@@ -176,31 +175,12 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
   <div class="caption">
     <span>01</span>
     <h2>Two frames selected: an outline each, one bubble under the union box <span class="draft-pill">New</span></h2>
-    <p>Frame 1 was clicked, then frame 3 Shift-clicked. Each keeps the shipped 1.5px accent outline. One bubble hangs 5px under the box around both, centred, by the shipped placement rules (and off screen when that box’s bottom is). It reads “2 selected” and the box’s size, then Add to message and Show inspector; Play never shows for several. Frame 2 in between is not selected.</p>
+    <p>Frame 1 was clicked, then frame 3 Shift-clicked. Each keeps the shipped 1.5px accent outline. The box around both takes the same outline (no handles), and one bubble hangs 5px under it, centred, by the shipped placement rules (and off screen when that box’s bottom is). It reads “2 selected” and the box’s size, then Add to message and Show inspector; Play never shows for several. Frame 2 in between is not selected.</p>
   </div>
   <div class="tiles">
     <div class="tile">
-      <div class="tile-label">A (recommended) · union box without a line: only the bubble shows where it is</div>
-      <div class="scene" data-doan-id="multi-scene-a">
-        <div class="board-part">
-          <span class="frame-label selected" style="left: 40px; top: 38px;">1. Sign in</span>
-          <span class="frame-label" style="left: 330px; top: 38px;">2. Forgot password</span>
-          <span class="frame-label selected" style="left: 620px; top: 38px;">3. Sign up</span>
-          <div class="mock" style="left: 40px; top: 60px;"><h3>Sign in</h3><span class="mf-copy">Welcome back.</span><i class="mf-field"></i><i class="mf-field"></i><span class="mf-cta">Continue</span></div>
-          <div class="mock" style="left: 330px; top: 60px;"><h3>Forgot password</h3><span class="mf-copy">We’ll email you a link.</span><i class="mf-field"></i><span class="mf-cta">Send link</span></div>
-          <div class="mock" style="left: 620px; top: 60px;"><h3>Sign up</h3><span class="mf-copy">Create your account.</span><i class="mf-field"></i><i class="mf-field"></i><span class="mf-cta">Create account</span></div>
-          <div class="mark" style="left: 40px; top: 60px; width: 200px; height: 280px;" data-doan-id="multi-mark-1"></div>
-          <div class="mark" style="left: 620px; top: 60px; width: 200px; height: 280px;" data-doan-id="multi-mark-3"></div>
-          <div class="union" style="left: 40px; top: 60px; width: 780px; height: 280px;" data-doan-id="multi-union-a">
-            <div class="dims" role="group" aria-label="2 selected" data-doan-id="multi-bubble"><span>2 selected · 780 × 280</span><span class="bubble-host"><button type="button" class="doan-icon-button bubble-button" data-ui-size="xs" aria-label="Add to message" data-bubble-action="add" data-doan-id="multi-bubble-add"><svg><use href="#ic-add"/></svg></button><button type="button" class="doan-icon-button bubble-button" data-ui-size="xs" aria-label="Show inspector" aria-expanded="false" aria-controls="doan-inspector-panel" data-bubble-action="inspect" data-doan-id="multi-bubble-inspect"><svg><use href="#ic-insp"/></svg></button></span></div>
-          </div>
-        </div>
-      </div>
-    </div>
-
-    <div class="tile">
-      <div class="tile-label">B · union box with a 1px line at 50% accent, thinner than the selection line</div>
-      <div class="scene" data-doan-id="multi-scene-b">
+      <div class="tile-label">Each frame keeps its outline; the box around both takes the same outline (no handles), with the bubble under it</div>
+      <div class="scene" data-doan-id="multi-scene">
         <div class="board-part">
           <span class="frame-label selected" style="left: 40px; top: 38px;">1. Sign in</span>
           <span class="frame-label" style="left: 330px; top: 38px;">2. Forgot password</span>
@@ -210,8 +190,8 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
           <div class="mock" style="left: 620px; top: 60px;"><h3>Sign up</h3><span class="mf-copy">Create your account.</span><i class="mf-field"></i><i class="mf-field"></i><span class="mf-cta">Create account</span></div>
           <div class="mark" style="left: 40px; top: 60px; width: 200px; height: 280px;"></div>
           <div class="mark" style="left: 620px; top: 60px; width: 200px; height: 280px;"></div>
-          <div class="union lined" style="left: 40px; top: 60px; width: 780px; height: 280px;" data-doan-id="multi-union-b">
-            <div class="dims" role="group" aria-label="2 selected"><span>2 selected · 780 × 280</span><span class="bubble-host"><button type="button" class="doan-icon-button bubble-button" data-ui-size="xs" aria-label="Add to message"><svg><use href="#ic-add"/></svg></button><button type="button" class="doan-icon-button bubble-button" data-ui-size="xs" aria-label="Show inspector"><svg><use href="#ic-insp"/></svg></button></span></div>
+          <div class="union" style="left: 40px; top: 60px; width: 780px; height: 280px;" data-doan-id="multi-union">
+            <div class="dims" role="group" aria-label="2 selected" data-doan-id="multi-bubble"><span>2 selected · 780 × 280</span><span class="bubble-host"><button type="button" class="doan-icon-button bubble-button" data-ui-size="xs" aria-label="Add to message" data-bubble-action="add" data-doan-id="multi-bubble-add"><svg><use href="#ic-add"/></svg></button><button type="button" class="doan-icon-button bubble-button" data-ui-size="xs" aria-label="Show inspector" aria-expanded="false" aria-controls="doan-inspector-panel" data-bubble-action="inspect" data-doan-id="multi-bubble-inspect"><svg><use href="#ic-insp"/></svg></button></span></div>
           </div>
         </div>
       </div>
@@ -436,7 +416,7 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
   <div class="caption">
     <span>05</span>
     <h2>Option measures from the union box; nothing over a selected node <span class="draft-pill">New</span></h2>
-    <p>The union box stands for the selection in the shipped geometry. While measuring it takes the measuring marks’ 1px red inset line (no accent line of its own); the target gets the shipped measuring mark. Frame 2 lies inside the union box, so the same-side edge distances are drawn. Over a selected node, or anything inside one, Option hides the hover and measures nothing.</p>
+    <p>The union box stands for the selection in the shipped geometry. While measuring it keeps its outline and takes the measuring marks’ 1px red inset line inside it; the target gets the shipped measuring mark. Frame 2 lies inside the union box, so the same-side edge distances are drawn. Over a selected node, or anything inside one, Option hides the hover and measures nothing.</p>
   </div>
   <div class="tiles">
     <div class="tile">
@@ -483,7 +463,7 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
   <div class="caption">
     <span>06</span>
     <h2>Right-click inside any selected node: the menu acts on all of them <span class="draft-pill">New</span></h2>
-    <p>Inside a selected node the selection stays and the menu opens at the pointer; outside every selected node a right-click selects one, as a left click would, and opens that node’s menu. Shift+F10 opens it at the union box’s start edge, 4px under the bubble. Add to message and Zoom to selection act on all; Play prototype and Export prototype… show when a marked prototype frame is among the selection (as for one node today); they, and Export as WebP…, keep their places unavailable with the reason under the label. The menu is named after the inspector head: “3 selected menu”.</p>
+    <p>Inside a selected node the selection stays and the menu opens at the pointer; outside every selected node a right-click selects one, as a left click would, and opens that node’s menu. Shift+F10 opens it at the union box’s start edge, 4px under the bubble. Add to message and Zoom to selection act on all; Play prototype and Export prototype… show only when a marked prototype frame is among the selection, as here with frame 3, and then are unavailable with their reasons under the label; without one they are not in the menu. Export as WebP… keeps its place, unavailable. The menu is named after the inspector head: “3 selected menu”.</p>
   </div>
   <div class="tiles">
     <div class="tile">
