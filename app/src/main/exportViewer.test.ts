@@ -1,12 +1,17 @@
 import { readFileSync } from "node:fs";
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { createServer, type ServerResponse } from "node:http";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { runInNewContext, Script } from "node:vm";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Eye, Hand, MousePointer2, Play } from "lucide-react";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import type { Frame, Locator } from "playwright";
+import { _electron, type Frame, type Locator } from "playwright";
 import { parseSync } from "rolldown/utils";
-import { launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
+import { closeElectron, launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
 import { bounded } from "../../runtime/harness";
 import { MAX_FRAMES, MAX_HREF, MAX_STRING, parseCanvasMessage } from "../renderer/canvasMessage";
 import { INITIAL_HEIGHT, layoutHeight as appLayoutHeight, MAX_HEIGHT } from "../renderer/canvasView";
@@ -584,6 +589,19 @@ describe("popup lists", () => {
     expect(v.popupKey(open, "a", 3)).toMatchObject({ open: true, active: 1, prevent: false, focus: "none" });
     expect(v.popupKey(open, "ArrowDown", 0)).toMatchObject({ prevent: false });
   });
+
+  test("arrow keys, Home, End and open skip disabled rows", () => {
+    const disabled = [false, false, true, false, false];
+    expect(v.popupOpen(5, 2, disabled)).toMatchObject({ open: true, active: 0 });
+    let popup = v.popupOpen(5, 1, disabled);
+    popup = v.popupKey(popup, "ArrowDown", 5, "", disabled);
+    expect(popup.active).toBe(3);
+    popup = v.popupKey(popup, "ArrowUp", 5, "", disabled);
+    expect(popup.active).toBe(1);
+    const ends = [true, false, true];
+    expect(v.popupKey(v.popupOpen(3, 1, ends), "Home", 3, "", ends).active).toBe(1);
+    expect(v.popupKey(v.popupOpen(3, 1, ends), "End", 3, "", ends).active).toBe(1);
+  });
 });
 
 describe("tool keys are the app's", () => {
@@ -932,6 +950,12 @@ describe("breadcrumb rules shared with the canvas header", () => {
 
   test("exported menu icons keep the shared forced-colours ink", () => {
     const selector = ".doan-menu-item svg";
+    expect(forcedColours(surfacesCss, selector)).not.toEqual([]);
+    expect(forcedColours(shellCss, selector)).toEqual(forcedColours(surfacesCss, selector));
+  });
+
+  test("exported disabled menu items keep the shared forced-colours ink", () => {
+    const selector = '.doan-menu-item:is([data-disabled], [aria-disabled="true"])';
     expect(forcedColours(surfacesCss, selector)).not.toEqual([]);
     expect(forcedColours(shellCss, selector)).toEqual(forcedColours(surfacesCss, selector));
   });
@@ -1677,6 +1701,50 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     await frame.waitForFunction(() => document.querySelector("#inspector")?.getBoundingClientRect().width === 424);
     await handle.dblclick();
     expect(await panelWidth()).toBe(280);
+  });
+
+  test("an inspector width drag blocks context menus and ends on a move without the primary button or a second press", async () => {
+    const frame = await openCanvas(twoFrames);
+    await showInspector(frame);
+    const handle = frame.getByRole("separator", { name: "Resize inspector" });
+    const box = (await handle.boundingBox())!;
+    const mouse = frame.page().mouse;
+    await frame.evaluate(() => {
+      type Menus = Window & { resizeMenus?: boolean[] };
+      (window as Menus).resizeMenus = [];
+      addEventListener("contextmenu", event => { (window as Menus).resizeMenus!.push(event.defaultPrevented); });
+    });
+    await mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await mouse.down();
+    try {
+      await mouse.move(box.x + box.width / 2 - 40, box.y + box.height / 2);
+      expect(await frame.locator("#resize-cover").isVisible()).toBe(true);
+      await mouse.down({ button: "right" });
+      await expect.poll(() => frame.evaluate(() => (window as Window & { resizeMenus?: boolean[] }).resizeMenus!)).not.toEqual([]);
+      expect(await frame.evaluate(() => (window as Window & { resizeMenus?: boolean[] }).resizeMenus!)).not.toContain(false);
+    } finally {
+      await mouse.up();
+      await mouse.up({ button: "right" });
+    }
+    const afterRight = await frame.locator("#inspector").evaluate(panel => panel.getBoundingClientRect().width);
+    // Mixed-button release: primary button released while another stays held arrives as pointermove with buttons: 2.
+    await handle.dispatchEvent("pointerdown", { button: 0, buttons: 1, pointerId: 7, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 });
+    await handle.dispatchEvent("pointermove", { buttons: 1, pointerId: 7, clientX: box.x + box.width / 2 - 30, clientY: box.y + box.height / 2 });
+    expect(await frame.locator("#resize-cover").isVisible()).toBe(true);
+    await handle.dispatchEvent("pointermove", { buttons: 2, pointerId: 7, clientX: box.x + box.width / 2 - 60, clientY: box.y + box.height / 2 });
+    expect(await frame.locator("#resize-cover").isHidden()).toBe(true);
+    expect(await handle.getAttribute("data-drag")).toBeNull();
+    const widthAfterRelease = await frame.locator("#inspector").evaluate(panel => panel.getBoundingClientRect().width);
+    expect(widthAfterRelease).toBe(afterRight + 30);
+    await handle.dispatchEvent("pointermove", { buttons: 2, pointerId: 7, clientX: box.x + box.width / 2 - 90, clientY: box.y + box.height / 2 });
+    expect(await frame.locator("#inspector").evaluate(panel => panel.getBoundingClientRect().width)).toBe(widthAfterRelease);
+    // Missed release: a new press for the same pointer ends the previous drag.
+    await handle.dispatchEvent("pointerdown", { button: 0, buttons: 1, pointerId: 8, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 });
+    expect(await frame.locator("#resize-cover").isVisible()).toBe(true);
+    await frame.evaluate(() => {
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1, pointerId: 8 }));
+    });
+    expect(await frame.locator("#resize-cover").isHidden()).toBe(true);
   });
 
   const compactCart = '<section data-doan-frame="cart" data-doan-title="Cart" style="height:180px">Cart</section>';
@@ -3239,6 +3307,49 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
       expect(await button(frame, id), id).toMatchObject({ disabled: true, ariaDisabled: null, cursor: "default" });
     }
     expect(shellCss).not.toContain("not-allowed");
+  });
+
+  test("disabled Zoom to selection looks disabled, skips focus and ignores pointer hover and clicks", async () => {
+    const frame = await openCanvas(twoFrames, 320);
+    await frame.locator("#zoom-button").click();
+    const zoomMenu = frame.locator("#zoom-menu");
+    await zoomMenu.waitFor();
+    const item = zoomMenu.getByRole("menuitem", { name: /Zoom to selection/ });
+    expect(await item.getAttribute("aria-disabled")).toBe("true");
+    expect(await item.getAttribute("tabindex")).toBeNull();
+    expect(await item.evaluate(el => {
+      const style = getComputedStyle(el);
+      const sub = getComputedStyle(el.querySelector(".sub")!);
+      return { color: style.color, subColor: sub.color };
+    })).toEqual({ color: "rgb(149, 149, 149)", subColor: "rgb(149, 149, 149)" });
+
+    const keyboard = frame.page().keyboard;
+    expect(await frame.evaluate(() => document.activeElement?.textContent)).toContain("Fit");
+    await keyboard.press("ArrowDown");
+    expect(await frame.evaluate(() => document.activeElement?.textContent)).toContain("100%");
+    await keyboard.press("ArrowDown");
+    expect(await frame.evaluate(() => document.activeElement?.textContent)).toContain("50%");
+    await keyboard.press("ArrowUp");
+    expect(await frame.evaluate(() => document.activeElement?.textContent)).toContain("100%");
+
+    const box = (await item.boundingBox())!;
+    await frame.page().mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    expect(await item.evaluate(el => ({ active: document.activeElement === el, highlighted: el.hasAttribute("data-highlighted") }))).toEqual({ active: false, highlighted: false });
+    await item.click({ force: true });
+    expect(await zoomMenu.isVisible()).toBe(true);
+    expect(await item.evaluate(el => document.activeElement === el)).toBe(false);
+    await keyboard.press("Escape");
+
+    // Once a selection exists, the item becomes enabled, uses standard ink and participates in focus.
+    await selectDirect(frame, '[data-doan-frame="cart"]');
+    await frame.locator("#selection-box").waitFor();
+    await frame.locator("#zoom-button").click();
+    await zoomMenu.waitFor();
+    expect(await item.getAttribute("aria-disabled")).toBeNull();
+    expect(await item.evaluate(el => getComputedStyle(el).color)).toBe("rgb(15, 15, 15)");
+    await keyboard.press("ArrowDown");
+    await keyboard.press("ArrowDown");
+    expect(await frame.evaluate(() => document.activeElement?.textContent)).toContain("Zoom to selection");
   });
 
   test("the frame drawer marks the viewed frame with the app's Eye, read as Viewing", async () => {
@@ -6272,5 +6383,106 @@ describe("the export player and the prototype file never size or move the browse
   test("the board opens the player with a URL and a target name only, no window features", () => {
     const opens = [...Object.values(sources).join("\n").matchAll(/window\.open\(([^)]*\([^)]*\)[^)]*|[^)]*)\)/g)].map(match => match[1]!);
     expect(opens).toEqual(["playerAddress(location.href, frameId), PLAYER_NAME"]);
+  });
+});
+
+describe("slow-loading canvas before iframe load", { timeout: 60_000 }, () => {
+  test("a Select click selects and a Hand drag pans before a slow remote image finishes loading, and load keeps the selection", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "doan-slow-viewer-"));
+    let slowRes: ServerResponse | null = null;
+    let slowRequested = false;
+    let viewerHtml = "";
+    const server = createServer((req, res) => {
+      const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+      if (path === "/viewer.html") {
+        res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+        res.end(viewerHtml);
+        return;
+      }
+      if (path === "/slow.png") {
+        slowRequested = true;
+        slowRes = res;
+        return;
+      }
+      res.writeHead(404);
+      res.end();
+    });
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    const port = (server.address() as { port: number }).port;
+    const base = `http://127.0.0.1:${port}`;
+    viewerHtml = viewerPage(
+      `<section data-doan-frame="cart" data-doan-title="Cart" style="height:1400px;padding:12px"><img src="${base}/slow.png" width="40" height="40"><button style="display:block;width:140px;height:80px" onclick="this.textContent='Activated'">Buy</button></section>`,
+      { width: 320 },
+    );
+    const main = join(dir, "main.cjs");
+    await writeFile(main, `
+const { app, BrowserWindow, session } = require("electron");
+app.dock?.hide();
+app.on("window-all-closed", () => app.quit());
+app.whenReady().then(() => {
+  session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+    const ok = /^(about|data):/.test(details.url) || details.url.startsWith(${JSON.stringify(base + "/")});
+    callback({ cancel: !ok });
+  });
+  const win = new BrowserWindow({ show: false, width: 800, height: 500, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  void win.loadURL(${JSON.stringify(base + "/viewer.html")});
+});
+`);
+    const executablePath = createRequire(import.meta.url)("electron") as unknown as string;
+    const app = await _electron.launch({ executablePath, args: [main, `--user-data-dir=${join(dir, "user-data")}`], timeout: 15_000 });
+    try {
+      const page = await app.firstWindow({ timeout: 15_000 });
+      await page.waitForFunction(() => document.documentElement.classList.contains("ready"), undefined, { timeout: 15_000 });
+      await expect.poll(() => slowRequested, { timeout: 15_000 }).toBe(true);
+      await page.evaluate(() => {
+        const w = window as Window & { canvasLoads?: number };
+        w.canvasLoads = 0;
+        document.getElementById("canvas")!.addEventListener("load", () => { w.canvasLoads!++; });
+      });
+      expect(await page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads)).toBe(0);
+
+      // Select click before canvas load must select the frame, not drop the click or trigger the canvas button.
+      await page.locator("#board").press("Shift+Digit0");
+      const button = page.frameLocator("#canvas").getByRole("button");
+      const box = (await button.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await page.locator("#selection-box").waitFor({ timeout: 5000 });
+      expect(await page.locator("#selected-mark").isVisible()).toBe(true);
+      expect(await button.textContent()).toBe("Buy");
+
+      // Hand drag before canvas load must pan the board instead of hanging on an unanswered inspect-hand-press.
+      await page.locator('[data-tool="hand"]').click();
+      await page.locator("#selection-box").waitFor({ state: "hidden", timeout: 5000 });
+      const top = await page.locator("#board").evaluate(el => el.scrollTop);
+      const boardBox = (await page.locator("#board").boundingBox())!;
+      await page.mouse.move(boardBox.x + boardBox.width / 2, boardBox.y + boardBox.height / 2);
+      await page.mouse.down();
+      try {
+        await page.mouse.move(boardBox.x + boardBox.width / 2, boardBox.y + boardBox.height / 2 - 120, { steps: 6 });
+      } finally {
+        await page.mouse.up();
+      }
+      await expect.poll(() => page.locator("#board").evaluate(el => el.scrollTop), { timeout: 5000 }).toBeGreaterThan(top + 60);
+
+      // Switch back to Select, select Cart again, then finish the slow image load: initial load must keep the selection.
+      await page.locator('[data-tool="select"]').click();
+      const box2 = (await button.boundingBox())!;
+      await page.mouse.click(box2.x + box2.width / 2, box2.y + box2.height / 2);
+      await page.locator("#selection-box").waitFor({ timeout: 5000 });
+      expect(await page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads)).toBe(0);
+
+      // 1x1 transparent PNG so the slow image finishes cleanly.
+      const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+      slowRes!.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+      slowRes!.end(png);
+      await expect.poll(() => page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads), { timeout: 5000 }).toBe(1);
+      expect(await page.locator("#selection-box").isVisible()).toBe(true);
+      expect(await page.locator("#selected-mark").isVisible()).toBe(true);
+    } finally {
+      if (slowRes && !slowRes.writableEnded) slowRes.end();
+      server.close();
+      await closeElectron(app, dir);
+    }
   });
 });
