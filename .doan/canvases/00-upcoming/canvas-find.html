@@ -93,8 +93,8 @@ body { padding: var(--space-8); background: var(--surface-inset); color: var(--t
 /* ==== New, not in code: the find bar (proposed for styles.css) ==== */
 /* 16 from the board's top and end; 400 wide (component constant) or the board less 32. Above the overlay, the drag
    layer, the tools and the top column (z-index 4 over their 3): where it meets an agent or canvas notice it covers it. */
-.doan-find { position: absolute; z-index: 4; top: var(--space-4); right: var(--space-4); display: flex; align-items: center; gap: var(--space-half); width: min(400px, calc(100% - 2 * var(--space-4))); }
-.doan-find-field { position: relative; display: flex; flex: 1; min-width: 0; }
+.doan-find { position: absolute; z-index: 4; top: var(--space-4); right: var(--space-4); display: flex; align-items: center; width: min(400px, calc(100% - 2 * var(--space-4))); }
+.doan-find-field { position: relative; display: flex; flex: 1; min-width: 0; margin-inline-end: var(--space-1); }
 .doan-find-field > svg { position: absolute; top: 50%; left: var(--space-3); width: var(--size-icon); height: var(--size-icon); transform: translateY(-50%); color: var(--text-metadata); pointer-events: none; }
 .doan-find-input.doan-input { padding-inline: calc(var(--space-3) + var(--size-icon) + var(--space-2)) var(--space-3); }
 .doan-find-input::-webkit-search-cancel-button { appearance: none; }
@@ -102,11 +102,11 @@ body { padding: var(--space-8); background: var(--surface-inset); color: var(--t
 .doan-find-input.is-focus { border-color: var(--border-prominent); }
 .doan-find-input.composing { display: flex; align-items: center; white-space: nowrap; }
 .doan-find-input.composing u { text-decoration-thickness: 1px; text-underline-offset: 3px; }
-/* No end padding: the bar's --space-half gap (2 px) alone separates the count from the buttons. */
-.doan-find-count { flex: none; padding-inline: var(--space-2) 0; color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 4 px on both sides of the count: the field's end margin and the count's own; the buttons sit edge to edge. */
+.doan-find-count { flex: none; margin-inline-end: var(--space-1); color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .doan-find-count:empty { display: none; }
 .doan-find .doan-icon-button { color: var(--text-standard); }
-/* The three 32 px buttons sit edge to edge; the bar's 2 px gap stays between the field, the count and this group. */
+/* The three 32 px buttons sit edge to edge. */
 .doan-find-steps { display: flex; flex: none; }
 /* aria-disabled, never native disabled: the control stays focusable and its tooltip and aria-describedby give the reason
    (DESIGN 'Unavailable but focusable', 'Tooltip use'). Drawn as the zoom steps draw it: disabled ink, no fill. */
