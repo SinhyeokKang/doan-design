@@ -86,7 +86,8 @@ func TestSkillGuideActive(t *testing.T) {
 		at += i + len(p)
 	}
 	for _, parts := range [][]string{
-		{"`doan active --json`", "selection"},
+		{"`doan active --json`", "selection", "selections"},
+		{"A. ", "`selections`", "`html`/`text`"},
 		{"`selection`", "ask the user"},
 		{"`project_not_open`", "follow `error.nextSteps`", "another checkout or worktree", "not the path in the message"},
 		{"frame", "`doan ls`", "script"},

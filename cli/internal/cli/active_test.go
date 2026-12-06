@@ -212,23 +212,73 @@ func activeCode(t *testing.T, ctx Context, root, code string) *Error {
 
 func TestActiveSendsRootAndReturnsSelection(t *testing.T) {
 	root := realPath(t, initialized(t))
-	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":1,"ok":true,"result":{"selection":{"root":"` + root + `","canvas":{"path":".doan/canvases/a.html"},"element":{"doanId":"cta","selector":"[data-doan-id=\"cta\"]","html":"<a>Go</a>","text":"Go"}}}}`)}
+	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":14,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"element":{"doanId":"cta","selector":"[data-doan-id=\"cta\"]","html":"<a>Go</a>","text":"Go"}}]}}`)}
 	o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
 	if failure != nil {
 		t.Fatal(failure)
 	}
-	if req := <-app.requests; !reflect.DeepEqual(req, map[string]any{"v": float64(1), "token": testToken, "root": root}) {
+	if req := <-app.requests; !reflect.DeepEqual(req, map[string]any{"v": float64(14), "token": testToken, "root": root}) {
 		t.Fatal(req)
 	}
-	want := map[string]any{"repo": root, "selection": map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "element": map[string]any{"doanId": "cta", "selector": `[data-doan-id="cta"]`, "html": "<a>Go</a>", "text": "Go"}}}
+	sel := map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "element": map[string]any{"doanId": "cta", "selector": `[data-doan-id="cta"]`, "html": "<a>Go</a>", "text": "Go"}}
+	want := map[string]any{"repo": root, "selection": sel, "selections": []any{sel}}
 	if !reflect.DeepEqual(o.Result, want) || o.Exit != 0 {
 		t.Fatal(o)
 	}
 }
 
+func TestActiveMultiSelectionAndHumanOutput(t *testing.T) {
+	root := realPath(t, initialized(t))
+	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":14,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"hero"},"element":{"doanId":"first","selector":"#first"}},{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"footer"},"element":{"doanId":"cta","selector":"#cta","html":"<a>Go</a>","text":"Go"}}]}}`)}
+	o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	first := map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "frame": map[string]any{"id": "hero"}, "element": map[string]any{"doanId": "first", "selector": "#first"}}
+	last := map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "frame": map[string]any{"id": "footer"}, "element": map[string]any{"doanId": "cta", "selector": "#cta", "html": "<a>Go</a>", "text": "Go"}}
+	want := map[string]any{"repo": root, "selection": last, "selections": []any{first, last}}
+	if !reflect.DeepEqual(o.Result, want) || o.Exit != 0 {
+		t.Fatalf("got %+v, want %+v", o.Result, want)
+	}
+	if !strings.Contains(o.Text, "2 selected") || !strings.Contains(o.Text, "first") || !strings.Contains(o.Text, "cta") {
+		t.Fatalf("unexpected human output: %q", o.Text)
+	}
+}
+
+func TestActiveFallsBackToV1OnEarlierApp(t *testing.T) {
+	root := realPath(t, initialized(t))
+	reqs := make(chan map[string]any, 2)
+	calls := 0
+	app := &fakeApp{requests: reqs, respond: func(c net.Conn, _ []byte) {
+		calls++
+		if calls == 1 {
+			c.Write([]byte(`{"v":1,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v1 request."}}` + "\n"))
+		} else {
+			c.Write([]byte(`{"v":1,"ok":true,"result":{"selection":{"root":"` + root + `","canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"main"}}}}` + "\n"))
+		}
+		c.Close()
+	}}
+	o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	firstReq := <-reqs
+	secondReq := <-reqs
+	if firstReq["v"] != float64(14) || secondReq["v"] != float64(1) {
+		t.Fatalf("requests = %v, %v; want v14 then v1", firstReq["v"], secondReq["v"])
+	}
+	want := map[string]any{"repo": root, "selection": map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "frame": map[string]any{"id": "main"}}}
+	if !reflect.DeepEqual(o.Result, want) {
+		t.Fatalf("got %+v, want %+v", o.Result, want)
+	}
+	if _, hasSelections := o.Result.(map[string]any)["selections"]; hasSelections {
+		t.Fatal("v1 fallback must not include selections")
+	}
+}
+
 func TestActiveNoSelection(t *testing.T) {
 	root := realPath(t, initialized(t))
-	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":1,"ok":true,"result":{}}`)}
+	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":14,"ok":true,"result":{}}`)}
 	o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
 	if failure != nil || !reflect.DeepEqual(o.Result, map[string]any{"repo": root}) {
 		t.Fatal(o, failure)
@@ -243,16 +293,16 @@ func TestActiveAppErrors(t *testing.T) {
 		code    string
 		step    string
 	}{
-		{"bad_token", reply(`{"v":1,"ok":false,"error":{"code":"bad_token","message":"m"}}`), "app_not_running", "open Doan"},
-		{"project_not_open", reply(`{"v":1,"ok":false,"error":{"code":"project_not_open","message":"m"}}`), "project_not_open", ""},
-		{"bad_request", reply(`{"v":1,"ok":false,"error":{"code":"bad_request","message":"m"}}`), "internal_error", ""},
+		{"bad_token", reply(`{"v":14,"ok":false,"error":{"code":"bad_token","message":"m"}}`), "app_not_running", "open Doan"},
+		{"project_not_open", reply(`{"v":14,"ok":false,"error":{"code":"project_not_open","message":"m"}}`), "project_not_open", ""},
+		{"bad_request", reply(`{"v":14,"ok":false,"error":{"code":"bad_request","message":"m"}}`), "internal_error", ""},
 		{"response v 2", reply(`{"v":2}`), "app_protocol_mismatch", ""},
 		{"not json", reply(`<html>`), "internal_error", ""},
 		{"closed without response", func(c net.Conn, _ []byte) { c.Close() }, "app_not_running", "outside the sandbox"},
-		{"partial line then close", func(c net.Conn, _ []byte) { c.Write([]byte(`{"v":1`)); c.Close() }, "internal_error", ""},
+		{"partial line then close", func(c net.Conn, _ []byte) { c.Write([]byte(`{"v":14`)); c.Close() }, "internal_error", ""},
 		{"oversized line", func(c net.Conn, _ []byte) { c.Write(bytes.Repeat([]byte(" "), 64<<10+1)); c.Close() }, "internal_error", ""},
 		{"valid json over the cap", func(c net.Conn, _ []byte) {
-			ok := `{"v":1,"ok":true,"result":{}}`
+			ok := `{"v":14,"ok":true,"result":{}}`
 			c.Write([]byte(ok + strings.Repeat(" ", 64<<10+1-len(ok)) + "\n"))
 			c.Close()
 		}, "internal_error", ""},
@@ -275,7 +325,7 @@ func TestActiveAppErrors(t *testing.T) {
 
 func TestActiveLineAtCapIsRead(t *testing.T) {
 	root := realPath(t, initialized(t))
-	line := `{"v":1,"ok":true,"result":{}}`
+	line := `{"v":14,"ok":true,"result":{}}`
 	line += strings.Repeat(" ", maxResponseLine-len(line)-1)
 	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(line)}
 	if _, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil); failure != nil {
@@ -424,12 +474,17 @@ func TestRunActiveOverRealSocket(t *testing.T) {
 			c.Write([]byte(`{"v":1,"ok":false,"error":{"code":"bad_request","message":"m"}}` + "\n"))
 			return
 		}
+		if req["v"] == float64(14) {
+			c.Write([]byte(`{"v":14,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"main","title":"Main"}}]}}` + "\n"))
+			return
+		}
 		c.Write([]byte(`{"v":1,"ok":true,"result":{"selection":{"root":"` + root + `","canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"main","title":"Main"}}}}` + "\n"))
 	}()
 	putFile(t, dir, "runtime.json", runtimeJSON(socket))
 	t.Setenv("DOAN_RUNTIME", filepath.Join(dir, "runtime.json"))
 	got := result(t, root, 0, "active")
-	want := map[string]any{"repo": root, "selection": map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "frame": map[string]any{"id": "main", "title": "Main"}}}
+	sel := map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "frame": map[string]any{"id": "main", "title": "Main"}}
+	want := map[string]any{"repo": root, "selection": sel, "selections": []any{sel}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal(got)
 	}

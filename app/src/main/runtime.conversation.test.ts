@@ -25,6 +25,7 @@ const requests = (credential: string) => ({
   // own permissions.
   v10: { v: 10, token: credential, op: "start", root, path, element: "submit" },
   v11: { v: 11, token: credential, op: "render-start", root, path, element: "submit" },
+  v14: { v: 14, token: credential, root },
   v2: { v: 2, token: credential, op: "start" },
   v7: { v: 7, token: credential, root },
 });

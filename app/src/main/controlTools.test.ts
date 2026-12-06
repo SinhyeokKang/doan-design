@@ -157,11 +157,24 @@ describe("registered app control tools", () => {
     expect((await call(tools.get("doan_get_models")!.handler, {})).structuredContent).toEqual({ data: { status: "accepted" } });
   });
   it("reports the shown screen in the context view even without a selection", () => {
-    expect(contextView({ screen: "canvas" }, { root: "/repo", path: ".doan/canvases/a.html" }, null)).toEqual({ screen: "canvas", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, frame: null, element: null });
-    expect(contextView({ screen: "home" }, null, null)).toEqual({ screen: "home", root: null, canvas: null, frame: null, element: null });
-    expect(contextView({ screen: "canvas", overview: true }, null, null)).toEqual({ screen: "overview", root: null, canvas: null, frame: null, element: null });
-    const selected = { root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "c1" }, frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1", tag: "div" } } as never;
-    expect(contextView({ screen: "canvas" }, { root: "/repo", path: ".doan/canvases/a.html" }, selected)).toEqual({ screen: "canvas", root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "c1" }, frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1" } });
+    expect(contextView({ screen: "canvas" }, { root: "/repo", path: ".doan/canvases/a.html" }, [])).toEqual({ screen: "canvas", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, frame: null, element: null });
+    expect(contextView({ screen: "home" }, null, [])).toEqual({ screen: "home", root: null, canvas: null, frame: null, element: null });
+    expect(contextView({ screen: "canvas", overview: true }, null, [])).toEqual({ screen: "overview", root: null, canvas: null, frame: null, element: null });
+    const first = { root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "c1" }, frame: { id: "f0" }, element: { doanId: "e0", selector: "#e0", html: "<div></div>" } } as never;
+    const selected = { root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "c1" }, frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1", html: "<div></div>" } } as never;
+    expect(contextView({ screen: "canvas" }, { root: "/repo", path: ".doan/canvases/a.html" }, [selected])).toEqual({
+      screen: "canvas", root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "c1" },
+      frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1" },
+      selections: [{ frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1" } }],
+    });
+    expect(contextView({ screen: "canvas" }, { root: "/repo", path: ".doan/canvases/a.html" }, [first, selected])).toEqual({
+      screen: "canvas", root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "c1" },
+      frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1" },
+      selections: [
+        { frame: { id: "f0" }, element: { doanId: "e0", selector: "#e0" } },
+        { frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1" } },
+      ],
+    });
     expect(registered().tools.get("doan_get_context")!.config.description).toContain("doan_get_view");
   });
   it("forgets the shown canvas when read state refuses the next one", () => {
@@ -243,8 +256,12 @@ describe("registered app control tools", () => {
     expect(tools.get("doan_change_selection")!.config.description).toContain("only when the person asks to select");
     expect(tools.get("doan_change_selection")!.config.description).toContain("use doan_locate");
   });
-  it("says doan_get_element_tree reads the selected element's frame", () => {
-    expect(registered().tools.get("doan_get_element_tree")!.config.description).toContain("no_selection");
+  it("says doan_get_element_tree reads the last selected element's frame and documents multi-selection rules", () => {
+    const tools = registered().tools;
+    expect(tools.get("doan_get_view")!.config.description).toContain("selections");
+    expect(tools.get("doan_change_selection")!.config.description).toContain("clears when several");
+    expect(tools.get("doan_get_element_tree")!.config.description).toContain("no_selection");
+    expect(tools.get("doan_get_element_tree")!.config.description).toContain("last selected");
   });
   it("offers no resume mode for a started conversation", () => {
     const start = registered().tools.get("doan_start_conversation")!;

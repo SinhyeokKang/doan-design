@@ -4,9 +4,9 @@ import { existsSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import type { OnboardingRequest, OnboardingResponse, OpenResponse, Selection } from "../formats/types";
-import { validateOnboardingResponse, validateRuntimeFile, validateSocketResponse } from "../formats/validate";
-import { answerLine, answerRequest, CONVERSATION_RUNTIME, parseSocketRequest, runtimeFile, socketResponse, startRuntime, tokenMatches, type Runtime } from "./runtime";
+import { MAX_SELECTIONS, type OnboardingRequest, type OnboardingResponse, type OpenResponse, type Selection } from "../formats/types";
+import { validateActiveV14Response, validateOnboardingResponse, validateRuntimeFile, validateSocketResponse } from "../formats/validate";
+import { activeResult, answerLine, answerRequest, CONVERSATION_RUNTIME, parseSocketRequest, runtimeFile, socketResponse, startRuntime, tokenMatches, type Runtime } from "./runtime";
 import type { FolderState } from "./folderState";
 
 const TOKEN = "a".repeat(64);
@@ -398,8 +398,8 @@ test("a v5, v8, v9, v12 or unknown-version line is a v1 bad_request that changes
   };
   const asked = [state.work, state.conversationWork, state.onboarding, state.open, state.playPrototype, state.remove, state.render, state.renderCheck, state.readRoot, state.adopt];
   const bodies: Record<number, object> = { 5: { handoff: "a".repeat(64), path: ".doan/canvases/new.html", text: "Continue." }, 8: { handoff: "a".repeat(64), path: ".doan/canvases/new.html", text: "Continue." },
-    9: { path: ".doan/ds", order: "name" }, 12: { path: ".doan/ds", order: "name-desc" }, 14: { path: ".doan/ds" } };
-  for (const v of [5, 8, 9, 12, 14]) {
+    9: { path: ".doan/ds", order: "name" }, 12: { path: ".doan/ds", order: "name-desc" }, 15: { path: ".doan/ds" } };
+  for (const v of [5, 8, 9, 12, 15]) {
     for (const credential of ["secret", "conversation"]) {
       const line = JSON.stringify({ v, token: credential, root: ROOT, ...bodies[v] });
       const answer = await answerLine(line, "secret", state, "conversation");
@@ -408,4 +408,102 @@ test("a v5, v8, v9, v12 or unknown-version line is a v1 bad_request that changes
     }
   }
   for (const fn of asked) expect(fn).not.toHaveBeenCalled();
+});
+
+test("activeResult returns {} when empty or not the owning root, strips root, and keeps html/text on the last item only", () => {
+  expect(activeResult([], ROOT)).toEqual({});
+  expect(activeResult([SELECTION], "/Users/sam/code/other")).toEqual({});
+  expect(activeResult([SELECTION], "/Users/sam/code")).toEqual({});
+
+  const one = activeResult([SELECTION], ROOT);
+  expect(one).toEqual({
+    selections: [{
+      canvas: SELECTION.canvas,
+      frame: SELECTION.frame,
+      element: SELECTION.element,
+    }],
+  });
+  expect(validateActiveV14Response({ v: 14, ok: true, result: one })).toBe(true);
+
+  const first: Selection = {
+    root: ROOT,
+    canvas: { path: ".doan/canvases/settings.html", id: "settings" },
+    frame: { id: "nav", title: "Nav" },
+    element: { doanId: "link-1", selector: "#link-1", html: "<a>Home</a>", text: "Home", truncated: true },
+  };
+  const two = activeResult([first, SELECTION], ROOT);
+  expect(two).toEqual({
+    selections: [
+      { canvas: first.canvas, frame: first.frame, element: { doanId: "link-1", selector: "#link-1" } },
+      { canvas: SELECTION.canvas, frame: SELECTION.frame, element: SELECTION.element },
+    ],
+  });
+  expect(validateActiveV14Response({ v: 14, ok: true, result: two })).toBe(true);
+});
+
+test("answerLine answers v14 active with selections list and v1 active with the last selection", async () => {
+  const first: Selection = {
+    root: ROOT,
+    canvas: { path: ".doan/canvases/settings.html", id: "settings" },
+    frame: { id: "nav" },
+    element: { doanId: "link-1", selector: "#link-1", html: "<a>Home</a>", text: "Home" },
+  };
+  const unused = () => { throw new Error("unused"); };
+  const state = {
+    isOpen: (r: string) => r === ROOT,
+    selection: () => SELECTION,
+    selections: () => [first, SELECTION],
+    work: vi.fn(), conversationWork: vi.fn(), workOthers: () => [],
+    onboarding: unused, open: unused, playPrototype: unused, remove: unused,
+    render: unused, renderCheck: unused, roots: () => [ROOT], readRoot: unused, adopt: vi.fn(),
+  };
+
+  const v14Reply = await answerLine(JSON.stringify({ v: 14, token: TOKEN, root: ROOT }), TOKEN, state);
+  expect(validateActiveV14Response(v14Reply)).toBe(true);
+  expect(v14Reply).toEqual({
+    v: 14,
+    ok: true,
+    result: {
+      selections: [
+        { canvas: first.canvas, frame: first.frame, element: { doanId: "link-1", selector: "#link-1" } },
+        { canvas: SELECTION.canvas, frame: SELECTION.frame, element: SELECTION.element },
+      ],
+    },
+  });
+
+  const v1Reply = await answerLine(JSON.stringify({ v: 1, token: TOKEN, root: ROOT }), TOKEN, state);
+  expect(validateSocketResponse(v1Reply)).toBe(true);
+  expect(v1Reply).toEqual({ v: 1, ok: true, result: { selection: SELECTION } });
+
+  const badReq = await answerLine(JSON.stringify({ v: 14, token: TOKEN, root: "" }), TOKEN, state);
+  expect(validateActiveV14Response(badReq)).toBe(true);
+  expect(badReq).toMatchObject({ v: 14, ok: false, error: { code: "bad_request" } });
+
+  const badTok = await answerLine(JSON.stringify({ v: 14, token: "wrong", root: "/not/open" }), TOKEN, state);
+  expect(validateActiveV14Response(badTok)).toBe(true);
+  expect(badTok).toMatchObject({ v: 14, ok: false, error: { code: "bad_token" } });
+
+  const notOpen = await answerLine(JSON.stringify({ v: 14, token: TOKEN, root: "/not/open" }), TOKEN, state);
+  expect(validateActiveV14Response(notOpen)).toBe(true);
+  expect(notOpen).toMatchObject({ v: 14, ok: false, error: { code: "project_not_open" } });
+});
+
+test("serialized max-size 32-item v14 response fits within the 64 KiB socket line limit", () => {
+  expect(MAX_SELECTIONS).toBe(32);
+  const fullItem = (i: number): Selection => ({
+    root: ROOT,
+    canvas: { path: `.doan/canvases/${"c".repeat(80)}.html`, id: "a".repeat(40) },
+    frame: { id: "f".repeat(200), title: "t".repeat(200) },
+    element: {
+      doanId: "d".repeat(200),
+      selector: "s".repeat(1000),
+      html: "h".repeat(2000),
+      text: "x".repeat(500),
+      truncated: i === MAX_SELECTIONS - 1,
+    },
+  });
+  const list = Array.from({ length: MAX_SELECTIONS }, (_, i) => fullItem(i));
+  const response = { v: 14 as const, ok: true as const, result: activeResult(list, ROOT) };
+  expect(validateActiveV14Response(response)).toBe(true);
+  expect(Buffer.byteLength(`${JSON.stringify(response)}\n`, "utf8")).toBeLessThanOrEqual(64 * 1024);
 });

@@ -1,0 +1,1905 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://doan.design/schema/app-socket.v14.schema.json",
+  "$comment": "Multi-selection `doan active` (ordered selections list, 1 to 32 items, no root on items, html and text on the last item only). Separate v from v1 because v1 result rejects unknown properties. An earlier app answers v14 with its v1 bad_request, and only then does the CLI retry once over v1. Use the $defs; the root constrains nothing.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 14
+        },
+        "token": {
+          "type": "string",
+          "$comment": "Not pattern-checked so a wrong token reaches the app bad_token answer instead of bad_request."
+        },
+        "root": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "v",
+        "token",
+        "root"
+      ],
+      "additionalProperties": false
+    },
+    "summaryElement": {
+      "type": "object",
+      "properties": {
+        "doanId": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "selector": {
+          "type": "string",
+          "maxLength": 1000
+        }
+      },
+      "required": [
+        "selector"
+      ],
+      "additionalProperties": false
+    },
+    "summarySelection": {
+      "type": "object",
+      "properties": {
+        "canvas": {
+          "$ref": "https://doan.design/schema/app-socket.v1.schema.json#/$defs/selection/properties/canvas"
+        },
+        "frame": {
+          "$ref": "https://doan.design/schema/app-socket.v1.schema.json#/$defs/selection/properties/frame"
+        },
+        "element": {
+          "$ref": "#/$defs/summaryElement"
+        }
+      },
+      "required": [
+        "canvas"
+      ],
+      "additionalProperties": false
+    },
+    "lastSelection": {
+      "type": "object",
+      "properties": {
+        "canvas": {
+          "$ref": "https://doan.design/schema/app-socket.v1.schema.json#/$defs/selection/properties/canvas"
+        },
+        "frame": {
+          "$ref": "https://doan.design/schema/app-socket.v1.schema.json#/$defs/selection/properties/frame"
+        },
+        "element": {
+          "$ref": "https://doan.design/schema/app-socket.v1.schema.json#/$defs/selection/properties/element"
+        }
+      },
+      "required": [
+        "canvas"
+      ],
+      "additionalProperties": false
+    },
+    "selections": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "allOf": [
+        {
+          "if": {
+            "minItems": 2
+          },
+          "then": {
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 3
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 4
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 5
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 6
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 7
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 8
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 9
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 10
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 11
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 12
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 13
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 14
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 15
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 16
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 17
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 18
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 19
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 20
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 21
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 22
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 23
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 24
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 25
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 26
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 27
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 28
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 29
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 30
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 31
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 32
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/summarySelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 1,
+            "maxItems": 1
+          },
+          "then": {
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 5,
+            "maxItems": 5
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 6,
+            "maxItems": 6
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 7,
+            "maxItems": 7
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 8,
+            "maxItems": 8
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 9,
+            "maxItems": 9
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 10,
+            "maxItems": 10
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 11,
+            "maxItems": 11
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 12,
+            "maxItems": 12
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 13,
+            "maxItems": 13
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 14,
+            "maxItems": 14
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 15,
+            "maxItems": 15
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 16,
+            "maxItems": 16
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 17,
+            "maxItems": 17
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 18,
+            "maxItems": 18
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 19,
+            "maxItems": 19
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 20,
+            "maxItems": 20
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 21,
+            "maxItems": 21
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 22,
+            "maxItems": 22
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 23,
+            "maxItems": 23
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 24,
+            "maxItems": 24
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 25,
+            "maxItems": 25
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 26,
+            "maxItems": 26
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 27,
+            "maxItems": 27
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 28,
+            "maxItems": 28
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 29,
+            "maxItems": 29
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 30,
+            "maxItems": 30
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 31,
+            "maxItems": 31
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        },
+        {
+          "if": {
+            "minItems": 32,
+            "maxItems": 32
+          },
+          "then": {
+            "prefixItems": [
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              true,
+              {
+                "$ref": "#/$defs/lastSelection"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "const": 14
+            },
+            "ok": {
+              "const": true
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "selections": {
+                  "$ref": "#/$defs/selections"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "v",
+            "ok",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "const": 14
+            },
+            "ok": {
+              "const": false
+            },
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "bad_token",
+                    "bad_request",
+                    "project_not_open"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "v",
+            "ok",
+            "error"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
