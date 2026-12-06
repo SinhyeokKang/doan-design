@@ -360,13 +360,18 @@ test("real-state window captures userAppPid at start only, never lowering a mid-
   assert.equal(verdict.verdict, "fail");
 });
 
-test("prepareRoundDir takes the lock before creating the round directory", async () => {
+test("prepareRoundDir takes the lock before creating the round directory and releases it if mkdir fails", async () => {
   const { prepareRoundDir } = await import("../run.ts");
   const root = await mkdtemp(join(tmpdir(), "doan-control-round-"));
   const out = join(root, "round-1");
   try {
     await assert.rejects(prepareRoundDir(out, async () => { throw new Error("held"); }), /held/);
     await assert.rejects(stat(out), { code: "ENOENT" });
+    const blocker = join(root, "file");
+    await writeFile(blocker, "x");
+    let released = false;
+    await assert.rejects(prepareRoundDir(join(blocker, "child"), async () => ({ pid: 2, startedAt: 2 }), async () => { released = true; }));
+    assert.equal(released, true);
     const lock = await prepareRoundDir(out, async () => ({ pid: 1, startedAt: 1 }));
     assert.deepEqual(lock, { pid: 1, startedAt: 1 });
     assert.equal((await stat(out)).isDirectory(), true);

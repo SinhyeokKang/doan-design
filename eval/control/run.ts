@@ -40,10 +40,15 @@ export function createSignalHandler(deps: { killRunning: () => void; exit: (code
 }
 
 // Acquire the lock before creating the round folder so a held lock or live app never leaves an empty folder behind.
-export async function prepareRoundDir(out: string, take: () => Promise<LockRecord>): Promise<LockRecord> {
+export async function prepareRoundDir(out: string, take: () => Promise<LockRecord>, release?: (lock: LockRecord) => Promise<unknown>): Promise<LockRecord> {
   if (existsSync(out)) throw new Error(`${out} already exists; pick another --round`);
   const lock = await take();
-  mkdirSync(out, { recursive: true });
+  try {
+    mkdirSync(out, { recursive: true });
+  } catch (error) {
+    if (release) await release(lock).catch(() => {});
+    throw error;
+  }
   return lock;
 }
 
@@ -114,7 +119,7 @@ async function main(): Promise<number> {
   const paths = profilePaths(mainCheckoutFrom(commonDir, ROOT));
   for (const path of [paths.profile, paths.home, paths.seed, paths.electron]) if (!existsSync(path)) throw new Error(`missing ${path} (see the control-eval skill, 'Requirements and hard rules')`);
   const out = join(ROOT, ".scratch/control-eval", options.round);
-  const lock = await prepareRoundDir(out, () => takeLock(paths));
+  const lock = await prepareRoundDir(out, () => takeLock(paths), record => releaseLock(paths.profile, record));
   const build = mkdtempSync(join(tmpdir(), "doan-control-eval-"));
   const problems: string[] = [];
   const records: RunRecord[] = [];
