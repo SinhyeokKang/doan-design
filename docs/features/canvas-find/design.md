@@ -2,65 +2,79 @@
 
 ## 영향 받는 컴포넌트
 
-- **main**: `index.ts` Edit 메뉴에 Find…(⌘F), Find Next(⌘G), Find Previous(⇧⌘G)를 넣는다. 캔버스 페이지에서만 켠다(menu inputs). 메뉴 명령은 renderer로 보낸다. ⌘F·⌘G는 지금 쓰이지 않는다.
-- **canvas script** (`app/src/main/canvasScript.ts`, iframe에 주입)
-  - `find` 요청을 받아 보이는 텍스트 노드를 걷는다. 일치마다 board 좌표의 rect 목록과 담긴 요소의 anchor(선택과 같은 selector 규칙)를 돌려준다.
-  - 결과는 데이터일 뿐이다. 캔버스 스크립트가 같은 세계에 있어 메시지를 위조할 수 있으므로(ARCHITECTURE §3 'Untrusted messages'), 위조된 결과로 할 수 있는 일은 강조와 뷰 이동뿐이다.
+- **main**: `index.ts` Edit 메뉴에 Find…(⌘F), Find Next(⌘G), Find Previous(⇧⌘G)를 넣는다.
+  - 켜짐 조건은 `MenuInputs`/`menuState`가 정한다: 캔버스 페이지, modal·first run·lock 아님. 이 조건은 메뉴 테스트로 고정한다.
+  - pick·capture 중에는 renderer가 명령을 무시한다. 메뉴 입력을 새로 만들지 않는다.
+  - macOS accelerator는 텍스트 필드에서도 키를 가져간다(ARCHITECTURE §7, ⌥L 기록). 그래서 ⌘F는 대화 입력란에서도 찾기를 연다(사용자 결정).
+- **canvas script** (`app/src/main/canvasScript.ts`): `find` 요청을 받아 일치 목록을 돌려준다. 일치마다 들어 있는 것은 다음과 같다.
+  - iframe viewport 좌표의 rect 목록. 곧 board 좌표다. 문서 좌표와 섞지 않는다(ARCHITECTURE §3 'Ordering', postmortem 2026-12-02).
+  - 담긴 요소의 anchor. 선택과 같은 selector 규칙이다.
+  - frame id(없으면 null)
+  - 재사용: `textRects`(Text node rect, 겹침 없음), `rectOf`/`lib.visibleRect`(조상 clip), `lib.textBoundary`(블록 경계). frame 경계에서는 자르지 않는다. frame은 스스로 자르지 않기 때문이다.
+- **`canvasMessage.ts`**: `find` 응답을 파싱한다. 상한을 둔다: 일치 1,000개, 일치당 rect 수, 문자열 길이, 좌표 범위. 기존 `MAX_TEXT_RECTS`와의 관계를 정한다. 상한을 넘으면 잘라 낸다.
 - **renderer**
-  - 찾기 막대 UI와 상태
-  - `CanvasController.ts`: 요청, 응답 순서(`seq`), 뷰 이동(frame jump과 같은 경로)
-  - 보드 위 강조 overlay: measurement처럼 board transform 밖에 그려 1 screen px 선을 유지한다.
-  - 선택 연결: 기존 `select-anchor` 명령을 쓴다.
-- **문서**: PRODUCT §5 item 4(캔버스 페이지)와 item 2 'Toolbar'·메뉴, ARCHITECTURE §3 'Selection'의 메시지 목록, DESIGN.
+  - 막대 UI와 상태
+  - `CanvasController.ts`
+    - 요청과 seq: element-tree처럼 자기 seq 채널과 raw post를 쓰고, 문서 token을 싣는다. selection seq는 올리지 않는다. 같은 href라도 token이 바뀌면 reset한다(postmortem 2026-11 "seq reset ran only on an href change").
+    - 뷰 이동: rect 중심, 줌 유지. 순수 함수는 `viewport.ts`에 둔다.
+    - 선택: 기존 `selectElement`(⌘-click direct, `transition`·`personActive` 포함)
+    - 사람의 활동: 찾기 이동을 `personActive`로 친다(Following).
+  - 강조 overlay: board transform 밖에 그려 선 두께를 유지한다(measurement와 같다). 화면에 보이는 rect만 그린다. 최소 6px.
+  - Capture area 제외 목록에 막대와 강조를 넣는다. pick·capture를 시작하면 막대를 닫는다.
+  - Following 판정(`canvasTool.ts`의 `OPEN_OVERLAY` 또는 rest 판정)에 막대 입력과 포커스를 넣는다.
+- **문서**: spec '바뀌는 결정'.
 
 ## 보이는 텍스트 판정 (canvas script)
 
-- `TreeWalker`로 `<body>` 아래 텍스트 노드를 걷는다. `<template>`, `<script>`, `<style>`, `<noscript>` 안은 건너뛴다.
-- 부모 요소의 `checkVisibility({visibilityProperty: true, opacityProperty: true})`가 false면 제외한다. 이 검사는 `display:none`, `visibility:hidden`, opacity 0을 다룬다(사용자 결정).
-- 일치 범위는 `Range.getClientRects()`로 잰다. rect가 없으면 제외한다.
-- 각 rect는 조상의 overflow clip(`overflow` hidden·clip·scroll·auto)과 frame 경계에 맞춰 자른다. 남은 면적이 0이면 그 rect를 버리고, rect가 하나도 남지 않으면 그 일치를 버린다.
-- 텍스트가 여러 노드에 걸친 일치(예: `<b>Pay</b> now`)도 찾는다. 블록 경계를 넘는 일치는 찾지 않는다.
-- 대소문자·NFC 정규화는 검색어와 텍스트 양쪽에 적용한다. 정규화 후 위치를 원문 offset으로 되돌리는 매핑이 필요하다.
+- `TreeWalker`로 `<body>` 아래 텍스트 노드를 걷는다. `<template>`, `<script>`, `<style>`, `<noscript>`는 건너뛴다.
+- 부모 요소의 `checkVisibility({visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true})`가 false면 제외한다. Electron 45(Chromium 14x)가 이 옵션을 지원한다.
+- `clip`·`clip-path` 조상이 있거나 rect 면적이 1px² 이하면 제외한다(sr-only 패턴).
+- `Range.getClientRects()` rect를 조상의 overflow clip으로 자른다. 면적이 0이 되면 버린다. iframe viewport 밖(문서를 옆이나 아래로 스크롤한 바깥)도 버린다.
+- 정규화: 소문자화, NFC, 연속 공백 접기를 한다. `white-space`가 `pre` 계열이면 접지 않는다. 정규화된 위치를 원문 offset으로 되돌리는 매핑을 둔다. 길이가 바뀌는 소문자화(`İ`, `ß`)와 surrogate·ZWJ 시퀀스는 문자 중간에서 끊지 않는다.
 
 ## 상호작용
 
-- 막대의 위치와 모양은 초안에서 정한다. 후보는 캔버스 영역 위쪽 막대(Safari, Preview)와 우상단 떠 있는 상자(Figma, VS Code)다. 여러 안을 초안에 그려 사용자가 고른다.
-- 입력 지연: 마지막 입력 뒤 150ms에 찾는다. 결과 상한은 1,000개이고, 넘으면 "1,000+"로 표시한다.
-- 현재 일치로 뷰를 옮길 때 줌은 유지한다. 일치가 뷰의 가운데에 오도록 옮기고, 이미 뷰 안에 있으면 옮기지 않는다.
-- 선택(사용자 결정): ⌘Return과 막대의 "Select" 버튼. 둘 다 현재 일치를 담은 가장 가까운 요소를 선택하고 막대는 열어 둔다. Return은 다음 일치로 가는 macOS 관례를 따른다.
-- 캔버스 페이지에서 Select·Hand 도구, pick 모드, capture 모드와의 관계:
-  - pick·capture 중에는 ⌘F가 꺼진다.
-  - Hand 도구에서도 찾기는 동작한다.
+- 입력 지연은 150ms다. layout 변화 뒤 다시 찾기는 300ms debounce다. 이미 오는 `layout` 메시지를 신호로 쓴다(`MutationObserver`·`ResizeObserver`, canvasScript.ts).
+- 뷰 이동 안전 영역: 보드 영역에서 `FIT_INSET`, 막대, toolbar, notice 열을 뺀 사각형이다.
+- Esc 처리: 막대 입력란의 Esc는 `preventDefault`와 `stopPropagation`을 같이 한다. 그래야 `CanvasController.keydown`의 선택 단계가 돌지 않는다(postmortem 2026-10-25 "Delete confirmation did not consume Escape"). 막대가 Radix 계열 tooltip을 쓰면 postmortem 2026-11-07의 Esc 사례도 본다.
+- 검색어 기억은 renderer 메모리에만 하고, 앱이 꺼지면 잊는다. 저장하지 않는다.
+
+## 신뢰 경계
+
+- canvas script와 같은 세계의 canvas 코드가 `find` 응답을 위조할 수 있다. 위조로 일어날 수 있는 일은 다음과 같다.
+  - 강조와 뷰 이동
+  - Select를 누르면 위조 결과가 지목한 요소가 선택된다. 위조 click과 같은 수준이므로 새 권한은 아니다.
+- 검색어가 canvas main world로 간다. canvas 코드가 사람이 친 검색어를 읽어 외부로 보낼 수 있다. canvas는 외부 script를 허용하므로, 이것은 받아들인 위험으로 ARCHITECTURE §3 'Untrusted messages'에 적는다.
 
 ## 순수 함수로 떼어낼 부분 (`/tdd` 대상)
 
-- 검색어·텍스트 정규화와 offset 매핑: 대소문자, NFC, 결합 문자, 한글 자모
-- 일치 찾기: 여러 노드에 걸친 텍스트를 이어 붙여 찾고, 블록 경계에서 끊는다
-- rect 자르기: overflow clip과 frame 경계의 교차, 0 면적 제거
-- 순서: frame 순서 → 문서 순서
-- 현재 순번 이동과 회전, 다시 그린 뒤 순번 유지
-- 뷰 이동 판정: 뷰 안인지, 옮길 목표 위치
-- 막대 문구: "N of M", "No results", "1,000+"
+- 정규화와 offset 매핑: 대소문자, NFC, 공백 접기, `İ`·`ß`, surrogate·ZWJ, 한글 NFD
+- 일치 찾기: inline 노드에 걸친 일치, 블록 경계
+- rect 판정: overflow clip 교차, 0 면적, 1px² 이하, viewport 밖
+- 응답 파싱과 상한
+- 순번: 이동, 회전, 1건, 0건, 999·1,000·1,001 경계, 다시 찾은 뒤 순번 조정
+- 뷰 이동 판정: 안전 영역 안, 일부만 들어옴, 막대에 가려짐, 목표 위치
+- 막대 문구와 status 문구: "N of M", "No results", "N of 1,000+", frame 이름
+- Select 가능 판정: Hand, frame 밖, 일치 없음
 
 ## 형식 변경
 
-- 없다. canvas 메시지는 내부 형식이다(ARCHITECTURE §3 'Selection': 저장되는 schema, socket, CLI 계약이 없다).
+- 없다. canvas 메시지는 내부 형식이다(ARCHITECTURE §3 'Selection').
 
 ## Conventions·Decision 영향
 
 - ARCHITECTURE §1 'Conventions'와 `doan check`는 바뀌지 않는다.
-- PRODUCT §5 item 4에 찾기 규칙을 더하고, item 2의 메뉴 목록에 Find 항목을 더한다.
-- ARCHITECTURE §3 'Selection'(또는 새 'Find' 절)에 `find` 메시지와 신뢰 경계를 적는다.
+- spec '바뀌는 결정'의 PRODUCT·ARCHITECTURE 항목.
 
 ## Postmortem에서 가져온 함정
 
-- `/tdd` 전에 `grep -rn 'canvasScript\|CanvasController\|frame jump\|overlay\|IME' docs/postmortem/`로 다시 확인한다. 특히 볼 것은 세 가지다.
-  - 캔버스 메시지 위조와 `seq` 순서(ARCHITECTURE §3).
-  - 한국어 IME 조합 중 키 처리(#529의 ⌥L 사례).
-  - board transform 밖 overlay의 1px 유지(measurement).
+- 2026-11 "seq reset ran only on an href change": 문서 token 기준 reset.
+- 2026-12-02 canvas scroll·wheel recurrence: 좌표 공간을 섞지 않는다.
+- 2026-10-25 "Delete confirmation did not consume Escape": Esc를 소비한다.
+- 2026-11-26 forced colors recurrence, 2026-12-05 메뉴 아이콘: 강조와 막대의 forced colours.
+- macOS accelerator가 텍스트 필드 키를 가져가는 문제: ARCHITECTURE §7(⌥L)과 BACKLOG의 Collapse all 줄. #529 postmortem은 없다.
 
 ## 위험과 미지수
 
-- **큰 보드의 성능**: 텍스트 노드가 많은 보드에서 매 입력마다 걷는 비용이 크다. 결과 상한과 입력 지연으로 막고, 실제 큰 canvas(`.doan/canvases/` 중 가장 큰 것)에서 잰다.
-- **캔버스 스크립트의 DOM 변경**: 캔버스가 스스로 DOM을 바꾸면 결과가 금방 낡는다. 문서가 바뀐 것(reload)과 달리 감지하지 않고, 다음 이동 때 다시 찾는다. 이 결정은 리뷰에서 확인한다.
-- **`checkVisibility` 지원**: Electron의 Chromium 버전에서 동작하는지 PoC로 확인한다(T0).
+- 큰 보드의 성능: 상한 200ms(spec 11). T0에서 잰다.
+- `checkVisibility`와 sr-only, `content-visibility`의 판정 차이를 T0에서 확인한다.
