@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { HoverMessage, LayoutMessage, SelectMessage, SelectTarget } from "./canvasMessage";
-import { acceptSelectionMessage, anchorRequest, canvasPx, editableTarget, mainSelection, noticeToast, SELECTION_LOST, selectedFromLayout, selectionAfter, shouldGuardEscape, sizeLabel, type SelectionView } from "./selection";
+import { acceptSelectionMessage, anchorRequest, anchorRequests, canvasPx, editableTarget, lastSelection, mainSelection, noticeToast, SELECTION_LOST, selectedFromLayout, selectedRectsFromLayout, selectionAfter, selectionAfterReload, selectionList, shouldGuardEscape, sizeLabel, type SelectionList, type SelectionView } from "./selection";
 
 const HREF = "http://127.0.0.1:4000/t/tok/key/.doan/canvases/a.html";
 const rect = { x: 1, y: 2, width: 3, height: 4 };
@@ -186,4 +186,71 @@ test("the selection-lost notice is shown as a toast once, when it appears", () =
   expect(noticeToast(SELECTION_LOST, SELECTION_LOST)).toBeNull();
   expect(noticeToast(SELECTION_LOST, "")).toBeNull();
   expect(noticeToast("", "")).toBeNull();
+});
+
+describe("selectionList and lastSelection", () => {
+  const second: SelectionView = { ...view, tag: "button" };
+
+  test("tracks the ordered list and exposes the last selection (or null when empty)", () => {
+    const empty: SelectionList = selectionList([]);
+    expect(empty).toEqual({ items: [], last: null });
+    expect(lastSelection([])).toBeNull();
+
+    const one = selectionList([view]);
+    expect(one).toEqual({ items: [view], last: view });
+    expect(lastSelection([view])).toBe(view);
+
+    const two = selectionList([view, second]);
+    expect(two).toEqual({ items: [view, second], last: second });
+    expect(lastSelection([view, second])).toBe(second);
+  });
+});
+
+describe("selectionAfterReload", () => {
+  const a: SelectionView = { ...view, tag: "section" };
+  const b: SelectionView = { ...view, tag: "button" };
+  const c: SelectionView = { ...view, tag: "p" };
+
+  test("returns none when nothing was lost or the list was empty", () => {
+    expect(selectionAfterReload([], [])).toEqual({ remaining: [], toast: "none" });
+    expect(selectionAfterReload([a, b], [a, b])).toEqual({ remaining: [a, b], toast: "none" });
+  });
+
+  test("returns some when only part of the selection was lost (filtered or positional nulls)", () => {
+    expect(selectionAfterReload([a, b, c], [a, c])).toEqual({ remaining: [a, c], toast: "some" });
+    expect(selectionAfterReload([a, b, c], [a, null, c])).toEqual({ remaining: [a, c], toast: "some" });
+  });
+
+  test("returns all when every selected item was lost", () => {
+    expect(selectionAfterReload([a, b], [])).toEqual({ remaining: [], toast: "all" });
+    expect(selectionAfterReload([a, b], [null, null])).toEqual({ remaining: [], toast: "all" });
+  });
+});
+
+describe("multi-select helpers", () => {
+  test("anchorRequests maps each view in order", () => {
+    const frameOnly: SelectionView = { tag: "section", frame: { id: "hero" }, path: [{ label: "hero", selector: '[data-doan-frame="hero"]' }] };
+    expect(anchorRequests([view, frameOnly])).toEqual([
+      { doanId: "cta", selector: '[data-doan-id="cta"]' },
+      { frame: "hero", selector: '[data-doan-frame="hero"]' },
+    ]);
+  });
+
+  test("shouldGuardEscape accepts arrays and treats empty arrays as no selection", () => {
+    expect(shouldGuardEscape([], [])).toBe(false);
+    expect(shouldGuardEscape([view], null)).toBe(true);
+    expect(shouldGuardEscape([], [{ frame: "hero" }])).toBe(true);
+  });
+
+  test("selectedRectsFromLayout returns the rect array at the current viewport or null when all lost", () => {
+    const rects = [rect, { x: 10, y: 20, width: 30, height: 40 }];
+    expect(selectedRectsFromLayout(expected, layout({ selectedRects: rects }))).toEqual(rects);
+    expect(selectedRectsFromLayout(expected, layout({ selectedRects: [] }))).toBeNull();
+    expect(selectedRectsFromLayout(expected, layout({ selectedRects: rects, viewport: 900 }))).toBeUndefined();
+    expect(selectedRectsFromLayout(expected, layout({ seq: 4, selectedRects: rects }))).toBeUndefined();
+  });
+
+  test("acceptSelectionMessage applies refused cap even when the viewport differs", () => {
+    expect(acceptSelectionMessage(expected, { type: "select", href: HREF, seq: 5, viewport: 900, targets: [], target: null, refused: "cap" })).toBe("apply");
+  });
 });

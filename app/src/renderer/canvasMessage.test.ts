@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { MAX_PROTOTYPE_MARK } from "../main/prototype/mark";
 import type { LayoutMessage } from "./canvasMessage";
-import { MAX_COPY_TEXT, MAX_FIND_COORD, MAX_FIND_MATCHES, MAX_FIND_RECTS, MAX_FRAMES, MAX_GOTOS, MAX_HREF, MAX_SELECTOR, MAX_STRING, MAX_TEXT_RECTS, MAX_TREE_NODES, acceptCanvasMessage, parseCanvasMessage } from "./canvasMessage";
+import { MAX_COPY_TEXT, MAX_FIND_COORD, MAX_FIND_MATCHES, MAX_FIND_RECTS, MAX_FRAMES, MAX_GOTOS, MAX_HREF, MAX_SELECTIONS, MAX_SELECTOR, MAX_STRING, MAX_TEXT_RECTS, MAX_TREE_NODES, acceptCanvasMessage, parseCanvasMessage } from "./canvasMessage";
 
 const frame = { id: "login", title: "Login", x: 0, y: 10, width: 375, height: 800 };
 const layout = (over: Record<string, unknown> = {}) => ({
@@ -29,6 +29,7 @@ describe("constants", () => {
   test("pin the limits ARCHITECTURE §3 fixes", () => {
     expect(MAX_FRAMES).toBe(1000);
     expect(MAX_STRING).toBe(200);
+    expect(MAX_SELECTIONS).toBe(32);
   });
 });
 
@@ -902,5 +903,62 @@ describe("parseCanvasMessage: find", () => {
       find({ matches: [item({ frame: "x".repeat(MAX_STRING + 1) })] }),
     ];
     for (const message of bad) expect(parseCanvasMessage(message)).toBeNull();
+  });
+});
+
+describe("parseCanvasMessage: multi-select", () => {
+  test("accepts an ordered targets list up to MAX_SELECTIONS and sets target to the last item", () => {
+    const first = target({ tag: "section" });
+    const second = target({ tag: "button" });
+    const parsed = parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [first, second] });
+    expect(parsed).toEqual({
+      type: "select",
+      href: HREF,
+      seq: 4,
+      viewport: 150,
+      targets: [first, second],
+      target: second,
+    });
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], answer: "select-anchor" })).toEqual({
+      type: "select",
+      href: HREF,
+      seq: 4,
+      viewport: 150,
+      targets: [],
+      target: null,
+      answer: "select-anchor",
+    });
+    const atCap = Array.from({ length: MAX_SELECTIONS }, () => target());
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: atCap })).toMatchObject({ targets: atCap, target: atCap.at(-1) });
+  });
+
+  test("drops a select message with more than MAX_SELECTIONS targets or a malformed entry", () => {
+    const overCap = Array.from({ length: MAX_SELECTIONS + 1 }, () => target());
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: overCap })).toBeNull();
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [target(), { bad: true }] })).toBeNull();
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: "not-an-array" })).toBeNull();
+  });
+
+  test("accepts refused: 'cap' and drops any other refused value", () => {
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], target: null, refused: "cap" })).toEqual({
+      type: "select",
+      href: HREF,
+      seq: 4,
+      viewport: 150,
+      targets: [],
+      target: null,
+      refused: "cap",
+    });
+    for (const refused of ["limit", "", 1, null, true]) {
+      expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], target: null, refused })).toBeNull();
+    }
+  });
+
+  test("accepts layout selectedRects up to MAX_SELECTIONS and rejects over cap or without seq", () => {
+    const rects = [rect, { x: 20, y: 30, width: 40, height: 50 }];
+    expect(parseCanvasMessage(layout({ seq: 2, selected: rects[1], selectedRects: rects }))).toMatchObject({ seq: 2, selected: rects[1], selectedRects: rects });
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: Array(MAX_SELECTIONS).fill(rect) }))).toMatchObject({ seq: 2, selected: rect });
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: Array(MAX_SELECTIONS + 1).fill(rect) }))).toBeNull();
+    expect(parseCanvasMessage(layout({ selectedRects: rects }))).toBeNull();
   });
 });
