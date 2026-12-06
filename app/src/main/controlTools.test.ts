@@ -121,7 +121,40 @@ describe("registered app control tools", () => {
   it("marks exactly the on-request tools and says an accepted operation is not done", () => {
     const tools = registered().tools;
     expect([...tools].filter(([, tool]) => tool.config.description.startsWith("Only when the person asks. ")).map(([name]) => name).sort()).toEqual(ON_REQUEST);
-    expect(tools.get("doan_get_operation")!.config.description).toContain("Accepted is not done: report it as accepted, and end your turn when the work waits for it.");
+    const description = tools.get("doan_get_operation")!.config.description;
+    expect(description).toContain("accepted, running or waiting_for_user is not done");
+    expect(description).not.toContain("report it as accepted");
+  });
+  // Agents read a bare {status: accepted} as done; the result itself says what is left and how to confirm it.
+  it.each([
+    [{ operationId: "op", status: "accepted" }, [/not done/, /doan_get_operation/, /completed/]],
+    [{ operationId: "op", status: "running" }, [/not done/, /doan_get_operation/, /completed/]],
+    [{ operationId: "op", status: "accepted", requiresSourceTurnCompletion: true }, [/not done/, /after this turn ends/, /requested/, /what the person still does/]],
+    [{ operationId: "op", status: "waiting_for_user" }, [/not done/, /waits for the person/, /what they still do/]],
+  ] as const)("adds what is left and how to confirm it to an unfinished operation %j", async (receipt, patterns) => {
+    const { tools, operations } = registered();
+    operations.request.mockReturnValue(receipt);
+    const result = await call(tools.get("doan_change_panels")!.handler, { sidebar: false }) as { content: { text: string }[]; structuredContent: Record<string, unknown> };
+    const next = result.structuredContent.next;
+    expect(typeof next).toBe("string");
+    for (const pattern of patterns) expect(next).toMatch(pattern);
+    expect(JSON.parse(result.content[0]!.text)).toEqual(result.structuredContent);
+    expect(result.structuredContent).toMatchObject(receipt);
+  });
+  it("adds the same line when doan_get_operation reads an unfinished operation, and none once it is finished", async () => {
+    const get = vi.fn();
+    const { tools } = registered({ operations: { run: vi.fn(), afterTurn: vi.fn(), request: vi.fn(), startFromUi: vi.fn(), get } } as unknown as Partial<ControlHost>);
+    const read = () => call(tools.get("doan_get_operation")!.handler, { operationId: "00000000-0000-4000-8000-000000000000" });
+    get.mockReturnValue({ operationId: "op", status: "waiting_for_user" });
+    expect((await read()).structuredContent.next).toMatch(/waits for the person/);
+    for (const status of ["completed", "partial", "cancelled", "blocked", "failed"]) {
+      get.mockReturnValue({ operationId: "op", status, data: { ok: true } });
+      expect((await read()).structuredContent).toEqual({ operationId: "op", status, data: { ok: true } });
+    }
+  });
+  it("leaves results that are not operations alone", async () => {
+    const { tools } = registered({ models: { models: async () => ({ status: "accepted" }) } } as unknown as Partial<ControlHost>);
+    expect((await call(tools.get("doan_get_models")!.handler, {})).structuredContent).toEqual({ data: { status: "accepted" } });
   });
   it("reports the shown screen in the context view even without a selection", () => {
     expect(contextView({ screen: "canvas" }, { root: "/repo", path: ".doan/canvases/a.html" }, null)).toEqual({ screen: "canvas", root: "/repo", canvas: { path: ".doan/canvases/a.html" }, frame: null, element: null });

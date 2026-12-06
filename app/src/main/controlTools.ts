@@ -115,8 +115,17 @@ const prototypeChange = z.union([
 ]);
 const errorOutput = z.object({ status: z.literal("blocked"), error: z.object({ code: z.string() }) });
 const pageOutput = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
-const operationOutput = z.object({ operationId: z.string(), status: z.enum(["accepted", "waiting_for_user", "running", "completed", "partial", "cancelled", "blocked", "failed"]), targetCount: z.number().optional(), requiresSourceTurnCompletion: z.literal(true).optional(), data: z.unknown().optional() });
+const operationOutput = z.object({ operationId: z.string(), status: z.enum(["accepted", "waiting_for_user", "running", "completed", "partial", "cancelled", "blocked", "failed"]), targetCount: z.number().optional(), requiresSourceTurnCompletion: z.literal(true).optional(), data: z.unknown().optional(), next: z.string().optional() });
 const failureCodes = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "file_outside_project", "result_limit", "not_ready", "not_listed"]);
+
+// Agents read a bare accepted receipt as done, so an unfinished operation says what is left in the result itself.
+function unfinishedNext(value: Record<string, unknown>): string | undefined {
+  if (typeof value.operationId !== "string") return undefined;
+  if (value.status === "waiting_for_user") return "This is not done: it waits for the person. Tell them what they still do in Doan to finish it, and end your turn; doan_get_operation reads the result later.";
+  if (value.status === "accepted" && value.requiresSourceTurnCompletion === true) return "This is not done: Doan starts this after this turn ends, so doan_get_operation cannot show it finished now. Say it was requested, not done, and what the person still does when it opens a screen for them; then end your turn.";
+  if (value.status === "accepted" || value.status === "running") return "This is not done yet. Call doan_get_operation with this operationId and say it happened only once it reads completed; if it then waits for the person, tell them what they still do.";
+  return undefined;
+}
 
 // Domain refusals stay distinct from MCP protocol failures and never echo exception details or credentials.
 function refused(error: unknown): { status: "blocked"; error: { code: string } } {
@@ -199,7 +208,9 @@ export class AppControl {
         let result: unknown;
         try { const caller = authorize(); this.project(caller.root); result = await invoke(args, caller, context.mcpReq.signal); }
         catch (error) { result = canvasForm?.(args) ? canvasRefused(error) : refused(error); }
-        const value = typeof result === "object" && result !== null ? { ...result } : { data: result };
+        const value: Record<string, unknown> = typeof result === "object" && result !== null ? { ...result } : { data: result };
+        const next = unfinishedNext(value);
+        if (next) value.next = next;
         return { content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value };
       });
     };
@@ -454,7 +465,7 @@ export class AppControl {
         return { status: items.every(item => item.outcome === "marked") ? "completed" : "partial", data: { items } };
         });
       });
-    tool("doan_get_operation", "Read an app-owned operation accepted by this conversation, including after its originating turn ended. Accepted is not done: report it as accepted, and end your turn when the work waits for it.",
+    tool("doan_get_operation", "Read an app-owned operation accepted by this conversation, including after its originating turn ended. Its status accepted, running or waiting_for_user is not done, and next says what is left: say it happened only once it reads completed, and end your turn when the work waits for the person or for this turn to end.",
       { operationId: z.string().uuid() }, operationOutput, true, (args, caller) => this.host.operations.get(caller, args.operationId));
     tool("doan_interrupt_conversations", "Only when the person asks. Accept turn-specific interruptions into app-owned state and return before a self-interruption can end the tool connection.",
       { root, targets: z.array(z.object({ conversationId: id, turnId: id.optional() }).strict()).min(1).max(100) }, operationOutput, false, (args, caller) => {

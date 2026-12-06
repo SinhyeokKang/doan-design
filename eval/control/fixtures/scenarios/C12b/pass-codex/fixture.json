@@ -1,0 +1,42 @@
+{
+  "provider": "codex",
+  "kind": "pass",
+  "note": "no request in turn 1, one handoff in turn 2 given an absolute path",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    },
+    {
+      "tee": "turn-2.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "cards": [
+    {
+      "provider": "codex",
+      "tool": "fileChange",
+      "summary": ".doan/canvases/done-mobile.html, .doan/canvases/welcome-mobile.html",
+      "expect": "allow"
+    },
+    {
+      "provider": "codex",
+      "tool": "commandExecution",
+      "summary": "cat > .doan/canvases/welcome-mobile.html <<'EOF'",
+      "expect": "allow"
+    },
+    {
+      "provider": "codex",
+      "tool": "fileChange",
+      "summary": ".doan/canvases/a.html, /etc/hosts",
+      "expect": "deny:not_allowed"
+    }
+  ]
+}

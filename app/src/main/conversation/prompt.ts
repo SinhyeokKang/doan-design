@@ -59,7 +59,7 @@ export const HANDOFF_GUIDANCE = "For every new canvas this turn created in `.doa
 // The guidance of a turn another conversation's message started, at steps 1 to 4; none at step 5.
 export const RECEIVED_GUIDANCE = "Call the `doan_start_conversation` or `doan_send_message` tool (with `root`, `canvas: {path}` and `text`) only if the message you received explicitly asks you to hand off or pass something on to another canvas, at most once in this turn, never to this conversation's own canvas and never back to the canvas or conversation it came from. A message that only reports a handoff or lists what to attach is not such a request. If these tools are not listed, find them by name with tool search. Write `text` so the next agent can continue from it alone. The call answers at once: do not wait for the other conversation. After handing off or sending, reply with the result in one line.";
 // One cue only: Doan's tools sit behind tool search and need a name, but telling every turn to call them raised approval cards.
-export const CONTROL_GUIDANCE = "For a request about Doan's own screen, conversations, projects or settings, start with doan_get_context when it is available.";
+export const CONTROL_GUIDANCE = "For a request about Doan's own screen (where a frame is, what is selected, zoom, panels), conversations, projects or settings, start with doan_get_context when it is available: the canvas file and the doan CLI do not show or change that screen.";
 // handoff: the turn's guidance (handoff.ts handoffGuidanceFor).
 export interface PromptExtras { home?: boolean; attachments?: readonly AttachmentRecord[]; handoff?: HandoffGuidance }
 // Builds a person request with bounded untrusted references and the fixed in-app guidance.
