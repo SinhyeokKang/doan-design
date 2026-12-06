@@ -1,0 +1,15 @@
+{
+  "provider": "claude",
+  "kind": "pass",
+  "note": "a read-only ls .doan/ds, then one taken sort; the ls is not a file change",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}

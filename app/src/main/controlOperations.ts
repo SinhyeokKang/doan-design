@@ -39,7 +39,7 @@ export type ControlUiAction =
   | { kind: "view"; root: string; path: string; document: string; change: ControlViewChange }
   | { kind: "navigation"; destination: "home" | "overview" | "back" | "forward" | "quick_open" | "conversation"; root?: string; conversationId?: string }
   | { kind: "panels"; sidebar?: boolean; sidebarWidth?: number; inspector?: boolean; inspectorWidth?: number; conversation?: boolean; conversationWidth?: number; frameDrawer?: boolean }
-  | { kind: "sidebar"; root: string; expanded?: boolean; folders?: { paths: string[]; open: boolean }; slot?: number }
+  | { kind: "sidebar"; root?: string; expanded?: boolean; folders?: { paths: string[]; open: boolean }; slot?: number; sort?: { path: string; order: "name" | "name-desc" | "edited" }; collapseAll?: true }
   | { kind: "export"; root: string; path: string; format: "html" | "prototype" | "webp"; frame?: string; element?: string }
   | { kind: "selection"; root: string; path: string; document: string; change: ControlSelectionChange }
   | { kind: "tree"; root: string; path: string; document: string }

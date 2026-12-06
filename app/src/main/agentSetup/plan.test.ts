@@ -159,8 +159,7 @@ describe("plannedTargets", () => {
   });
 
   it("leaves every other command and every flag-first shape to the person's Codex settings", () => {
-    // sort too: the person approves it the one time they ask for it (PRODUCT §5 item 10).
-    for (const command of ["export", "config", "onboarding", "remove", "init", "handoff", "sort"])
+    for (const command of ["export", "config", "onboarding", "remove", "init", "handoff"])
       expect(decision(["doan", command]), command).toBe("default");
     for (const argv of [["doan", "--json", "export"], ["doan", "--repo", "x", "config"], ["doan", "--", "remove"], ["doan", "-o", "x", "export"], ["doan", "--json", "ls"], ["doan"]])
       expect(decision(argv), argv.join(" ")).toBe("default");

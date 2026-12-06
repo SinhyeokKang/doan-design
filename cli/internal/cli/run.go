@@ -98,8 +98,6 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
   open <canvas path> [--frame <id> [--prototype]]
   remove
       (removes this project from Doan's list; files stay. Only when the user asks)
-  sort <group or folder path> [name|name-desc|edited]
-      (Doan's sidebar order; omit the order to read it. Only when the user asks)
   export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]
       (--webp: needs Doan running; never starts it)
   render <canvas path> (--frame <id> | --element <doan-id>) [--prototype [--viewport <W>x<H>]]
@@ -171,7 +169,7 @@ func findRepository(ctx Context, f Flags) (repo.Repository, *Error, string) {
 	return r, nil, ""
 }
 
-// runtimePath is resolved only for active, work, open, remove, sort and onboarding, so a bad DOAN_RUNTIME cannot break file-only commands.
+// runtimePath is resolved only for active, work, open, remove and onboarding, so a bad DOAN_RUNTIME cannot break file-only commands.
 // An e2e or dev app started with --user-data-dir writes runtime.json there, and this variable points the CLI at it.
 func runtimePath() (string, *Error) {
 	if p := os.Getenv("DOAN_RUNTIME"); p != "" {
@@ -401,11 +399,6 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 							failure = conversationRefused("remove", "")
 						} else if ctx.RuntimePath, failure = runtimePath(); failure == nil {
 							o, failure = Remove(ctx, f, pos[1:])
-						}
-					case "sort":
-						// An app conversation may sort when the person asks: v9 and v12 take the conversation token.
-						if ctx.RuntimePath, failure = runtimePath(); failure == nil {
-							o, failure = Sort(ctx, f, pos[1:])
 						}
 					case "render", "play":
 						o, failure = runRenderCheck(ctx, cmd, f, pos[1:])

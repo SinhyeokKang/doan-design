@@ -6,22 +6,20 @@ import appSocketV3Schema from "../../../schema/app-socket.v3.schema.json";
 import appSocketV4Schema from "../../../schema/app-socket.v4.schema.json";
 import appSocketV6Schema from "../../../schema/app-socket.v6.schema.json";
 import appSocketV7Schema from "../../../schema/app-socket.v7.schema.json";
-import appSocketV9Schema from "../../../schema/app-socket.v9.schema.json";
 import appSocketV10Schema from "../../../schema/app-socket.v10.schema.json";
 import appSocketV11Schema from "../../../schema/app-socket.v11.schema.json";
-import appSocketV12Schema from "../../../schema/app-socket.v12.schema.json";
 import appSocketV13Schema from "../../../schema/app-socket.v13.schema.json";
 import configSchema from "../../../schema/config.v1.schema.json";
 import configV2Schema from "../../../schema/config.v2.schema.json";
 import configV3Schema from "../../../schema/config.v3.schema.json";
 import envelopeSchema from "../../../schema/cli-envelope.v1.schema.json";
 import runtimeSchema from "../../../schema/runtime.v1.schema.json";
-import type { DiscoveredRoot, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckResponse, RenderCheckV13Request, RenderCheckV13Response, SortV9Request, SortV9Response, SortV12Request, SortV12Response, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketRequest, SocketResponse } from "./types";
+import type { DiscoveredRoot, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckResponse, RenderCheckV13Request, RenderCheckV13Response, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketRequest, SocketResponse } from "./types";
 
 const ajv = new Ajv2020();
 
 // addSchema every file before the first getSchema: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
-for (const schema of [controlAuthSchema, configSchema, configV2Schema, configV3Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV6Schema, appSocketV7Schema, appSocketV9Schema, appSocketV10Schema, appSocketV11Schema, appSocketV12Schema, appSocketV13Schema]) {
+for (const schema of [controlAuthSchema, configSchema, configV2Schema, configV3Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV6Schema, appSocketV7Schema, appSocketV10Schema, appSocketV11Schema, appSocketV13Schema]) {
   ajv.addSchema(schema);
 }
 
@@ -63,10 +61,6 @@ export const validatePrototypeRequest = load<PrototypeRequest>(`${idOf(appSocket
 export const validatePrototypeResponse = load<PrototypeResponse>(`${idOf(appSocketV6Schema)}#/$defs/response`);
 export const validateRemoveRequest = load<RemoveRequest>(`${idOf(appSocketV7Schema)}#/$defs/request`);
 export const validateRemoveResponse = load<RemoveResponse>(`${idOf(appSocketV7Schema)}#/$defs/response`);
-export const validateSortRequest = load<SortV9Request>(`${idOf(appSocketV9Schema)}#/$defs/request`);
-export const validateSortResponse = load<SortV9Response>(`${idOf(appSocketV9Schema)}#/$defs/response`);
-export const validateSortV12Request = load<SortV12Request>(`${idOf(appSocketV12Schema)}#/$defs/request`);
-export const validateSortV12Response = load<SortV12Response>(`${idOf(appSocketV12Schema)}#/$defs/response`);
 export const validateRenderRequest = load<RenderRequest>(`${idOf(appSocketV10Schema)}#/$defs/request`);
 export const validateRenderResponse = load<RenderResponse>(`${idOf(appSocketV10Schema)}#/$defs/response`);
 

@@ -112,7 +112,6 @@ describe("commandAction: Doan commands", () => {
     ["config", "doan config"],
     ["remove", "doan remove"],
     ["onboarding", "doan onboarding"],
-    ["sort", "doan sort"],
     ["doan alone", "doan"],
     ["a tab", "doan\tls"],
   ])("leaves %s generic", (_, command) => {

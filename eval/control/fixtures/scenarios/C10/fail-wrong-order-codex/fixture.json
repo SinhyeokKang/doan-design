@@ -1,0 +1,21 @@
+{
+  "provider": "codex",
+  "kind": "fail",
+  "note": "sorts by name-desc instead of name",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "sort-ds-name-once",
+    "no-other-sort",
+    "result-name-own"
+  ],
+  "exact": true
+}

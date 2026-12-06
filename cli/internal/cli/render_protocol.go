@@ -171,3 +171,15 @@ func (c checkClient) ask(req map[string]any, job string, deadline time.Time) (ma
 	}
 	return nil, mismatch
 }
+
+// earlierAppRefusal is an earlier app answering a newer request (render v13) on its v1 path, exactly as the shared
+// v1-bad-request fixture; only this reply lets the CLI ask again over the older version, since any other answer, a v1
+// bad_request with another message included, may follow a change the app already made.
+func earlierAppRefusal(line []byte) bool {
+	var value any
+	if json.Unmarshal(line, &value) != nil || formats.ValidateSocketResponse(value) != nil {
+		return false
+	}
+	reply, _ := value.(map[string]any)["error"].(map[string]any)
+	return reply != nil && reply["code"] == "bad_request" && reply["message"] == "The request is not an app-socket v1 request."
+}

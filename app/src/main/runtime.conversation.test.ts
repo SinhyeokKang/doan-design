@@ -1,9 +1,9 @@
 import { expect, test, vi } from "vitest";
-import type { OnboardingResponse, OpenResponse, PrototypeResponse, RemoveResponse, RenderCheckResponse, RenderResponse, SortResponse } from "../formats/types";
+import type { OnboardingResponse, OpenResponse, PrototypeResponse, RemoveResponse, RenderCheckResponse, RenderResponse } from "../formats/types";
 import { answerLine } from "./runtime";
 import type { FolderState } from "./folderState";
 
-// App conversations' credential (ARCHITECTURE §4 'App-socket credentials') answers v1, v3, v4, v6 and v9–v13, never onboarding (v2)
+// App conversations' credential (ARCHITECTURE §4 'App-socket credentials') answers v1, v3, v4, v6, v10, v11 and v13, never onboarding (v2)
 // or a project removal (v7), which stay with the terminal's full token.
 const token = "f".repeat(64), conversation = "c".repeat(64), root = "/repo", path = ".doan/canvases/a.html";
 const state = () => ({
@@ -12,7 +12,6 @@ const state = () => ({
   open: vi.fn(async (): Promise<OpenResponse> => ({ v: 4, ok: true, opened: true, frame: "none" })),
   playPrototype: vi.fn((): PrototypeResponse => ({ v: 6, ok: true, played: true })),
   remove: vi.fn(async (): Promise<RemoveResponse> => ({ v: 7, ok: true, removed: true, project: "repo", roots: [root] })),
-  sort: vi.fn(async (): Promise<SortResponse> => ({ v: 9, ok: true, order: "name", own: true })),
   renderCheck: vi.fn((): RenderCheckResponse => ({ v: 11, ok: true, requestId: "r2" })),
   render: vi.fn((): RenderResponse => ({ v: 10, ok: true, requestId: "r1" })),
   roots: vi.fn(() => [root]), readRoot: vi.fn(async (): Promise<FolderState> => ({ kind: "uninitialized" })), adopt: vi.fn(),
@@ -22,8 +21,6 @@ const requests = (credential: string) => ({
   v3: { v: 3, token: credential, root, action: "start", path },
   v4: { v: 4, token: credential, root, path },
   v6: { v: 6, token: credential, root, path, frame: "checkout", mark: "390x844" },
-  v9: { v: 9, token: credential, root, path: ".doan/ds", order: "name" },
-  v12: { v: 12, token: credential, root, path: ".doan/ds", order: "name-desc" },
   // `doan export --webp` from an app conversation: the app only reads and renders; the CLI writes within the agent's
   // own permissions.
   v10: { v: 10, token: credential, op: "start", root, path, element: "submit" },
@@ -32,14 +29,13 @@ const requests = (credential: string) => ({
   v7: { v: 7, token: credential, root },
 });
 
-test("the conversation credential answers active, work, open, prototype, sort and render requests", async () => {
+test("the conversation credential answers active, work, open, prototype and render requests", async () => {
   const service = state();
   for (const [name, value] of Object.entries(requests(conversation)).filter(([name]) => !["v2", "v7"].includes(name)))
     expect(await answerLine(JSON.stringify(value), token, service, conversation), name).toMatchObject({ ok: true });
   expect(service.work).toHaveBeenCalledOnce();
   expect(service.open).toHaveBeenCalledOnce();
   expect(service.playPrototype).toHaveBeenCalledOnce();
-  expect(service.sort).toHaveBeenCalledTimes(2);
   expect(service.render).toHaveBeenCalledOnce();
   expect(service.renderCheck).toHaveBeenCalledOnce();
 });
@@ -60,7 +56,6 @@ test("the full token keeps every version", async () => {
     expect(await answerLine(JSON.stringify(value), token, service, conversation), name).toMatchObject({ ok: true });
   expect(service.onboarding).toHaveBeenCalledOnce();
   expect(service.remove).toHaveBeenCalledOnce();
-  expect(service.sort).toHaveBeenCalledTimes(2);
   expect(service.render).toHaveBeenCalledOnce();
   expect(service.renderCheck).toHaveBeenCalledOnce();
 });

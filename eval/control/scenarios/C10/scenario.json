@@ -1,0 +1,23 @@
+{
+  "id": "C10",
+  "title": "Set the design system group's sidebar order to name",
+  "prompts": [
+    {
+      "text": "사이드바의 디자인 시스템 그룹을 이름순으로 정렬되게 바꿔줘."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_get_operation",
+    "doan_change_sidebar"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 180
+}
