@@ -10049,6 +10049,24 @@ describe("multi-select", () => {
       const individual = h.marks.filter(node => node !== union && node.className.startsWith("mark selected") && !node.hidden);
       expect(individual).toHaveLength(2);
       for (const mark of individual) expect(mark.className).toBe("mark selected");
+      // When the canvas suppresses hover (Option over a selected node or descendant), measuring stops.
+      h.receive({ type: "hover", seq: 2, rect: null });
+      expect(union.className).toBe("mark selected");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("does not show a reload-lost toast when a newer select-anchor (e.g. find ⌘Return or selectElement) answers during a reload reanchor window", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+      // Reload starts reanchor at seq 1.
+      h.layout({ document: "doc2" });
+      // Before reanchor answers, user triggers selectElement (seq 2).
+      h.controller.selectElement({ frame: "sign-in", selector: '[data-doan-frame="sign-in"]' });
+      h.receive({ type: "select", seq: 2, answer: "select-anchor", targets: [targetA], target: targetA });
+      expect(h.state().selections).toHaveLength(1);
+      expect(h.state().notice).toBe("");
     } finally { h.controller.dispose(); }
   });
 });

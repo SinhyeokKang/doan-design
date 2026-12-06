@@ -4,7 +4,7 @@ import type { CanvasFrameRect } from "./canvasMessage";
 import type { CanvasState } from "./CanvasController";
 import type { SelectionView } from "./selection";
 import { boardMenuLabel } from "./BoardContextMenu";
-import { boardMenuItems, CONTEXT_CURSOR_MS, contextKeeps, contextOpens, keyboardMenuAt, type BoardMenuState, type ContextOpenState } from "./boardMenu";
+import { boardMenuItems, CONTEXT_CURSOR_MS, contextOpens, keyboardMenuAt, type BoardMenuState, type ContextOpenState } from "./boardMenu";
 
 const frame = (id: string, extra: Partial<CanvasFrameRect> = {}): CanvasFrameRect => ({ id, x: 0, y: 0, width: 100, height: 100, ...extra });
 // 0 checkout (marked, playable, titled), 1 form (inside checkout), 2 gift (invalid mark), 3 dup, 4 dup (marked, shared id)
@@ -81,17 +81,6 @@ describe("boardMenuItems", () => {
       ["Play prototype (Select one prototype frame to play it.)"],
       ["Export as WebP…", "Export prototype… (Select one prototype frame to export its prototype.)"],
     ]);
-  });
-});
-
-describe("contextKeeps", () => {
-  test("keeps the selection when the hit is any selected node or inside one", () => {
-    const contains = (ancestor: string, descendant: string) => descendant.startsWith(`${ancestor}/`);
-    expect(contextKeeps(["a", "b"], "a", contains)).toBe(true);
-    expect(contextKeeps(["a", "b"], "b/child", contains)).toBe(true);
-    expect(contextKeeps(["a", "b"], "c", contains)).toBe(false);
-    expect(contextKeeps(["a", "b"], null, contains)).toBe(false);
-    expect(contextKeeps([], "a", contains)).toBe(false);
   });
 });
 

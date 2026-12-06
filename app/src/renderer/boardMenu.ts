@@ -60,16 +60,6 @@ export function boardMenuItems(targets: SelectionView | readonly SelectionView[]
   return groups;
 }
 
-// Right-clicking inside any selected node keeps the multi-selection.
-export function contextKeeps<T>(
-  targets: readonly T[],
-  hit: T | null,
-  contains: (ancestor: T, descendant: T) => boolean = (a, b) => a === b,
-): boolean {
-  if (hit === null || targets.length === 0) return false;
-  return targets.some(target => target === hit || contains(target, hit));
-}
-
 // A later cursor reading may no longer be where the right-click was (as a click's focus check, ARCHITECTURE §3).
 export const CONTEXT_CURSOR_MS = 500;
 

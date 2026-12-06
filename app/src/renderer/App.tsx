@@ -2676,6 +2676,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The polite live region's text: the heading, when a scene shows or comes back from a read without taking focus.
   // Alternating a trailing no-break space makes the same heading read again.
   const [announcement, setAnnouncement] = useState<{ text: string; seq: number } | null>(null);
+  const [selectionStatus, setSelectionStatus] = useState<{ text: string; seq: number } | null>(null);
   // A sidebar drag and a composer coming or going change which rows drag and whether the board is shielded.
   const [, setChipsChanged] = useState(0);
   useEffect(() => onCanvasChips(() => setChipsChanged(n => n + 1)), []);
@@ -3498,16 +3499,17 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     shownNotice.current = state.notice;
     if (message) toast.show(message);
   }, [state.notice]);
-  // Polite status announces selection count changes when entering, modifying or leaving multi-selection.
-  const previousSelectionCount = useRef(0);
+  const selectionListKey = selectedList.map(item => `${item.frame?.id ?? ""}\0${item.element?.selector ?? item.path.at(-1)?.selector ?? ""}`).join("\n");
+  const previousSelection = useRef({ key: "", count: 0 });
   useEffect(() => {
+    const prev = previousSelection.current;
     const next = selectedList.length;
-    const prev = previousSelectionCount.current;
-    previousSelectionCount.current = next;
-    if (next > 1 || (prev > 1 && next === 1)) {
-      setAnnouncement(current => ({ text: `${next} selected`, seq: (current?.seq ?? 0) + 1 }));
+    if (prev.key === selectionListKey) return;
+    previousSelection.current = { key: selectionListKey, count: next };
+    if (next > 1 || (prev.count > 1 && next === 1)) {
+      setSelectionStatus(current => ({ text: `${next} selected`, seq: (current?.seq ?? 0) + 1 }));
     }
-  }, [selectedList.length]);
+  }, [selectionListKey, selectedList.length]);
   // Settings > Agents lists models for the project Home would start with.
   const modelRoot = defaultProject(entries, new Map(entries.flatMap(entry => entry.lastCommon ? [[entry.path, entry.lastCommon]] : [])), {
     current: composerMemory.current.root ? { root: composerMemory.current.root, name: composerMemory.current.root } : null, loaded: loadedRoot, lastRoot: homeMemory?.lastRoot ?? null }).root;
@@ -3595,6 +3597,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     {bubbleHost && <BubbleAdd host={bubbleHost} enabled={bubbleAddView.enabled} reason={bubbleAddView.reason} {...(bubbleAddView.description ? { description: bubbleAddView.description } : {})} button={bubbleAddButton}
       items={bubbleItems({ count: selectedList.length, play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits })}
       inspectButton={bubbleInspectButton} focused={node => { inspectorShowFocused.current = node; }} onEscape={event => controller.current?.toolbarEscape(event)} />}
+    <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{selectionStatus ? `${selectionStatus.text}${selectionStatus.seq % 2 ? "" : "\u00a0"}` : ""}</span>
     <BoardContextMenu open={boardMenuAt !== null && selectedList.length > 0} at={boardMenuAt} locked={!toolPage} label={selectedList.length > 0 ? boardMenuLabel(selectedList) : ""}
       items={selectedList.length > 0 ? boardMenuItems(selectedList, { ...state, add: bubbleAddView, exporting: state.open
         ? { webp: boardExporting.has(boardExportKey(state.open.folder, state.open.row.path, "webp")), prototype: boardExporting.has(boardExportKey(state.open.folder, state.open.row.path, "prototype")) }

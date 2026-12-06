@@ -52,7 +52,21 @@ test("insertChips inserts anchors in selection order with spaces in a single und
   const composingField = make({ composing: true });
   expect(composingField.insertChips([a, b])).toBe("pending");
   expect(replace).not.toHaveBeenCalled();
-  expect(composingField.pending).toEqual([a, b]);
+
+  // Flushing two separate single queued chips inserts them one by one (two undo steps), whereas one queued batch flushes as one.
+  const flushSeparate = make({ composing: true });
+  expect(flushSeparate.insertChip(a)).toBe("pending");
+  expect(flushSeparate.insertChip(b)).toBe("pending");
+  flushSeparate.composing = () => false;
+  flushSeparate.flushPending();
+  expect(replace).toHaveBeenCalledTimes(2);
+  expect(replace).toHaveBeenNthCalledWith(1, 0, 0, [{ kind: "chip", anchor: a }], "own");
+  expect(replace).toHaveBeenNthCalledWith(2, 0, 0, [{ kind: "chip", anchor: b }], "own");
+
+  replace.mockClear();
+  composingField.composing = () => false;
+  composingField.flushPending();
+  expect(replace).toHaveBeenCalledExactlyOnceWith(0, 0, [{ kind: "chip", anchor: a }, { kind: "text", text: " " }, { kind: "chip", anchor: b }], "own");
 
   // Past 32-place limit: refused with "limit"
   const thirtyOne = Array.from({ length: 31 }, (_, i) => ({ kind: "chip" as const, anchor: { frame: { id: `f${i}` } } }));

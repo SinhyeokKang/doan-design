@@ -235,6 +235,7 @@ export class CanvasController {
   private tooltipEscape: { event: KeyboardEvent; handledAfter: boolean } | null = null;
   private markHidden = false;
   private reanchor: AnchorRequest[] | null = null;
+  private reanchorSeq: number | null = null;
   private marks: { hover: HTMLElement; items: HTMLElement[]; selected: HTMLElement; size: HTMLElement } | null = null;
   private measure: { layer: HTMLElement; lines: { line: HTMLElement; label: HTMLElement }[] } | null = null;
   private sentSelection = "[]";
@@ -1072,6 +1073,7 @@ export class CanvasController {
     this.lastHref = null;
     this.jumpTo = null;
     this.seq = 0;
+    this.reanchorSeq = null;
     this.pickFrameCommand = null;
     // Seqs start again, so a request or a label's wait from the old document must not match the new one's.
     this.dropContextWait();
@@ -1246,11 +1248,12 @@ export class CanvasController {
       settleControl();
       return;
     }
-    if (this.reanchor !== null && message.answer === "select-anchor") {
+    if (this.reanchor !== null && this.reanchorSeq !== null && message.answer === "select-anchor" && message.seq === this.reanchorSeq) {
       const total = this.reanchor.length;
       const { remaining, toast } = selectionAfterReload(this.reanchor, message.targets);
       if (toast === "all") { this.applySelectionEffect({ kind: "anchorLost" }); this.publish(); settleControl(); return; }
       this.reanchor = null;
+      this.reanchorSeq = null;
       this.markHidden = false;
       this.selectedRects = verdict === "apply" ? remaining.map(item => item.rect) : [];
       this.selectedRect = unionRect(this.selectedRects);
@@ -1264,6 +1267,7 @@ export class CanvasController {
     }
     if (message.targets.length === 0) { this.applySelectionEffect({ kind: "anchorLost" }); this.publish(); settleControl(); return; }
     this.reanchor = null;
+    this.reanchorSeq = null;
     this.markHidden = false;
     this.selectedRects = verdict === "apply" ? message.targets.map(item => item.rect) : [];
     this.selectedRect = unionRect(this.selectedRects);
@@ -1311,6 +1315,7 @@ export class CanvasController {
     this.selectedRects = [];
     this.selectedRect = null;
     this.reanchor = null;
+    this.reanchorSeq = null;
     this.markHidden = false;
     this.state.notice = notice ? SELECTION_LOST : "";
     this.drawMarks();
@@ -2297,7 +2302,7 @@ export class CanvasController {
       this.resetChannels();
       this.drawMarks();
       this.applySelectionEffect({ kind: "reload" });
-      if (this.reanchor !== null) this.sendCommand({ type: "select-anchor", anchors: this.reanchor });
+      if (this.reanchor !== null) { this.sendCommand({ type: "select-anchor", anchors: this.reanchor }); this.reanchorSeq = this.seq; }
     }
     // Against the height before this layout resizes the iframe, as layoutHeight does.
     const layoutExpect = { ...this.expectation(), href: message.href };
@@ -2335,7 +2340,7 @@ export class CanvasController {
       clearTimeout(this.loadTimer);
       this.board.style.visibility = "";
       this.state.status = null;
-      if (this.reanchor !== null) this.sendCommand({ type: "select-anchor", anchors: this.reanchor });
+      if (this.reanchor !== null) { this.sendCommand({ type: "select-anchor", anchors: this.reanchor }); this.reanchorSeq = this.seq; }
     }
     // After the seq reset above and once loading is over, so the new document hears it from seq 1.
     if (this.hoverResend || first) this.resendHover();
@@ -2395,6 +2400,7 @@ export class CanvasController {
 
   private resetChannels(): void {
     this.seq = 0;
+    this.reanchorSeq = null;
     this.pickFrameCommand = null;
     this.dropContextWait();
     this.contextTag++;

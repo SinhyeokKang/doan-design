@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { CanvasRect } from "./canvasMessage";
-import { measureLines, measureTarget, type MeasureLine } from "./measure";
+import { measureLines, type MeasureLine } from "./measure";
 
 // Expected lines are Figma's at 100 %, in canvas px; the rules are PRODUCT §5 item 4.
 const rect = (x: number, y: number, width: number, height: number): CanvasRect => ({ x, y, width, height });
@@ -148,27 +148,5 @@ describe("measureLines: edge differences when only one axis overlaps", () => {
     const t = T(50, 220);
     expectLines(S, t, [v(240, 320, 160), h(50, 100, 350), vd(240, 380, 50)]);
     expectLines(t, S, [v(240, 320, 135)]);
-  });
-});
-
-describe("measureTarget", () => {
-  const union = rect(40, 60, 780, 280);
-  const mid = rect(330, 60, 200, 280);
-  const contains = (ancestor: string, descendant: string) => descendant.startsWith(`${ancestor}/`);
-
-  test("measures from the union box to a hovered node outside the selection", () => {
-    expect(measureTarget(["f1", "f3"], union, { node: "f2", rect: mid }, contains)).toEqual({ selected: union, target: mid });
-  });
-
-  test("returns null when hovering a selected node or any descendant of one", () => {
-    expect(measureTarget(["f1", "f3"], union, { node: "f1", rect: A }, contains)).toBeNull();
-    expect(measureTarget(["f1", "f3"], union, { node: "f1/input", rect: A }, contains)).toBeNull();
-    expect(measureTarget(["f1", "f3"], union, { node: "f3/cta", rect: B }, contains)).toBeNull();
-  });
-
-  test("returns null when selection, union or hover is empty", () => {
-    expect(measureTarget([], union, { node: "f2", rect: mid }, contains)).toBeNull();
-    expect(measureTarget(["f1"], null, { node: "f2", rect: mid }, contains)).toBeNull();
-    expect(measureTarget(["f1"], union, null, contains)).toBeNull();
   });
 });

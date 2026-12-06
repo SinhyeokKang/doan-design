@@ -782,9 +782,11 @@ export function canvasScript(lib: CanvasLib): void {
     const over = hoverEl;
     const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" || selectionDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta, shift);
     const list = currentList();
+    // With several selected, Option hides hover and measures nothing over any selected node or its descendants.
+    const insideMultiMeasure = alt && list.length > 1 && over !== null && isElement(over) && list.some(sel => withinSelection(sel, over));
     const selectedHit = el !== null && list.includes(el);
-    const rect = el !== null && (shift || !selectedHit) ? rectOf(el) : null;
-    const frame = el === null ? undefined : listedFrame(el);
+    const rect = !insideMultiMeasure && el !== null && (shift || !selectedHit) ? rectOf(el) : null;
+    const frame = insideMultiMeasure || el === null ? undefined : listedFrame(el);
     const key = JSON.stringify(frame === undefined ? [hoverSeq, rect] : [hoverSeq, rect, frame]);
     if (key === lastHover) return;
     lastHover = key;

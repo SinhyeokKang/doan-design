@@ -64,7 +64,7 @@ export class ChipField {
   private readonly view: EditorView;
   private names: ReadonlySet<string> = new Set();
   private announced: string[] = [];
-  private pending: Anchor[] = [];
+  private pending: Anchor[][] = [];
   // The Shift+Enter or Tab that ended a composition, until that key comes again as an ordinary key.
   private press: Press | null = null;
   private compositionTimer: ReturnType<typeof setTimeout> | undefined;
@@ -228,10 +228,10 @@ export class ChipField {
     // Counted on the result of replacing the selection, so a chip may replace chips in a full field; a waiting chip is
     // counted again where it lands (flushPending calls back here).
     const [start, end] = ordered(this.readSelection());
-    const waiting = this.pending.map(a => ({ kind: "chip" as const, anchor: a }));
+    const waiting = this.pending.flat().map(a => ({ kind: "chip" as const, anchor: a }));
     const { segments: after } = spliceUnits(this.segments, start, end, [...waiting, { kind: "chip", anchor }]);
     if (distinctTargets([...this.reservedChips(), ...after]) > LIMITS.anchors) return "limit";
-    if (this.composing()) { this.pending.push(anchor); return "pending"; }
+    if (this.composing()) { this.pending.push([anchor]); return "pending"; }
     this.replace(start, end, [{ kind: "chip", anchor }], "own");
     this.hooks.onAnnounce(`Added ${chipLabel(anchor).label}`);
     return "inserted";
@@ -248,10 +248,10 @@ export class ChipField {
       if (i > 0) inserted.push({ kind: "text", text: " " });
       inserted.push({ kind: "chip", anchor: anchors[i]! });
     }
-    const waiting = this.pending.map(a => ({ kind: "chip" as const, anchor: a }));
+    const waiting = this.pending.flat().map(a => ({ kind: "chip" as const, anchor: a }));
     const { segments: after } = spliceUnits(this.segments, start, end, [...waiting, ...inserted]);
     if (distinctTargets([...this.reservedChips(), ...after]) > LIMITS.anchors) return "limit";
-    if (this.composing()) { this.pending.push(...anchors); return "pending"; }
+    if (this.composing()) { this.pending.push([...anchors]); return "pending"; }
     this.replace(start, end, inserted, "own");
     this.hooks.onAnnounce(`Added ${anchors.length} items`);
     return "inserted";
@@ -637,8 +637,10 @@ export class ChipField {
     if (this.composing() || this.pending.length === 0) return;
     const waiting = this.pending;
     this.pending = [];
-    if (waiting.length === 1) this.insertChip(waiting[0]!);
-    else this.insertChips(waiting);
+    for (const group of waiting) {
+      if (group.length === 1) this.insertChip(group[0]!);
+      else this.insertChips(group);
+    }
   }
 
   private onDragOver(event: DragEvent): boolean {

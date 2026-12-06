@@ -5200,4 +5200,32 @@ describe("canvasScript multi-selection", () => {
 
     expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["frame-a", "frame-b"]);
   });
+
+  test("with several selected and Option held, hovering a selected node or its descendant sends hover rect null, while an unselected node still sends its rect", () => {
+    const { canvas, frameA, btnA, frameB, dup1 } = multiCanvas();
+    click(canvas, frameA);
+    click(canvas, dup1, { shiftKey: true });
+    canvas.fromParent({ type: "hover-alt", seq: 1, alt: true });
+
+    // Hovering an unselected frame between them sends its rect for measuring from the union box.
+    canvas.posted.length = 0;
+    canvas.fireWindow("pointermove", input({ target: frameB, altKey: true }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ rect: { x: frameB.rect.left, y: frameB.rect.top, width: frameB.rect.width, height: frameB.rect.height } });
+
+    // Hovering a descendant inside selected frameA (even with ⌘ or ⇧) must hide hover (rect: null) and omit frame.
+    canvas.posted.length = 0;
+    canvas.fireWindow("pointermove", input({ target: btnA, altKey: true, metaKey: true }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ rect: null });
+    expect(ofType(canvas, "hover").at(-1)).not.toHaveProperty("frame");
+
+    // Hovering unselected frameB again, then selected frameA itself must send rect: null.
+    canvas.fireWindow("pointermove", input({ target: frameB, altKey: true }));
+    canvas.runFrame();
+    canvas.posted.length = 0;
+    canvas.fireWindow("pointermove", input({ target: frameA, altKey: true, shiftKey: true }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ rect: null });
+  });
 });

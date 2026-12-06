@@ -13,15 +13,13 @@ describe("selection bubble items", () => {
     expect(bubbleItems({ play: false, inspectorOpen, inspectorFits: false }).at(-1)).toEqual({ kind: "inspect", disabled: NO_ROOM_FOR_INSPECTOR });
   });
 
-  it("shows count, size, add and inspect without Play when several items are selected", () => {
+  it("omits Play when several items are selected, keeping size, add and inspect", () => {
     expect(bubbleItems({ count: 2, play: true, inspectorOpen: false, inspectorFits: true })).toEqual([
-      { kind: "count", count: 2 },
       { kind: "size" },
       { kind: "add" },
       { kind: "inspect" },
     ]);
     expect(bubbleItems({ count: 3, play: true, inspectorOpen: true, inspectorFits: true })).toEqual([
-      { kind: "count", count: 3 },
       { kind: "size" },
       { kind: "add" },
     ]);

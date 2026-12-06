@@ -22,17 +22,6 @@ const apart = (a: Span, b: Span) => a.end < b.start || b.end < a.start;
 const touching = (a: Span, b: Span) => a.end === b.start || b.end === a.start;
 
 // Matches the lines Figma draws (the cases in measure.test.ts).
-export function measureTarget<T>(
-  selection: readonly T[],
-  union: CanvasRect | null,
-  hover: { node: T; rect: CanvasRect } | null,
-  contains: (ancestor: T, descendant: T) => boolean = (a, b) => a === b,
-): { selected: CanvasRect; target: CanvasRect } | null {
-  if (selection.length === 0 || union === null || hover === null) return null;
-  if (selection.some(selected => selected === hover.node || contains(selected, hover.node))) return null;
-  return { selected: union, target: hover.rect };
-}
-
 export function measureLines(selected: CanvasRect, target: CanvasRect): MeasureLine[] {
   const s = spans(selected);
   const t = spans(target);

@@ -685,4 +685,21 @@ describe("multi-select Add to message and polite status", () => {
     expect(insertMany).toHaveBeenCalledOnce();
     expect(link.focus).not.toHaveBeenCalled();
   });
+
+  test("announces 'N selected' in the polite status whenever the selection list changes, including same-count replacement", async () => {
+    await bubbleWithComposer();
+    const statusText = () => {
+      const live = all(tree).find(el => el.props["aria-live"] === "polite" && el.props.role === "status");
+      return typeof live?.props.children === "string" ? live.props.children : "";
+    };
+    const CHILD_A = { tag: "button", frame: { id: "sign-in", title: "Sign in" }, frameIndex: 0, element: { selector: "#cta", html: "<button>Go</button>", text: "Go" }, path: [{ label: "sign-in", selector: '[data-doan-frame="sign-in"]' }, { label: "button", selector: "#cta" }] };
+    canvas({ selection: FRAME_B, selections: [FRAME_A, FRAME_B] });
+    const first = statusText();
+    expect(first.trim()).toBe("2 selected");
+    // Shift-click replaces FRAME_A with its child (count stays 2): status must announce again (alternating nbsp).
+    canvas({ selection: CHILD_A, selections: [FRAME_B, CHILD_A] });
+    const second = statusText();
+    expect(second.trim()).toBe("2 selected");
+    expect(second).not.toBe(first);
+  });
 });
