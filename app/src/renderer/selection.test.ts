@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { HoverMessage, LayoutMessage, SelectMessage, SelectTarget } from "./canvasMessage";
-import { acceptSelectionMessage, anchorRequest, anchorRequests, canvasPx, editableTarget, escapeAction, lastSelection, mainSelection, noticeToast, SELECTION_CAP_TEXT, SELECTION_LOST, selectionLostSomeText, skippedChipsToast, selectedFromLayout, selectedRectsFromLayout, selectionAfter, selectionAfterReload, selectionList, shouldGuardEscape, sizeLabel, unionRect, type SelectionList, type SelectionView } from "./selection";
+import { acceptSelectionMessage, anchorRequest, anchorRequests, canvasPx, editableTarget, escapeAction, lastSelection, mainSelection, noticeToast, SELECTION_CAP_TEXT, SELECTION_LOST, selectionLostSomeText, skippedChipsToast, selectedFromLayout, selectedRectsFromLayout, selectionAfter, selectionAfterReload, shouldGuardEscape, sizeLabel, unionRect, type SelectionView } from "./selection";
 
 const HREF = "http://127.0.0.1:4000/t/tok/key/.doan/canvases/a.html";
 const rect = { x: 1, y: 2, width: 3, height: 4 };
@@ -189,20 +189,12 @@ test("the selection-lost notice is shown as a toast once, when it appears", () =
   expect(noticeToast("", "")).toBeNull();
 });
 
-describe("selectionList and lastSelection", () => {
+describe("lastSelection", () => {
   const second: SelectionView = { ...view, tag: "button" };
 
-  test("tracks the ordered list and exposes the last selection (or null when empty)", () => {
-    const empty: SelectionList = selectionList([]);
-    expect(empty).toEqual({ items: [], last: null });
+  test("exposes the last selection in the ordered list (or null when empty)", () => {
     expect(lastSelection([])).toBeNull();
-
-    const one = selectionList([view]);
-    expect(one).toEqual({ items: [view], last: view });
     expect(lastSelection([view])).toBe(view);
-
-    const two = selectionList([view, second]);
-    expect(two).toEqual({ items: [view, second], last: second });
     expect(lastSelection([view, second])).toBe(second);
   });
 });

@@ -21,18 +21,22 @@ export type ChipComposerPlace = "canvas" | "overview" | "home";
 // Optional pointer-drop hooks belong to the docked canvas composer during a Select pointer chip drag.
 export interface ChipComposer extends FrameChipComposer {
   insert(anchor: Anchor): ChipInsert;
+  insertMany?(anchors: readonly Anchor[]): ChipInsert;
+  canTakeMany?(anchors: readonly Anchor[]): string | null;
   focus(): void;
   element?: () => HTMLElement | null;
   fieldElement?: () => HTMLElement | null;
   showPointerDrop?: (point: { x: number; y: number } | null) => void;
   dropPointerChip?: (anchor: Anchor, point: { x: number; y: number } | null) => ChipInsert;
+  dropPointerChips?: (anchors: readonly Anchor[], point: { x: number; y: number } | null) => ChipInsert;
   setPointerRefusal?: (reason: string | null) => void;
 }
 
 export interface PointerChipDrag {
   root: string;
   path: string;
-  anchor: Anchor;
+  anchor?: Anchor;
+  anchors?: readonly Anchor[];
   onCancel?: () => void;
 }
 
@@ -87,12 +91,29 @@ export function beginPointerChipDrag(drag: PointerChipDrag): void {
   pointerDrag = drag;
 }
 
+function dragAnchors(drag: PointerChipDrag): readonly Anchor[] {
+  if (drag.anchors !== undefined) return drag.anchors;
+  return drag.anchor !== undefined ? [drag.anchor] : [];
+}
+
+function pointerDragDecision(drag: PointerChipDrag, target: ChipComposer | null): { take: readonly Anchor[] } | { refused: string | null } {
+  const anchors = dragAnchors(drag);
+  if (anchors.length === 0) return { refused: null };
+  if (anchors.length === 1) {
+    const single = frameDrop({ root: drag.root, path: drag.path, anchor: anchors[0]! }, "canvas", target);
+    return "take" in single ? { take: [single.take] } : single;
+  }
+  if (target === null || target.root !== drag.root || target.canvas !== drag.path) return { refused: null };
+  const reason = target.canTakeMany ? target.canTakeMany(anchors) : target.canTake(anchors[0]!);
+  return reason === null ? { take: anchors } : { refused: reason };
+}
+
 export function movePointerChipDrag(point: { x: number; y: number }): PointerDropDecision {
   if (pointerDrag === null) return { display: "outside", cursor: "grabbing", action: "none", reason: null };
   const target = chipComposer("canvas");
   if (pointerTarget !== null && pointerTarget !== target) clearPointerTarget(pointerTarget);
   const hit = hitComposer(target, point);
-  const decision = frameDrop({ root: pointerDrag.root, path: pointerDrag.path, anchor: pointerDrag.anchor }, "canvas", target);
+  const decision = pointerDragDecision(pointerDrag, target);
   const action = pointerDropAction(hit.overComposer, hit.overText, decision);
   if (target !== null) {
     pointerTarget = target;
@@ -119,15 +140,18 @@ export function dropPointerChipDrag(point: { x: number; y: number }): { inserted
   const drag = pointerDrag;
   const target = chipComposer("canvas");
   const hit = hitComposer(target, point);
-  const decision = frameDrop({ root: drag.root, path: drag.path, anchor: drag.anchor }, "canvas", target);
+  const decision = pointerDragDecision(drag, target);
   const action = pointerDropAction(hit.overComposer, hit.overText, decision);
   pointerDrag = null;
   clearPointerTarget(pointerTarget);
   if (target !== pointerTarget) clearPointerTarget(target);
   pointerTarget = null;
-  if (target === null || action.action === "none") return { inserted: false };
+  if (target === null || action.action === "none" || !("take" in decision)) return { inserted: false };
   const dropPoint = action.action === "insertAtCaret" ? point : null;
-  const result = target.dropPointerChip ? target.dropPointerChip(drag.anchor, dropPoint) : target.insert(drag.anchor);
+  const anchors = decision.take;
+  const result = anchors.length === 1
+    ? (target.dropPointerChip ? target.dropPointerChip(anchors[0]!, dropPoint) : target.insert(anchors[0]!))
+    : (target.dropPointerChips ? target.dropPointerChips(anchors, dropPoint) : target.insertMany ? target.insertMany(anchors) : target.insert(anchors[0]!));
   return { inserted: result === "inserted" };
 }
 
@@ -226,6 +250,7 @@ export function useCanvasChipDrop(input: {
   rootElement?: RefObject<HTMLElement | null>;
   draftKey?: string;
   takes(anchor: Anchor): string | null;
+  takesMany?(anchors: readonly Anchor[]): string | null;
   onLimit(): void;
 }): { handlers: Record<"onDragEnter" | "onDragOver" | "onDragLeave" | "onDrop", (event: DragEvent<HTMLElement>) => void>; refusal: string | null; fieldDrag(data: DataTransfer): Anchor | "refused" | null } {
   const latest = useRef(input);
@@ -236,9 +261,19 @@ export function useCanvasChipDrop(input: {
     get root() { return latest.current.root ?? ""; },
     get canvas() { return latest.current.canvas ?? null; },
     canTake: anchor => latest.current.takes(anchor),
+    canTakeMany: anchors => latest.current.takesMany ? latest.current.takesMany(anchors) : (anchors[0] ? latest.current.takes(anchors[0]) : null),
     insert: anchor => {
       const field = latest.current.field.current;
       const result = field?.insertChip(anchor) ?? "refused";
+      if (result === "inserted") field?.focus();
+      else if (result === "limit") latest.current.onLimit();
+      return result;
+    },
+    insertMany: anchors => {
+      const field = latest.current.field.current;
+      const result = anchors.length === 1
+        ? (field?.insertChip(anchors[0]!) ?? "refused")
+        : (field?.insertChips?.(anchors) ?? "refused");
       if (result === "inserted") field?.focus();
       else if (result === "limit") latest.current.onLimit();
       return result;
@@ -250,6 +285,15 @@ export function useCanvasChipDrop(input: {
     dropPointerChip: (anchor, point) => {
       const field = latest.current.field.current;
       const result = field?.dropPointerChip ? field.dropPointerChip(anchor, point) : (field?.insertChip(anchor) ?? "refused");
+      if (result === "inserted") field?.focus();
+      else if (result === "limit") latest.current.onLimit();
+      return result;
+    },
+    dropPointerChips: (anchors, point) => {
+      const field = latest.current.field.current;
+      const result = anchors.length === 1
+        ? (field?.dropPointerChip ? field.dropPointerChip(anchors[0]!, point) : (field?.insertChip(anchors[0]!) ?? "refused"))
+        : (field?.dropPointerChips ? field.dropPointerChips(anchors, point) : (field?.insertChips?.(anchors) ?? "refused"));
       if (result === "inserted") field?.focus();
       else if (result === "limit") latest.current.onLimit();
       return result;

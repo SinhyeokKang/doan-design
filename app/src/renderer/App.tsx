@@ -23,7 +23,7 @@ import type { TrashPlanReply, TrashReply } from "../main/canvasTrash";
 import type { ExportReply } from "../main/canvasExport";
 import type { AttachmentResult } from "../main/attachments";
 import { canvasExportReason, trashBlock } from "./canvasRowMenu";
-import { canvasChipTarget, type CanvasChipComposer, type CanvasChipScreen } from "./canvasChip";
+import { canvasChipTarget, chipTargets, type CanvasChipComposer, type CanvasChipScreen } from "./canvasChip";
 import { canvasDragging, chipComposer, onCanvasChips } from "./canvasChipDrag";
 import { canvasStem, exportProgress, exportToast, trashToast } from "./canvasRowMessages";
 import { CanvasTrashDialog, trashDialogView, type TrashMove } from "./CanvasTrashDialog";
@@ -55,7 +55,7 @@ import { PrototypePlaying } from "./PrototypePlaying";
 import type { PlayRequest, PrototypePlaying as Playing } from "../main/prototype/ipc";
 import { dockedBuddy } from "./dockedBuddyShell";
 import { AlertIcon } from "./AlertIcon";
-import { noticeToast } from "./selection";
+import { noticeToast, skippedChipsToast } from "./selection";
 import { CanvasAgent } from "./CanvasAgent";
 import { workingCanvas, type WorkingCanvas } from "./agentIndicator";
 import { projectNames } from "./projectRow";
@@ -86,7 +86,7 @@ import { keptColumns, toggleUi, uiHidden, type UiColumns } from "./hideUi";
 import { canvasStrongestSignal, panelOpenFor, type CanvasSignal, type PanelArrival, type PanelFocus, type PanelTrigger } from "./rightPanelOpen";
 import { HANDOFF_WAIT_MS, handoffArrival, handoffGoneText, handoffMultiStep, handoffToastText, type HandoffScreen } from "./handoffView";
 import { ListedGrace, listedTitle } from "./canvasCardText";
-import { bubbleAddAvailability, PICKER_UNAVAILABLE, pickerAvailability, targetAnchor, type CanvasLoad, type Rect } from "./canvasPicker";
+import { ADD_TO_MESSAGE_CAPTURING, ADD_TO_MESSAGE_OUTSIDE_FRAMES, ADD_TO_MESSAGE_UNAVAILABLE, bubbleAddAvailability, PICKER_UNAVAILABLE, pickerAvailability, READ_ONLY_REASON, targetAnchor, type CanvasLoad, type Rect } from "./canvasPicker";
 import { bubbleItems } from "./bubbleItems";
 import { BubbleAdd } from "./BubbleAdd";
 import { BoardContextMenu, boardMenuLabel } from "./BoardContextMenu";
@@ -178,7 +178,7 @@ export class FocusIntent {
 
 // Add to message's chip while a folded panel unfolds: the composer (and canvas) it was pressed for, and the focus it
 // may still take.
-interface WaitingChip { anchor: Anchor; composer: string | null; panel: string | null; focus: FocusIntent }
+interface WaitingChip { anchors: Anchor[]; skipped: number; total: number; composer: string | null; panel: string | null; focus: FocusIntent }
 
 // Main replaces ui-state wholesale on each save, so every save carries Home's memory and none is sent before it was
 // read. No field when every group is open, as ui-state stores them.
@@ -700,8 +700,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const [restoreTick, setRestoreTick] = useState(0);
   useEffect(() => {
     if (!viewport.current || !board.current || !overlay.current || !dragLayer.current) return;
-    const sendSelection = (selection: Selection | null) => {
-      window.doan.setSelection(selection).catch((error: unknown) => console.error("selection:set failed", error));
+    const sendSelection = (selections: Selection[]) => {
+      window.doan.setSelection(selections).catch((error: unknown) => console.error("selection:set failed", error));
     };
     const instance = new CanvasController(viewport.current, board.current, overlay.current, canvasChanged, sendSelection, dragLayer.current, () => window.doan.pointer());
     controller.current = instance;
@@ -769,6 +769,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       onFocusLost: () => toolbarHandOff(() => pickerButton.current?.isConnected ? pickerButton.current : viewport.current),
     };
     instance.boardMenu = { open: at => setBoardMenuAt(at), close: () => setBoardMenuAt(null) };
+    instance.onToast = text => toast.show(text);
     instance.bubbleInspect = {
       onInspect: () => live.current.showBubbleInspector(),
       button: () => bubbleInspectButton.current,
@@ -2748,12 +2749,27 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   };
   const canvasLoad: CanvasLoad = state.unlisted ? "unlisted" : state.status === null && state.layout ? "loaded" : state.status === "failed" ? "failed" : state.status === "noWidth" ? "noWidth" : "loading";
   const composerKey = canvasRun.current!.composerKey();
-  const composerChips = composerKey ? distinctTargets(overviewRun.current!.store.drafts.get(composerKey)?.segments ?? []) : 0;
+  const composerSegments = composerKey ? overviewRun.current!.store.drafts.get(composerKey)?.segments ?? [] : [];
+  const composerChips = distinctTargets(composerSegments);
   const pickerView = panelTarget !== null ? pickerAvailability(panelBlocked, canvasLoad, composerChips, panelReadOnly) : { enabled: false, reason: PICKER_UNAVAILABLE };
   const pickerReady = pickerView.enabled;
-  // The size bubble's Add to message makes the chip a pick of the selection would; the selection itself stays.
+  // The size bubble's Add to message makes the chip(s) a pick of the selection would; the selection itself stays.
+  const selectedList = state.selections.length > 0 ? state.selections : state.selection ? [state.selection] : [];
   const bubbleAnchor = state.selection ? targetAnchor(state.selection) : null;
-  const bubbleAddView = bubbleAddAvailability({ capturing: state.capturing, anchor: bubbleAnchor, picker: pickerView, unlisted: panelTarget !== null && state.unlisted ? canvasUnlistedText(panelProject) : null });
+  const multiAdd = selectedList.length > 1
+    ? chipTargets(selectedList, { blocked: panelBlocked, capturing: state.capturing, picking: false, composing: false, segments: composerSegments })
+    : null;
+  const bubbleAddView: { enabled: boolean; reason: string | null; description?: string } = multiAdd === null
+    ? bubbleAddAvailability({ capturing: state.capturing, anchor: bubbleAnchor, picker: pickerView, unlisted: panelTarget !== null && state.unlisted ? canvasUnlistedText(panelProject) : null })
+    : state.capturing
+      ? { enabled: false, reason: ADD_TO_MESSAGE_CAPTURING }
+      : multiAdd.anchors.length === 0
+        ? { enabled: false, reason: ADD_TO_MESSAGE_OUTSIDE_FRAMES }
+        : panelTarget === null || canvasLoad !== "loaded"
+          ? { enabled: false, reason: panelTarget !== null && state.unlisted ? canvasUnlistedText(panelProject) : ADD_TO_MESSAGE_UNAVAILABLE }
+          : panelReadOnly
+            ? { enabled: false, reason: READ_ONLY_REASON, description: panelReadOnly.description }
+            : { enabled: multiAdd.reason === null, reason: multiAdd.reason };
   // Edit > Pick from Canvas follows the canvas toolbar's Picker: the canvas page, with the picker available (the
   // composer takes input and the canvas is loaded).
   const canvasPageShown = screen === "workspace" && !!state.open && shownOverview === null;
@@ -2864,24 +2880,28 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The selection's chip at the panel composer's caret, with the selection and `doan active` left as they are. A folded
   // panel's composer is inert until its unfold commits, so the chip waits for it (the layout effect after the inert one).
   function addToMessage() {
-    if (overlaidRef.current || !bubbleAddView.enabled || bubbleAnchor === null) return;
+    const anchors = multiAdd !== null ? multiAdd.anchors : bubbleAnchor !== null ? [bubbleAnchor] : [];
+    if (overlaidRef.current || !bubbleAddView.enabled || anchors.length === 0) return;
     waitingChip.current?.focus.end();
     waitingChip.current = null;
     const from = document.activeElement, field = composerLink.current?.element() ?? null;
     const focus = new FocusIntent(target => !target || target === from || target === document.body || target === field);
-    const pending: WaitingChip = { anchor: bubbleAnchor, composer: composerKey, panel: panelKey, focus };
+    const pending: WaitingChip = { anchors, skipped: multiAdd?.skipped ?? 0, total: selectedList.length, composer: composerKey, panel: panelKey, focus };
     if (!rightPanelRef.current.open && panelOpenFor({ kind: "picker" }, null).open === true) { waitingChip.current = pending; foldPanel(true, "content"); return; }
     insertAdd(pending);
   }
-  // Focus first, then the chip, for pickEnded's reason; a composing field gets the chip once the composition ends and no
-  // focus call. A chip for another canvas, another conversation or a composer that stopped taking input is dropped.
+  // Focus first, then the chip(s), for pickEnded's reason; a composing field gets them once the composition ends and no
+  // focus call. Chips for another canvas, another conversation or a composer that stopped taking input are dropped.
   function insertAdd(pending: WaitingChip) {
     const holds = pending.focus.holds();
     pending.focus.end();
     const link = composerLink.current;
     if (!link || pending.panel !== panelKey || pending.composer !== canvasRun.current!.composerKey() || panelBlocked !== null) return;
     if (holds && !link.composing()) link.focus();
-    link.insert(pending.anchor);
+    const result = pending.anchors.length === 1
+      ? link.insert(pending.anchors[0]!)
+      : (link.insertMany ? link.insertMany(pending.anchors) : link.insert(pending.anchors[0]!));
+    if (pending.skipped > 0 && (result === "inserted" || result === "pending")) toast.show(skippedChipsToast(pending.skipped, pending.total));
   }
   // The toolbar's Select and Hand cancel a pick, then switch (the controller); focus stays on the pressed tool.
   const chooseTool = (tool: CanvasState["tool"]) => {
@@ -3478,6 +3498,16 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     shownNotice.current = state.notice;
     if (message) toast.show(message);
   }, [state.notice]);
+  // Polite status announces selection count changes when entering, modifying or leaving multi-selection.
+  const previousSelectionCount = useRef(0);
+  useEffect(() => {
+    const next = selectedList.length;
+    const prev = previousSelectionCount.current;
+    previousSelectionCount.current = next;
+    if (next > 1 || (prev > 1 && next === 1)) {
+      setAnnouncement(current => ({ text: `${next} selected`, seq: (current?.seq ?? 0) + 1 }));
+    }
+  }, [selectedList.length]);
   // Settings > Agents lists models for the project Home would start with.
   const modelRoot = defaultProject(entries, new Map(entries.flatMap(entry => entry.lastCommon ? [[entry.path, entry.lastCommon]] : [])), {
     current: composerMemory.current.root ? { root: composerMemory.current.root, name: composerMemory.current.root } : null, loaded: loadedRoot, lastRoot: homeMemory?.lastRoot ?? null }).root;
@@ -3563,10 +3593,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         remember={query => { lastFind.current = query; }} close={closeFind} ended={() => setFind(null)} boardEscape={event => controller.current?.toolbarEscape(event)} /> : null}
       shield={screen === "workspace" && canvasDragging()} picking={picking} capturing={state.capturing} tool={state.tool} onTool={chooseTool} picker={{ enabled: pickerReady, reason: pickerView.reason, ...(pickerView.description ? { description: pickerView.description } : {}), onToggle: pickFromCanvas, button: pickerButton }} capture={capture} player={player} exporter={exporter} />
     {bubbleHost && <BubbleAdd host={bubbleHost} enabled={bubbleAddView.enabled} reason={bubbleAddView.reason} {...(bubbleAddView.description ? { description: bubbleAddView.description } : {})} button={bubbleAddButton}
-      items={bubbleItems({ play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits })}
+      items={bubbleItems({ count: selectedList.length, play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits })}
       inspectButton={bubbleInspectButton} focused={node => { inspectorShowFocused.current = node; }} onEscape={event => controller.current?.toolbarEscape(event)} />}
-    <BoardContextMenu open={boardMenuAt !== null && state.selection !== null} at={boardMenuAt} locked={!toolPage} label={state.selection ? boardMenuLabel(state.selection) : ""}
-      items={state.selection ? boardMenuItems(state.selection, { ...state, add: bubbleAddView, exporting: state.open
+    <BoardContextMenu open={boardMenuAt !== null && selectedList.length > 0} at={boardMenuAt} locked={!toolPage} label={selectedList.length > 0 ? boardMenuLabel(selectedList) : ""}
+      items={selectedList.length > 0 ? boardMenuItems(selectedList, { ...state, add: bubbleAddView, exporting: state.open
         ? { webp: boardExporting.has(boardExportKey(state.open.folder, state.open.row.path, "webp")), prototype: boardExporting.has(boardExportKey(state.open.folder, state.open.row.path, "prototype")) }
         : { webp: false, prototype: false } }) : []}
       setOpen={open => { if (open) return; setBoardMenuAt(null); controller.current?.boardMenuClosed(); }} returnFocus={() => viewport.current} choose={chooseBoardItem} />

@@ -393,9 +393,7 @@ const api = {
   openFolder: (): Promise<string | null> => ipcRenderer.invoke("folders:open"),
   reopenFolder: (path: string): Promise<void> => ipcRenderer.invoke("folders:reopen", path),
   // Main validates the whole list (1–32) and keeps it for `doan active`; empty array clears.
-  // Accepts single Selection | null only until renderer callers switch to Selection[].
-  setSelection: (selections: Selection[] | Selection | null): Promise<void> =>
-    ipcRenderer.invoke("selection:set", Array.isArray(selections) ? selections : selections === null ? [] : [selections]),
+  setSelection: (selections: Selection[]): Promise<void> => ipcRenderer.invoke("selection:set", selections),
   // Main reads the shown canvas with CDP; values and token names are canvas text.
   inspect: ((request: InspectRequest | InspectBatchRequest): Promise<InspectReply | InspectBatchReply | InspectRefused> =>
     ipcRenderer.invoke("inspect:get", request)) as {

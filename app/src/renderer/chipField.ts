@@ -237,6 +237,26 @@ export class ChipField {
     return "inserted";
   }
 
+  // Inserts several chips in selection order separated by spaces in a single undo step.
+  insertChips(anchors: readonly Anchor[]): ChipInsert {
+    if (anchors.length === 0) return "refused";
+    if (anchors.length === 1) return this.insertChip(anchors[0]!);
+    if (anchors.some(anchor => (anchor.canvas ? this.hooks.root?.() ?? null : this.hooks.scope()) === null)) return "refused";
+    const [start, end] = ordered(this.readSelection());
+    const inserted: FieldSegment[] = [];
+    for (let i = 0; i < anchors.length; i++) {
+      if (i > 0) inserted.push({ kind: "text", text: " " });
+      inserted.push({ kind: "chip", anchor: anchors[i]! });
+    }
+    const waiting = this.pending.map(a => ({ kind: "chip" as const, anchor: a }));
+    const { segments: after } = spliceUnits(this.segments, start, end, [...waiting, ...inserted]);
+    if (distinctTargets([...this.reservedChips(), ...after]) > LIMITS.anchors) return "limit";
+    if (this.composing()) { this.pending.push(...anchors); return "pending"; }
+    this.replace(start, end, inserted, "own");
+    this.hooks.onAnnounce(`Added ${anchors.length} items`);
+    return "inserted";
+  }
+
   // A canvas renamed or moved: its chips change in place, so the caret and the undo history stay; the change is no undo
   // step and the host hears nothing, since it holds the new value already. false while an IME composes: the host tries
   // again on the commit's change.
@@ -617,7 +637,8 @@ export class ChipField {
     if (this.composing() || this.pending.length === 0) return;
     const waiting = this.pending;
     this.pending = [];
-    for (const anchor of waiting) this.insertChip(anchor);
+    if (waiting.length === 1) this.insertChip(waiting[0]!);
+    else this.insertChips(waiting);
   }
 
   private onDragOver(event: DragEvent): boolean {
@@ -662,6 +683,16 @@ export class ChipField {
     this.showDrop(null);
     if (at !== null) this.placeCaret({ anchor: at, focus: at });
     const result = this.insertChip(anchor);
+    if (result === "inserted") this.focus(false);
+    return result;
+  }
+
+  dropPointerChips(anchors: readonly Anchor[], point: { x: number; y: number } | null): ChipInsert {
+    if (anchors.length === 1) return this.dropPointerChip(anchors[0]!, point);
+    const at = point === null ? null : this.dropUnitAt(point.x, point.y);
+    this.showDrop(null);
+    if (at !== null) this.placeCaret({ anchor: at, focus: at });
+    const result = this.insertChips(anchors);
     if (result === "inserted") this.focus(false);
     return result;
   }
@@ -834,6 +865,29 @@ export function chipNode(anchor: Anchor, doc: Document = document): HTMLElement 
   const text = doc.createElement("span");
   text.textContent = label;
   node.append(hidden, icon, text);
+  return node;
+}
+
+const LAYERS_PATHS = [
+  "M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z",
+  "M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12",
+  "M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17",
+];
+
+// Multi-selection drag ghost chip: lucide Layers icon and "N items" label.
+export function multiChipGhostNode(count: number, doc: Document = document): HTMLElement {
+  const node = doc.createElement("span");
+  node.className = "anchor-chip";
+  const icon = doc.createElementNS(SVG, "svg");
+  for (const [name, value] of Object.entries({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) icon.setAttribute(name, value);
+  for (const d of LAYERS_PATHS) {
+    const path = doc.createElementNS(SVG, "path");
+    path.setAttribute("d", d);
+    icon.append(path);
+  }
+  const text = doc.createElement("span");
+  text.textContent = `${count} items`;
+  node.append(icon, text);
   return node;
 }
 

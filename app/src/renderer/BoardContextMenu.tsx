@@ -7,8 +7,13 @@ import { selectionName } from "./InspectorPanel";
 import type { SelectionView } from "./selection";
 
 // The menu's accessible name: the target as the inspector's head names it.
-export function boardMenuLabel(target: SelectionView): string {
-  return `${selectionName(target)} menu`;
+export function boardMenuLabel(targets: SelectionView | readonly SelectionView[]): string {
+  if (Array.isArray(targets)) {
+    if (targets.length > 1) return `${targets.length} selected menu`;
+    if (targets.length === 1) return `${selectionName(targets[0]!)} menu`;
+    return "";
+  }
+  return `${selectionName(targets as SelectionView)} menu`;
 }
 
 const ICONS: Record<BoardMenuItemId, typeof Crosshair> = { add: Crosshair, zoom: Focus, play: Play, webp: ImageDown, prototype: Download };

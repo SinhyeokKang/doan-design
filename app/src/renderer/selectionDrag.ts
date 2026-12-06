@@ -6,6 +6,7 @@ import { boardToScreen, type Point, type View } from "./viewport";
 export interface SelectionDragInput {
   tool: "select" | "hand";
   selection: SelectionView | null;
+  selections?: readonly SelectionView[];
   picking: boolean;
   capturing: boolean;
   reanchor: boolean;
@@ -17,6 +18,7 @@ export interface SelectionDragInput {
 export function canStartSelectionDrag(state: SelectionDragInput): boolean {
   if (state.tool !== "select") return false;
   if (state.picking || state.capturing || state.reanchor || state.markHidden || state.altHeld || state.spaceHeld) return false;
+  if (state.selections !== undefined) return state.selections.some(item => targetAnchor(item)?.frame !== undefined);
   if (state.selection === null) return false;
   return targetAnchor(state.selection)?.frame !== undefined;
 }
@@ -38,7 +40,7 @@ export interface PointerDropDecision {
 export function pointerDropAction(
   overComposer: boolean,
   overText: boolean,
-  decision: { take: Anchor } | { refused: string | null },
+  decision: { take: Anchor } | { take: readonly Anchor[] } | { refused: string | null },
 ): PointerDropDecision {
   if (!overComposer) return { display: "outside", cursor: "grabbing", action: "none", reason: null };
   if ("refused" in decision) {

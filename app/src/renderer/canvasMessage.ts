@@ -1,7 +1,7 @@
 // The canvas's own scripts share the iframe window and can post anything, so every field is checked and copied into a
 // fresh object; nothing is trusted by shape.
 
-import type { SelectionElement } from "../formats/types";
+import { MAX_SELECTIONS, type SelectionElement } from "../formats/types";
 import { MAX_PROTOTYPE_MARK } from "../main/prototype/mark";
 
 // From exact DOM lookups; html/text never identify a node.
@@ -27,7 +27,7 @@ export const MAX_VALUE = 500;
 export const MAX_HTML = 2000;
 export const MAX_TEXT = 500;
 export const MAX_PATH = 32;
-export const MAX_SELECTIONS = 32;
+export { MAX_SELECTIONS };
 // The text cap keeps a forged message from handing the clipboard megabytes; the rect cap bounds the overlay's nodes (a
 // range past it still copies whole).
 export const MAX_COPY_TEXT = 100_000;

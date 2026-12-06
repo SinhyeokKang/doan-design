@@ -25,3 +25,36 @@ test("a chip past the limit with the host's reserved places is refused", () => {
   // The reserved frame chip itself is no new place.
   expect(make(() => [{ kind: "chip", anchor: { frame: { id: "pay" } } }]).insertChip({ frame: { id: "pay" } })).toBe("inserted");
 });
+
+test("insertChips inserts anchors in selection order with spaces in a single undo step and queues while composing", () => {
+  const replace = vi.fn();
+  const onAnnounce = vi.fn();
+  const make = (over: { composing?: boolean; segments?: { kind: "chip"; anchor: { frame: { id: string } } }[] } = {}) => {
+    const value = Object.create(ChipField.prototype);
+    Object.defineProperty(value, "segments", { value: over.segments ?? [] });
+    Object.assign(value, {
+      pending: [],
+      composing: () => over.composing ?? false,
+      readSelection: () => ({ anchor: 0, focus: 0 }),
+      replace,
+      hooks: { scope: () => "canvas", onAnnounce },
+    });
+    return value;
+  };
+  const a = { frame: { id: "sign-in", title: "Sign in" } };
+  const b = { frame: { id: "sign-up", title: "Sign up" } };
+  expect(make().insertChips([a, b])).toBe("inserted");
+  expect(replace).toHaveBeenCalledExactlyOnceWith(0, 0, [{ kind: "chip", anchor: a }, { kind: "text", text: " " }, { kind: "chip", anchor: b }], "own");
+  expect(onAnnounce).toHaveBeenCalledWith("Added 2 items");
+
+  // During IME composition: queues without calling replace
+  replace.mockClear();
+  const composingField = make({ composing: true });
+  expect(composingField.insertChips([a, b])).toBe("pending");
+  expect(replace).not.toHaveBeenCalled();
+  expect(composingField.pending).toEqual([a, b]);
+
+  // Past 32-place limit: refused with "limit"
+  const thirtyOne = Array.from({ length: 31 }, (_, i) => ({ kind: "chip" as const, anchor: { frame: { id: `f${i}` } } }));
+  expect(make({ segments: thirtyOne }).insertChips([a, b])).toBe("limit");
+});

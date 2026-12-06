@@ -649,3 +649,40 @@ describe("board exports", () => {
     } finally { vi.useRealTimers(); }
   });
 });
+
+describe("multi-select Add to message and polite status", () => {
+  const FRAME_A = { tag: "section", frame: { id: "sign-in", title: "Sign in" }, frameIndex: 0, path: [{ label: "sign-in", selector: '[data-doan-frame="sign-in"]' }] };
+  const FRAME_B = { tag: "section", frame: { id: "sign-up", title: "Sign up" }, frameIndex: 1, path: [{ label: "sign-up", selector: '[data-doan-frame="sign-up"]' }] };
+  const NOTE = { tag: "p", element: { selector: "p.note", html: "<p>note</p>", text: "note" }, path: [{ label: "p", selector: "p.note" }] };
+
+  test("adds chippable targets in selection order via insertMany and toasts skipped notes", async () => {
+    const { link } = await bubbleWithComposer();
+    const insertMany = vi.fn(() => "inserted");
+    (link as Record<string, unknown>).insertMany = insertMany;
+    canvas({ selection: NOTE, selections: [FRAME_A, FRAME_B, NOTE] });
+    expect(bubble()!.enabled).toBe(true);
+    hook().onAdd(); render();
+    expect(insertMany).toHaveBeenCalledExactlyOnceWith([
+      { frame: { id: "sign-in", title: "Sign in" } },
+      { frame: { id: "sign-up", title: "Sign up" } },
+    ]);
+    expect(harness.toast.show).toHaveBeenCalledWith("1 of 3 selected wasn’t added. Only frames and what’s in them can go in a message.");
+  });
+
+  test("disables Add to message when all selected items are notes outside frames", async () => {
+    await bubbleWithComposer();
+    canvas({ selection: NOTE, selections: [NOTE, { ...NOTE, element: { selector: "p.note2", html: "<p>2</p>" } }] });
+    expect(bubble()!.enabled).toBe(false);
+    expect(bubble()!.reason).toBe(ADD_TO_MESSAGE_OUTSIDE_FRAMES);
+  });
+
+  test("does not focus a composing composer during multi Add to message", async () => {
+    const { link } = await bubbleWithComposer({ composing: true });
+    const insertMany = vi.fn(() => "pending");
+    (link as Record<string, unknown>).insertMany = insertMany;
+    canvas({ selection: FRAME_B, selections: [FRAME_A, FRAME_B] });
+    hook().onAdd(); render();
+    expect(insertMany).toHaveBeenCalledOnce();
+    expect(link.focus).not.toHaveBeenCalled();
+  });
+});

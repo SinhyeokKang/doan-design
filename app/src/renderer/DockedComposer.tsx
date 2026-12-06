@@ -10,7 +10,7 @@ import type { AgentQueueRow } from "../main/conversation/summary";
 import { fileName } from "./canvasCardText";
 import type { CanvasRow } from "../main/view";
 import { refreshCanvasAnchor } from "../main/conversation/canvasAnchors";
-import { CANVAS_CHIP_SENDING, chipFieldTakes, refreshCanvasSegments } from "./canvasChip";
+import { CANVAS_CHIP_SENDING, chipFieldTakes, chipFieldTakesMany, refreshCanvasSegments } from "./canvasChip";
 import { useCanvasChipDrop, type ChipComposerPlace } from "./canvasChipDrag";
 import { fieldSkillRuns } from "./skillWords";
 import { classifyFirstWord, commandCard, commandLists, planSend, PRESET_NOTICE, queuedCommand, STALE_MODE_CARD, type CommandCard, type CommandLists } from "./commandView";
@@ -60,6 +60,7 @@ export interface DockedRequest { text: string; anchors: readonly Anchor[]; attac
 // caret and shows the 32-place line itself when the chip would pass the limit.
 export interface DockedFieldLink {
   insert(anchor: Anchor): ChipInsert;
+  insertMany?(anchors: readonly Anchor[]): ChipInsert;
   focus(): void;
   composing(): boolean;
   element(): HTMLElement | null;
@@ -432,6 +433,13 @@ export function DockedComposer(props: DockedComposerProps) {
         if (result === "limit") setLimitAt(shownKey.current);
         return result;
       },
+      insertMany: anchors => {
+        const result = anchors.length === 1
+          ? (field.current?.insertChip(anchors[0]!) ?? "refused")
+          : (field.current?.insertChips?.(anchors) ?? "refused");
+        if (result === "limit") setLimitAt(shownKey.current);
+        return result;
+      },
       // No caret call while an IME composes: the composition owns the selection.
       focus: () => { if (!field.current?.composing()) field.current?.focus(); },
       composing: () => field.current?.composing() ?? false,
@@ -616,10 +624,18 @@ export function DockedComposer(props: DockedComposerProps) {
   }, [props.card]);
 
   const canvasChips = props.canvasChips ?? null;
+  const chipFieldState = () => ({
+    blocked: readOnly ? readOnly.text : props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null,
+    capturing: !!props.capturing,
+    picking: !!props.pick?.pressed,
+    composing: field.current?.composing() ?? false,
+    segments: draft.segments,
+    ...(reserved ? { reserved } : {}),
+  });
   const chipDrop = useCanvasChipDrop({ place: canvasChips?.place ?? null, root: canvasChips?.root ?? null, canvas: canvasChips?.canvas ?? null, field, rootElement: root, draftKey: key, onLimit: () => setLimitAt(shownKey.current),
     // A chip taken while sending would stay in the field after the send settles, as dropped files and pastes would.
-    takes: anchor => chipFieldTakes({ blocked: readOnly ? readOnly.text : props.canvasGone || refusal?.kind === "gone" ? canvasGoneText(props.project) : locked ? props.unavailable ?? null : isSending ? CANVAS_CHIP_SENDING : null, capturing: !!props.capturing,
-      picking: !!props.pick?.pressed, composing: field.current?.composing() ?? false, segments: draft.segments, ...(reserved ? { reserved } : {}) }, anchor) });
+    takes: anchor => chipFieldTakes(chipFieldState(), anchor),
+    takesMany: anchors => chipFieldTakesMany(chipFieldState(), anchors) });
   // A canvas renamed or moved since its chip went in: the chip follows it by id, in the field first so its caret and undo
   // history stay (a new value would rebuild it). While an IME composes the field refuses, and the commit's change comes
   // back here. Only while the draft is still the one read.
