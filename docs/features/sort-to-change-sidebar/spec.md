@@ -38,7 +38,7 @@
    - 카드가 아직 정해지지 않았으면 `not_ready`다. 저절로 풀린다.
    - 범위 밖이면 `bad_request`다.
    - 지금 위치와 같으면 `completed {moved:false}`다.
-3. lock 규칙은 사람과 같다(사용자 결정). Add Projects lock 중에도 프로젝트 펼침, 폴더 열기·닫기, Collapse all은 받는다. 정렬과 순서 이동은 막는다. 다음 경우에는 사람에게 프로젝트 트리가 보이지 않으므로 모두 `ui_busy`다: Settings·Project Settings 페이지, modal, first run, 다른 control 흐름이 진행 중일 때. 한 호출에 거부되는 필드가 하나라도 있으면 아무것도 바꾸지 않는다.
+3. lock 규칙은 사람과 같다(사용자 결정). Add Projects·Project Settings 페이지 lock 중에도 프로젝트 펼침, 폴더 열기·닫기, Collapse all은 받는다. 정렬과 순서 이동은 막는다. lock이 없는 Project Settings 페이지에서는 사이드바에 프로젝트 트리가 보이므로 모두 받는다. 다음 경우에는 사람에게 프로젝트 트리가 보이지 않거나 쓸 수 없으므로 모두 `ui_busy`다: Settings 페이지, modal, first run, 다른 control 흐름이 진행 중일 때. 한 호출에 거부되는 필드가 하나라도 있으면 아무것도 바꾸지 않는다.
 4. `expanded`는 shown worktree(불러온 것, 아니면 선택된 것, 아니면 첫 root)의 목록을 읽은 프로젝트에만 받는다. 아니면 `not_listed`다.
 5. 폴더 열기는 그룹 디렉터리 자체와 shown worktree가 아닌 root를 거부한다(사용자 결정). 상위 폴더가 닫혀 있으면 상위는 그대로 두고, 그 폴더만 열림으로 기록한다.
 6. `doan_get_context`에 `sidebar` 섹션이 생긴다(사용자 결정). 카드 순서대로 다음을 준다.

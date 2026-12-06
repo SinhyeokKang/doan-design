@@ -17,6 +17,7 @@
 | D4 | T6의 앱 쪽 제거(runtime.ts, preload, App.tsx, formats)는 T3·T4와 같은 파일을 고치므로 B1이 이어서 한다. 한 commit 규칙(eval lib 정리와 schema 삭제)도 B1 안에서 지킨다 | conductor 판단 — 파일 겹침 |
 | D5 | T7(`/agent-eval`)과 T8(실제 확인, C10 실행)은 통합 뒤 한 worker(B3)가 한다. 둘 다 package와 실제 앱이 필요하고, 동시에 돌리면 GUI 확인이 겹친다 | conductor 판단 |
 | D6 | T9(`verify --eval`)와 T10(문서 승격, feature 삭제)은 conductor가 한다 | /orchestrate §4·§5 |
+| D8 | T0 결과: Settings 페이지에는 프로젝트 트리가 없고, Project Settings 페이지에는 트리와 Collapse all이 있다. 그래서 Settings만 모든 필드 `ui_busy`이고, Project Settings는 lock이 없으면 모두 받고 lock 중에는 Add Projects lock과 같게 한다(`waitingFor: "project_settings"`). spec 완료 조건 3과 design 'lock 규칙'을 고쳤고 B1에 보냈다 | spec의 "lock 규칙은 사람과 같다"(사용자 결정)를 따른다. chain 시작 점검이 T0 확정을 conductor에게 맡겼다. 근거: B0 `.scratch/runtime-test/sort-to-change-sidebar/shots/02-settings.png`, `04-project-settings.png` |
 | D7 | 새 제품·범위 결정은 없다. 체인 시작 점검에서 열린 '확인 필요' 항목이 없다고 승인되었다 | chain.md 인계 기록 |
 
 ## 배치

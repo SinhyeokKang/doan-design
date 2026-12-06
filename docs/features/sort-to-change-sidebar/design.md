@@ -13,7 +13,7 @@
 | `not_found` | main(정렬 경로) / renderer(폴더) | 아래 '정렬 경로'와 '폴더 대상' | 에이전트 수정 |
 | `not_listed` | renderer | shown worktree의 목록이 아직 없음(problem·loading) | 상태 |
 | `not_ready` | main / renderer | 앱 준비 전, 그 root가 loading, ui-state를 아직 읽지 않음, 카드 미확정 | 저절로 풀림 |
-| `ui_busy` | renderer | Settings·Project Settings, modal, first run, 다른 control 흐름, Add Projects lock 중 정렬·slot | 사람이 끝내야 함 |
+| `ui_busy` | renderer | Settings, modal, first run, 다른 control 흐름, Add Projects·Project Settings lock 중 정렬·slot | 사람이 끝내야 함 |
 | `reorder_unavailable` | renderer | 프로젝트가 하나뿐 | 상태 |
 | `nothing_to_collapse` | renderer | `canCollapseAll`이 false | 상태 |
 
@@ -55,7 +55,8 @@ renderer는 모든 사전 조건(lock, slot 범위, 폴더, listed, 정렬 대�
 
 - Add Projects lock 중에도 `expanded`, `folders`, `collapseAll`은 허용한다. 사람의 쉐브론·폴더·Collapse all 규칙과 같다(ShellSidebar 주석, PRODUCT의 Collapse all).
 - Add Projects lock 중 `sort`·`slot`은 `ui_busy {waitingFor: "add_projects"}`다.
-- Settings·Project Settings 페이지에서는 사이드바가 settings 섹션을 보여 주므로, 사람에게 프로젝트 트리가 없다. 그래서 모든 필드를 `ui_busy`로 거부한다. 구현 전에 `/runtime-test`로 Settings 화면의 사이드바를 확인하고 이 규칙을 고정한다.
+- Settings 페이지에서는 사이드바가 settings 섹션을 보여 주므로, 사람에게 프로젝트 트리가 없다. 그래서 모든 필드를 `ui_busy {waitingFor: "settings"}`로 거부한다.
+- Project Settings 페이지에서는 사이드바에 프로젝트 트리와 Collapse all이 보인다(T0 확인, orch.md D8). lock이 없으면 workspace와 같이 모두 받는다. 페이지 lock(`projectSettings.locked`) 중에는 Add Projects lock과 같다: `expanded`·`folders`·`collapseAll`은 받고, `sort`·`slot`은 `ui_busy {waitingFor: "project_settings"}`다. renderer 게이트는 ShellSidebar의 `locked`(`pageLocked`)와 `onSettings`를 그대로 따른다.
 - PRODUCT §5 item 1에는 이 규칙을 사람과 도구 공통으로 적는다. 지금 PRODUCT에 명시된 것은 Collapse all뿐이다.
 
 ## `doan_get_context` `sidebar` 섹션 (사용자 결정: renderer 스냅숏)
