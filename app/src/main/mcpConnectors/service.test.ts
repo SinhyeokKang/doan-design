@@ -71,7 +71,7 @@ function service(over: Partial<McpServiceOptions> = {}): McpService {
     hookLinks: (tmp, onLink) => {
       hook = onLink; hooks += 1;
       const file = join(tmp, "doan-auth-link-x", "links"); write(file, "");
-      return { env: { DOAN_AUTH_LINK: file }, close: () => { hook = null; } };
+      return { env: { DOAN_AUTH_LINK: file }, file, close: () => { hook = null; } };
     },
     publish: snapshot => { published.push(snapshot); },
     ...over,
@@ -773,9 +773,12 @@ describe("sign-out and replacement logout", () => {
     const list = await until(() => cli.processes.find(p => p.provider === "claude" && p.sub[1] === "list"), "list");
     expect(store.blocked("claude", "doan-notion")).toBe(true);
     expect(new ConnectorStore(dir).blocked("claude", "doan-notion")).toBe(true);
+    // Unlisted, every known server is logged out; the ones never registered here fail and stay recorded.
     list.stop();
-    expect(await step).toEqual({ failed: [] });
-    expect(store.pending("claude")).toEqual([]);
+    const { failed } = await step;
+    expect(failed).not.toContain("doan-notion");
+    expect(store.blocked("claude", "doan-notion")).toBe(false);
+    expect(store.pending("claude").map(entry => entry.name).sort()).toEqual([...failed].sort());
     await s.idle();
   });
   it("a replacement keeps a record that was pending before it, even when its own logout of that server succeeds later", async () => {
@@ -924,10 +927,10 @@ describe("review fixes", () => {
     expect(store.blocked("codex", "doan-notion")).toBe(false);
   });
   it("a status read a cancelled sign-in stopped is read again, so no row stays Checking", async () => {
-    cli.hanging.add("claude list");
+    cli.hanging.add("claude get doan-notion");
     const s = service();
     s.refresh("claude");
-    await until(() => cli.processes.find(each => each.provider === "claude" && each.sub[1] === "list"), "list");
+    await until(() => cli.processes.find(each => each.provider === "claude" && each.sub[1] === "get"), "get");
     begin("claude"); readiness.claude = { ready: false, cause: "busy", action: "wait" }; s.authChanged("claude");
     await s.stopProvider("claude");
     cli.hanging.clear();
@@ -1248,6 +1251,7 @@ describe("outer fence", () => {
     const { seen, spawn, spawnPty } = watched();
     const s = service({ spawn, spawnPty, fence: { userData: dir, exec: EXEC } });
     s.refresh(); await s.idle();
+    const reads = seen.length;
     expect(s.connect("claude", "doan-notion")).toEqual({ ok: true });
     await login("claude");
     const claude = seen.filter(c => c.command !== "/verified/bin/codex");
@@ -1259,9 +1263,11 @@ describe("outer fence", () => {
       expect(unwrap(c.args).command).toBe("/verified/bin/claude");
       expect(c.cwd).toBe(profile("claude"));
     }
-    // Only the sign-in's fence reopens its link file.
-    const link = realpathSync.native(join(dir, "agent-auth", "tmp", "doan-auth-link-x", "links"));
-    expect(claude.filter(c => c.args.includes(`AUTH_LINK=${link}`)).map(c => c.pty)).toEqual([true]);
+    // Only the Connect's commands, whose lease carries the link file, get a fence that reopens it.
+    const link = `AUTH_LINK=${realpathSync.native(join(dir, "agent-auth", "tmp", "doan-auth-link-x", "links"))}`;
+    const linked = (c: { command: string; args: string[] }) => c.command !== "/verified/bin/codex" && c.args.includes(link);
+    expect(seen.slice(0, reads).some(linked)).toBe(false);
+    expect(seen.slice(reads).filter(c => c.command !== "/verified/bin/codex").every(linked)).toBe(true);
     expect(seen.some(c => c.command === "/verified/bin/codex")).toBe(true);
     s.cancel("claude", "doan-notion"); await s.idle();
   });

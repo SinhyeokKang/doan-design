@@ -2479,6 +2479,7 @@ describe("the sign-in link file", () => {
     const links: string[] = [], hooked = hookLinks(join(root, "tmp"), raw => links.push(raw)), file = hooked.env.DOAN_AUTH_LINK!;
     // A blocking poll reopens the FIFO on its next tick, after withFifo's one rescue, so this keeps releasing it from
     // then on and a regression fails the timing check instead of hanging the worker.
+    rmSync(file);
     const releaser = spawnChild("/bin/sh", ["-c", `sleep ${FIFO_RESCUE_MS / 1000}; while [ -p "$1" ]; do : > "$1"; done`, "sh", file], { stdio: "ignore" });
     try {
       const main = await withFifo(file, settle).finally(() => releaser.kill("SIGKILL"));
