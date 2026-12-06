@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { InspectRow } from "../main/inspect";
 import { COPY_FAILED, INSPECTOR_EMPTY, INSPECTOR_FAILED, INSPECTOR_PANEL_ID, InspectorBody, InspectorColumn, InspectorPanel, selectionName, type ElementTreeSource } from "./InspectorPanel";
 import type { InspectorReadState } from "./inspectorReads";
+import { mergeInspectRows } from "./inspectorRows";
 import type { SelectionView } from "./selection";
 import { TooltipProvider } from "./components/ui/tooltip";
 
@@ -112,6 +113,33 @@ describe("the head and the column", () => {
     expect(selectionName({ tag: "div", element: { selector: "div", html: "<div>" }, path: [] })).toBe("div");
   });
 
+  test("with multiple selections the head shows N selected without an element-menu trigger", () => {
+    const second: SelectionView = { tag: "div", frame: { id: "pay", title: "Payment" }, element: { selector: "#card", doanId: "card", html: "<div>" }, path: [] };
+    for (const shown of [true, false]) {
+      const markup = html(<InspectorPanel shown={shown} onHide={vi.fn()} selection={{ canvas: { root: "/repo", path: "a.html" }, views: [PAY, second] }} document="d" inspect={() => new Promise(() => {})} tree={tree} onNotice={vi.fn()} onEscape={vi.fn()} />);
+      expect(markup).toContain('<div class="doan-conv-head doan-insp-head panel-fade-head"><span class="doan-insp-title">2 selected</span>');
+      expect(markup).not.toContain('aria-haspopup="tree"');
+      expect(markup).not.toContain("lucide-chevron-down");
+    }
+  });
+
+  test("Mixed rows render subtle Mixed text, aria-label '<Label>, mixed', and no copy hint description", () => {
+    const merged = mergeInspectRows([
+      { ok: true, rows: [{ group: "box", label: "Padding", value: "20px", state: "hardcoded" }, { group: "box", label: "Gap", value: "12px", state: "token", token: "--space-3" }] },
+      { ok: true, rows: [{ group: "box", label: "Gap", value: "12px", state: "token", token: "--space-3" }] },
+    ]);
+    if (!merged.ok) throw new Error("expected merged view");
+    const markup = body(read({ kind: "rows", rows: merged.view }));
+    expect(markup).toContain('data-key="box:padding"');
+    expect(markup).toContain('aria-label="Padding, mixed"');
+    expect(markup).toContain('<span class="doan-insp-text mixed">Mixed</span>');
+    const padButton = markup.match(/<button type="button" class="doan-insp-row" data-key="box:padding"[^>]*>/)?.[0];
+    expect(padButton).toBeDefined();
+    expect(padButton).not.toContain("aria-describedby=");
+    const gapButton = markup.match(/<button type="button" class="doan-insp-row" data-key="box:gap"[^>]*>/)?.[0];
+    expect(gapButton).toContain("aria-describedby=");
+  });
+
   test("folded or yielding, the column stays in the DOM, inert and hidden, with its resize handle", () => {
     const column = (shown: boolean) => html(<InspectorColumn shown={shown} width={280} bounds={{ min: 280, max: 512 }} onHide={vi.fn()} onResize={vi.fn()} preview={vi.fn()} selection={null} document={null} inspect={vi.fn()} tree={tree} onNotice={vi.fn()} onEscape={vi.fn()} />);
     expect(column(false)).toMatch(/^<div class="doan-insp-column" data-collapsed="" inert="">/);
@@ -158,6 +186,7 @@ describe("styles", () => {
     const bodySm = /font-size: var\(--type-body-sm-size\); line-height: var\(--type-body-sm-line-height\); letter-spacing: var\(--type-body-sm-letter-spacing\);/;
     for (const selector of [".doan-insp-loading", ".doan-insp-failed", ".doan-insp-none"]) expect(css.match(new RegExp(`\\n\\${selector} \\{[^}]*\\}`))?.[0], selector).toMatch(bodySm);
     expect(css).toMatch(/\n\.doan-insp-title \{ flex: 1; min-width: 0; font:/);
+    expect(css).toContain(".doan-insp-text.mixed { color: var(--text-subtle); }");
     expect(css).not.toContain(".doan-insp-value .doan-code { font-variant-numeric: tabular-nums; }");
   });
 

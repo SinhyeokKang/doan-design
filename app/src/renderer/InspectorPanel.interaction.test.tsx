@@ -30,7 +30,7 @@ vi.mock("react", async original => {
 });
 const { ElementMenu, RowList, InspectorPanel, COPY_FAILED } = await import("./InspectorPanel");
 const { TooltipContent } = await import("./components/ui/tooltip");
-const { rowDisplay } = await import("./inspectorRows");
+const { rowDisplay, mergeInspectRows } = await import("./inspectorRows");
 const { Popover } = await import("radix-ui");
 const { toolShortcut } = await import("./canvasTool");
 const { drawn, keydownOn } = await import("./drawnTarget.test-support");
@@ -322,6 +322,33 @@ describe("the row list", () => {
     (buttons(rendered)[0]!.props.onKeyDown as (event: unknown) => void)(escape);
     expect(escape.preventDefault).not.toHaveBeenCalled();
   });
+
+  test("Mixed rows stay in Tab and arrow-key order but never copy on click, Enter, Space or ⌘C", () => {
+    const merged = mergeInspectRows([
+      { ok: true, rows: [{ group: "box", label: "Padding", value: "20px", state: "hardcoded" }, { group: "box", label: "Height", value: "52px", state: "hardcoded" }] },
+      { ok: true, rows: [{ group: "box", label: "Height", value: "52px", state: "hardcoded" }] },
+    ]);
+    if (!merged.ok) throw new Error("expected merged view");
+    const onNotice = vi.fn();
+    const execCommand = vi.fn(() => true);
+    vi.stubGlobal("document", { activeElement: null, addEventListener: vi.fn(), removeEventListener: vi.fn(), execCommand });
+    let rendered = run(RowList, { view: merged.view, busy: false, onEscape: noop, onNotice });
+    const nodes = mount(rendered);
+    expect(buttons(rendered).map(button => button.props.tabIndex)).toEqual([0, -1]);
+    const [mixedRow, sharedRow] = buttons(rendered);
+    (mixedRow!.props.onClick as () => void)();
+    for (const pressed of [key("Enter"), key(" "), key("c", { metaKey: true })]) {
+      (mixedRow!.props.onKeyDown as (event: unknown) => void)(pressed);
+    }
+    expect(execCommand).not.toHaveBeenCalled();
+    expect(onNotice).not.toHaveBeenCalled();
+
+    // ArrowDown still moves from the Mixed row to the next row.
+    (mixedRow!.props.onKeyDown as (event: unknown) => void)(key("ArrowDown"));
+    expect(nodes.get(sharedRow!)!.focus).toHaveBeenCalled();
+    rendered = run(RowList, { view: merged.view, busy: false, onEscape: noop, onNotice });
+    expect(buttons(rendered).map(button => button.props.tabIndex)).toEqual([-1, 0]);
+  });
 });
 
 // Function components the trees above leave unexpanded (the row tooltips, the cut-name tooltip, the head's icon
@@ -337,12 +364,42 @@ describe("Esc over an open tooltip in the inspector", () => {
   const VIEW: SelectionView = { tag: "button", frame: { id: "pay", title: "Payment" }, element: { selector: "#pay", doanId: "pay-button", html: "<button>" }, path: [] };
   const tree = () => ({ request: vi.fn(() => true), subscribe: vi.fn(() => () => {}), preview: vi.fn(), select: vi.fn() });
 
-  test("a row's tooltip hands its Escape to the canvas page", () => {
+  test("a row's tooltip hands its Escape to the canvas page and aligns to the end for single and multi", () => {
     const onEscape = vi.fn();
     const rows = rowDisplay([{ group: "box", label: "Padding", value: "24px", state: "token", token: "--space-6", sides: ["top", "right", "bottom", "left"].map(side => ({ side, value: "24px", token: "--space-6" })) }]);
     const contents = expanded(run(RowList, { view: rows, busy: false, onNotice: vi.fn(), onEscape }), "RowTip").filter(element => element.type === TooltipContent);
     expect(contents).toHaveLength(1);
     expect(contents[0]!.props.onEscapeKeyDown).toBe(onEscape);
+    expect(contents[0]!.props).toMatchObject({ side: "bottom", align: "end" });
+
+    const merged = mergeInspectRows([
+      { ok: true, rows: [{ group: "box", label: "Padding", value: "20px", state: "hardcoded" }] },
+      { ok: true, rows: [] },
+    ]);
+    if (!merged.ok) throw new Error("expected merged view");
+    const multiContents = expanded(run(RowList, { view: merged.view, busy: false, onNotice: vi.fn(), onEscape }), "RowTip").filter(element => element.type === TooltipContent);
+    expect(multiContents).toHaveLength(1);
+    expect(multiContents[0]!.props).toMatchObject({ side: "bottom", align: "end", onEscapeKeyDown: onEscape });
+  });
+
+  test("multi-selection panel reads nothing while collapsed/yielding, sends one batch when shown, and does not ask for the element tree", () => {
+    const treeSource = tree();
+    const inspect = vi.fn(() => new Promise<never>(() => {}));
+    const selection = {
+      canvas: { root: "/repo", path: "a.html" },
+      views: [
+        VIEW,
+        { tag: "div", frame: { id: "pay", title: "Payment" }, element: { selector: "#card", html: "<div>" }, path: [] } as SelectionView,
+      ],
+    };
+    run(InspectorPanel, { shown: false, onHide: vi.fn(), selection, document: "d", inspect, tree: treeSource, onNotice: vi.fn(), onEscape: noop });
+    expect(inspect).not.toHaveBeenCalled();
+    expect(treeSource.request).not.toHaveBeenCalled();
+
+    run(InspectorPanel, { shown: true, onHide: vi.fn(), selection, document: "d", inspect, tree: treeSource, onNotice: vi.fn(), onEscape: noop });
+    expect(inspect).toHaveBeenCalledTimes(1);
+    expect(inspect).toHaveBeenCalledWith({ selectors: ["#pay", "#card"], canvas: { root: "/repo", path: "a.html" }, seq: 1 });
+    expect(treeSource.request).not.toHaveBeenCalled();
   });
 
   test("the head's cut-name and Hide inspector tooltips hand theirs on too", () => {

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { inspectRows, type InspectInput, type InspectRow } from "../main/inspect";
 import fixture from "../main/inspect.fixture.json";
-import { acceptInspect, inspectRequestFor, NO_STYLES, rowCopyText, rowDisplay, rowKey, rowTooltip, SPLIT_ROWS, type InspectFlight, type InspectPanel, type InspectReply, type InspectTarget, type RowView } from "./inspectorRows";
+import { acceptInspect, inspectKeep, inspectRequestFor, mergeInspectRows, NO_STYLES, rowCopyText, rowDisplay, rowKey, rowTooltip, SPLIT_ROWS, type InspectFlight, type InspectPanel, type InspectReply, type InspectTarget, type RowView } from "./inspectorRows";
 
 // Hand-made rows: on Padding, Margin and Radius the resolver lists `sides`
 // and sets `token` only when all share it.
@@ -195,8 +195,10 @@ test("groups and rows follow the panel's order, and empty groups are left out", 
 });
 
 const canvas = { root: "/repo/a", path: ".doan/canvases/pay.html" };
-const card: InspectTarget = { canvas, selector: "[data-doan-id=\"card\"]" };
-const button: InspectTarget = { canvas, selector: "[data-doan-id=\"pay\"]" };
+const card: InspectTarget = { canvas, selectors: ['[data-doan-id="card"]'] };
+const button: InspectTarget = { canvas, selectors: ['[data-doan-id="pay"]'] };
+const pair: InspectTarget = { canvas, selectors: ['[data-doan-id="card"]', '[data-doan-id="pay"]'] };
+const trio: InspectTarget = { canvas, selectors: ['[data-doan-id="card"]', '[data-doan-id="pay"]', '[data-doan-id="note"]'] };
 const idle: InspectFlight = { seq: 0, target: null, same: false };
 
 test("nothing is asked while the inspector is closed, yields to a narrow window, or has no selection", () => {
@@ -228,7 +230,7 @@ test("hiding while reading forgets the request, so its reply is dropped and show
   const hidden = inspectRequestFor({ visible: false, accepted: card, flight: asked, again: false });
   expect(hidden.send).toBeNull();
   expect(hidden.flight).toEqual({ seq: 1, target: null, same: false });
-  const reply: InspectReply = { seq: 1, ...card, ok: true, rows: [] };
+  const reply: InspectReply = { seq: 1, ...card, ok: true, results: [{ ok: true, rows: [] }] };
   expect(acceptInspect({ kind: "reading", rows: null }, hidden.flight, reply)).toBeNull();
   const shown = inspectRequestFor({ visible: true, accepted: card, flight: hidden.flight, again: false });
   expect(shown.send).toEqual({ seq: 2, target: card, same: false });
@@ -238,32 +240,39 @@ test("the same selection asked again (reload, Retry) is a same-selection read; a
   const asked = { seq: 3, target: card, same: false };
   expect(inspectRequestFor({ visible: true, accepted: card, flight: asked, again: true }).send).toEqual({ seq: 4, target: card, same: true });
   // The same canvas id at a new path.
-  const moved = { canvas: { root: "/repo/a", path: ".doan/canvases/billing/pay.html" }, selector: card.selector };
+  const moved = { canvas: { root: "/repo/a", path: ".doan/canvases/billing/pay.html" }, selectors: card.selectors };
   expect(inspectRequestFor({ visible: true, accepted: moved, flight: asked, again: true }).send).toEqual({ seq: 4, target: moved, same: true });
   // Nothing was shown yet for this selection: a plain read.
   expect(inspectRequestFor({ visible: true, accepted: card, flight: idle, again: true }).send).toEqual({ seq: 1, target: card, same: false });
   expect(inspectRequestFor({ visible: true, accepted: button, flight: asked, again: false }).send).toEqual({ seq: 4, target: button, same: false });
   // Another canvas with the same anchor is another selection.
-  const other = { canvas: { root: "/repo/a", path: ".doan/canvases/cart.html" }, selector: card.selector };
+  const other = { canvas: { root: "/repo/a", path: ".doan/canvases/cart.html" }, selectors: card.selectors };
   expect(inspectRequestFor({ visible: true, accepted: other, flight: asked, again: false }).send).toEqual({ seq: 4, target: other, same: false });
+  // Inside a multi-selection rows stay; 1<->N starts a new selection.
+  expect(inspectRequestFor({ visible: true, accepted: pair, flight: asked, again: false }).send).toEqual({ seq: 4, target: pair, same: false });
+  const askedPair = { seq: 4, target: pair, same: false };
+  expect(inspectRequestFor({ visible: true, accepted: trio, flight: askedPair, again: false }).send).toEqual({ seq: 5, target: trio, same: true });
+  const askedTrio = { seq: 5, target: trio, same: true };
+  expect(inspectRequestFor({ visible: true, accepted: pair, flight: askedTrio, again: false }).send).toEqual({ seq: 6, target: pair, same: true });
+  expect(inspectRequestFor({ visible: true, accepted: card, flight: askedPair, again: false }).send).toEqual({ seq: 5, target: card, same: false });
 });
 
-// Main's reply echoes the request it answers (`{selector, canvas, seq}`) beside `ok` and `rows` or `reason`.
+// Main's reply echoes the request it answers (`{selectors, canvas, seq}`) beside `ok` and `results` or `reason`.
 const padding = row({ group: "box", label: "Padding", value: "8px" });
 const gap = row({ group: "box", label: "Gap", value: "12px" });
 const reading: InspectPanel = { kind: "reading", rows: null };
 const flight: InspectFlight = { seq: 5, target: card, same: false };
-const reply = (over: Partial<{ seq: number; selector: string; canvas: { root: string; path: string } }> = {}): InspectReply => ({ seq: 5, ...card, ok: true, rows: [padding], ...over });
-const failure = (reason: "not-shown" | "not-found" | "unavailable", over: Partial<{ seq: number }> = {}): InspectReply => ({ seq: 5, ...card, ok: false, reason, ...over });
+const reply = (over: Partial<{ seq: number; selectors: string[]; canvas: { root: string; path: string }; results: ({ ok: true; rows: InspectRow[] } | { ok: false; reason: "not-shown" | "not-found" | "unavailable" })[] }> = {}): InspectReply => ({ seq: 5, ...card, ok: true, results: [{ ok: true, rows: [padding] }], ...over });
+const failure = (reason: "not-shown" | "unavailable", over: Partial<{ seq: number }> = {}): InspectReply => ({ seq: 5, ...card, ok: false, reason, ...over });
 
 test("the reply to the request in flight shows its rows", () => {
-  expect(acceptInspect(reading, flight, reply())).toEqual({ panel: { kind: "rows", rows: [padding] }, again: false, flight });
+  expect(acceptInspect(reading, flight, reply())).toEqual({ panel: { kind: "rows", rows: rowDisplay([padding]) }, again: false, flight });
 });
 
 test("a late reply is dropped: an older seq, another selection, another canvas", () => {
   const shown: InspectPanel = { kind: "rows", rows: [gap] };
   expect(acceptInspect(shown, flight, reply({ seq: 4 }))).toBeNull();
-  expect(acceptInspect(shown, flight, reply({ selector: button.selector }))).toBeNull();
+  expect(acceptInspect(shown, flight, reply({ selectors: button.selectors }))).toBeNull();
   expect(acceptInspect(shown, flight, reply({ canvas: { root: "/repo/a", path: ".doan/canvases/cart.html" } }))).toBeNull();
   expect(acceptInspect(shown, flight, reply({ canvas: { root: "/repo/b", path: canvas.path } }))).toBeNull();
   expect(acceptInspect(shown, { ...flight, target: null }, reply())).toBeNull();
@@ -277,7 +286,7 @@ test("a refusal without the request's echo is never taken as the answer", () => 
 });
 
 test("a node CDP cannot find is the empty state, not a failure", () => {
-  expect(acceptInspect(reading, flight, failure("not-found"))).toEqual({ panel: { kind: "empty" }, again: false, flight });
+  expect(acceptInspect(reading, flight, reply({ results: [{ ok: false, reason: "not-found" }] }))).toEqual({ panel: { kind: "empty" }, again: false, flight });
 });
 
 test("a canvas not yet shown asks again once without a failure, keeping what the panel shows", () => {
@@ -301,7 +310,7 @@ test("a second not-shown in a row for the same selection and canvas is a failure
 
 test("a not-shown for another selection or canvas does not count toward the failure", () => {
   const first = acceptInspect(reading, flight, failure("not-shown"))!;
-  const other = { canvas: { root: "/repo/a", path: ".doan/canvases/cart.html" }, selector: card.selector };
+  const other = { canvas: { root: "/repo/a", path: ".doan/canvases/cart.html" }, selectors: card.selectors };
   for (const accepted of [button, other]) {
     const next = inspectRequestFor({ visible: true, accepted, flight: first.flight, again: false });
     expect(next.send).toEqual({ seq: 6, target: accepted, same: false });
@@ -323,5 +332,147 @@ test("a same-selection read keeps the previous rows until its reply replaces the
   const kept: InspectPanel = { kind: "reading", rows: [gap] };
   const same = { ...flight, same: true };
   expect(acceptInspect(kept, same, reply({ seq: 4 }))).toBeNull();
-  expect(acceptInspect(kept, same, reply())).toEqual({ panel: { kind: "rows", rows: [padding] }, again: false, flight: same });
+  expect(acceptInspect(kept, same, reply())).toEqual({ panel: { kind: "rows", rows: rowDisplay([padding]) }, again: false, flight: same });
+});
+
+test("inspectKeep keeps rows across multi-selection changes and resets on 1<->N", () => {
+  expect(inspectKeep(1, 2)).toBe(false);
+  expect(inspectKeep(2, 3)).toBe(true);
+  expect(inspectKeep(3, 2)).toBe(true);
+  expect(inspectKeep(2, 1)).toBe(false);
+  expect(inspectKeep(2, 2)).toBe(true);
+  expect(inspectKeep(1, 1)).toBe(false);
+});
+
+test("mergeInspectRows: matching tokens stay token chips, token vs equal value is Mixed, and group/row order holds", () => {
+  const merged = mergeInspectRows([
+    {
+      ok: true,
+      rows: [
+        row({ group: "colors", label: "Background", value: "#ffffff", state: "token", token: "--surface" }),
+        row({ group: "box", label: "Gap", value: "12px", state: "token", token: "--space-3" }),
+        row({ group: "box", label: "Padding", value: "24px", state: "token", token: "--space-6", sides: sides(["24px", "24px", "24px", "24px"], ["--space-6", "--space-6", "--space-6", "--space-6"]) }),
+        row({ group: "typography", label: "Size", value: "16px", state: "hardcoded", inheritedFrom: "Card A" }),
+      ],
+    },
+    {
+      ok: true,
+      rows: [
+        row({ group: "colors", label: "Background", value: "#ffffff", state: "token", token: "--surface" }),
+        row({ group: "box", label: "Gap", value: "12px", state: "token", token: "--space-3" }),
+        row({ group: "box", label: "Padding", value: "24px", state: "hardcoded", sides: sides(["24px", "24px", "24px", "24px"]) }),
+        row({ group: "typography", label: "Size", value: "16px", state: "hardcoded", inheritedFrom: "Card B" }),
+      ],
+    },
+  ]);
+  expect(merged.ok).toBe(true);
+  if (!merged.ok) return;
+  expect(merged.view.groups.map(group => [group.title, group.rows.map(r => r.label)])).toEqual([
+    ["Box", ["Padding", "Gap"]],
+    ["Typography", ["Size"]],
+    ["Colors", ["Background"]],
+  ]);
+  const [pad, gapRow] = merged.view.groups[0]!.rows;
+  expect(pad).toMatchObject({ key: "box:padding", text: "Mixed", mixed: true, spoken: "Padding, mixed" });
+  expect(pad!.copy).toBeUndefined();
+  expect(pad!.token).toBeUndefined();
+  expect(pad!.tip).toEqual(["Mixed across 2 selected", "--space-6 ×1", "24px ×1", "Select one to copy its value."]);
+  expect(rowTooltip(pad!, true)).toEqual(pad!.tip);
+  expect(gapRow).toMatchObject({ token: "--space-3", copy: "--space-3", tip: ["12px"] });
+  const sizeRow = merged.view.groups[1]!.rows[0]!;
+  expect(sizeRow).toMatchObject({ text: "16px", copy: "16px", tip: [] });
+  expect(merged.view.groups[2]!.rows[0]).toMatchObject({ token: "--surface", swatch: "#ffffff", copy: "--surface" });
+});
+
+test("mergeInspectRows: one side unset shows Not set and split rows compare after token judgment", () => {
+  const merged = mergeInspectRows([
+    {
+      ok: true,
+      rows: [
+        row({ group: "box", label: "Padding", value: "20px", state: "hardcoded" }),
+        row({ group: "box", label: "Margin", value: "8px", state: "token", token: "--space-2", sides: sides(["8px", "8px", "8px", "8px"], ["--space-2", "--space-2", "--space-2", "--space-2"]) }),
+        row({ group: "radius", label: "Radius", value: "8px 16px", state: "hardcoded", sides: sides(["8px", "16px", "8px", "16px"], ["--space-2", "--space-4", "--space-2", "--space-4"]) }),
+      ],
+    },
+    {
+      ok: true,
+      rows: [
+        row({ group: "box", label: "Padding", value: "20px", state: "hardcoded" }),
+        row({ group: "box", label: "Margin", value: "8px", state: "hardcoded", sides: sides(["8px", "8px", "8px", "8px"], ["--space-2", "--space-2"]) }),
+        row({ group: "radius", label: "Radius", value: "8px 16px", state: "hardcoded", sides: sides(["8px", "16px", "8px", "16px"]) }),
+      ],
+    },
+    {
+      ok: true,
+      rows: [
+        row({ group: "box", label: "Padding", value: "0px", state: "default" }),
+        row({ group: "box", label: "Margin", value: "8px", state: "hardcoded", sides: sides(["8px", "8px", "8px", "8px"], ["--space-2"]) }),
+        row({ group: "radius", label: "Radius", value: "8px 16px", state: "hardcoded", sides: sides(["8px", "16px", "8px", "16px"]) }),
+      ],
+    },
+  ]);
+  expect(merged.ok).toBe(true);
+  if (!merged.ok) return;
+  const [pad, margin] = merged.view.groups[0]!.rows;
+  expect(pad!.tip).toEqual(["Mixed across 3 selected", "20px ×2", "Not set ×1", "Select one to copy its value."]);
+  // Node 1 resolves to token --space-2; nodes 2 and 3 have partial side tokens so chipToken drops the chip to "8px".
+  expect(margin!.tip).toEqual(["Mixed across 3 selected", "8px ×2", "--space-2 ×1", "Select one to copy its value."]);
+  // Radius has partial side tokens on node 1 (not uniform) and no tokens on 2 & 3: display value "8px 16px" matches across all 3.
+  const radius = merged.view.groups[1]!.rows[0]!;
+  expect(radius).toMatchObject({ text: "8px 16px", copy: "8px 16px" });
+  expect(radius.mixed).toBeUndefined();
+});
+
+test("mergeInspectRows: 32 distinct values collapse past five with +N more, and draft counts sort most common first", () => {
+  const twelve = [14, 14, 14, 16, 16, 12, 12, 20, 24, 10, 18].map(px => ({
+    ok: true as const,
+    rows: [row({ group: "typography", label: "Size", value: `${px}px` })],
+  }));
+  twelve.push({ ok: true as const, rows: [] });
+  const draftView = mergeInspectRows(twelve);
+  expect(draftView.ok).toBe(true);
+  if (draftView.ok) {
+    expect(draftView.view.groups[0]!.rows[0]!.tip).toEqual([
+      "Mixed across 12 selected",
+      "14px ×3",
+      "16px ×2",
+      "12px ×2",
+      "20px ×1",
+      "24px ×1",
+      "+2 more",
+      "Not set ×1",
+      "Select one to copy its value.",
+    ]);
+  }
+  const thirtyTwo = Array.from({ length: 32 }, (_, i) => ({
+    ok: true as const,
+    rows: [row({ group: "box", label: "Width", value: `${100 + i}px` })],
+  }));
+  const allDistinct = mergeInspectRows(thirtyTwo);
+  expect(allDistinct.ok).toBe(true);
+  if (allDistinct.ok) {
+    expect(allDistinct.view.groups[0]!.rows[0]!.tip).toEqual([
+      "Mixed across 32 selected",
+      "100px ×1",
+      "101px ×1",
+      "102px ×1",
+      "103px ×1",
+      "104px ×1",
+      "+27 more",
+      "Select one to copy its value.",
+    ]);
+  }
+});
+
+test("mergeInspectRows: one node read failure fails the batch; one node not-found is dropped", () => {
+  expect(mergeInspectRows([{ ok: true, rows: [padding] }, { ok: false, reason: "unavailable" }])).toEqual({ ok: false, reason: "unavailable" });
+  expect(mergeInspectRows([{ ok: false, reason: "unavailable" }, { ok: false, reason: "not-shown" }])).toEqual({ ok: false, reason: "not-shown" });
+  expect(mergeInspectRows([{ ok: false, reason: "not-found" }, { ok: false, reason: "not-found" }])).toEqual({ ok: false, reason: "not-found" });
+  const dropped = mergeInspectRows([{ ok: true, rows: [padding] }, { ok: false, reason: "not-found" }]);
+  expect(dropped).toEqual({ ok: true, view: rowDisplay([padding]) });
+  const defaultsOnly = mergeInspectRows([
+    { ok: true, rows: [row({ group: "box", label: "Width", value: "100px", state: "default" })] },
+    { ok: true, rows: [] },
+  ]);
+  expect(defaultsOnly).toEqual({ ok: true, view: { groups: [], empty: NO_STYLES } });
 });
