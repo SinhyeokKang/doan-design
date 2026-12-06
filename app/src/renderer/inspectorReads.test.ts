@@ -11,7 +11,7 @@ import { InspectorReads, inspectTarget, type InspectorSelection } from "./inspec
 const CANVAS = { root: "/repo", path: ".doan/canvases/pay.html" };
 const element = (selector: string, extra: Partial<SelectionView> = {}): SelectionView => ({ tag: "button", frame: { id: "pay", title: "Payment" }, element: { selector, html: "<button>" }, path: [{ label: "pay", selector: "section" }, { label: "button", selector }], ...extra });
 const frame = (id: string): SelectionView => ({ tag: "section", frame: { id, title: "Payment" }, path: [{ label: id, selector: `[data-doan-frame="${id}"]` }] });
-const at = (view: SelectionView | readonly SelectionView[], canvas = CANVAS): InspectorSelection => Array.isArray(view) ? { canvas, views: view } : { canvas, view };
+const at = (view: SelectionView | readonly SelectionView[], canvas = CANVAS): InspectorSelection => "length" in view ? { canvas, views: view } : { canvas, view };
 const rows = (value: string): InspectRow[] => [{ group: "box", label: "Height", value, state: "hardcoded" }];
 const view = (value: string) => rowDisplay(rows(value));
 
