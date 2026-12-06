@@ -55,6 +55,8 @@ test("a limit in a later unfinished turn makes the run not_run", () => {
 test("not_run outranks setup_error: the missing sign-in or limit explains the failed setup", () => {
   assert.equal(classifyOutcome({ ...base, signedOut: true, setupError: "no conversation" }).outcome, "not_run");
   assert.equal(classifyOutcome({ ...base, setupError: "x", turns: [{ ...done, completed: false, limit: limit("usage_limit") }] }).outcome, "not_run");
+  assert.deepEqual(classifyOutcome({ ...base, usageLimited: true, setupError: "turn failed: rate_limited", turns: [{ ...done, completed: true, limit: limit("usage_limit") }] }),
+    { outcome: "not_run", detail: "usage_limit", limit: limit("usage_limit") });
 });
 
 test("control tools already loaded at init mean the deferral is gone: setup_error", () => {

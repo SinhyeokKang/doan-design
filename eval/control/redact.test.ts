@@ -56,8 +56,8 @@ test("findSensitive reports what is left", () => {
 });
 
 test("committed fixtures contain no email, token, account id or home path", () => {
-  const names = readdirSync(FIXTURES).filter(name => name.endsWith(".jsonl"));
-  assert.ok(names.length >= 5);
+  const names = (readdirSync(FIXTURES, { recursive: true }) as string[]).filter(name => name.endsWith(".jsonl")).sort();
+  assert.ok(names.length >= 100);
   for (const name of names) {
     const text = readFileSync(new URL(name, FIXTURES), "utf8");
     assert.deepEqual(findSensitive(text), [], name);
