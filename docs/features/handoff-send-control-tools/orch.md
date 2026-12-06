@@ -95,3 +95,8 @@
 - E fix round 3 통합(`dd2bbdc6c`, 주석만).
 - P 재측정 중 escalation: C11–C15 round `control-eval-hsct-261206-2`에서 받는 대화 provider가 runner의 `endedAt` 기록보다 0.4–2.4초 먼저 떠서 tee가 시간 기준으로 잘못 나뉜다(10개 중 6개, C15는 두 agent 모두 received=[]로 실패). 결과: C12 codex·C14 두 agent pass, C11 codex·C12 claude·C13 partial, C11 claude fail(judge). real-state·정리는 모두 깨끗. E fix round 4: tee를 대화 id로 나누게 한다. P는 agent-eval과 T12 일부를 계속한다.
 - E fix round 4 통합(`2f012b727`): tee 파일 이름에 spawn 환경의 `DOAN_CONVERSATION_ID`를 넣고, 호출 턴과 시작된 대화를 id로 고른다. 오프라인 재채점(checks만): C11·C13 그대로, C15 두 agent는 check pass. 새 tee 이름은 실제 앱에서 아직 안 나왔다 → P가 C15(judge 포함)를 다시 돌린다.
+- P 재측정 완료, 기록 통합(`b24e00dca`, `693f8ce89`):
+  - T12 일부: F 수정이 동작한다. Codex가 기존 canvas handoff에 start를 쓰고, 상대 경로 첨부와 anchor가 첫 시도에 받아들여지고, 받은 턴이 다시 handoff하지 않고, Claude는 요청당 카드 1개다.
+  - 예외: Codex Default의 새 canvas 흐름이 "파일 쓰기가 거부되었다"며 멈췄다. tee에 쓰기 항목이나 승인 요청이 없어 원인이 보이지 않는다. 앞선 T12 1차와 control-eval C11 codex(Default)에서는 쓰기가 됐으므로 이번 변경과의 관련은 확인되지 않았다 → PR 본문에 미확인으로 적는다.
+  - agent-eval R8e·R9c·R13b 재실행(`agent-eval-hsct-261206-2`): U-080(Claude가 앱 턴에서 canvas 열기를 제안, guide 계층, 범위 밖)을 기록했다.
+- P에 C11·C13·C15 재측정 follow-up(fix round 4의 id 기준 tee, judge 포함).
