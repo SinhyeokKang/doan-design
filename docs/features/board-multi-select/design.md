@@ -35,6 +35,8 @@ Figma Help Center를 읽고 확인한 것과 확인하지 못한 것이다. 승�
 
 ### renderer
 
+- canvas-find(#541)와 같은 `CanvasController.ts`·`canvasMessage.ts`·`App.tsx`를 고친다. find의 seq 채널과 find bar의 Esc 소비는 그대로 두고, ⌘Return 선택은 단일 선택 경로(`select` 하나)로 목록을 바꾼다.
+
 - `canvasMessage.ts`: 목록을 파싱하고 상한 32를 건다.
 - `selection.ts`: `SelectionView` 목록과 마지막 선택을 둔다. reload 뒤 남은 목록과 토스트 종류를 계산한다.
 - `CanvasController.ts`
