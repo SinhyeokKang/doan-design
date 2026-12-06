@@ -10,7 +10,8 @@
   - iframe viewport 좌표의 rect 목록. 곧 board 좌표다. 문서 좌표와 섞지 않는다(ARCHITECTURE §3 'Ordering', postmortem 2026-12-02).
   - 담긴 요소의 anchor. 선택과 같은 selector 규칙이다.
   - frame id(없으면 null)
-  - 재사용: `textRects`(Text node rect, 겹침 없음), `rectOf`/`lib.visibleRect`(조상 clip), `lib.textBoundary`(블록 경계). frame 경계에서는 자르지 않는다. frame은 스스로 자르지 않기 때문이다.
+  - 재사용: `textRects`(Text node rect, 겹침 없음), `rectOf`/`lib.visibleRect`(조상 clip). frame 경계에서는 자르지 않는다. frame은 스스로 자르지 않기 때문이다.
+  - 블록 경계는 computed `display`가 `inline`·`contents`가 아닌 가장 가까운 조상이다. `lib.textBoundary`는 텍스트 드래그의 frame 경계를 정하므로 블록 경계에 쓰지 않는다(T0).
 - **`canvasMessage.ts`**: `find` 응답을 파싱한다. 상한을 둔다: 일치 1,000개, 일치당 rect 수, 문자열 길이, 좌표 범위. 기존 `MAX_TEXT_RECTS`와의 관계를 정한다. 상한을 넘으면 잘라 낸다.
 - **renderer**
   - 막대 UI와 상태
@@ -27,13 +28,17 @@
 ## 보이는 텍스트 판정 (canvas script)
 
 - `TreeWalker`로 `<body>` 아래 텍스트 노드를 걷는다. `<template>`, `<script>`, `<style>`, `<noscript>`는 건너뛴다.
-- 부모 요소의 `checkVisibility({visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true})`가 false면 제외한다. Electron 45(Chromium 14x)가 이 옵션을 지원한다.
-- `clip`·`clip-path` 조상이 있거나 rect 면적이 1px² 이하면 제외한다(sr-only 패턴).
-- `Range.getClientRects()` rect를 조상의 overflow clip으로 자른다. 면적이 0이 되면 버린다. iframe viewport 밖(문서를 옆이나 아래로 스크롤한 바깥)도 버린다.
-- 정규화: 소문자화, NFC, 연속 공백 접기를 한다. `white-space`가 `pre` 계열이면 접지 않는다. 정규화된 위치를 원문 offset으로 되돌리는 매핑을 둔다. 길이가 바뀌는 소문자화(`İ`, `ß`)와 surrogate·ZWJ 시퀀스는 문자 중간에서 끊지 않는다.
+- 부모 요소의 `checkVisibility({visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true})`가 false면 제외한다. Electron 45.3.4(Chromium 156)가 이 옵션을 지원한다. T0에서 `display:none`, `visibility:hidden`, 자신이나 조상의 opacity 0을 이 판정이 걸렀다.
+- sr-only와 `clip-path`에는 `checkVisibility`가 true를 돌려준다(T0). 그래서 다음 규칙을 따로 둔다: `clip`(absolute·fixed일 때)·`clip-path` 조상이 있거나 rect 면적이 1px² 이하면 제외한다.
+- `content-visibility: auto`인 글은 찾는다(T0 실측). canvas iframe의 viewport가 문서 높이 전체라서 화면 밖으로 건너뛰는 일이 없고, `checkVisibility`도 true다.
+- `Range.getClientRects()` rect를 조상의 overflow clip으로 자른다. 조상 사슬은 텍스트의 부모 요소부터 만든다(부모의 overflow가 자기 글을 자른다). 면적이 1px² 이하가 되면 버린다. iframe viewport 밖도 버린다. viewport가 문서 높이 전체라서, 실제로 밖이 생기는 경우는 문서를 옆으로 스크롤했을 때다.
+- rect는 iframe viewport 좌표다. 요소의 iframe 안 client rect와 같고, 앱 화면 위치는 iframe box + rect × 보드 배율이다(T0).
+- 정규화: 소문자화, NFC, 연속 공백 접기를 한다. `white-space`가 `pre` 계열이면 접지 않는다. 정규화된 위치를 원문 offset으로 되돌리는 매핑을 둔다. 길이가 바뀌는 소문자화(`İ`→`i̇`)와 surrogate·ZWJ 시퀀스는 문자 중간에서 끊지 않는다.
+- `toLowerCase`는 `ß`를 `ss`로 바꾸지 않는다. 그래서 "strasse"로는 "Straße"를 찾지 못한다(T0, 받아들인 한계).
 
 ## 상호작용
 
+- ⌘F로 막대를 여는 길은 메뉴 accelerator뿐이다. 포커스가 canvas iframe에 있으면 keydown은 canvas 문서에만 가고 renderer에는 오지 않는다. canvas script는 ⌘가 눌린 키를 `key` 메시지로 넘기지 않는다(`toolKeyAllowed`). T0에서 지금 메뉴로 ⌘F를 누르면 canvas와 대화 입력란 어디에서도 아무 일도 일어나지 않았다(CDP 키 입력 기준). iframe에 포커스가 있을 때 native accelerator가 메뉴에 닿는지는 T6에서 확인한다.
 - 입력 지연은 150ms다. layout 변화 뒤 다시 찾기는 300ms debounce다. 이미 오는 `layout` 메시지를 신호로 쓴다(`MutationObserver`·`ResizeObserver`, canvasScript.ts).
 - 뷰 이동 안전 영역: 보드 영역에서 `FIT_INSET`, 막대, toolbar, notice 열을 뺀 사각형이다.
 - Esc 처리: 막대 입력란의 Esc는 `preventDefault`와 `stopPropagation`을 같이 한다. 그래야 `CanvasController.keydown`의 선택 단계가 돌지 않는다(postmortem 2026-10-25 "Delete confirmation did not consume Escape"). 막대가 Radix 계열 tooltip을 쓰면 postmortem 2026-11-07의 Esc 사례도 본다.
@@ -76,5 +81,5 @@
 
 ## 위험과 미지수
 
-- 큰 보드의 성능: 상한 200ms(spec 11). T0에서 잰다.
-- `checkVisibility`와 sr-only, `content-visibility`의 판정 차이를 T0에서 확인한다.
+- 큰 보드의 성능: 상한 200ms(spec 11). T0의 PoC 스크립트로 한 번 찾는 시간을 5회 재어 중앙값을 냈다. `readme-features.html`(요소 6,587개)에서 일치 10건은 14ms, 1,000건 상한은 35ms, 0건은 10ms였다. 다른 큰 캔버스 3개는 모두 15ms 이하였다. 응답 직렬화와 강조 그리기 시간은 들어 있지 않다.
+- iframe에 포커스가 있을 때 ⌘F accelerator가 메뉴에 닿는지: T6에서 확인한다.
