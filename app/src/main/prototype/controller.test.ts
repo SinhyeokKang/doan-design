@@ -69,6 +69,30 @@ describe("prototype controller", () => {
     expect(t.controller.control(target, { kind: "close" })).toBe(false);
     expect(t.controller.snapshot()?.gen).toBe(2);
   });
+
+  test("app-control choose, back and forward change an open prototype window in place without activating it", () => {
+    const t = opened();
+    expect(t.controller.control({ root: "/r", path: proto.path, gen: 1 }, { kind: "choose", frame: "tablet" })).toBe(true);
+    expect(t.calls.some(call => call[0] === "activate")).toBe(false);
+    expect(t.calls.some(call => call[0] === "load" && (call[1] as { frame: string }).frame === "tablet")).toBe(true);
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 2, state: "ready", size: "820x1180", frames, gotos: [] });
+    t.calls.length = 0;
+
+    // Choosing the already-playing frame through control also does not activate the window.
+    expect(t.controller.control({ root: "/r", path: proto.path, gen: 2 }, { kind: "choose", frame: "tablet" })).toBe(true);
+    expect(t.calls.some(call => call[0] === "activate")).toBe(false);
+    t.calls.length = 0;
+
+    expect(t.controller.control({ root: "/r", path: proto.path, gen: 2 }, { kind: "back" })).toBe(true);
+    expect(t.calls.some(call => call[0] === "activate")).toBe(false);
+    expect(t.calls.some(call => call[0] === "load" && (call[1] as { frame: string }).frame === "phone")).toBe(true);
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 3, state: "ready", size: "390x844", frames, gotos: [] });
+    t.calls.length = 0;
+
+    expect(t.controller.control({ root: "/r", path: proto.path, gen: 3 }, { kind: "forward" })).toBe(true);
+    expect(t.calls.some(call => call[0] === "activate")).toBe(false);
+    expect(t.calls.some(call => call[0] === "load" && (call[1] as { frame: string }).frame === "tablet")).toBe(true);
+  });
   test("a play from the main window creates the window, arms the run and sends its view", () => {
     const t = setup();
     t.controller.play("main", play);

@@ -2340,6 +2340,25 @@ describe("a canvas moved with the same id", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it("keeps an active find across a canvas move (same ID) and ends it when the ID at the shown path changes", () => {
+    const h = movedHarness();
+    try {
+      const views: Array<{ query: string | null }> = [];
+      h.controller.onFind(view => views.push({ query: view.query }));
+      h.controller.find("Pay", { x: 0, y: 0, width: 800, height: 600 });
+      expect(h.controller.findView().query).toBe("Pay");
+      // Moving the same canvas to another path keeps the find active and re-runs it on the moved document.
+      h.controller.updateEntries(h.list(h.moved, h.other));
+      expect(h.controller.findView().query).toBe("Pay");
+      h.layout({ href: h.moved.url, document: "moved-doc" });
+      expect(h.current().contentWindow.postMessage.mock.calls.some(c => c[0].type === "find" && c[0].query === "Pay")).toBe(true);
+      // Changing the ID at the shown path ends the find.
+      h.controller.updateEntries(h.list({ ...h.moved, id: "different-id", rev: 9 }, h.other));
+      expect(h.controller.findView().query).toBeNull();
+      expect(views.at(-1)).toEqual({ query: null });
+    } finally { h.controller.dispose(); }
+  });
+
   it("shows the selection-lost notice when the moved document no longer has the anchor", () => {
     const h = movedHarness();
     try {
@@ -3518,6 +3537,25 @@ describe("chip locate", () => {
       expect(Object.keys(query(h).targets[0])).not.toContain("selector");
       answer(h, { doanId: ["n1"] });
       expect(settled).toHaveBeenCalledExactlyOnceWith("shown");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("outlines a found but hidden target with a dashed outline of its own box, and a visible one with the solid outline", () => {
+    const h = loaded();
+    try {
+      const hiddenSettled = vi.fn();
+      h.controller.locate({ element: { doanId: "clipped" } }, hiddenSettled);
+      answer(h, { doanId: ["n1"] }, [{ node: "n1", x: 240, y: 80, width: 120, height: 60, clip: { x: 0, y: 0, width: 100, height: 100 } }]);
+      expect(hiddenSettled).toHaveBeenCalledExactlyOnceWith("shown");
+      const hiddenMark = h.markOf("jump-highlight");
+      expect(hiddenMark?.className).toBe("mark jump-highlight jump-hidden");
+
+      const visibleSettled = vi.fn();
+      h.controller.locate({ element: { doanId: "shown" } }, visibleSettled);
+      answer(h, { doanId: ["n2"] }, [{ node: "n2", x: 20, y: 80, width: 120, height: 60, clip: { x: 0, y: 0, width: 100, height: 100 } }]);
+      expect(visibleSettled).toHaveBeenCalledExactlyOnceWith("shown");
+      const visibleMark = h.markOf("jump-highlight");
+      expect(visibleMark?.className).toBe("mark jump-highlight");
     } finally { h.controller.dispose(); }
   });
 

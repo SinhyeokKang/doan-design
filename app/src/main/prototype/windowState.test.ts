@@ -843,3 +843,20 @@ describe("the target canvas row in the view", () => {
     expect(prototypeView(lost, w.resolve)).toMatchObject({ phase: "frame-unavailable", canvasRow: "present" });
   });
 });
+
+describe("quiet control transitions (POSTMORTEM 2026-12-05 focus rule)", () => {
+  test("quiet choose, back and forward emit no activate effect, including choosing the current frame", () => {
+    const w = world();
+    const open = ready(ok(play(CLOSED, { target: A, size: phone }, w.resolve)).state).state;
+    const same = ok(choose(open, "phone", w.resolve, true));
+    expect(same.effects).toEqual([]);
+    const moved = ok(choose(open, "tablet", w.resolve, true));
+    expect(moved.effects.some(e => e.kind === "activate")).toBe(false);
+    const onTablet = ready(moved.state, "820x1180").state;
+    const backed = ok(back(onTablet, w.resolve, true));
+    expect(backed.effects.some(e => e.kind === "activate")).toBe(false);
+    const onPhone = ready(backed.state).state;
+    const forwarded = ok(forward(onPhone, w.resolve, true));
+    expect(forwarded.effects.some(e => e.kind === "activate")).toBe(false);
+  });
+});
