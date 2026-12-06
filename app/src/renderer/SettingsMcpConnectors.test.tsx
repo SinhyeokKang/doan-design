@@ -42,7 +42,7 @@ vi.mock("react-dom", async original => ({ ...await original<typeof import("react
 const { SettingsMcpConnectors } = await import("./SettingsMcpConnectors");
 const { McpConnectorsWatch } = await import("./mcpConnectorsWatch");
 const { NoticeView } = await import("./Onboarding");
-const { Server, Terminal } = await import("lucide-react");
+const { Server } = await import("lucide-react");
 
 const CONFIG_PATH = "~/.gemini/config/mcp_config.json";
 const SWITCH_LABEL = "Use your Antigravity MCP servers";
@@ -162,7 +162,7 @@ test("Antigravity alone gets a reuse switch and no Add button, and appears after
   signedIn(dto("antigravity", true));
   render();
   expect(reuseSwitch().props).toMatchObject({ "aria-checked": false, disabled: false });
-  expect(textIs(`Reuse enabled servers from ${CONFIG_PATH}.`)).toBeDefined();
+  expect(textIs(`Reuse enabled URL servers, not local (stdio) ones, from ${CONFIG_PATH}.`)).toBeDefined();
   expect(textIs("Add server by URL")).toBeUndefined();
   expect(liveRegions()).toHaveLength(0);
   expect(liveText()).toBe("");
@@ -177,8 +177,7 @@ test("reuse renders read-only server rows with transport, preset marks or fallba
   const servers: McpSnapshot["antigravity"]["servers"] = [
     { name: "notion", transport: "http", target: "https://mcp.notion.com/mcp" },
     { name: "gateway", transport: "http", target: "https://gateway.example.com/mcp" },
-    { name: "figma-bridge", transport: "stdio", target: "npx -y mcp-remote https://mcp.figma.com/mcp" },
-    { name: "local", transport: "stdio", target: "node local.js" },
+    { name: "figma", transport: "http", target: "https://mcp.figma.com/mcp" },
   ];
   feed({ ...snap(), antigravity: { enabled: true, configState: "ok", servers, configPath: CONFIG_PATH } });
   render();
@@ -189,7 +188,7 @@ test("reuse renders read-only server rows with transport, preset marks or fallba
     expect(row.some(element => element.type === "button")).toBe(false);
     expect(row.filter(element => String(element.props.className).includes("selectable")).map(element => element.props.children)).toEqual([server.target]);
     if (index === 0 || index === 2) expect(row.find(element => element.type === "img")?.props.src).toBe(index === 0 ? "mcp-logos/notion.png" : "mcp-logos/figma.svg");
-    else expect(row.some(element => element.type === (server.transport === "http" ? Server : Terminal))).toBe(true);
+    else expect(row.some(element => element.type === Server)).toBe(true);
   }
   feed({ ...snap(), antigravity: { enabled: false, configState: "ok", servers, configPath: CONFIG_PATH } });
   render();
@@ -199,7 +198,7 @@ test("reuse renders read-only server rows with transport, preset marks or fallba
 
 test.each([
   ["missing", `No Antigravity MCP config found at ${CONFIG_PATH}. Add servers in Antigravity.`],
-  ["empty", `No enabled MCP servers in ${CONFIG_PATH}.`],
+  ["empty", `No enabled URL servers in ${CONFIG_PATH}.`],
   ["invalid", `Couldn’t read ${CONFIG_PATH}. Fix the file in Antigravity and reopen this page.`],
 ] as const)("the %s config state selects only its path and stays silent on page entry", (configState, message) => {
   signedIn(dto("antigravity", true));
