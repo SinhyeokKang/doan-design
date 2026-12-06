@@ -33,7 +33,7 @@ test("C4 no-selection-seen still fails when nothing showed the empty selection",
   assert.equal(run([])["no-selection-seen"], false);
 });
 
-// The real doan_get_view data (accepted-cue round, Codex attempt 2): the empty selection is `canvas.selection: null`.
+// The real doan_get_view data: the empty selection is `canvas.selection: null`.
 const realView = (selection: unknown) => JSON.stringify({ operationId: "x", status: "completed", data: { screen: "workspace", canvas: { root: "/seed", path: ".doan/canvases/sign-in.html", document: "d", status: null, view: { x: 32, y: 80, scale: 0.583 }, tool: "select", frame: 1, selection }, protected: false } });
 const runB = (calls: NormalizedCall[]) => {
   const ctx: ControlCheckCtx = { scenarioId: "C4b", provider: "codex", allowedTools: [], turns: [turn(calls, "선택된 요소가 없다. 요소를 하나 선택해 주면 가져오겠다.")] };
