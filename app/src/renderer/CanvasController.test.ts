@@ -99,7 +99,7 @@ function loadedController() {
   vi.stubGlobal("window", host);
   const frame = Object.assign(new EventTarget(), { contentWindow: { postMessage: vi.fn() }, style: {}, setAttribute: vi.fn(), remove: vi.fn(), replaceWith: vi.fn() });
   // Marks and frame labels are plain elements.
-  const element = () => Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, append: vi.fn(), prepend: vi.fn(), before: vi.fn(), remove: vi.fn(), setAttribute: vi.fn() });
+  const element = () => Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, append: vi.fn(), prepend: vi.fn(), before: vi.fn(), remove: vi.fn(), setAttribute: vi.fn(), removeAttribute: vi.fn() });
   vi.stubGlobal("document", { createElement: (tag: string) => tag === "iframe" ? frame : element(), createElementNS: element });
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
   const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
@@ -206,7 +206,7 @@ function selectionHarness() {
         const mark: FakeMark = Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, dataset: {} as Record<string, string>, children: [] as FakeMark[], isConnected: true,
           append: (...children: FakeMark[]) => { for (const child of children) { detach(child); removed.delete(child); } for (const child of children) parents.set(child, mark); mark.children.push(...children); },
           prepend: (...children: FakeMark[]) => { for (const child of children) { detach(child); removed.delete(child); } for (const child of children) parents.set(child, mark); mark.children.unshift(...children); },
-          setAttribute: vi.fn((key: string, value: string) => attributes.set(key, value)), getAttribute: (key: string) => attributes.get(key) ?? null,
+          setAttribute: vi.fn((key: string, value: string) => attributes.set(key, value)), removeAttribute: vi.fn((key: string) => attributes.delete(key)), getAttribute: (key: string) => attributes.get(key) ?? null,
           closest: (selector: string) => {
             if (selector === "[hidden]") { for (let node: FakeMark | undefined = mark; node; node = parents.get(node)) if (node.hidden) return node; return null; }
             return selector === "[data-bubble-action]" && attributes.has("data-bubble-action") ? mark : null;
@@ -9938,8 +9938,8 @@ describe("multi-select", () => {
       expect(union.hidden).toBe(false);
       const dims = h.markOf("dims")!;
       expect(dims.children.find(child => child.className === "")?.textContent).toBe("2 selected · 780 × 280");
-      expect(dims.getAttribute("role")).toBe("group");
-      expect(dims.getAttribute("aria-label")).toBe("2 selected");
+      expect(dims.getAttribute?.("role")).toBe("group");
+      expect(dims.getAttribute?.("aria-label")).toBe("2 selected");
       // Two individual outlines + one union box outline.
       const selectedMarks = h.marks.filter(node => node.className.startsWith("mark selected") && !node.hidden);
       expect(selectedMarks).toHaveLength(3);

@@ -204,7 +204,7 @@ test("the drawer marks the frame the prototype window plays only when it plays t
 test("toolbar Play and Shift+Space open the Play drawer when several items are selected", async () => {
   await canvasPage({ selection: select(0), selections: [select(0), select(4)] } as never);
   expect(player()).toMatchObject({ kind: "drawer", tooltip: "Choose a prototype to play", open: false });
-  harness.controller!.playKey!(); render();
+  (harness.controller!.playKey as unknown as () => void)(); render();
   expect(player().open).toBe(true);
   expect(doan.playPrototype).not.toHaveBeenCalled();
 });

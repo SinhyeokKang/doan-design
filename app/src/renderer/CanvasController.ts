@@ -3550,11 +3550,11 @@ export class CanvasController {
       bubble.label.textContent = count > 1 ? `${count} selected · ${sizeLabel(selected)}` : sizeLabel(selected);
       size.className = play ? "dims playable" : "dims";
       if (count > 1) {
-        size.setAttribute?.("role", "group");
-        size.setAttribute?.("aria-label", `${count} selected`);
+        size.setAttribute("role", "group");
+        size.setAttribute("aria-label", `${count} selected`);
       } else {
-        size.removeAttribute?.("role");
-        size.removeAttribute?.("aria-label");
+        size.removeAttribute("role");
+        size.removeAttribute("aria-label");
       }
     }
     this.moveBubbleFocus(selected !== null, onPlay ? "play" : onAdd ? "add" : onInspect ? "inspect" : null);
