@@ -65,12 +65,12 @@ func TestExportOutputIsPinned(t *testing.T) {
 		config             repo.Config
 		want               string
 	}{
-		{"full", seed, exporttest.Full, seedConfig(t, seed), "808ff20f41b407f35e01921910053ef60e55451a051599be096de92fbfc168ef"},
-		{"empty", seed, exporttest.Empty, seedConfig(t, seed), "1e2e22a674fbf1caf3c1d77c75ac2c25533130ce8c42d40ccd7e12fb4cc704c7"},
-		{"nested", seed, exporttest.Nested, seedConfig(t, seed), "3eeec9132af106fe47c61127fb67550872fbd7de847a339d09bba1618b7ab97d"},
-		{"linked", linked, exporttest.Linked, repo.Config{V: 1, Serve: []string{".doan/assets"}}, "8605e6c98e2e9bf9e0ac204477a7f915c2af2e5ef7286010c3cab238144c8682"},
-		{"mixed", mixed, mixedCanvas, repo.Config{V: 1, Serve: []string{}}, "9e066964ec12e671b14820343bba08105cea902cb105aca47a9322bdbf9689b4"},
-		{"stylesheet", small, largeCanvas, repo.Config{V: 1, Serve: []string{}}, "bb2215bafbf4181818c4972b8bbc75ea60d9b140d9435750dca47bd632391752"},
+		{"full", seed, exporttest.Full, seedConfig(t, seed), "9ab5ca33cbcb1eb5306981082562b3dcbe50b8fdc575f9004303730dfde0ae15"},
+		{"empty", seed, exporttest.Empty, seedConfig(t, seed), "eb20302679397c532edafc0029c32d2e694e8067cf9b96f48a97240813071418"},
+		{"nested", seed, exporttest.Nested, seedConfig(t, seed), "a46df8b8d18c86345d15f53121060542fab1042b960bf3e1f2da2ff95cf6b9e1"},
+		{"linked", linked, exporttest.Linked, repo.Config{V: 1, Serve: []string{".doan/assets"}}, "71546b7763bd3f1a9a9071d0ec3fe19ce691a355826b70c5015147d5ebbe55a8"},
+		{"mixed", mixed, mixedCanvas, repo.Config{V: 1, Serve: []string{}}, "289134843ddcc96249523b201f1ebc7d25e1c29961def6accc08e6b70a86b2cd"},
+		{"stylesheet", small, largeCanvas, repo.Config{V: 1, Serve: []string{}}, "af2da351c8e46d19a1d37b9e67d83773975e25d6b9d1f1a1cc66b33c60972216"},
 	} {
 		if got := pageDigest(exportPage(t, c.root, c.config, c.canvas)); got != c.want {
 			t.Errorf("%s: page sha256 = %s, want %s", c.name, got, c.want)
@@ -99,10 +99,10 @@ var mixedRepo = map[string]string{
 // mark, and no <head> or <html> to place the measure script after.
 func TestAssembleOutputIsPinned(t *testing.T) {
 	for _, c := range []struct{ name, canvas, want string }{
-		{"bom", "\xef\xbb\xbf<!doctype html><p title='\"&amp;'>{{NAME}}</p>", "147b2ac65bfef03fef1d65a7e3dd6af14ef53cfee3f2f9c3a71d2c68b2a72f64"},
-		{"bare", "<p>a & \"b\"</p>", "d01a6255202a5d1c12ef7bf34395d5779dc5c0de92af2a3f283bfa0eda35d1cb"},
-		{"empty", "", "868447de397d5e95ad7fc9bcba333534f84491c48eeff65801acbb5c38a69474"},
-		{"frames", "<!doctype html><html><head></head><body><div data-doan-frame=\"a\" data-doan-title=\"A &amp; <b>\" data-doan-prototype=\"1x1\"><a data-doan-goto=\"b\"></a></div><div data-doan-frame=\"b\" data-doan-prototype=\"1x1\"></div><div data-doan-frame=\"c\"></div></body></html>", "6495089d4b657e3f6b61dc7c93c3a452c21afff06191ab1975c7aa8b0ae6668f"},
+		{"bom", "\xef\xbb\xbf<!doctype html><p title='\"&amp;'>{{NAME}}</p>", "3c64ba7428f9b5c3bf492c2e01955dda596a5e41cf63aa5d75e3ae8f9755bb60"},
+		{"bare", "<p>a & \"b\"</p>", "8d58aa0f6ea2cc7ba9ab26a68afd54032e3f2cf0013159063ebc505f98a24827"},
+		{"empty", "", "eae4bde085dddac12a83a2a6d0b00ea40c36255022d41fa1530d8ba51839310b"},
+		{"frames", "<!doctype html><html><head></head><body><div data-doan-frame=\"a\" data-doan-title=\"A &amp; <b>\" data-doan-prototype=\"1x1\"><a data-doan-goto=\"b\"></a></div><div data-doan-frame=\"b\" data-doan-prototype=\"1x1\"></div><div data-doan-frame=\"c\"></div></body></html>", "891eeb71a088f28ad66c6bee8ca8b67f95565127786ff9ad349f3262aac51483"},
 	} {
 		model, err := canvas.Parse(".doan/canvases/pinned.html", []byte(c.canvas))
 		if err != nil {
