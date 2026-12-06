@@ -29,14 +29,14 @@ Only the scenarios the change affects, to keep the maintainer's quota down; the 
 | `doan_get_context` | C1 |
 | `doan_get_models` | C2b |
 | `doan_locate`, `doan_change_selection`, selection handling | C3b, C3c |
-| `doan_get_element_tree` | C4 |
+| `doan_get_element_tree` | C4b |
 | `doan_inspect`, `doan_get_document`, document/generation identifiers | C5 |
 | `doan_change_view` | C6 |
 | `doan_change_panels`, `doan_change_sidebar` | C7 |
 | `doan_open_add_projects`, `doan_get_operation`, accepted/completed wording | C8 |
 | Plan mode refusals, write-tool permission | C9 |
 | `doan_start_conversation`, `doan_send_message` (canvas handoff and send, refusal codes), the handoff judgement and delivery | C11, C12b, C13–C15 |
-| The app-control cue (`CONTROL_GUIDANCE`) | C1, C2b, C3b, C3c, C4–C9 |
+| The app-control cue (`CONTROL_GUIDANCE`) | C1, C2b, C3b, C3c, C4b, C5–C9 |
 | The handoff and send guidance (`HANDOFF_GUIDANCE`, `RECEIVED_GUIDANCE`) | C11, C12b, C13–C15 |
 
 ## Model boundary
