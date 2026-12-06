@@ -31,9 +31,8 @@ beforeAll(async () => {
           const latest = useRef(projects);
           const update = change => updateLatest(latest, setProjects, change);
           window.probe.request = request => {
-            const step = sortRequestStep(latest.current, "p", ["/r"], request, clock);
-            if (!step) return;
-            if (step.projects) update(() => step.projects);
+            const step = sortRequestStep(latest.current, "p", ["/r"], request);
+            update(() => step.projects);
             answers.push({ at: clock, id: request.id, expires: request.expires, ...step.result });
           };
           return <output id="stored">{JSON.stringify(projects.p?.sort ?? null)}</output>;
@@ -69,22 +68,4 @@ test("a parent change at transition priority and a child change at discrete prio
   });
   await expect.poll(() => stored(frame)).toBe(JSON.stringify({ ".doan/ds": "name" }));
   expect((await answers(frame)).map(({ id, order, own }) => ({ id, order, own }))).toEqual([{ id: "1", order: "name", own: true }, { id: "2", order: "name", own: false }]);
-});
-
-test("a request valid when handled is decided and answered then, even if React renders it after expiry; one handled after expiry does nothing", { timeout: 60_000 }, async () => {
-  const frame = await probe();
-  await frame.evaluate(() => {
-    type Request = { id: string; path: string; order?: string; expires: number };
-    const probe = (window as unknown as { probe: { setClock(time: number): void; startTransition(run: () => void): void; request(request: Request): void } }).probe;
-    probe.setClock(9);
-    // React has not rendered this one yet when the clock passes its expiry.
-    probe.startTransition(() => probe.request({ id: "1", root: "/r", path: ".doan/ds", order: "name", expires: 10 } as Request));
-    probe.setClock(11);
-    probe.request({ id: "2", root: "/r", path: ".doan/canvases", order: "name", expires: 10 } as Request);
-    probe.request({ id: "3", root: "/r", path: ".doan/ds/inputs", order: "edited", expires: 20 } as Request);
-  });
-  await expect.poll(() => stored(frame)).toBe(JSON.stringify({ ".doan/ds": "name", ".doan/ds/inputs": "edited" }));
-  const sent = await answers(frame);
-  expect(sent.map(({ id, at, own }) => ({ id, at, own }))).toEqual([{ id: "1", at: 9, own: true }, { id: "3", at: 11, own: true }]);
-  for (const answer of sent) expect(answer.at, answer.id).toBeLessThan(answer.expires);
 });

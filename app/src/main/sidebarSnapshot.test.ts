@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { sidebarSection } from "./sidebarSnapshot";
 import type { FolderEntry } from "./view";
 
-const list = (path: string, canvases: string[], common?: string): FolderEntry => ({ path, kind: "list", servedRev: 0, canvases: canvases.map(path => ({ path })), ...(common ? { git: { common, rel: "" } as never } : {}) });
+const list = (path: string, canvases: string[], common?: string): FolderEntry => ({ path, kind: "list", servedRev: 0, canvases: canvases.map(path => ({ path, url: `u-${path}` })), ...(common ? { git: { common, rel: "" } as never } : {}) });
 const entries: FolderEntry[] = [
   list("/w/app", [".doan/ds/inputs/b.html", ".doan/canvases/flows/a.html"], "/w/app/.git"),
   list("/w/app-feature", [".doan/ds/inputs/b.html", ".doan/canvases/extra/x.html"], "/w/app/.git"),

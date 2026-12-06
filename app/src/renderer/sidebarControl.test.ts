@@ -4,7 +4,7 @@ import type { FolderEntry } from "../main/view";
 import type { HomeCard } from "./homeCards";
 import type { ShellProject } from "../restore/uiState";
 
-const list = (path: string, canvases: string[]): FolderEntry => ({ path, kind: "list", servedRev: 0, canvases: canvases.map(path => ({ path })) });
+const list = (path: string, canvases: string[]): FolderEntry => ({ path, kind: "list", servedRev: 0, canvases: canvases.map(path => ({ path, url: `u-${path}` })) });
 const APP = [".doan/ds/colors.html", ".doan/ds/inputs/button.html", ".doan/canvases/home.html", ".doan/canvases/flows/checkout/pay.html"];
 // app: two worktrees whose feature worktree has a folder the main one lacks; kit: one root; broken and reading: problem
 // and loading projects.

@@ -33,7 +33,7 @@ import { focusFieldEnd } from "./chipField";
 import { draftKey, EMPTY_DRAFT, existingMode, hasDraft, readOnlyDescription, readOnlyNotice } from "./dockedRules";
 import type { OpenAsk, OpenLinkResult, OpenResult } from "../main/deepLinks";
 import type { SortAsk, SortResult } from "../main/sortRequests";
-import { chooseOrder } from "./canvasOrder";
+import { chooseOrder, effectiveOrder } from "./canvasOrder";
 import { sortRequestStep, updateLatest, withSort } from "./shellSort";
 import type { ConversationHandoffNotice, HandoffMessageNotice, HandoffMultiNotice, HandoffNotice } from "../main/conversation/handoff";
 import type { MenuCommand, ViewCommand } from "../main/index";
@@ -2457,11 +2457,13 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // Main checked the root against its own list; one this list does not have yet gets no answer, and main's wait ends busy.
     const card = cards.find(item => item.rows.some(row => row.path === request.root));
     if (!card) return;
-    const step = sortRequestStep(shellLatest.current, card.key, card.rows.map(row => row.path), request, now);
-    if (!step) return;
-    const next = step.projects;
-    if (next) updateShellProjects(() => next);
-    answer(step.result);
+    if (request.order === undefined) {
+      const saved = shellLatest.current[card.key]?.sort;
+      answer({ kind: "sorted", order: effectiveOrder(request.path, saved), own: saved !== undefined && Object.hasOwn(saved, request.path) }); return;
+    }
+    const step = sortRequestStep(shellLatest.current, card.key, card.rows.map(row => row.path), { path: request.path, order: request.order });
+    updateShellProjects(() => step.projects);
+    answer({ kind: "sorted", ...step.result });
   }
   // A target the list does not name yet waits for that read up to HANDOFF_WAIT_MS; any choice of the person's meanwhile
   // turns the move into the toast (POSTMORTEM 2026-10-25, 2026-10-26). It never closes a dialog: the person did not ask for it.
