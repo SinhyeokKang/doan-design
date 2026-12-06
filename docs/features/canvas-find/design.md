@@ -99,7 +99,7 @@
   - 이전·다음의 불가 이유는 입력이 비었을 때 "Type text to find.", 결과가 없을 때 "No results."이고, tooltip과 `aria-describedby`로 보인다.
   - 메뉴 자리(Select All 다음, Find 세 줄을 한 그룹으로)를 받아들였다.
 - 사용자 결정(초안 검토)
-  - 막대는 md 크기다: 입력란과 버튼이 40px이고 막대는 약 400px 폭으로 400×50(안쪽 여백 4, 테두리 1)이다(사용자 결정). 순서는 입력란(search glyph), 개수, 이전, 다음, 닫기다. 닫기 왼쪽의 세로 구분선은 없다(사용자 결정).
+  - 막대: 입력란은 md(40px), 이전·다음·닫기는 캔버스 헤더와 같은 32×32 `doan-icon-button`(아이콘 16px)이다(사용자 결정). 막대는 약 400px 폭으로 400×50이다(입력란 40 + 안쪽 여백 4×2 + 테두리 1×2). 순서는 입력란(search glyph), 개수, 이전, 다음, 닫기다. 닫기 왼쪽의 세로 구분선은 없다(사용자 결정).
   - 강조는 canvas text range(`styles.css` `.text-range > .text-rect`, 30%)와 같은 색의 채움이고, 현재 일치는 진하기로만 구분한다. 모서리와 선은 없다(사용자 결정). 다른 일치는 `color-mix(in srgb, var(--affordance-accent) 20%, transparent)`, 현재 일치는 55%다. 55%는 밝은·어두운·노란 영역에서 25%·100%·400% 모두 다른 일치와 뚜렷이 다르고, 글자도 읽힌다. 일치(20%)는 나란히 보면 text range(30%)보다 옅지만, 따로 보면 text range로 볼 수 있다(받아들인 한계). accent 색 영역에서는 text range처럼 채움이 거의 보이지 않는다(받아들인 한계). 최소 크기는 6px다. accent를 쓰므로 승격 때 DESIGN 'Accent places'(step 9 fill)에 이 자리를 더한다.
   - forced colours: 일치는 `forced-color-adjust: none`으로 `Highlight` 35% 채움을 두고, 현재 일치는 같은 채움에 3px `Highlight` 외곽선을 더한다. overlay는 canvas 글자색을 바꿀 수 없어 `HighlightText`를 쓸 수 없고, 꽉 찬 `Highlight`는 글자를 가린다.
   - 보드가 432px(막대 400 + 양쪽 16)보다 좁으면 막대 폭은 보드 폭 −32이고, 입력란이 먼저 줄어든다. 버튼은 줄지 않는다.
