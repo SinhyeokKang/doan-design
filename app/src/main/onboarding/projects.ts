@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import type { DiscoveredRoot, InspectedRoot, OnboardingProject, ProjectRoots, OnboardingChange, OnboardingOperationErrorCode, OnboardingStorage } from "../../formats/types";
 import { gitChildren, hasGitEntry } from "../addProjects";
 import type { LsTarget } from "../cli";
-import { homeOrAbove, type FolderState } from "../folderState";
+import { homeOrAbove, type FolderState, type InitOutcome } from "../folderState";
 import type { ProjectInitResult } from "../shell";
 import { EXCLUDE_LABEL } from "../storage";
 import { openDecision } from "../view";
@@ -287,6 +287,13 @@ function setupFailure(code: string, root: string, deps: ProjectDeps): ProjectOut
   const own = setupRefusal(code, root, deps.home());
   if (own) return { ok: false, code: own.code, message: `${own.message} ${own.guidance}` };
   return failed(code === "local_not_git" || code === "local_exclude_failed" || code === "git_missing" ? code : "init_failed");
+}
+
+// A separate-folder setup's init outcome: the CLI's code reaches the agent as a plain setup's does.
+export function separateSetupFailure(outcome: Exclude<InitOutcome, { kind: "success" }>, root: string, deps: ProjectDeps): ProjectOutcome {
+  if (outcome.kind === "cliError") return { ok: false, code: "init_failed", detail: outcome.reason };
+  const mapped = setupFailure(outcome.code, root, deps);
+  return mapped.ok ? mapped : { ...mapped, detail: outcome.message };
 }
 
 async function register(path: string, initialize: boolean, deps: ProjectDeps, storage: "local" | null, gitInit = false, worktreeRoot?: string): Promise<ProjectOutcome> {

@@ -1,6 +1,7 @@
 import { validateControlRequest } from "../formats/validate";
 import { createServer, type Socket } from "node:net";
-import { chmod, unlink } from "node:fs/promises";
+import { unlinkSync } from "node:fs";
+import { chmod } from "node:fs/promises";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio, StdioServerTransport, type StdioServerHandle } from "@modelcontextprotocol/server/stdio";
 import type { ControlAuthority, ControlCaller } from "./controlAuthority";
@@ -50,11 +51,16 @@ export async function startControlTransport(socketPath: string, authority: Contr
   await chmod(socketPath, 0o600);
   return {
     socket: socketPath,
-    // Quitting cancels outstanding MCP work before releasing this instance's owned socket.
+    // Quitting cancels outstanding MCP work and releases this instance's owned socket. The file goes before the first
+    // await: will-quit removes the socket directory synchronously right after calling this.
     async close() {
-      for (const [socket, handle] of connections) { socket.destroy(); await handle?.close(); }
-      await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-      try { await unlink(socketPath); } catch (error) { if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error; }
+      for (const socket of connections.keys()) socket.destroy();
+      const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+      let unlinked: unknown;
+      try { unlinkSync(socketPath); } catch (error) { if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) unlinked = error; }
+      for (const handle of connections.values()) await handle?.close();
+      await closed;
+      if (unlinked !== undefined) throw unlinked;
     },
   };
 }

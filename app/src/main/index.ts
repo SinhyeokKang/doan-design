@@ -39,7 +39,7 @@ import type { SeparatePreview } from "./onboarding/separatePlan";
 import { parseGitHubUrl, repositoryKey } from "./onboarding/repository";
 import { previewSeparate, selectSeparate } from "./onboarding/separate";
 import { readGitRemotes } from "./onboarding/gitConfig";
-import { canonicalFolder, cloneCheckout, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
+import { canonicalFolder, cloneCheckout, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, separateSetupFailure, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
 import { groupRoots, projectKeepsLocal } from "./storage";
 import { DocumentBindings } from "./document/bindings";
 import { restoreLaunchdCaCerts, trustExtraCaCerts } from "./launchEnv";
@@ -234,15 +234,24 @@ function updateConversationWork(next: readonly ConversationWork[]): void {
   conversationWork = next;
   send("conversation-work:changed", next);
 }
+// The main renderer has applied the launch restore; its replacement must report again. A renderer-free request (v6,
+// v10, v11, v13) needs only the first one, since main never reloads a crashed window.
 let linksRendererReady = false;
+let launchRestored = false;
 const openLinks = openLinkQueue(url => {
   if (!win || win.isDestroyed()) return;
   if (appHidden) app.show();
   showWindow(win);
   send("deep-link:open", resolveOpenLink(url, shell?.entries() ?? []));
 });
+function listsReady(): boolean {
+  return shell !== undefined && shell.entries().every(entry => entry.kind !== "loading");
+}
 function openLinksReady(): boolean {
-  return linksRendererReady && shell !== undefined && shell.entries().every(entry => entry.kind !== "loading");
+  return linksRendererReady && listsReady();
+}
+function restoredReady(): boolean {
+  return launchRestored && listsReady();
 }
 function readyOpenLinks(): void {
   if (openLinksReady()) openLinks.ready();
@@ -374,6 +383,12 @@ function send(channel: string, ...args: unknown[]): void {
   if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, ...args);
 }
 
+// What main holds from the main renderer's ready and visibility reports goes with that renderer.
+function rendererReplaced(): void {
+  linksRendererReady = false;
+  openLinks.pause();
+  thumbnails?.viewerClosed("main");
+}
 function fromWindow(event: IpcMainInvokeEvent): boolean {
   return win !== undefined && !win.isDestroyed() && fromAppFrame(event, win);
 }
@@ -382,7 +397,7 @@ function fromWindow(event: IpcMainInvokeEvent): boolean {
 // block it, since the prototype window plays apart from the main window's pages and dialogs.
 function playPrototype(request: PrototypeRequest): PrototypeResponse {
   return answerCliPlay(request, {
-    ready: openLinksReady,
+    ready: restoredReady,
     firstRun: () => onboardingOpen || buddyIntroOpen,
     entries: () => shell?.entries() ?? [],
     play: target => prototype.controller.playFromCli(target),
@@ -397,7 +412,7 @@ const prototype = createPrototypeWindow({
   mainWindow: () => win,
   closed: (contents, replaced) => {
     prototypeAttachmentsClosed(`prototype:${contents}`);
-    thumbnails?.viewerClosed("prototype");
+    thumbnails?.viewerClosed(`prototype:${contents}`);
     if (replaced) return;
     prototypeShowing.closed();
     prototypeEntrySent = null;
@@ -704,8 +719,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
-  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); canvasFramesSent = null; documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
+  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); canvasFramesSent = null; documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -753,7 +768,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   window.on("closed", () => {
     void agentAuth?.ownerClosed(owner);
     cancelPendingHide();
-    if (win === window) { win = undefined; sidebarState = null; }
+    if (win === window) { win = undefined; sidebarState = null; rendererReplaced(); }
     folderRequests.clear();
   });
   opaqueFallback.adopt(window);
@@ -971,6 +986,7 @@ async function start(): Promise<void> {
   handle("deep-link:ready", undefined, (_event, value: unknown) => {
     if (value !== undefined) return;
     linksRendererReady = true;
+    launchRestored = true;
     readyOpenLinks();
   });
   handle("doan-open:answer", undefined, (_event, value: unknown) => { openCanvasRequests.answer(value); });
@@ -1063,9 +1079,9 @@ async function start(): Promise<void> {
   const webpRenderer = createWindowRenderer(renderLock);
   renderer = webpRenderer;
   playSessions = createPlaySessions({ entries: () => ready.entries(), lock: renderLock, denyPermissions });
-  const socketChecks = renderCheckRequests({ ready: openLinksReady, entries: () => ready.entries(), render: createRenderCheck(() => ready.entries(), webpRenderer), ...playSessions });
+  const socketChecks = renderCheckRequests({ ready: restoredReady, entries: () => ready.entries(), render: createRenderCheck(() => ready.entries(), webpRenderer), ...playSessions });
   const renderTarget = createRenderTarget(() => ready.entries(), webpRenderer);
-  const socketRenders = renderRequests({ ready: openLinksReady, entries: () => ready.entries(), busy: () => webpRenderer.busy(), render: renderTarget });
+  const socketRenders = renderRequests({ ready: restoredReady, entries: () => ready.entries(), busy: () => webpRenderer.busy(), render: renderTarget });
   const boardExport = createBoardExport({
     entries: () => ready.entries(),
     async choose(name, kind) {
@@ -1181,7 +1197,7 @@ async function start(): Promise<void> {
       probe: provider => toolFacts(provider, { shell: shellForFacts, run: runProcess, executable, inherited: process.env, cli }),
       // MCP Connectors follows every auth change: readiness, a new verified connection (pending logouts, reconcile and
       // status reads) or a lost one. Claude's prompt suggestions go with a signed-out or replaced Claude connection.
-      publish: snapshot => { send(AUTH_CHANNELS.changed, snapshot); prototype.send(PROTOTYPE_CHANNELS.authChanged, prototypeAuthSnapshot(snapshot)); onboarding?.authChanged(snapshot); for (const provider of [...MCP_PROVIDERS, "antigravity"] as const) mcp?.authChanged(provider); usage?.authChanged(); for (const provider of ["claude", "codex"] as const) conversations?.connectionChanged(provider, agentAuth?.state(provider).connection?.connectionId); },
+      publish: snapshot => { send(AUTH_CHANNELS.changed, snapshot); prototype.send(PROTOTYPE_CHANNELS.authChanged, prototypeAuthSnapshot(snapshot)); onboarding?.authChanged(snapshot); for (const provider of [...MCP_PROVIDERS, "antigravity"] as const) mcp?.authChanged(provider); usage?.authChanged(); for (const provider of PROVIDERS) conversations?.connectionChanged(provider, agentAuth?.state(provider).connection?.connectionId); },
       prompt: (owner, event) => { if (win && !win.isDestroyed() && win.webContents.id === owner) send(AUTH_CHANNELS.prompt, event); },
     });
   }
@@ -1272,7 +1288,7 @@ async function start(): Promise<void> {
     const outcome = initOutcome(await runInit(cli, current.doanFolder, null, null, {
       source: { path: current.path, remote, existing: current.existingProject }, gitInit: createGit, ...(createGit ? { env: await gitEnv() } : {}),
     }));
-    if (outcome.kind !== "success") return { ok: false, code: "init_failed", detail: outcome.kind === "error" ? outcome.message : outcome.reason };
+    if (outcome.kind !== "success") return separateSetupFailure(outcome, current.doanFolder, projectDeps);
     rereadGroup(current.doanFolder);
     return { ok: true, root: current.doanFolder };
   }, requiredRemote);
@@ -1363,7 +1379,7 @@ async function start(): Promise<void> {
   });
   onboarding = onboardingService;
   const sessionRefused = { v: 2, ok: false, error: { code: "bad_request", message: "Doan could not handle this request." } };
-  const sessionOps = { start: "start", status: "status", check: "check", cancel: "cancel", inspect: "project_inspect", select: "project_select", clone: "project_clone", complete: "complete" } as const;
+  const sessionOps = { start: "start", status: "status", cancel: "cancel", inspect: "project_inspect", select: "project_select", clone: "project_clone", complete: "complete" } as const;
   for (const [name, op] of Object.entries(sessionOps) as [keyof typeof sessionOps, (typeof sessionOps)[keyof typeof sessionOps]][]) {
     handle(ONBOARDING_CHANNELS[name], sessionRefused, (event, value: unknown) => {
       const request = rendererRequest(op, value);
@@ -1801,22 +1817,22 @@ async function start(): Promise<void> {
     try { await electronShell.openExternal(NOTIFICATION_SETTINGS_URL); return true; } catch { return false; }
   });
   // A saved root and a listed canvas only; main reads the bytes from its cache. The prototype window asks for its
-  // playing root only.
-  handle("thumbnails:get", { kind: "unavailable" }, (_event, value: unknown, kind): Promise<ThumbnailReply> | ThumbnailReply => {
+  // playing root only. Visibility is kept per window, so closing a replaced prototype window drops only its own marks.
+  handle("thumbnails:get", { kind: "unavailable" }, (event, value: unknown, kind): Promise<ThumbnailReply> | ThumbnailReply => {
     if (typeof value !== "object" || value === null || Object.keys(value).length !== 3 ||
       !("root" in value) || typeof value.root !== "string" || !("path" in value) || typeof value.path !== "string" ||
       !("visible" in value) || typeof value.visible !== "boolean") return { kind: "unavailable" };
     if (kind === "prototype" && !prototypeThumbnailRoot(value.root, prototype.controller.playing())) return { kind: "unavailable" };
-    return thumbs.get(value.root, value.path, value.visible, kind);
+    return thumbs.get(value.root, value.path, value.visible, owner(event, kind));
   });
   // A prototype window that left a root still withdraws its own marks there: that changes only its share of the
   // visibility and answers nothing.
-  handle("thumbnails:visible", undefined, (_event, value: unknown, kind) => {
+  handle("thumbnails:visible", undefined, (event, value: unknown, kind) => {
     if (typeof value !== "object" || value === null || Object.keys(value).length !== 3 ||
       !("root" in value) || typeof value.root !== "string" || !("path" in value) || typeof value.path !== "string" ||
       !("visible" in value) || typeof value.visible !== "boolean") return;
     if (kind === "prototype" && value.visible && !prototypeThumbnailRoot(value.root, prototype.controller.playing())) return;
-    thumbs.visible(value.root, value.path, value.visible, kind);
+    thumbs.visible(value.root, value.path, value.visible, owner(event, kind));
   });
   handle("sidebar:state", undefined, (event, value: unknown) => { if (fromWindow(event)) sidebarState = value; });
   handle("menu:state", undefined, (event, value: unknown) => {
