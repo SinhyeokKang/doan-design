@@ -52,6 +52,10 @@ func TestCSSRefsMatchesScanCSS(t *testing.T) {
 		`@import "a.css"; @import url(b.css); .x{background:url(c.png)}`,
 		`@import url("d.css") supports(display:grid); .y{src:url(e.woff2) format("woff2"), url('f.woff')}`,
 		`.z{background:url(g.png)} @import "late.css";`,
+		// An escape in an unquoted url() or a string decodes the same way for check and export.
+		`@import url(my\ styles.css); .x{background:url(a\ b.png)}`,
+		`@import url(\73 ty.css); .x{background:url(\2e/c.png)} @import "my\ s.css";`,
+		`@import url("q\ r.css"); .x{background:url('s\ t.png')}`,
 	} {
 		scan := ScanCSS(text, Stylesheet)
 		var imports, urls []string
@@ -69,6 +73,14 @@ func TestCSSRefsMatchesScanCSS(t *testing.T) {
 		if !reflect.DeepEqual(imports, scan.Imports) || !reflect.DeepEqual(urls, scan.URLs) {
 			t.Errorf("%s: refs imports %q urls %q; scan imports %q urls %q", text, imports, urls, scan.Imports, scan.URLs)
 		}
+	}
+}
+
+// The unquoted escape cases of the parity test must reach check as their decoded values.
+func TestScanCSSDecodesUnquotedURLEscapes(t *testing.T) {
+	scan := ScanCSS(`@import url(my\ styles.css); .x{background:url(\62 g.png)}`, Stylesheet)
+	if !reflect.DeepEqual(scan.Imports, []string{"my styles.css"}) || !reflect.DeepEqual(scan.URLs, []string{"my styles.css", "bg.png"}) {
+		t.Fatalf("imports %q urls %q", scan.Imports, scan.URLs)
 	}
 }
 

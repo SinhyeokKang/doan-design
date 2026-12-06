@@ -415,3 +415,40 @@ func mapPublicCode(s string) string {
 	}
 	return s
 }
+
+// The CLI names the folder itself: the app's text carries no path, yet the next steps tell the agent to compare it.
+func TestRenderAndPlayProjectNotOpenNamesTheFolder(t *testing.T) {
+	root, _ := webpProject(t)
+	t.Setenv("TMPDIR", shortTempDir(t))
+	app := startRemoveApp(t)
+	putFile(t, root, checkPath, `<head><meta name="doan:canvas" content="home"><meta name="doan:width" content="800"></head><body><div data-doan-frame="home" data-doan-prototype="390x844"></div></body>`)
+	want := `Doan does not have the folder "` + root + `" open`
+	app.replies <- `{"v":13,"ok":false,"error":{"code":"project_not_open","message":"project not open"}}`
+	app.replies <- `{"v":11,"ok":false,"error":{"code":"project_not_open","message":"project not open"}}`
+	for _, args := range [][]string{
+		{"render", checkPath, "--frame", "home", "--repo", root},
+		{"play", "open", checkPath, "--frame", "home", "--repo", root},
+	} {
+		e := wantCheckError(t, "project_not_open", 3, args...)
+		if e["message"] != want || !strings.Contains(fmt.Sprint(e["nextSteps"]), "path in the message") {
+			t.Fatalf("%v: %v", args, e)
+		}
+	}
+}
+
+// A relative DOAN_RUNTIME is a usage error before the repository and canvas are read, as for every app command.
+func TestRenderAndPlayRuntimeIsCheckedBeforeTheCanvas(t *testing.T) {
+	root, _ := webpProject(t)
+	t.Setenv("TMPDIR", shortTempDir(t))
+	t.Setenv("DOAN_RUNTIME", "relative/runtime.json")
+	for _, args := range [][]string{
+		{"render", ".doan/canvases/web/missing.html", "--frame", "hero", "--repo", root},
+		{"play", "open", ".doan/canvases/web/missing.html", "--frame", "hero", "--repo", root},
+		{"play", "session-1", "close"},
+	} {
+		e := wantCheckError(t, "usage_error", 2, args...)
+		if !strings.Contains(fmt.Sprint(e["message"]), "DOAN_RUNTIME") {
+			t.Fatalf("%v: %v", args, e)
+		}
+	}
+}
