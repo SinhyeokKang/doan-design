@@ -543,7 +543,7 @@ Reference: `.doan/canvases/03-canvas/canvas-find.html` (frames `overview`, `stat
 
 ## Board multi-selection
 
-Reference: `.doan/canvases/00-upcoming/board-multi-select.html` (frames `multi-selection`, `shift-hover`, `bubble-states`, `inspector-mixed`, `measuring-union`, `board-menu-multi`, `drag-ghost`, `toasts`). Built app at a 1600 × 1000 window on a 2x display with Doany's accent; the draft read in the same window's canvas iframe, the implementation on a fixture canvas (34 frames of 200 × 280, nested elements, a note outside every frame, a prototype frame, Korean text) brought to each state by real Shift-clicks, Option, right-clicks and the bubble's and menu's buttons. Main's OS-cursor reads (board menu, text range, drop) were answered from the probe's pointer, since CDP input does not move the cursor.
+Reference: `.doan/canvases/03-canvas/board-multi-select.html` (frames `multi-selection`, `shift-hover`, `bubble-states`, `inspector-mixed`, `measuring-union`, `board-menu-multi`, `drag-ghost`, `toasts`). Built app at a 1600 × 1000 window on a 2x display with Doany's accent; the draft read in the same window's canvas iframe, the implementation on a fixture canvas (34 frames of 200 × 280, nested elements, a note outside every frame, a prototype frame, Korean text) brought to each state by real Shift-clicks, Option, right-clicks and the bubble's and menu's buttons. Main's OS-cursor reads (board menu, text range, drop) were answered from the probe's pointer, since CDP input does not move the cursor.
 
 ### Measured contracts
 
@@ -562,12 +562,10 @@ Reference: `.doan/canvases/00-upcoming/board-multi-select.html` (frames `multi-s
 ### Documented deviations from the draft
 
 - An unavailable board-menu item's label is `--text-disabled` in the app (the shared `.doan-menu-item[aria-disabled="true"]` rule in `styles.css`); the draft links only `ds/index.css` and draws it in `--text-standard`. The shared primitive is kept.
-- The polite status speaks "N selected" on every change of the list, a same-count replacement included, not only when the count changes as the `toasts` frame's caption says (feature decision on the status).
 - Context, not deviations: the union box and the bubble's buttons hold no text, so their inherited body type differs from the draft board's; the tooltip's `text-align` is `start` against the draft's `left` (the same in a left-to-right page); widths that follow the fixture's text and numbers.
 
 ### Not verified
 
-- The independent `/code-review` round of this sync.
 - The macOS folder sheet of a multi-target Export as WebP… (replaced by the probe; the writing, names, failures and toasts after it were read in the app).
 - A drop of the drag on the composer through OS input: CDP mouse events do not follow the canvas iframe's pointer capture, so the drop came from the canvas script's own end message posted at the composer; the ghost, the Shift-press rule, the inserted chips and the one-step undo were read in the app.
 - Focus rings, the yielding Show inspector and the 32-selected long bubble of `bubble-states` (the shipped bubble rules, unchanged).
