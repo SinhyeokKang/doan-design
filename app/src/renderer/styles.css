@@ -104,7 +104,7 @@ code, kbd { font-family: var(--type-family); }
 .find-hit.current { background: color-mix(in srgb, var(--affordance-accent) 55%, transparent); }
 @media (forced-colors: active) {
   .find-hit { forced-color-adjust: none; background: color-mix(in srgb, Highlight 35%, transparent); }
-  .find-hit.current { outline: 3px solid Highlight; }
+  .find-hit.current { background: color-mix(in srgb, Highlight 35%, transparent); outline: 3px solid Highlight; }
 }
 /* Always 5px below the line's outer edge, even under the floating tools or off the area: 100% is the mark's
    padding box, so the 1.5px line is added. */
@@ -2003,6 +2003,7 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 @media (forced-colors: active) {
   .doan-find .doan-input[data-ui-trailing]:focus-within { border-color: Highlight; }
   .doan-find .doan-icon-button[aria-disabled="true"] { color: GrayText; }
+  .doan-find-field > svg { color: GrayText; }
 }
 /* Canvas-local, not a shared primitive. The wording gives way first; the button keeps its size. All top capsules share
    the app notice's height. */

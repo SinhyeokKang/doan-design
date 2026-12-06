@@ -72,7 +72,10 @@ describe("under forced colours", () => {
     // The overlay cannot recolour the canvas's glyphs, so a match keeps a see-through Highlight fill and the current
     // one adds the jump highlight's 3 px line.
     ["a find match", ".find-hit { forced-color-adjust: none; background: color-mix(in srgb, Highlight 35%, transparent); }"],
-    ["the current find match", ".find-hit.current { outline: 3px solid Highlight; }"],
+    // `.find-hit.current`'s accent fill outweighs `.find-hit`, so the current match restates the Highlight fill.
+    ["the current find match", ".find-hit.current { background: color-mix(in srgb, Highlight 35%, transparent); outline: 3px solid Highlight; }"],
+    // An SVG keeps its authored ink under forced colours (preserve-parent-color).
+    ["the find field's search glyph", ".doan-find-field > svg { color: GrayText; }"],
     ["the focused find field", ".doan-find .doan-input[data-ui-trailing]:focus-within { border-color: Highlight; }"],
     ["an unavailable find step", ".doan-find .doan-icon-button[aria-disabled=\"true\"] { color: GrayText; }"],
   ])("%s stays visible", (_name, rule) => {
