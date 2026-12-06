@@ -1965,7 +1965,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // item unavailable from main's running event to the reply. A refusal because one already runs leaves that one's state.
   function exportBoard(kind: BoardExportKind) {
     const open = state.open;
-    const targets = state.selections.length > 0 ? state.selections : state.selection ? [state.selection] : [];
+    const targets = state.selections;
     const target = targets.at(-1) ?? null;
     if (!open || !target || locked()) return;
     const root = open.folder, path = open.row.path, key = boardExportKey(root, path, kind), name = boardTargetName(target);
@@ -2781,7 +2781,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const pickerView = panelTarget !== null ? pickerAvailability(panelBlocked, canvasLoad, composerChips, panelReadOnly) : { enabled: false, reason: PICKER_UNAVAILABLE };
   const pickerReady = pickerView.enabled;
   // The size bubble's Add to message makes the chip(s) a pick of the selection would; the selection itself stays.
-  const selectedList = state.selections.length > 0 ? state.selections : state.selection ? [state.selection] : [];
+  const selectedList = state.selections;
   const bubbleAnchor = state.selection ? targetAnchor(state.selection) : null;
   const multiAdd = selectedList.length > 1
     ? chipTargets(selectedList, { blocked: panelBlocked, capturing: state.capturing, picking: false, composing: false, segments: composerSegments })
@@ -3525,7 +3525,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     shownNotice.current = state.notice;
     if (message) toast.show(message);
   }, [state.notice]);
-  const selectionListKey = selectedList.map(item => `${item.frame?.id ?? ""}\0${item.element?.selector ?? (Array.isArray(item.path) ? item.path.at(-1)?.selector : undefined) ?? ""}`).join("\n");
+  const selectionListKey = selectedList.map(item => `${item.frame?.id ?? ""}\0${item.element?.selector ?? item.path.at(-1)?.selector ?? ""}`).join("\n");
   const previousSelection = useRef({ key: "", count: 0 });
   useEffect(() => {
     const prev = previousSelection.current;

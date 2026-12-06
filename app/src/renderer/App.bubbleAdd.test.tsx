@@ -148,8 +148,10 @@ const bubble = () => find<BubbleProps>(BubbleAdd)[0]?.props;
 const HOST = { name: "the bubble's host" };
 const rowSummary = (patch: Record<string, unknown> = {}) => ({ conversationId: "c1", canvas: { path: rowA.path, id: "a" }, title: "Payment copy", owner: "doan", provider: "claude",
   fromHome: false, phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "", ...patch });
+// The list is what App reads; a patch naming only `selection` stands for a one-item list, as the controller keeps them.
+const withList = <T extends { selection?: unknown }>(state: T, patch: { selections?: unknown }) => ({ ...state, selections: patch.selections ?? (state.selection ? [state.selection] : []) });
 function canvas(patch: Record<string, unknown> = {}) {
-  harness.setState!({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowA.path, row: rowA }, shown: rowA.path, status: null, layout: LAYOUT, selection: SELECTION, ...patch });
+  harness.setState!(withList({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowA.path, row: rowA }, shown: rowA.path, status: null, layout: LAYOUT, selection: SELECTION, ...patch }, patch));
   render();
 }
 
@@ -233,7 +235,7 @@ test("a waiting chip is dropped when another canvas opens or the composer stops 
     reset();
     const { link } = await bubbleWithComposer({ panel: false });
     hook().onAdd();
-    harness.setState!({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowA.path, row: rowA }, shown: rowA.path, status: null, layout: LAYOUT, selection: SELECTION, ...change });
+    harness.setState!(withList({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowA.path, row: rowA }, shown: rowA.path, status: null, layout: LAYOUT, selection: SELECTION, ...change }, {}));
     render();
     expect(link.insert, JSON.stringify(change)).not.toHaveBeenCalled();
     expect(link.focus, JSON.stringify(change)).not.toHaveBeenCalled();
