@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:
 import { join } from "node:path";
 import { canvasKind } from "../formats/canvasPath";
 import { thumbnailGarbage, thumbnailKey, thumbnailStale, tokenSignature, type ThumbnailMeta, type TokenFile } from "./thumbnailCache";
+import { sourcePrefix, type ProjectSource } from "./source";
 import { initialThumbnailQueue, thumbnailQueue, type ThumbnailQueueEvent } from "./thumbnailQueue";
 import type { AttachmentOwner } from "./attachmentHandlers";
 import type { Capturer } from "./thumbnailWindow";
@@ -50,37 +51,47 @@ export const SERVED_WALK_LIMIT = 2000;
 // can restyle all of them.
 const isCanvas = (path: string) => canvasKind(path) !== null;
 
-// Every non-canvas file the folder serves, or null past SERVED_WALK_LIMIT entries. Symlinked directories are not
-// entered, so a link cycle cannot run the walk forever.
-async function servedFiles(root: string, scope: readonly string[]): Promise<TokenFile[] | null> {
+// Every non-canvas file the folder serves, its linked sources' under their served prefix, or null past SERVED_WALK_LIMIT
+// entries in all. Symlinked directories are not entered, so a link cycle cannot run the walk forever.
+async function servedFiles(root: string, scope: readonly string[], sources: readonly ProjectSource[]): Promise<TokenFile[] | null> {
   const files = new Map<string, TokenFile>();
   let visited = 0;
-  const visit = async (path: string, enter: boolean): Promise<boolean> => {
+  const visit = async (base: string, prefix: string, path: string, enter: boolean): Promise<boolean> => {
     if (++visited > SERVED_WALK_LIMIT) return false;
     let info;
     try {
-      info = await stat(join(root, path));
+      info = await stat(join(base, path));
     } catch {
       return true;
     }
+    const key = prefix + path;
     if (info.isFile()) {
-      if (isCanvas(path) || files.has(path)) return true;
-      files.set(path, { path, mtimeMs: info.mtimeMs, size: info.size });
+      if (isCanvas(key) || files.has(key)) return true;
+      files.set(key, { path: key, mtimeMs: info.mtimeMs, size: info.size });
       return true;
     }
     if (!info.isDirectory() || !enter) return true;
     let names;
     try {
-      names = await readdir(join(root, path), { withFileTypes: true });
+      names = await readdir(join(base, path), { withFileTypes: true });
     } catch {
       return true;
     }
     for (const name of names) {
-      if (!await visit(`${path}/${name.name}`, name.isDirectory())) return false;
+      if (!await visit(base, prefix, `${path}/${name.name}`, name.isDirectory())) return false;
     }
     return true;
   };
-  for (const entry of scope) if (!await visit(entry, true)) return null;
+  for (const entry of scope) if (!await visit(root, "", entry, true)) return null;
+  for (const source of sources) {
+    const prefix = sourcePrefix(source);
+    // Linking, unlinking or moving a source changes what its URLs serve before any of its files change. The newline
+    // keeps this key apart from every served file's.
+    const link = `${prefix}\n${source.state}\n${source.path ?? ""}`;
+    files.set(link, { path: link, mtimeMs: 0, size: 0 });
+    if (source.state !== "mapped" || source.path === undefined) continue;
+    for (const entry of source.scope) if (!await visit(source.path, prefix, entry, true)) return null;
+  }
   return [...files.values()];
 }
 
@@ -167,10 +178,11 @@ export function createThumbnails(deps: ThumbnailDeps): Thumbnails {
   // `servedRev` for each served change, so the walk runs once per revision.
   const tokens = (root: string): Promise<string> => {
     const entry = deps.entries().find((candidate) => candidate.path === root);
-    const rev = entry?.kind === "list" ? entry.servedRev : undefined;
+    const listed = entry?.kind === "list" ? entry : undefined;
+    const rev = listed?.servedRev;
     const cached = signatures.get(root);
     if (rev !== undefined && cached?.rev === rev) return cached.value;
-    const value = servedFiles(root, deps.scope(root)).then((files) => (files === null ? randomBytes(32).toString("hex") : tokenSignature(files)));
+    const value = servedFiles(root, deps.scope(root), listed?.sources ?? []).then((files) => (files === null ? randomBytes(32).toString("hex") : tokenSignature(files)));
     if (rev !== undefined) signatures.set(root, { rev, value });
     return value;
   };

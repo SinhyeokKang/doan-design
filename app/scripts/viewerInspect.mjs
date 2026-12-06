@@ -46,7 +46,7 @@ async function canvasReaders() {
   const source = await readFile(path, "utf8");
   const { program } = parseSync(path, source);
   const canvas = program.body.find(node => node.declaration?.id?.name === "canvasScript").declaration;
-  const names = ["MAX_COPY_TEXT", "MAX_TEXT_RECTS", "isRoot", "isText", "isEditable", "isFrame", "framesOf", "insideField", "glyphHolds", "textAt", "textStart", "textRects", "readText", "rectOf"];
+  const names = ["MAX_COPY_TEXT", "MAX_TEXT_RECTS", "isRoot", "isText", "isEditable", "isFrame", "framesOf", "insideField", "glyphHolds", "textAt", "textStart", "clipChain", "textRects", "readText", "rectOf"];
   const declarations = canvas.body.body.filter(node => node.type === "VariableDeclaration").flatMap(node => node.declarations);
   const body = names.map(name => {
     const declaration = declarations.find(node => node.id.name === name);

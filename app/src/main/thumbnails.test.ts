@@ -703,3 +703,28 @@ test("startup collection leaves an active temporary write intact while removing 
   expect(existsSync(temp)).toBe(false);
   expect(readdirSync(f.dir).some(name => name.endsWith(".tmp"))).toBe(false);
 });
+
+// A linked source's files are served under `.doan/sources/<name>/` and restyle canvases like the folder's own.
+test("a linked source's token edit and a source that becomes linked make the folder's thumbnails stale, across restarts too", async () => {
+  const f = fixture([".doan/canvases/a.html"]);
+  const source = join(f.root, "..", "ds");
+  mkdirSync(join(source, "tokens"), { recursive: true });
+  writeFileSync(join(source, "tokens", "base.css"), "a{}");
+  const list = (state: "mapped" | "not_mapped") => {
+    f.entries = f.entries.map((entry) => (entry.kind === "list"
+      ? { ...entry, servedRev: entry.servedRev + 1, sources: [{ name: "ds", remote: "github.com/acme/ds", state, ...(state === "mapped" ? { path: source } : {}), scope: ["tokens"] }] }
+      : entry));
+  };
+  list("not_mapped");
+  const get = async () => (await make(f.deps).get(f.root, ".doan/canvases/a.html", true, "main")).kind;
+  await make(f.deps).get(f.root, ".doan/canvases/a.html", true, "main");
+  await vi.waitFor(() => expect(f.changed).toHaveLength(1));
+  expect(await get()).toBe("ready");
+  list("mapped");
+  expect(await get()).toBe("pending");
+  await vi.waitFor(() => expect(f.changed).toHaveLength(2));
+  expect(await get()).toBe("ready");
+  touch(join(source, "tokens", "base.css"), "a{color:red}");
+  list("mapped");
+  expect(await get()).toBe("pending");
+});
