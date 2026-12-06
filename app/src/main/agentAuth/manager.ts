@@ -285,10 +285,10 @@ export class AuthManager {
   }
 
   // listing, mcp and usage hold the profile like a run but are not conversations: a sign-out or replacement stops them
-  // (stopRuns) without stop_required. added: extra environment, such as the MCP sign-in's link file.
-  async acquire(provider: Provider, use: "run" | "listing" | "mcp" | "usage" = "run", added: Record<string, string> = {}): Promise<Lease> {
+  // (stopRuns) without stop_required.
+  async acquire(provider: Provider, use: "run" | "listing" | "mcp" | "usage" = "run"): Promise<Lease> {
     this.admit(provider);
-    const { command, env: launched, profileDir, promptSuggestion } = await this.launch(provider, undefined, added);
+    const { command, env: launched, profileDir, promptSuggestion } = await this.launch(provider);
     // agy starts its own sign-in through `open` when its token is unusable; the shim records that instead (acpRunner).
     const shim = provider === "antigravity" ? this.options.storage.ownedScript(AGY_OPEN.name, AGY_OPEN.script) : null;
     if (shim?.includes(":")) throw new Error("browser_hook_unusable");
@@ -907,9 +907,11 @@ function describeLink(raw: string): string {
   return `${url.origin}${url.pathname} params=[${[...url.searchParams.keys()].join(",")}]${redirect ? ` redirect=${redirect.origin}${redirect.pathname}` : ""}`;
 }
 
-// A crash skips the removal of what Doan put in its temporary directory (link files, a pending logout's CODEX_HOME, a
-// clone being removed). lstat and rmSync never follow a link; a younger directory may still be in use.
-export function removeStaleTempDirs(tmp: string, uid = process.getuid?.()): void {
+// Run at start, before any conversation: a Codex permission profile denies only the agent-auth entries that exist when
+// its server starts. Also removes what a crash left (link files, a pending logout's CODEX_HOME, a tree being removed);
+// lstat and rmSync never follow a link, and a younger directory may still be in use.
+export function prepareTempDir(tmp: string, uid = process.getuid?.()): void {
+  try { mkdirSync(tmp, { recursive: true, mode: 0o700 }); } catch (error) { console.error("doan: Doan's temporary directory could not be made", message(error)); }
   try {
     for (const entry of readdirSync(tmp, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;

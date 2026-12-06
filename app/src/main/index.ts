@@ -16,7 +16,7 @@ import { createAttachmentHandlers, type AttachmentOwner } from "./attachmentHand
 import { conversationHandler, conversationMethods, queueFiles } from "./conversation/ipc";
 import { DraftStore } from "./conversation/drafts";
 import { folderRefreshes } from "./conversation/refreshes";
-import { AuthManager, authTempDir, removeStaleTempDirs, shellLocator, spawnAuthProcess } from "./agentAuth/manager";
+import { AuthManager, authTempDir, prepareTempDir, shellLocator, spawnAuthProcess } from "./agentAuth/manager";
 import { AuthStorage } from "./agentAuth/storage";
 import { electronCipher } from "./agentAuth/cipher";
 import { removeLegacyAntigravity } from "./agentAuth/antigravity";
@@ -1156,7 +1156,7 @@ async function start(): Promise<void> {
     return undefined;
   });
 
-  removeStaleTempDirs(authTempDir(userData));
+  prepareTempDir(authTempDir(userData));
   try { removeLegacyAntigravity(userData); } catch (error) { console.error("doan: could not remove the obsolete Antigravity runtime", error); }
   const preferences = createPreferencesStore(join(userData, "preferences.json"));
   const dockIcon = createDockIcon(dockIconDir(app.isPackaged, process.resourcesPath, app.getAppPath()), {

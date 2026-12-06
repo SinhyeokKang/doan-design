@@ -1,5 +1,5 @@
 import { execFileSync, spawn as spawnChild } from "node:child_process";
-import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync, statSync } from "node:fs";
 import { writeFile as writeAsync } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { createServer } from "node:http";
 import { FIFO_RESCUE_MS, PROMPT_MS, withFifo } from "../fifo.fixture";
 import { AGY_OPEN, AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
-import { AuthManager, authTempDir, hookLinks, removeStaleTempDirs, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
+import { AuthManager, authTempDir, hookLinks, prepareTempDir, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
 import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
 import { createPreferencesStore } from "../preferences";
 import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL } from "../mcpConnectors/antigravityConfig";
@@ -1812,27 +1812,35 @@ describe("stale directories in Doan's temporary directory", () => {
   it("removes the old directories a crash left, whatever made them", () => {
     const link = dir("doan-auth-link-abc"), logout = dir("doan-mcp-logout-abc"), clone = dir("clone-abc"), file = join(tmp, "doan-auth-link-file");
     writeFileSync(file, "x");
-    removeStaleTempDirs(tmp);
+    prepareTempDir(tmp);
     for (const path of [link, logout, clone]) expect(existsSync(path)).toBe(false);
     expect(existsSync(file)).toBe(true);
   });
   it("keeps a recent directory, which another running doan may still be using", () => {
     const live = dir("doan-auth-link-live", 60_000);
-    removeStaleTempDirs(tmp);
+    prepareTempDir(tmp);
     expect(existsSync(live)).toBe(true);
   });
   it("does not follow a symlink with doan's prefix", () => {
     symlinkSync(outside, join(tmp, "doan-auth-link-link"));
-    removeStaleTempDirs(tmp);
+    prepareTempDir(tmp);
     expect(readFileSync(join(outside, "keep"), "utf8")).toBe("x");
   });
   it("leaves a directory owned by someone else", () => {
     const foreign = dir("doan-auth-link-foreign");
-    removeStaleTempDirs(tmp, (process.getuid?.() ?? 0) + 1);
+    prepareTempDir(tmp, (process.getuid?.() ?? 0) + 1);
     expect(existsSync(foreign)).toBe(true);
   });
   it("does not throw when the temporary directory cannot be read", () => {
-    expect(() => removeStaleTempDirs(join(tmp, "missing"))).not.toThrow();
+    expect(() => prepareTempDir(join(tmp, "missing", "deeper"))).not.toThrow();
+  });
+  // A Codex permission profile denies only the agent-auth entries that exist when its server starts, so the directory
+  // must exist before any conversation, or a sign-in's link file made there later is open to that server's commands.
+  it("makes the directory, private, when it is missing", () => {
+    const made = join(tmp, "agent-auth", "tmp");
+    prepareTempDir(made);
+    expect(statSync(made).isDirectory()).toBe(true);
+    expect(statSync(made).mode & 0o777).toBe(0o700);
   });
 });
 
@@ -2162,13 +2170,12 @@ describe("MCP connector steps", () => {
     const run = started(await m.signIn("claude", 7)); await finish("login", 0); await finish("status", 0);
     return run.done;
   }
-  it("an mcp lease carries its extra environment and is not a conversation: sign-out stops it without stop_required", async () => {
+  it("an mcp lease is not a conversation: sign-out stops it without stop_required", async () => {
     const stopRuns = vi.fn(async (_provider: Provider) => { for (const lease of leases.splice(0)) setTimeout(() => void lease.release(), 5); });
     const leases: Awaited<ReturnType<AuthManager["acquire"]>>[] = [];
     const m = manager({ stopRuns }); await m.load();
     await signedInCursor(m, "u1");
-    const lease = await m.acquire("grok", "mcp", { DOAN_AUTH_LINK: "/tmp/doan-auth-link-1/links" });
-    expect(lease.env.DOAN_AUTH_LINK).toBe("/tmp/doan-auth-link-1/links");
+    const lease = await m.acquire("grok", "mcp");
     leases.push(lease);
     const out = started(await m.signOut("grok"));
     expect(stopRuns).toHaveBeenCalledWith("grok");

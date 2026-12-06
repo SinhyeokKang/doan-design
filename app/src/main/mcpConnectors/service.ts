@@ -49,7 +49,7 @@ export interface McpSnapshot { revision: number; file: "ok" | "broken" | "newer"
 export interface McpConversationFacts { generation(provider: McpProvider): number; labels(): Readonly<Record<string, string>> }
 
 export interface McpAuth {
-  acquire(provider: McpProvider, use: "mcp", added?: Record<string, string>): Promise<Lease>;
+  acquire(provider: McpProvider, use: "mcp"): Promise<Lease>;
   state(provider: McpProvider | "antigravity"): AuthState;
   // A command in a Doan-owned directory outside the profiles (a pending Codex logout's temporary CODEX_HOME).
   environment(provider: McpProvider, profileDir: string): Promise<{ command: string; env: Record<string, string> }>;
@@ -942,8 +942,8 @@ export class McpService implements McpConversationFacts {
     } finally { clearTimeout(timer); owner.processes.delete(child); }
   }
 
-  private async lease(provider: McpProvider, added?: Record<string, string>): Promise<Lease> {
-    try { return await this.options.auth.acquire(provider, "mcp", added); }
+  private async lease(provider: McpProvider): Promise<Lease> {
+    try { return await this.options.auth.acquire(provider, "mcp"); }
     catch (error) { throw new Failure(message(error) === "busy" ? "busy" : "not_ready"); }
   }
 
