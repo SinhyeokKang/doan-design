@@ -14,6 +14,8 @@
 
 ## 결정 로그
 
+- conductor 판단 — PoC 결과로 design.md를 바꾸지 않는다. 32개 묶음 읽기는 300 ms를 넘어 'Reading styles'가 뜨지만, 초안 `inspector-mixed`에 이미 그 상태가 있다. 증거는 conductor `.scratch/board-multi-select/`에 복사했다.
+
 - conductor 판단 — T0 PoC도 Gemini(Hydrogen high)에게 준다. 앱을 띄워 재는 단계라 판단보다 단계가 많다. 사용자가 Gemini의 작업을 보고 싶어 한다.
 - conductor 판단 — T0과 A를 함께 시작한다. A의 schema·CLI·eval은 PoC와 무관하다. PoC 3(묶음 inspector 읽기)이 어긋나면 A에 fix를 보낸다.
 - conductor 판단 — batch 사이 계약: preload `setSelection(selections: Selection[])`(빈 배열이 clear)와 묶음 inspector 요청 `selectors: string[]`(1–32)은 A가 만들고, B2·C가 쓴다. 상한 32는 한 곳에서 export해 쓴다(ARCHITECTURE 'Caps').
@@ -25,9 +27,9 @@
 
 | batch | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
-| P0 | T0 | `.scratch/runtime-test/board-multi-select-poc/`만(시험 코드는 커밋하지 않는다) | — | Hydrogen high: 실제 앱 측정, 단계가 많다 | 측정 JSON, design.md 'PoC 의존' 1–3 판정 | 진행 중 (`ctx_72cd5043e713`, worktree `bms-p0`) |
+| P0 | T0 | `.scratch/runtime-test/board-multi-select-poc/`만(시험 코드는 커밋하지 않는다) | — | Hydrogen high: 실제 앱 측정, 단계가 많다 | 측정 JSON, design.md 'PoC 의존' 1–3 판정 | 완료 — 세 항목 통과, worktree 제거 |
 | A | T2, T3 #12, T5 | `schema/**`, `cli/**`(skill.md 포함), `eval/lib/**`, `app/src/formats/**`, `app/src/main/{runtime,inspector,senderAllowed,controlTools,controlOperations}.ts`, `app/src/main/index.ts`의 `selection:set`·`inspect:get` 부분, `app/src/main/conversation/prompt.ts`, `app/src/preload/index.ts` | — | Neon medium: 프로토콜 버전·credential·CLI 하위 호환이 걸린 cross-component | `go test ./...`, `go vet ./...`, `npm --prefix app test`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test` | 진행 중 (`ctx_94fc2f769429`, worktree `bms-a`) |
-| B1 | T3 #1·2·10, T4 | `app/src/main/canvasScript.ts`(+test), `app/src/renderer/canvasMessage.ts`(+test), `app/src/renderer/selection.ts`(+test) | P0 | Neon medium: canvas script 이벤트·seq 경쟁, postmortem 함정이 많다 | `npm --prefix app test`, typecheck, lint | 대기 |
+| B1 | T3 #1·2·10, T4 | `app/src/main/canvasScript.ts`(+test), `app/src/renderer/canvasMessage.ts`(+test), `app/src/renderer/selection.ts`(+test) | P0 | Neon medium: canvas script 이벤트·seq 경쟁, postmortem 함정이 많다 | `npm --prefix app test`, typecheck, lint | 진행 중 (`ctx_4a05b7fa934d`, worktree `bms-b1`) |
 | B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 대기 |
 | C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 대기 |
 | D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 대기 |
@@ -49,6 +51,7 @@
 
 | batch | 구현 모델 | 리뷰 지적(🔴/🟠/🟡/⚪) | fix 회차 | 눈에 띈 점 |
 |---|---|---|---|---|
+| P0 | Hydrogen high | 리뷰 없음(측정만) | 0 | 약 40분. 36-frame 격리 앱에서 Playwright `_electron` probe를 직접 짜서 `app/runtime/`의 real-state 가드까지 썼다. 시험 코드를 patch로 남기고 되돌렸다. ⇧-클릭 trusted·텍스트 확장 없음, 32개 다시 그리기 ≤1.1 ms(reload reanchor 8.9 ms), 32개 묶음 읽기 991 ms 순차·780 ms 동시(2 s 안, 300 ms 'Reading styles' 기준은 넘는다). design.md 줄 번호가 canvas-find 뒤 `:1604`→`:1902`로 옮겨진 것도 짚었다. |
 
 ## 통합 기록
 
