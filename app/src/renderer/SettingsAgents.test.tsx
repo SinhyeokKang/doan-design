@@ -124,6 +124,16 @@ test("an app-control sign-out keeps the existing human Stop dialog and reports i
   expect(control.finish).toHaveBeenCalledWith(expect.objectContaining({ status: "cancelled" }));
   expect(api.signOutAgent).not.toHaveBeenCalledWith("claude", { stop: true });
 });
+test("a Stop confirmation whose control admission fails to answer closes as refused and stops nothing", async () => {
+  api.signOutAgent!.mockResolvedValueOnce({ ok: false, reason: "stop_required" });
+  const begin = vi.fn(async () => true).mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("reloaded"));
+  const control = { id: "request", provider: "claude" as const, action: "signOut" as const, expectedGeneration: 1, begin, waiting: vi.fn(), finish: vi.fn() };
+  await settle({ control }); await settle();
+  (all(tree).find(element => element.type === StopDialog)!.props.confirm as () => void)(); await settle();
+  expect(begin).toHaveBeenCalledTimes(2);
+  expect(api.signOutAgent).not.toHaveBeenCalledWith("claude", { stop: true });
+  expect(all(tree).find(element => element.type === StopDialog)).toBeUndefined();
+});
 function unmount() { for (const slot of hooks.effects) slot?.cleanup?.(); hooks.states = []; hooks.refs = []; hooks.effects = []; }
 function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   if (Array.isArray(node)) return node.flatMap(all);

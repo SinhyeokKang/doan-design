@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { cloneDialogKey, ProjectScreen, projectFocusNode, type ProjectScreenProps } from "./Onboarding";
+import { cloneDialogKey, dialogKeys, ProjectScreen, projectFocusNode, type ProjectScreenProps } from "./Onboarding";
 import type { ProjectStepState } from "./projectStep";
 
 const noop = () => {};
@@ -114,7 +114,7 @@ test("after a download: the setup panel is the local one, and the clone result h
 test("Escape closes the dialog, Tab stays inside it, and a composing key is left alone", () => {
   const nodes = [0, 1, 2].map(() => ({ focus: vi.fn() }));
   const close = vi.fn();
-  const key = (over: Record<string, unknown>) => ({ key: "Tab", shiftKey: false, nativeEvent: { isComposing: false }, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...over });
+  const key = (over: Record<string, unknown>) => ({ key: "Tab", shiftKey: false, nativeEvent: { isComposing: false, keyCode: 9 }, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...over });
   const escape = key({ key: "Escape" });
   cloneDialogKey(escape, nodes, nodes[0], close);
   expect(close).toHaveBeenCalledOnce();
@@ -125,7 +125,7 @@ test("Escape closes the dialog, Tab stays inside it, and a composing key is left
   expect(forward.preventDefault).toHaveBeenCalled();
   cloneDialogKey(key({ shiftKey: true }), nodes, nodes[0], close);
   expect(nodes[2]!.focus).toHaveBeenCalled();
-  cloneDialogKey(key({ key: "Escape", nativeEvent: { isComposing: true } }), nodes, nodes[0], close);
+  cloneDialogKey(key({ key: "Escape", nativeEvent: { isComposing: true, keyCode: 229 } }), nodes, nodes[0], close);
   expect(close).toHaveBeenCalledOnce();
 });
 
@@ -143,4 +143,20 @@ test("focus: a closed dialog returns to Find repository; a cancelled folder pane
   // The dialog gone, focus fell to <body>: a cancel's status takes none, so Find repository does; a failure's notice does.
   expect(projectFocusNode({ ...input, state: st({ phase: { kind: "cloneCancelled", ...clone } }) })).toBe(find);
   expect(projectFocusNode({ ...input, state: st({ phase: { kind: "clone", ...clone, inspectionId: null }, error: { code: "clone_failed" } }) })).toBe(alert);
+});
+
+// POSTMORTEM 2026-12-06: macOS sends the Esc that cancelled a composition again as an ordinary keydown.
+test("the Esc echoed after an IME composition leaves a child dialog open; the next Esc closes it", () => {
+  const close = vi.fn(), keys = dialogKeys(close);
+  const escape = (isComposing: boolean, keyCode: number) => {
+    const event = { key: "Escape", nativeEvent: { key: "Escape", isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    keys(event);
+    return event;
+  };
+  escape(true, 229);
+  const echo = escape(false, 27);
+  expect(close).not.toHaveBeenCalled();
+  expect(echo.preventDefault).toHaveBeenCalled();
+  escape(false, 27);
+  expect(close).toHaveBeenCalledOnce();
 });

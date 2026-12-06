@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { realState } from "../../../app/runtime/real-state.ts";
@@ -12,11 +12,11 @@ import type { ControlJudgeCell } from "../judging.ts";
 import { Abort, applyPreState, canvasRef, closeApp, deleteConversation, driveTurn, followTurn, launchApp, listConversations, raiseCount, readEvents, settleRequests, stopStartedTurns, type AppLaunch, type CardRecord, type Session, type TurnDrive } from "./app.ts";
 import { settleRun, type CleanupReport } from "./cleanup.ts";
 import { EFFORT, MODELS, REQUEST_SETTLE_MS, STARTED_TURN_MS, type ProfilePaths } from "./config.ts";
-import { runSetupError, runSignedOut, runTimedOut, signedOutError } from "./classify.ts";
+import { runSetupError, runSignedOut, runTimedOut, runUsageLimited, signedOutError } from "./classify.ts";
 import { preflightProblems } from "./preflight.ts";
 import { readSelection, selectionKey } from "./selection.ts";
 import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
-import { callerTurnFiles, isProviderProcess, startedConversationFiles, teePids, teeTextBetween, turnTeeStarted } from "./tee.ts";
+import { callerTurnFiles, isProviderProcess, shouldStopProvider, startedConversationFiles, teeFirstTime, teePids, teeTextBetween, turnTeeStarted } from "./tee.ts";
 
 const run = promisify(execFile);
 
@@ -48,15 +48,25 @@ async function keychainDump(): Promise<string> {
 // an agent can write them into the seed's .git (postmortem 2026-10-25, same overrides as eval/lib/context.ts checkedGit).
 const SEED_ENV = () => ({ ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" });
 
+async function assertSeedGitDir(seed: string): Promise<string> {
+  const gitDir = join(seed, ".git");
+  const info = await lstat(gitDir);
+  if (!info.isDirectory()) throw new Error(`seed .git is not a real directory: ${gitDir}`);
+  return gitDir;
+}
+
 // Recorded at round start: an agent's commit would move HEAD, so the reset goes back to this hash, not to HEAD.
 export async function seedCommit(seed: string): Promise<string> {
-  return (await run("git", ["-C", seed, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "rev-parse", "--verify", "HEAD^{commit}"], { env: SEED_ENV(), timeout: 30_000 })).stdout.trim();
+  const gitDir = await assertSeedGitDir(seed);
+  return (await run("git", ["-C", seed, `--git-dir=${gitDir}`, `--work-tree=${seed}`, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "rev-parse", "--verify", "HEAD^{commit}"], { env: SEED_ENV(), timeout: 30_000 })).stdout.trim();
 }
 
 export async function resetSeed(seed: string, commit: string): Promise<void> {
+  const gitDir = await assertSeedGitDir(seed);
+  const base = ["-C", seed, `--git-dir=${gitDir}`, `--work-tree=${seed}`];
   const env = SEED_ENV();
   let filters = "";
-  try { filters = (await run("git", ["-C", seed, "config", "--null", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"], { env, timeout: 30_000 })).stdout; }
+  try { filters = (await run("git", [...base, "config", "--null", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"], { env, timeout: 30_000 })).stdout; }
   catch (error) { if ((error as { code?: unknown }).code !== 1) throw error; }
   const overrides = ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"];
   for (const entry of filters.split("\0").filter(Boolean)) {
@@ -64,25 +74,77 @@ export async function resetSeed(seed: string, commit: string): Promise<void> {
     overrides.push("-c", `${key}=${key.endsWith(".required") ? "false" : ""}`);
   }
   // -ff also removes a nested repository an agent created.
-  for (const args of [["reset", "-q", "--hard", commit], ["clean", "-qffdx"]]) await run("git", ["-C", seed, ...overrides, ...args], { env, timeout: 30_000 });
+  for (const args of [["reset", "-q", "--hard", commit], ["clean", "-qffdx"]]) await run("git", [...base, ...overrides, ...args], { env, timeout: 30_000 });
 }
 
 // Provider processes run detached from Electron's group, so closing the app may leave one turning on the person's quota.
-// A tee pid still running that provider afterwards is stopped and reported.
-async function stopLeftoverProviders(teeDir: string): Promise<string[]> {
+// A tee pid still running that provider afterwards is stopped only when its start time matches this session's spawn.
+async function stopLeftoverProviders(teeDir: string, sessionStartedAt: number): Promise<{ stopped: string[]; unverified: string[] }> {
   let names: string[];
-  try { names = await readdir(teeDir); } catch { return []; }
+  try { names = await readdir(teeDir); } catch { return { stopped: [], unverified: [] }; }
   const stopped: string[] = [];
-  for (const { kind, pid } of teePids(names)) {
+  const unverified: string[] = [];
+  const psEnv = { ...process.env, LC_ALL: "C" };
+  for (const name of names) {
+    const parsed = teePids([name])[0];
+    if (!parsed) continue;
+    const { kind, pid } = parsed;
     let comm: string;
-    try { comm = (await run("ps", ["-o", "comm=", "-p", String(pid)], { timeout: 5_000 })).stdout.trim(); } catch { continue; }
+    try { comm = (await run("ps", ["-o", "comm=", "-p", String(pid)], { timeout: 5_000, env: psEnv })).stdout.trim(); } catch { continue; }
     if (!isProviderProcess(kind, comm)) continue;
+    let processStartedAtMs: number | undefined;
+    try {
+      const parsedStart = Date.parse((await run("ps", ["-o", "lstart=", "-p", String(pid)], { timeout: 5_000, env: psEnv })).stdout.trim());
+      if (!Number.isNaN(parsedStart)) processStartedAtMs = parsedStart;
+    } catch { /* reported below if still unreadable */ }
+    let recordedAtMs: number | null = null;
+    try {
+      const file = join(teeDir, name);
+      recordedAtMs = teeFirstTime(await readFile(file, "utf8")) ?? (await stat(file)).mtimeMs;
+    } catch { /* reported below */ }
+    if (processStartedAtMs === undefined || recordedAtMs === null) {
+      unverified.push(`${kind} ${pid}`);
+      continue;
+    }
+    if (!shouldStopProvider({ kind, comm, processStartedAtMs, recordedAtMs, sessionStartedAt })) continue;
     for (const target of [-pid, pid]) { try { process.kill(target, "SIGTERM"); break; } catch { /* not a group leader, or gone */ } }
     for (let i = 0; i < 10; i++) { try { process.kill(pid, 0); } catch { break; } await new Promise(r => setTimeout(r, 300)); }
     try { process.kill(pid, 0); process.kill(pid, "SIGKILL"); } catch { /* gone */ }
     stopped.push(`${kind} ${pid}`);
   }
-  return stopped;
+  return { stopped, unverified };
+}
+
+export interface RealStateWindow { userAppPid: number | null; compare(): Promise<RealStateVerdict> }
+export interface RealStateDeps {
+  realState?: typeof realState;
+  keychainDump?: typeof keychainDump;
+  userApps?: typeof userApps;
+  observeSubjects?: typeof observeSubjects;
+}
+
+// Captures userAppPid at start only so a Doan.app launched mid-run never excuses a real-state change (POSTMORTEM 2026-11-14).
+export async function beginRealStateWindow(deps: RealStateDeps = {}): Promise<RealStateWindow> {
+  const readRealState = deps.realState ?? realState;
+  const readKeychain = deps.keychainDump ?? keychainDump;
+  const readUserApps = deps.userApps ?? userApps;
+  const readSubjects = deps.observeSubjects ?? observeSubjects;
+  const startedAt = Date.now();
+  const before = await readRealState();
+  const dumpBefore = await readKeychain();
+  const userAppPid = (await readUserApps())[0] ?? null;
+  return {
+    userAppPid,
+    async compare(): Promise<RealStateVerdict> {
+      const after = await readRealState();
+      const window = { startMs: startedAt, endMs: Date.now() };
+      const changed = changedKeys(before, after);
+      const subjects: Record<string, Subject[]> = await readSubjects(changed, window);
+      const keychain = changed.filter(key => key.startsWith("keychain:"));
+      if (keychain.length) { const items = keychainSubjects(dumpBefore, await readKeychain()); for (const key of keychain) subjects[key] = items; }
+      return judgeRealState({ before, after, window, subjects, ...(userAppPid !== null && { userAppPid }) });
+    },
+  };
 }
 
 export interface SessionResult<T> { value: T | null; error: string | null; cleanup: CleanupReport; startedAt: number; endedAt: number; userAppPid: number | null }
@@ -93,9 +155,7 @@ export interface SessionResult<T> { value: T | null; error: string | null; clean
 export async function session<T>(ctx: RoundContext, dir: string, body: (session: Session) => Promise<T>, beforeClose?: (session: Session) => Promise<void>): Promise<SessionResult<T>> {
   await mkdir(dir, { recursive: true });
   const startedAt = Date.now();
-  const before = await realState();
-  const dumpBefore = await keychainDump();
-  let userAppPid = (await userApps())[0] ?? null;
+  const realStateWin = await beginRealStateWindow();
   await takeSnapshot(ctx.paths.profile, ctx.paths.snapshot);
   let app: Session | null = null;
   const settled = await settleRun(async () => {
@@ -109,24 +169,19 @@ export async function session<T>(ctx: RoundContext, dir: string, body: (session:
         try { if (open && beforeClose) await beforeClose(open); }
         finally { await closeApp(open); }
         for (let i = 0; i < 30 && (await profileApps(ctx.paths.profile)).length; i++) await new Promise(r => setTimeout(r, 500));
-        const stopped = await stopLeftoverProviders(join(dir, "tee"));
-        if (stopped.length) throw new Error(`provider processes outlived the app and were stopped: ${stopped.join(", ")}`);
+        const { stopped, unverified } = await stopLeftoverProviders(join(dir, "tee"), startedAt);
+        const notes = [
+          ...(stopped.length ? [`provider processes outlived the app and were stopped: ${stopped.join(", ")}`] : []),
+          ...(unverified.length ? [`leftover provider start time could not be verified: ${unverified.join(", ")}`] : []),
+        ];
+        if (notes.length) throw new Error(notes.join("; "));
       },
       appAlive: async () => (await profileApps(ctx.paths.profile)).length > 0,
       restore: () => restoreSnapshot(ctx.paths.profile, ctx.paths.snapshot),
       resetSeed: () => resetSeed(ctx.paths.seed, ctx.seedCommit),
-      compareRealState: async () => {
-        userAppPid ??= (await userApps())[0] ?? null;
-        const after = await realState();
-        const window = { startMs: startedAt, endMs: Date.now() };
-        const changed = changedKeys(before, after);
-        const subjects: Record<string, Subject[]> = await observeSubjects(changed, window);
-        const keychain = changed.filter(key => key.startsWith("keychain:"));
-        if (keychain.length) { const items = keychainSubjects(dumpBefore, await keychainDump()); for (const key of keychain) subjects[key] = items; }
-        return judgeRealState({ before, after, window, subjects, ...(userAppPid !== null && { userAppPid }) });
-      },
+      compareRealState: () => realStateWin.compare(),
     });
-  return { ...settled, startedAt, endedAt: Date.now(), userAppPid };
+  return { ...settled, startedAt, endedAt: Date.now(), userAppPid: realStateWin.userAppPid };
 }
 
 // ---- preflight ----
@@ -342,11 +397,12 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
   const checkCtx: ControlCheckCtx = { scenarioId: scenario.id, provider, allowedTools: scenario.allowedTools, turns: turnCtx, ...(scenario.received ? { received: received.map(turn => turn.normalized) } : {}) };
   const { setupError } = state;
   const signedOut = state.signedOut || runSignedOut(turns);
+  const usageLimitedRun = runUsageLimited(turns);
   const unmeasured = runSetupError({ setupError, runError: result.error, prompts: scenario.prompts.length, turns });
   const timedOut = runTimedOut(turns, followed);
   const checks = unmeasured === null && !timedOut ? [...commonChecks(checkCtx), ...await scenarioChecks(scenario, checkCtx)] : [];
   const outcome = classifyOutcome({
-    signedOut, setupError: unmeasured,
+    signedOut, usageLimited: usageLimitedRun, setupError: unmeasured,
     timedOut, turns: turns.map(t => t.normalized), checks,
   });
   const record: RunRecord = {

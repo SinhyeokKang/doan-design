@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { agentEnvironment, isolateUserInstructions, runProcess } from "./agent.ts";
+import { agentEnvironment, isolateUserInstructions, registeredCodexMcpServers, runProcess } from "./agent.ts";
 import type { Agent } from "./args.ts";
 import { LOG_BYTES, readArtifact } from "./artifact.ts";
 import { judgeCommand, judgeFor, parseJudgement, type Judgement, type Layer } from "./judge.ts";
@@ -19,6 +19,10 @@ export function hitLimit(kind: Agent, exitCode: number | null, stdoutPath: strin
   }
 }
 
+export function judgeEnvironment(judgeAgent: Agent, env: NodeJS.ProcessEnv, cwd: string): NodeJS.ProcessEnv {
+  return { ...isolateUserInstructions(judgeAgent, agentEnvironment(env), join(cwd, "codex-home")), DOAN_RUNTIME: join(cwd, "runtime.json") };
+}
+
 // `layers`: the layers this judge's prompt offers (the control judge's differ from /agent-eval's).
 export async function runJudge(agent: Agent, prompt: string, dir: string, layers?: readonly Layer[]): Promise<{ judgement: Judgement | null | "usage_limit"; raw: string }> {
   const judgeAgent = judgeFor(agent);
@@ -26,8 +30,9 @@ export async function runJudge(agent: Agent, prompt: string, dir: string, layers
   const cwd = outsideCodexSandbox("doan-eval-judge-");
   try {
     const outFile = join(dir, "judge-last-message.txt");
-    const { cmd, args } = judgeCommand(judgeAgent, prompt, outFile);
-    const env = isolateUserInstructions(judgeAgent, agentEnvironment(process.env), join(cwd, "codex-home"));
+    const env = judgeEnvironment(judgeAgent, process.env, cwd);
+    const codexServers = judgeAgent === "codex" ? registeredCodexMcpServers(env, cwd) : [];
+    const { cmd, args } = judgeCommand(judgeAgent, prompt, outFile, codexServers);
     const stdoutPath = join(dir, "judge-stdout.log"), stderrPath = join(dir, "judge-stderr.log");
     const result = await runProcess({ cmd, args, cwd, env, timeoutSec: 600, stdoutPath, stderrPath });
     const bytes = existsSync(outFile) ? readArtifact(outFile, 1 << 20) : readArtifact(stdoutPath, LOG_BYTES);

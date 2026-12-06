@@ -46,6 +46,37 @@ export function isProviderProcess(kind: "claude" | "codex", comm: string): boole
   return comm.split("/").includes(kind);
 }
 
+// Confirm a leftover pid belongs to the same provider spawn from this session, not a reused pid or an older session.
+export function shouldStopProvider(info: { kind: "claude" | "codex"; comm: string; processStartedAtMs: number | undefined; recordedAtMs: number | null; sessionStartedAt: number }): boolean {
+  if (!isProviderProcess(info.kind, info.comm)) return false;
+  if (info.processStartedAtMs === undefined || info.recordedAtMs === null) return false;
+  return info.processStartedAtMs >= info.sessionStartedAt - 1000 && info.processStartedAtMs < info.recordedAtMs + 1000;
+}
+
+// Decodes UTF-8 chunks across arbitrary boundaries so multibyte characters (e.g. Korean) are not turned into U+FFFD.
+// The hook evaluates this function's source inside main: it must stay self-contained.
+export function createTeeLineDecoder(StringDecoderCtor: new (encoding?: BufferEncoding) => { write(buf: Buffer): string; end(): string }, onLines: (text: string) => void): { write(chunk: Buffer): void; end(): void } {
+  const decoder = new StringDecoderCtor("utf8");
+  let pending = "";
+  return {
+    write(chunk: Buffer) {
+      pending += decoder.write(chunk);
+      const end = pending.lastIndexOf("\n");
+      if (end >= 0) {
+        onLines(pending.slice(0, end));
+        pending = pending.slice(end + 1);
+      }
+    },
+    end() {
+      pending += decoder.end();
+      if (pending) {
+        onLines(pending);
+        pending = "";
+      }
+    },
+  };
+}
+
 // A conversation's runner gets its id in DOAN_CONVERSATION_ID (service.ts openRunner); the hook names its tee file after
 // it, `<kind>-<pid>--<id>.jsonl`, so a file is attributed by identity, not by when its process started (the app starts a
 // receiving conversation before the runner sees the asking turn end). Spawns outside a conversation (model and skill
