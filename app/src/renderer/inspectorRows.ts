@@ -273,7 +273,8 @@ function sameTarget(a: InspectTarget, b: InspectTarget): boolean {
   return a.canvas.root === b.canvas.root && a.canvas.path === b.canvas.path && sameSelectors(a.selectors, b.selectors);
 }
 
-// A request main refuses outright gets a bare `{ok: false, reason: "unavailable"}` with no echo.
+// A request main refuses outright gets a bare `{ok: false, reason: "unavailable"}` with no echo; the reader echoes the
+// request into it (and into an IPC rejection), so it settles as a failure with Retry.
 export type InspectReply = Partial<{ seq: number; canvas: InspectCanvas; selectors: string[] }> & (
   | { ok: true; results: InspectResult[] }
   | { ok: false; reason: "not-shown" | "unavailable" }
@@ -286,7 +287,7 @@ export type InspectPanel =
   | { kind: "failed" }
   | { kind: "rows"; rows: RowsView };
 
-// null: a late reply or a bare refusal changes nothing. `again`: main answers not-shown until the canvas is its shown
+// null: a late reply, or one naming no request, changes nothing. `again`: main answers not-shown until the canvas is its shown
 // document again, so the caller asks once more on the next change; a second not-shown in a row is a failure.
 export function acceptInspect(panel: InspectPanel, flight: InspectFlight, reply: InspectReply): { panel: InspectPanel; again: boolean; flight: InspectFlight } | null {
   if (flight.target === null || reply.seq !== flight.seq || reply.canvas === undefined || reply.selectors === undefined || !sameTarget(flight.target, { canvas: reply.canvas, selectors: reply.selectors })) return null;

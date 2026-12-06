@@ -706,7 +706,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const sendSelection = (selections: Selection[]) => {
       window.doan.setSelection(selections).catch((error: unknown) => console.error("selection:set failed", error));
     };
-    const instance = new CanvasController(viewport.current, board.current, overlay.current, canvasChanged, sendSelection, dragLayer.current, () => window.doan.pointer());
+    const instance = new CanvasController(viewport.current, board.current, overlay.current, canvasChanged, sendSelection, dragLayer.current, () => window.doan.pointer(), listener => window.doan.onCanvasFrames(listener));
     controller.current = instance;
     const stopFolders = window.doan.onFolders((all, focus) => {
       const next = shownFolders(all), before = entriesRef.current;
@@ -929,7 +929,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     }
     setRestore("done");
     if (!restore.state || plan.kind === "home") return;
-    // The workspace opens its remembered canvas and view, as a worktree switch does.
+    // The workspace opens its remembered canvas and view, as a worktree switch does. The read's `lastByRoot` filled the
+    // old path first; the plan's path wins, since the saved id may have found the canvas elsewhere (restorePlan).
+    controller.current?.remember(plan.root, null);
     controller.current?.remember(plan.root, plan.canvas?.view ? { canvas: plan.canvas.path, view: plan.canvas.view } : null);
     const listed = allEntries.find(entry => entry.path === plan.root);
     const row = plan.canvas && !plan.canvas.view && listed?.kind === "list" ? listed.canvases.find(row => row.path === plan.canvas?.path) : undefined;

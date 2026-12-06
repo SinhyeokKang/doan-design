@@ -81,7 +81,7 @@ import { createOpaqueFallback } from "./opaqueFallback";
 import { createReadState, parseMarkRead, type ReadState } from "./readState";
 import { copyCanvasPath } from "./canvasCopyPath";
 import { createFingerprints } from "./seenFingerprint";
-import { shownDocument } from "./seenProof";
+import { canvasFrameUrls, shownDocument } from "./seenProof";
 import { readSeen } from "./seenRecords";
 import { readGitSignal } from "./gitSignal";
 import { DESIGN_SKILL_CHANNELS, DESIGN_SKILL_REFUSED, designSkillGetRequest, fillWithin, interpretGet, interpretList, presetMemo } from "./designSkills";
@@ -296,6 +296,8 @@ let shownCanvas: { root: string; path: string } | null = null;
 // The main window's last sidebar snapshot, sanitized when read (sidebarSnapshot.ts); null until it reports one.
 let sidebarState: unknown = null;
 const documents = new DocumentBindings();
+// The canvas frame URLs last sent to the renderer; a renderer that reloaded or a new window has none.
+let canvasFramesSent: string | null = null;
 // First run is open from a launch without a v1 completion record (the legacy `{}` is not one) until the session
 // reports completion. Settings and the menu wait for it.
 let onboardingOpen = false;
@@ -698,11 +700,12 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   });
   const debuggerOf = createWindowDebugger(window.webContents.debugger, documents);
   windowDebugger = debuggerOf;
+  canvasFramesSent = null;
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
   window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
-  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); canvasFramesSent = null; documents.clear(); setMenuInputs(HOME); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -894,6 +897,10 @@ async function start(): Promise<void> {
   });
   readState = seen;
   documents.onChange(() => seen.documentsChanged());
+  documents.onChange(() => void windowDebugger?.mainFrame().then(main => {
+    const urls = main ? canvasFrameUrls(documents.frames(), main) : [], text = JSON.stringify(urls);
+    if (text !== canvasFramesSent) { canvasFramesSent = text; send("canvas:frames", urls); }
+  }));
   // One login-shell probe at a time, shared by agent facts, clone and the CLI's git (read only when first needed).
   const shellForFacts = sharedShell(() => probeShell(process.env));
   // Before startShell: its first folder reads can find a vanished auto-registered worktree and call rootsLeft, which

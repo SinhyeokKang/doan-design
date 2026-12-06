@@ -2,7 +2,6 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { PreferencesSnapshot } from "../main/preferences";
-import { initialCanvasState } from "./CanvasController";
 
 // The launch restore opens the canvas the saved id names, wherever it sits now (ARCHITECTURE §7 'Navigation
 // persistence'). Hooks run as plain state; the controller's memory keeps its real fill-only rule.
@@ -61,7 +60,7 @@ vi.mock("./CanvasController", async original => ({
         else if (!harness.lastPath.has(root)) harness.lastPath.set(root, item.canvas);
       });
       // Entering a workspace opens its last canvas, then `done` may open another.
-      self.openWorkspace = vi.fn((root: string, done: (root: string) => void) => { const path = harness.lastPath.get(root); if (path) self.openCanvas!(root, { path }); done(root); });
+      self.openWorkspace = vi.fn((root: string, done: (root: string) => void) => { const path = harness.lastPath.get(root); if (path) (self.openCanvas as unknown as (root: string, row: { path: string }) => void)(root, { path }); done(root); });
       self.showOverview = vi.fn((done: () => void) => done());
       self.destination = vi.fn((root: string) => ({ root }));
       self.currentView = vi.fn(() => ({ scale: 1, x: 0, y: 0 }));
@@ -73,7 +72,6 @@ vi.mock("./CanvasController", async original => ({
 vi.mock("./thumbnails", () => ({ useThumbnailHub: () => null, useThumbnails: () => ({ thumbnails: new Map(), onVisible: vi.fn() }) }));
 
 const { App } = await import("./App");
-const { ShellSidebar } = await import("./ShellSidebar");
 
 const A = ".doan/canvases/a.html", B = ".doan/canvases/b.html";
 const PREFS: PreferencesSnapshot = { preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: { provider: "codex" }, updates: { autoCheck: true } }, notice: null };
@@ -123,18 +121,13 @@ function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   if (!isValidElement<Record<string, unknown>>(node)) return [];
   return [node, ...Object.values(node.props).flatMap(value => Array.isArray(value) || isValidElement(value) ? all(value as ReactNode) : [])];
 }
-type Sidebar = { slots?: ReadonlyMap<string, { kind: string }>; toggle(key: string): void; cards: { key: string }[] };
-const sidebar = () => (all(tree).find(element => element.type === ShellSidebar)!.props as unknown as Sidebar);
-const rows = (a: Partial<CanvasRow>, b: Partial<CanvasRow> = {}): CanvasRow[] => [{ path: A, url: "u-a", mtimeMs: 10, ...a }, { path: B, url: "u-b", mtimeMs: 5, ...b }];
 const folders = (canvases: CanvasRow[], extra: FolderEntry[] = []) => { listeners.folders!([{ path: "/w/a", kind: "list", servedRev: 0, canvases }, ...extra] as never); render(); };
-const show = (row: CanvasRow | null) => { harness.setState!({ ...initialCanvasState(), open: row && { folder: "/w/a", canvas: row.path, row }, shown: row?.path ?? null }); render(); };
 
 async function start(canvases: CanvasRow[], extra: FolderEntry[] = [], restored: unknown = null) {
   render();
   folders(canvases, extra);
   readUiState(restored); await Promise.resolve(); await Promise.resolve(); render();
 }
-const workspace = { screen: "workspace", root: "/w/a", canvas: A, expanded: {}, lastByRoot: {} };
 
 
 const MOVED = ".doan/canvases/moved.html";

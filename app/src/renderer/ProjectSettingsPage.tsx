@@ -423,6 +423,10 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   const storage = config && storageSectionView(config, writingStorage, home);
   // The settings radio rows, as the thread draws them.
   const controlId = control?.id, handledControl = useRef<string | null>(null);
+  // A request not yet taken (the read still out, or the problem view) settles when the page goes (POSTMORTEM 2026-12-05).
+  useEffect(() => () => { if (control && handledControl.current !== control.id) control.finish({ status: "cancelled" }); },
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- request identity owns the pickup; new callback props keep that request.
+  [controlId]);
   const controlDispatch = useRef({ control, config, root, reading, readError, busy, picking, confirming, sourceRows, storage, choose, write, removeSource, writeStorage });
   controlDispatch.current = { control, config, root, reading, readError, busy, picking, confirming, sourceRows, storage, choose, write, removeSource, writeStorage };
   useEffect(() => {

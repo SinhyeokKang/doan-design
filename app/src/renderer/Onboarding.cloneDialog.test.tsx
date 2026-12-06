@@ -114,7 +114,7 @@ test("after a download: the setup panel is the local one, and the clone result h
 test("Escape closes the dialog, Tab stays inside it, and a composing key is left alone", () => {
   const nodes = [0, 1, 2].map(() => ({ focus: vi.fn() }));
   const close = vi.fn();
-  const key = (over: Record<string, unknown>) => ({ key: "Tab", shiftKey: false, nativeEvent: { isComposing: false }, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...over });
+  const key = (over: Record<string, unknown>) => ({ key: "Tab", shiftKey: false, nativeEvent: { isComposing: false, keyCode: 9 }, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...over });
   const escape = key({ key: "Escape" });
   cloneDialogKey(escape, nodes, nodes[0], close);
   expect(close).toHaveBeenCalledOnce();
@@ -125,7 +125,7 @@ test("Escape closes the dialog, Tab stays inside it, and a composing key is left
   expect(forward.preventDefault).toHaveBeenCalled();
   cloneDialogKey(key({ shiftKey: true }), nodes, nodes[0], close);
   expect(nodes[2]!.focus).toHaveBeenCalled();
-  cloneDialogKey(key({ key: "Escape", nativeEvent: { isComposing: true } }), nodes, nodes[0], close);
+  cloneDialogKey(key({ key: "Escape", nativeEvent: { isComposing: true, keyCode: 229 } }), nodes, nodes[0], close);
   expect(close).toHaveBeenCalledOnce();
 });
 

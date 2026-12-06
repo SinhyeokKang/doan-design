@@ -2758,7 +2758,8 @@ it("a layout naming another listed canvas moves the open canvas only once main r
     expect(h.state().open.canvas).toBe(h.row.path);
     expect(h.state().shown).toBe(h.row.path);
     expect(visited).not.toHaveBeenCalled();
-    h.select(1);
+    // A selection in the forged document is still canvas A's for main and `doan active`.
+    h.select(1, { href: h.other.url });
     expect(JSON.stringify(h.send.mock.lastCall)).toContain(h.row.path);
     expect(JSON.stringify(h.send.mock.lastCall)).not.toContain(h.other.path);
     // Main still sees canvas A in the iframe.

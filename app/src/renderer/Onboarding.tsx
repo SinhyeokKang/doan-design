@@ -1,4 +1,5 @@
 import { useEffect, useId, useReducer, useRef, useState, type DragEvent, type RefObject } from "react";
+import { imeEcho, imeEnded, imeKey } from "./imeEcho";
 import { ArrowLeft, ArrowRight, Check, FileWarning, Folder, FolderOpen, FolderPlus, GitBranch } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import type { Provider } from "../main/agentAuth/types";
@@ -100,11 +101,14 @@ export function AgentFooter({ canContinue, busy, back, next, continueRef }: { ca
 }
 
 // Escape answers the open child dialog only; the onboarding window behind it stays.
+// Module state: keys arrive one at a time, and these helpers have no hooks.
+const ime = imeEcho();
 export function dialogKeys(close: () => void) {
-  return (event: { key: string; nativeEvent: { isComposing: boolean }; preventDefault(): void; stopPropagation(): void }) => {
+  return (event: { key: string; nativeEvent: { isComposing: boolean; keyCode: number }; preventDefault(): void; stopPropagation(): void }) => {
+    const composed = imeKey(ime, event.key, event.nativeEvent);
     if (event.key !== "Escape") return;
     event.preventDefault(); event.stopPropagation();
-    if (!event.nativeEvent.isComposing) close();
+    if (composed === null) close();
   };
 }
 export const openModal = (node: HTMLDialogElement | null) => { if (node && !node.open) node.showModal(); };
@@ -120,7 +124,7 @@ export function PasteDialog({ view, value, submittable, tooLong, busy, change, s
   view: ReturnType<typeof pasteDialog>; value: string; submittable: boolean; tooLong: boolean; busy: boolean; change: (value: string) => void; submit: () => void; close: () => void;
 }) {
   return <dialog className="doan-dialog doan-scroll" data-ui-size="compact" aria-labelledby="ob-paste-title" aria-busy={busy || undefined} ref={openModal}
-    onCancel={event => { event.preventDefault(); close(); }} onKeyDown={dialogKeys(close)}>
+    onCancel={event => { event.preventDefault(); close(); }} onKeyDown={dialogKeys(close)} onCompositionEnd={() => imeEnded(ime)}>
     <form className="ob-dialog-form" onSubmit={event => { event.preventDefault(); if (submittable) submit(); }}>
       <div className="doan-dialog-header"><div className="doan-dialog-heading"><h3 className="doan-dialog-title" id="ob-paste-title">{view.title}</h3><p className="doan-dialog-description">{view.body}</p></div></div>
       {/* While submitting nothing is natively disabled, so focus stays where Enter or the press left it: the field turns
@@ -582,7 +586,7 @@ export interface ProjectScreenProps {
   };
 }
 // Escape answers the dialog only; Tab wraps inside it, where the native order would leave for the page behind.
-export function cloneDialogKey(event: { key: string; shiftKey: boolean; nativeEvent: { isComposing: boolean }; preventDefault(): void; stopPropagation(): void },
+export function cloneDialogKey(event: { key: string; shiftKey: boolean; nativeEvent: { isComposing: boolean; keyCode: number }; preventDefault(): void; stopPropagation(): void },
   controls: readonly { focus(): void }[], active: unknown, close: () => void): void {
   if (event.key === "Escape") { dialogKeys(close)(event); return; }
   if (event.key !== "Tab") return;
@@ -603,7 +607,7 @@ function CloneDialogBox({ view, home, busy, notice, run, on }: {
   const close = () => { if (!cloning) on.closeClone(); else if (!cancelling) on.cancelClone(); };
   return <dialog className="doan-dialog doan-scroll clone-dialog" aria-labelledby="ob-clone-title" aria-describedby="ob-clone-url" aria-busy={cloning || undefined} ref={openModal}
     onCancel={event => { event.preventDefault(); close(); }}
-    onKeyDown={event => cloneDialogKey(event, Array.from(event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)), document.activeElement, close)}>
+    onKeyDown={event => cloneDialogKey(event, Array.from(event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)), document.activeElement, close)} onCompositionEnd={() => imeEnded(ime)}>
     <div className="doan-dialog-header"><div className="doan-dialog-heading"><h3 className="doan-dialog-title" id="ob-clone-title">Clone repository</h3><p className="doan-dialog-description clone-url selectable" id="ob-clone-url">{view.url}</p></div></div>
     <div className="clone-body">
       <div className="ob-field-label">Save to</div>
@@ -714,7 +718,8 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
     <label className="ob-field-label" htmlFor="ob-project-url">Repository URL</label>
     <input className="doan-input" id="ob-project-url" aria-label="GitHub repository URL" placeholder="https://github.com/owner/repository" spellCheck={false} value={state.url} readOnly={readOnly}
       aria-invalid={error?.code === "invalid_url" || undefined} aria-describedby={error && (error.code === "invalid_url" || error.code === "access_failed") ? "ob-project-error" : undefined}
-      onChange={event => on.setUrl(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !readOnly && !event.nativeEvent.isComposing) on.find(); }} />
+      onChange={event => on.setUrl(event.target.value)} onCompositionEnd={() => imeEnded(ime)}
+      onKeyDown={event => { if (imeKey(ime, event.key, event.nativeEvent) === null && event.key === "Enter" && !readOnly) on.find(); }} />
   </>;
   const smallActions = (buttons: [string, ProjectAction][], urlActions = false) => { const kept = buttons.filter(([, command]) => !repeats(command));
     return kept.length > 0 && <div className={urlActions ? "ob-small-action url-actions" : "ob-small-action"}>{kept.map(([label, command]) =>

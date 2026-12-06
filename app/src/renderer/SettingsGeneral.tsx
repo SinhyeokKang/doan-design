@@ -96,7 +96,8 @@ export function SettingsGeneral({ preferences, buddy, onLock, control }: { prefe
       onLock(false);
       controlActive.current = null; active?.finish(saved ? "completed" : "failed", { buddy: id });
     });
-    if (active) void active.begin().then(accepted => {
+    // An admission that fails to answer (a reload) is one not given.
+    if (active) void active.begin().catch(() => false).then(accepted => {
       if (accepted) return save();
       landing.current = id; setAsking(null); onLock(false); controlActive.current = null; active.finish("cancelled", { reason: "request_expired" });
     }); else void save();
