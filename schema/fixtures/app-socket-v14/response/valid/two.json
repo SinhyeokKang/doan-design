@@ -1,0 +1,37 @@
+{
+  "v": 14,
+  "ok": true,
+  "result": {
+    "selections": [
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-1"
+        },
+        "element": {
+          "doanId": "e-1",
+          "selector": "[data-doan-id=\"e-1\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-2",
+          "title": "Frame 2"
+        },
+        "element": {
+          "doanId": "e-2",
+          "selector": "[data-doan-id=\"e-2\"]",
+          "html": "<button>Item 2</button>",
+          "text": "Item 2"
+        }
+      }
+    ]
+  }
+}

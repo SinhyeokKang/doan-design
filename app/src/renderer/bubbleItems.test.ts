@@ -5,12 +5,34 @@ import { NO_ROOM_FOR_INSPECTOR } from "./headerShowButtons";
 describe("selection bubble items", () => {
   it.each([true, false])("orders the actions around the size when playable is %s", play => {
     const prefix = play ? [{ kind: "play" }, { kind: "size" }] : [{ kind: "size" }];
-    expect(bubbleItems({ play, inspectorOpen: false, inspectorFits: true })).toEqual([...prefix, { kind: "add" }, { kind: "inspect" }]);
-    expect(bubbleItems({ play, inspectorOpen: true, inspectorFits: true })).toEqual([...prefix, { kind: "add" }]);
+    expect(bubbleItems({ count: 1, play, inspectorOpen: false, inspectorFits: true })).toEqual([...prefix, { kind: "add" }, { kind: "inspect" }]);
+    expect(bubbleItems({ count: 1, play, inspectorOpen: true, inspectorFits: true })).toEqual([...prefix, { kind: "add" }]);
   });
 
   it.each([true, false])("gives the header's reason when the inspector cannot fit, saved open %s", inspectorOpen => {
-    expect(bubbleItems({ play: false, inspectorOpen, inspectorFits: false }).at(-1)).toEqual({ kind: "inspect", disabled: NO_ROOM_FOR_INSPECTOR });
+    expect(bubbleItems({ count: 1, play: false, inspectorOpen, inspectorFits: false }).at(-1)).toEqual({ kind: "inspect", disabled: NO_ROOM_FOR_INSPECTOR });
+  });
+
+  it("omits Play when several items are selected, keeping size, add and inspect", () => {
+    expect(bubbleItems({ count: 2, play: true, inspectorOpen: false, inspectorFits: true })).toEqual([
+      { kind: "size" },
+      { kind: "add" },
+      { kind: "inspect" },
+    ]);
+    expect(bubbleItems({ count: 3, play: true, inspectorOpen: true, inspectorFits: true })).toEqual([
+      { kind: "size" },
+      { kind: "add" },
+    ]);
+    expect(bubbleItems({ count: 3, play: false, inspectorOpen: false, inspectorFits: false }).at(-1)).toEqual({
+      kind: "inspect",
+      disabled: NO_ROOM_FOR_INSPECTOR,
+    });
+    expect(bubbleItems({ count: 1, play: true, inspectorOpen: false, inspectorFits: true })).toEqual([
+      { kind: "play" },
+      { kind: "size" },
+      { kind: "add" },
+      { kind: "inspect" },
+    ]);
   });
 });
 

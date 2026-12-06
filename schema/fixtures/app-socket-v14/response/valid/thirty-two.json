@@ -1,0 +1,427 @@
+{
+  "v": 14,
+  "ok": true,
+  "result": {
+    "selections": [
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-1"
+        },
+        "element": {
+          "doanId": "e-1",
+          "selector": "[data-doan-id=\"e-1\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-2"
+        },
+        "element": {
+          "doanId": "e-2",
+          "selector": "[data-doan-id=\"e-2\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-3"
+        },
+        "element": {
+          "doanId": "e-3",
+          "selector": "[data-doan-id=\"e-3\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-4"
+        },
+        "element": {
+          "doanId": "e-4",
+          "selector": "[data-doan-id=\"e-4\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-5"
+        },
+        "element": {
+          "doanId": "e-5",
+          "selector": "[data-doan-id=\"e-5\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-6"
+        },
+        "element": {
+          "doanId": "e-6",
+          "selector": "[data-doan-id=\"e-6\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-7"
+        },
+        "element": {
+          "doanId": "e-7",
+          "selector": "[data-doan-id=\"e-7\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-8"
+        },
+        "element": {
+          "doanId": "e-8",
+          "selector": "[data-doan-id=\"e-8\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-9"
+        },
+        "element": {
+          "doanId": "e-9",
+          "selector": "[data-doan-id=\"e-9\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-10"
+        },
+        "element": {
+          "doanId": "e-10",
+          "selector": "[data-doan-id=\"e-10\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-11"
+        },
+        "element": {
+          "doanId": "e-11",
+          "selector": "[data-doan-id=\"e-11\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-12"
+        },
+        "element": {
+          "doanId": "e-12",
+          "selector": "[data-doan-id=\"e-12\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-13"
+        },
+        "element": {
+          "doanId": "e-13",
+          "selector": "[data-doan-id=\"e-13\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-14"
+        },
+        "element": {
+          "doanId": "e-14",
+          "selector": "[data-doan-id=\"e-14\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-15"
+        },
+        "element": {
+          "doanId": "e-15",
+          "selector": "[data-doan-id=\"e-15\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-16"
+        },
+        "element": {
+          "doanId": "e-16",
+          "selector": "[data-doan-id=\"e-16\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-17"
+        },
+        "element": {
+          "doanId": "e-17",
+          "selector": "[data-doan-id=\"e-17\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-18"
+        },
+        "element": {
+          "doanId": "e-18",
+          "selector": "[data-doan-id=\"e-18\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-19"
+        },
+        "element": {
+          "doanId": "e-19",
+          "selector": "[data-doan-id=\"e-19\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-20"
+        },
+        "element": {
+          "doanId": "e-20",
+          "selector": "[data-doan-id=\"e-20\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-21"
+        },
+        "element": {
+          "doanId": "e-21",
+          "selector": "[data-doan-id=\"e-21\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-22"
+        },
+        "element": {
+          "doanId": "e-22",
+          "selector": "[data-doan-id=\"e-22\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-23"
+        },
+        "element": {
+          "doanId": "e-23",
+          "selector": "[data-doan-id=\"e-23\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-24"
+        },
+        "element": {
+          "doanId": "e-24",
+          "selector": "[data-doan-id=\"e-24\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-25"
+        },
+        "element": {
+          "doanId": "e-25",
+          "selector": "[data-doan-id=\"e-25\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-26"
+        },
+        "element": {
+          "doanId": "e-26",
+          "selector": "[data-doan-id=\"e-26\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-27"
+        },
+        "element": {
+          "doanId": "e-27",
+          "selector": "[data-doan-id=\"e-27\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-28"
+        },
+        "element": {
+          "doanId": "e-28",
+          "selector": "[data-doan-id=\"e-28\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-29"
+        },
+        "element": {
+          "doanId": "e-29",
+          "selector": "[data-doan-id=\"e-29\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-30"
+        },
+        "element": {
+          "doanId": "e-30",
+          "selector": "[data-doan-id=\"e-30\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-31"
+        },
+        "element": {
+          "doanId": "e-31",
+          "selector": "[data-doan-id=\"e-31\"]"
+        }
+      },
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-32",
+          "title": "Frame 32"
+        },
+        "element": {
+          "doanId": "e-32",
+          "selector": "[data-doan-id=\"e-32\"]",
+          "html": "<button>Item 32</button>",
+          "text": "Item 32"
+        }
+      }
+    ]
+  }
+}

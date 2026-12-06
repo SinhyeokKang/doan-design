@@ -1,7 +1,7 @@
 // The canvas's own scripts share the iframe window and can post anything, so every field is checked and copied into a
 // fresh object; nothing is trusted by shape.
 
-import type { SelectionElement } from "../formats/types";
+import { MAX_SELECTIONS, type SelectionElement } from "../formats/types";
 import { MAX_PROTOTYPE_MARK } from "../main/prototype/mark";
 
 // From exact DOM lookups; html/text never identify a node.
@@ -27,6 +27,7 @@ export const MAX_VALUE = 500;
 export const MAX_HTML = 2000;
 export const MAX_TEXT = 500;
 export const MAX_PATH = 32;
+export { MAX_SELECTIONS };
 // The text cap keeps a forged message from handing the clipboard megabytes; the rect cap bounds the overlay's nodes (a
 // range past it still copies whole).
 export const MAX_COPY_TEXT = 100_000;
@@ -82,9 +83,9 @@ export interface LayoutMessage {
   frames: CanvasFrameRect[];
   truncated: boolean;
   gotos: CanvasGoto[];
-  // null once the script lost the element.
   seq?: number;
-  selected?: CanvasRect | null;
+  // One rect per selected node, index-aligned with the select list; empty once the script lost them all.
+  selectedRects?: CanvasRect[];
 }
 
 // `seq` belongs to the hover channel for hover/Alt, and to the selection channel for select/clear/Escape and selected
@@ -123,10 +124,12 @@ export interface SelectTarget {
 
 export interface SelectMessage extends SelectionMessageBase {
   type: "select";
-  // null: the script could not find the anchor it was asked for.
-  target: SelectTarget | null;
+  // Ordered selection list (≤ MAX_SELECTIONS); empty when select-anchor found none or when refused.
+  targets: SelectTarget[];
   // Absent for a click, which can share the seq of a command the script then drops.
   answer?: SelectionAnswer;
+  // Set when a Shift-click would exceed MAX_SELECTIONS; the selection itself is unchanged.
+  refused?: "cap";
 }
 
 // select-parent is answered by the frame around the selection or, past the outermost one, a clear. kept: a command
@@ -310,9 +313,18 @@ function parseSelectionMessage(data: Record<string, unknown>): SelectionMessage 
       const answer: SelectMessage["answer"] = data.answer === "select-anchor" || data.answer === "select-parent" || data.answer === "kept" ? data.answer : undefined;
       if (answer === undefined && data.answer !== undefined) return null;
       const marked = answer === undefined ? base : { ...base, answer };
-      if (data.target === null) return { type, ...marked, target: null };
-      const target = parseTarget(data.target);
-      return target === null ? null : { type, ...marked, target };
+      if (data.refused !== undefined) {
+        if (data.refused !== "cap") return null;
+        return { type, ...marked, targets: [], refused: "cap" };
+      }
+      if (!Array.isArray(data.targets) || data.targets.length > MAX_SELECTIONS) return null;
+      const targets: SelectTarget[] = [];
+      for (const raw of data.targets) {
+        const parsed = parseTarget(raw);
+        if (parsed === null) return null;
+        targets.push(parsed);
+      }
+      return { type, ...marked, targets };
     }
     default: return null;
   }
@@ -561,11 +573,16 @@ function parseLayout(data: Record<string, unknown>): LayoutMessage | null {
     if (!within(data.document, MAX_STRING)) return null;
     parsed.document = data.document;
   }
-  if (data.selected !== undefined) {
-    const selected = data.selected === null ? null : parseRect(data.selected);
-    if ((data.selected !== null && selected === null) || !seqValue(data.seq)) return null;
+  if (data.selectedRects !== undefined) {
+    if (!Array.isArray(data.selectedRects) || data.selectedRects.length > MAX_SELECTIONS || !seqValue(data.seq)) return null;
+    const rects: CanvasRect[] = [];
+    for (const raw of data.selectedRects) {
+      const rect = parseRect(raw);
+      if (rect === null) return null;
+      rects.push(rect);
+    }
     parsed.seq = data.seq;
-    parsed.selected = selected;
+    parsed.selectedRects = rects;
   }
   return parsed;
 }

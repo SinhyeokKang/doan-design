@@ -15,7 +15,7 @@ const request: PrototypeRequest = { v: 6, token, root, path, frame: "checkout", 
 const fixtures = join(__dirname, "../../../schema/fixtures/app-socket-v6/request");
 const played: PrototypeResponse = { v: 6, ok: true, played: true };
 const state = (playPrototype: RuntimeState["playPrototype"] = () => played) => ({
-  isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
+  isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), selections: vi.fn(() => []), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
   onboarding: vi.fn(async (): Promise<OnboardingResponse> => ({ v: 2, ok: false, error: { code: "bad_request", message: "unused" } })),
   open: vi.fn(async (): Promise<OpenResponse> => ({ v: 4, ok: true, opened: true, frame: "none" })),
   playPrototype: vi.fn(playPrototype), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), sort: async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), renderCheck: vi.fn(), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }),
@@ -70,7 +70,7 @@ test("v1 to v4 never reach the play and keep their own replies; an unknown versi
     { v: 4, token, root, path },
   ];
   for (const value of versions) expect(Reflect.get(await answerLine(JSON.stringify(value), token, service), "v"), String(value.v)).toBe(value.v);
-  expect(await answerLine(JSON.stringify({ ...request, v: 14 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  expect(await answerLine(JSON.stringify({ ...request, v: 15 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(await answerLine(JSON.stringify({ ...request, v: "6" }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(service.playPrototype).not.toHaveBeenCalled();
 });

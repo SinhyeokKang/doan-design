@@ -521,7 +521,7 @@ describe("Add to message", () => {
   const added = () => ({ ...row(B), id: "b" });
   const chipAdd = () => (sidebar() as unknown as { chipDrag: { add(root: string, row: CanvasRow): (() => void) | null } }).chipDrag.add;
   const composer = (root = "/w/a", refuse: string | null = null, result: "inserted" | "limit" = "inserted") =>
-    ({ root, canvas: null, canTake: vi.fn(() => refuse), insert: vi.fn(() => result), focus: vi.fn() });
+    ({ root, canvas: null, canTake: vi.fn(() => refuse), canTakeMany: vi.fn(() => refuse), insert: vi.fn(() => result), dropPointerChips: vi.fn(() => result), focus: vi.fn() });
   let offs: (() => void)[] = [];
   const register = (place: "canvas" | "overview", made: ReturnType<typeof composer>) => { offs.push(registerChipComposer(place, made)); render(); return made; };
   afterEach(() => { for (const off of offs) off(); offs = []; });

@@ -181,7 +181,7 @@ vi.mock("./preferences", async (importOriginal) => ({ ...await importOriginal<ty
 // Move to Trash checks the disk with the real calls (canvasTrash.ts); nothing else here reaches them.
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
-  return { mkdir: mocks.mkdir, lstat: real.lstat, readdir: real.readdir, realpath: real.realpath };
+  return { mkdir: mocks.mkdir, lstat: real.lstat, readdir: real.readdir, realpath: real.realpath, stat: real.stat, open: real.open, rename: real.rename, rm: real.rm };
 });
 vi.mock("./onboarding/completion", async (importOriginal) => ({ ...await importOriginal<typeof import("./onboarding/completion")>(), readCompletion: mocks.readCompletion }));
 vi.mock("./onboarding/machine", () => ({ runProcess: vi.fn(async () => ({ code: 1, stdout: "", stderr: "" })), probeShell: mocks.probeShell }));
@@ -552,7 +552,7 @@ const ROOT = "/Users/sam/code/app";
 const SELECTION = { root: ROOT, canvas: { path: ".doan/canvases/a.html", id: "a" }, element: { selector: "button", html: "<button>Go</button>" } };
 
 function runtimeState() {
-  const state = mocks.startRuntime.mock.calls[0]?.[1] as { isOpen(root: string): boolean; selection(): unknown } | undefined;
+  const state = mocks.startRuntime.mock.calls[0]?.[1] as { isOpen(root: string): boolean; selection(): unknown; selections?(): unknown } | undefined;
   if (!state) throw new Error("runtime not started");
   return state;
 }
@@ -567,36 +567,49 @@ test("starts the runtime in userData with the open projects", () => {
   expect(runtimeState().selection()).toBeNull();
 });
 
-test("keeps the selection the window sets, after the schema check", async () => {
-  mocks.shell.entries.mockReturnValue([{ path: ROOT }]);
+test("keeps the selection list the window sets, after the schema check", async () => {
+  mocks.shell.entries.mockReturnValue([{ path: ROOT }, { path: "/Users/sam/code/other" }]);
   const contents = window().webContents;
-  await invoke("selection:set", contents, null, SELECTION);
-  expect(runtimeState().selection()).toEqual(SELECTION);
-  await invoke("selection:set", contents, null, null);
+  const second = { ...SELECTION, frame: { id: "footer" }, element: { selector: "#footer", html: "<footer></footer>" } };
+  await invoke("selection:set", contents, null, [SELECTION, second]);
+  expect(runtimeState().selection()).toEqual(second);
+  expect(runtimeState().selections?.()).toEqual([SELECTION, second]);
+  await invoke("selection:set", contents, null, []);
   expect(runtimeState().selection()).toBeNull();
-  await invoke("selection:set", contents, null, SELECTION);
+  expect(runtimeState().selections?.()).toEqual([]);
+  const tooMany = Array.from({ length: 33 }, () => SELECTION);
+  const mixedRoots = [SELECTION, { ...SELECTION, root: "/Users/sam/code/other" }];
   // Invalid input clears rather than leaving an older selection the human no longer sees.
-  for (const bad of [undefined, 3, "x", {}, { ...SELECTION, extra: 1 }, { ...SELECTION, element: { ...SELECTION.element, text: "x".repeat(501) } }]) {
-    await invoke("selection:set", contents, null, SELECTION);
+  for (const bad of [
+    undefined, null, 3, "x", {}, SELECTION,
+    [{ ...SELECTION, extra: 1 }],
+    [{ ...SELECTION, element: { ...SELECTION.element, text: "x".repeat(501) } }],
+    [SELECTION, { ...SELECTION, extra: 1 }],
+    tooMany,
+    mixedRoots,
+  ]) {
+    await invoke("selection:set", contents, null, [SELECTION, second]);
     await invoke("selection:set", contents, null, bad);
     expect(runtimeState().selection(), JSON.stringify(bad)).toBeNull();
+    expect(runtimeState().selections?.(), JSON.stringify(bad)).toEqual([]);
   }
 });
 
 test("refuses a selection for a project that is not open", async () => {
   mocks.shell.entries.mockReturnValue([{ path: "/Users/sam/code/other" }]);
-  await invoke("selection:set", window().webContents, null, SELECTION);
+  await invoke("selection:set", window().webContents, null, [SELECTION]);
   expect(runtimeState().selection()).toBeNull();
+  expect(runtimeState().selections?.()).toEqual([]);
 });
 
 test("ignores selection:set from other senders", async () => {
   mocks.shell.entries.mockReturnValue([{ path: ROOT }]);
   const contents = window().webContents;
-  await invoke("selection:set", contents, null, SELECTION);
-  const other = { ...SELECTION, canvas: { path: ".doan/canvases/b.html" } };
+  await invoke("selection:set", contents, null, [SELECTION]);
+  const other = [{ ...SELECTION, canvas: { path: ".doan/canvases/b.html" } }];
   await invoke("selection:set", contents, {}, other);
   await invoke("selection:set", {}, null, other);
-  await invoke("selection:set", contents, {}, null);
+  await invoke("selection:set", contents, {}, []);
   expect(runtimeState().selection()).toEqual(SELECTION);
 });
 
@@ -604,12 +617,13 @@ test("clears only the removed project selection", async () => {
   mocks.shell.remove.mockImplementation(async (paths: string[]) => ({ paths }));
   mocks.shell.entries.mockReturnValue([{ path: ROOT }, { path: "/Users/sam/code/other" }]);
   const contents = window().webContents;
-  await invoke("selection:set", contents, null, SELECTION);
+  await invoke("selection:set", contents, null, [SELECTION]);
   await invoke("folders:remove", contents, null, { paths: ["/Users/sam/code/other"] });
   expect(runtimeState().selection()).toEqual(SELECTION);
   await invoke("folders:remove", contents, null, { paths: [ROOT] });
   expect(mocks.shell.remove).toHaveBeenCalledWith([ROOT]);
   expect(runtimeState().selection()).toBeNull();
+  expect(runtimeState().selections?.()).toEqual([]);
 });
 
 // ARCHITECTURE §4 'Auto-registration': a vanished auto-registered worktree goes through Remove's clean-up.
@@ -618,7 +632,7 @@ test("an auto-removed worktree goes through Remove's clean-up: selection, thumbn
   const before = [{ path: ROOT }, { path: W }];
   mocks.shell.entries.mockReturnValue(before);
   const stop = vi.spyOn(mocks.conversationService as unknown as { stopBackground(paths: string[]): void }, "stopBackground");
-  await invoke("selection:set", window().webContents, null, { ...SELECTION, root: W });
+  await invoke("selection:set", window().webContents, null, [{ ...SELECTION, root: W }]);
   expect(runtimeState().selection()).toMatchObject({ root: W });
   const options = mocks.startShell.mock.calls[0]?.[3] as { left?: (paths: string[], before: unknown[]) => void } | undefined;
   if (!options?.left) throw new Error("no left-roots hook");
@@ -637,7 +651,7 @@ test("a re-rooted stored root goes through Remove's clean-up, as Locate's old ro
   const before = [{ path: SUB }];
   mocks.shell.entries.mockReturnValue(before);
   const stop = vi.spyOn(mocks.conversationService as unknown as { stopBackground(paths: string[]): void }, "stopBackground");
-  await invoke("selection:set", window().webContents, null, { ...SELECTION, root: SUB });
+  await invoke("selection:set", window().webContents, null, [{ ...SELECTION, root: SUB }]);
   const options = mocks.startShell.mock.calls[0]?.[3] as { left?: (paths: string[], before: unknown[]) => void } | undefined;
   if (!options?.left) throw new Error("no left-roots hook");
   mocks.shell.entries.mockReturnValue([{ path: ROOT }]);
@@ -668,7 +682,7 @@ test("restores launchd's CA certificates once at import, then trusts the file it
 
 test("an auto-removed worktree keeps another root's selection", async () => {
   mocks.shell.entries.mockReturnValue([{ path: ROOT }, { path: "/w" }]);
-  await invoke("selection:set", window().webContents, null, SELECTION);
+  await invoke("selection:set", window().webContents, null, [SELECTION]);
   const options = mocks.startShell.mock.calls[0]?.[3] as { left?: (paths: string[], before: unknown[]) => void } | undefined;
   options?.left?.(["/w"], []);
   expect(runtimeState().selection()).toEqual(SELECTION);
@@ -676,12 +690,13 @@ test("an auto-removed worktree keeps another root's selection", async () => {
 
 test.each(["render-process-gone", "did-navigate"])("clears the selection on %s", async (event) => {
   mocks.shell.entries.mockReturnValue([{ path: ROOT }]);
-  await invoke("selection:set", window().webContents, null, SELECTION);
+  await invoke("selection:set", window().webContents, null, [SELECTION]);
   window().webContents.emit("did-navigate-in-page");
   window().webContents.emit("did-frame-navigate", {}, "http://127.0.0.1:1/t/tok/k/a.html", 200, "OK", false, 1, 2);
   expect(runtimeState().selection()).toEqual(SELECTION);
   window().webContents.emit(event);
   expect(runtimeState().selection()).toBeNull();
+  expect(runtimeState().selections?.()).toEqual([]);
 });
 
 // The renderer's sidebar, read back through doan_get_context's sidebar section: only the main window's main frame
@@ -806,16 +821,19 @@ test("creates one inspector on the window's debugger and window debugger, findin
   expect(canvasUrl({ root: "/unlisted", path: ".doan/canvases/a.html" })).toBeNull();
 });
 
-const INSPECT = { selector: "#a", canvas: { root: "/repo", path: ".doan/canvases/a.html" }, seq: 4 };
+const INSPECT = { selectors: ["#a"], canvas: { root: "/repo", path: ".doan/canvases/a.html" }, seq: 4 };
 
 test("inspect:get answers the window with the inspector's result for the parsed request", async () => {
   const rows = [{ group: "box", label: "Width", value: "10px", state: "hardcoded" }];
-  mocks.inspector.inspect.mockResolvedValueOnce({ ok: true, rows });
+  mocks.inspector.inspect.mockResolvedValueOnce({ ok: true, results: [{ ok: true, rows }] });
   // The reply echoes the request it answers.
-  expect(await invoke("inspect:get", window().webContents, null, INSPECT)).toEqual({ ...INSPECT, ok: true, rows });
+  expect(await invoke("inspect:get", window().webContents, null, INSPECT)).toEqual({ ...INSPECT, ok: true, results: [{ ok: true, rows }] });
   expect(mocks.inspector.inspect).toHaveBeenCalledExactlyOnceWith(INSPECT);
   mocks.inspector.inspect.mockResolvedValueOnce({ ok: false, reason: "not-shown" });
   expect(await invoke("inspect:get", window().webContents, null, INSPECT)).toEqual({ ...INSPECT, ok: false, reason: "not-shown" });
+  const batch = { selectors: ["#a", "#b"], canvas: INSPECT.canvas, seq: 5 };
+  mocks.inspector.inspect.mockResolvedValueOnce({ ok: true, results: [{ ok: true, rows }, { ok: false, reason: "not-found" }] });
+  expect(await invoke("inspect:get", window().webContents, null, batch)).toEqual({ ...batch, ok: true, results: [{ ok: true, rows }, { ok: false, reason: "not-found" }] });
 });
 
 test("inspect:get refuses other senders and bad requests without inspecting", async () => {
@@ -823,7 +841,7 @@ test("inspect:get refuses other senders and bad requests without inspecting", as
   // A canvas iframe (a frame with a parent) and a sender that is not a registered window.
   expect(await invoke("inspect:get", contents, {}, INSPECT)).toEqual({ ok: false, reason: "unavailable" });
   expect(await invoke("inspect:get", {}, null, INSPECT)).toEqual({ ok: false, reason: "unavailable" });
-  for (const bad of [undefined, "#a", { selector: "#a" }, { ...INSPECT, selector: "" }, { ...INSPECT, selector: "a".repeat(1001) }, { ...INSPECT, more: 1 }, { ...INSPECT, canvas: { root: "/repo" } }, { ...INSPECT, seq: -1 }]) {
+  for (const bad of [undefined, "#a", { selector: "#a" }, { selector: "#a", canvas: INSPECT.canvas, seq: 4 }, { ...INSPECT, selectors: [""] }, { ...INSPECT, selectors: ["a".repeat(1001)] }, { ...INSPECT, more: 1 }, { ...INSPECT, canvas: { root: "/repo" } }, { ...INSPECT, seq: -1 }]) {
     expect(await invoke("inspect:get", contents, null, bad)).toEqual({ ok: false, reason: "unavailable" });
   }
   expect(mocks.inspector.inspect).not.toHaveBeenCalled();
@@ -1597,7 +1615,7 @@ describe("removing", () => {
   test("a removal starts at once and clears the removed project's selection", async () => {
     const contents = window().webContents;
     const selection = { root: APP, canvas: { path: ".doan/canvases/a.html", id: "a" }, element: { selector: "button", html: "<button>Go</button>" } };
-    await invoke("selection:set", contents, null, selection);
+    await invoke("selection:set", contents, null, [selection]);
     const pending = invoke("folders:remove", contents, null, { paths: [APP] }) as Promise<unknown>;
     expect(mocks.shell.remove).toHaveBeenCalledOnce();
     expect(await pending).toMatchObject({ kind: "removed" });
@@ -1623,7 +1641,7 @@ describe("removing from the CLI", () => {
 
   test("removes the whole group, clears its selection, stops its background work and tells the window", async () => {
     const contents = window().webContents;
-    await invoke("selection:set", contents, null, { root: APP, canvas: { path: ".doan/canvases/a.html", id: "a" } });
+    await invoke("selection:set", contents, null, [{ root: APP, canvas: { path: ".doan/canvases/a.html", id: "a" } }]);
     const service = mocks.conversationService as unknown as { stopBackground(paths: string[]): void };
     const stop = vi.spyOn(service, "stopBackground");
     window().show.mockClear(); window().focus.mockClear();
@@ -1643,7 +1661,7 @@ describe("removing from the CLI", () => {
 
   test("the menu's Remove shares removeRoots but sends no folders:removed", async () => {
     const contents = window().webContents;
-    await invoke("selection:set", contents, null, { root: WT, canvas: { path: ".doan/canvases/a.html", id: "a" } });
+    await invoke("selection:set", contents, null, [{ root: WT, canvas: { path: ".doan/canvases/a.html", id: "a" } }]);
     expect(await invoke("folders:remove", contents, null, { paths: [WT] })).toEqual({ kind: "removed" });
     expect(runtimeState().selection()).toBeNull();
     expect(mocks.thumbnails.removed).toHaveBeenCalledExactlyOnceWith([WT], entries);
@@ -1720,7 +1738,7 @@ describe("locate and reveal", () => {
     expect(mocks.dialog.showOpenDialog).toHaveBeenCalledWith(window(), expect.objectContaining({ properties: ["openDirectory"] }));
     mocks.dialog.showOpenDialog.mockResolvedValue({ canceled: false, filePaths: ["/code/moved"] });
     mocks.flow.judge.mockResolvedValueOnce({ root: "/code/moved" });
-    await invoke("selection:set", contents, null, { root: "/code/other", canvas: { path: ".doan/canvases/a.html" } });
+    await invoke("selection:set", contents, null, [{ root: "/code/other", canvas: { path: ".doan/canvases/a.html" } }]);
     expect(runtimeState().selection()).not.toBeNull();
     expect(await invoke("folders:locate", contents, null, { path: "/code/other" })).toEqual({ kind: "located", root: "/code/moved" });
     expect(runtimeState().selection()).toBeNull();
@@ -2307,6 +2325,44 @@ describe("board exports", () => {
     expect(await invoke("board:exportWebp", window().webContents, null, webp)).toEqual({ kind: "cancelled" });
     expect(mocks.dialog.showSaveDialog).toHaveBeenCalledExactlyOnceWith(window(), { defaultPath: "a-submit.webp", filters: [{ name: "WebP Image", extensions: ["webp"] }] });
     expect(window().webContents.send.mock.calls.filter(([channel]) => channel === "board:exportRunning")).toEqual([]);
+  });
+
+  test("Export as WebP… with multiple targets opens a single folder sheet on the main window", async () => {
+    const batch = { root: "/repo", path: row.path, targets: [{ anchor: { frame: "a", selector: "#a" }, tag: "section" }, { anchor: { frame: "b", selector: "#b" }, tag: "section" }] };
+    expect(await invoke("board:exportWebp", window().webContents, {}, batch)).toEqual({ kind: "refused", reason: "notListed" });
+    expect(mocks.dialog.showOpenDialog).not.toHaveBeenCalled();
+
+    mocks.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    expect(await invoke("board:exportWebp", window().webContents, null, batch)).toEqual({ kind: "cancelled" });
+    expect(mocks.dialog.showOpenDialog).toHaveBeenCalledExactlyOnceWith(window(), {
+      message: "Choose a folder for 2 WebP images.",
+      buttonLabel: "Export",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    expect(mocks.dialog.showSaveDialog).not.toHaveBeenCalled();
+    expect(window().webContents.send.mock.calls.filter(([channel]) => channel === "board:exportRunning")).toEqual([]);
+
+    const outDir = realpathSync(mkdtempSync(join(tmpdir(), "doan-index-webp-")));
+    try {
+      const img1 = Buffer.from("RIFF\u0004\u0000\u0000\u0000WEBP1");
+      const img2 = Buffer.from("RIFF\u0004\u0000\u0000\u0000WEBP2");
+      mocks.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [outDir] });
+      webpRenderer.render
+        .mockResolvedValueOnce({ ok: true, webp: img1, width: 2, height: 2 })
+        .mockResolvedValueOnce({ ok: true, webp: img2, width: 2, height: 2 });
+      const reply = await invoke("board:exportWebp", window().webContents, null, batch);
+      expect(reply).toEqual({ kind: "done", items: [{ kind: "exported" }, { kind: "exported" }], reveal: expect.any(String) });
+      expect(readFileSync(join(outDir, "a-a.webp"))).toEqual(img1);
+      expect(readFileSync(join(outDir, "a-b.webp"))).toEqual(img2);
+      expect(window().webContents.send.mock.calls.filter(([channel]) => channel === "board:exportRunning")).toEqual([
+        ["board:exportRunning", { root: "/repo", path: row.path, kind: "webp", progress: { index: 1, total: 2 } }],
+        ["board:exportRunning", { root: "/repo", path: row.path, kind: "webp", progress: { index: 2, total: 2 } }],
+      ]);
+      await invoke("canvas:revealExport", window().webContents, null, (reply as { reveal: string }).reveal);
+      expect(mocks.electronShell.showItemInFolder).toHaveBeenCalledExactlyOnceWith(join(outDir, "a-a.webp"));
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
   });
 
   test("Export prototype… runs the bundled CLI on the frame, tells the main window it runs, and reveals through canvas:revealExport", async () => {

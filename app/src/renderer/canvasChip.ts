@@ -3,9 +3,10 @@ import { LIMITS } from "../main/conversation/messageText";
 import type { Anchor } from "../main/conversation/types";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import { distinctTargets, normalize, plainText, type FieldSegment } from "./anchorField";
-import { ADD_TO_MESSAGE_CAPTURING, ANCHOR_LIMIT_TEXT } from "./canvasPicker";
+import { ADD_TO_MESSAGE_CAPTURING, ADD_TO_MESSAGE_OUTSIDE_FRAMES, ANCHOR_LIMIT_TEXT, targetAnchor } from "./canvasPicker";
 import { groupProjects } from "./homeCards";
 import { projectReadingLine, projectUnavailableLine } from "./problemView";
+import type { SelectionView } from "./selection";
 
 export const CANVAS_CHIP_UNREADABLE = "Can’t read this canvas.";
 export const CANVAS_CHIP_NO_ID = "This canvas has no ID, so it can’t go in a message. Run doan check in a terminal to see why.";
@@ -59,12 +60,35 @@ export function canvasChipTarget(row: CanvasChipRow, screen: CanvasChipScreen, c
 // The chip field's side of canTake. blocked: the composer's own sentence while it takes no input.
 export interface ChipFieldState { blocked: string | null; capturing: boolean; picking: boolean; composing: boolean; segments: readonly FieldSegment[]; reserved?: readonly FieldSegment[] }
 export function chipFieldTakes(state: ChipFieldState, anchor: Anchor): string | null {
+  return chipFieldTakesMany(state, [anchor]);
+}
+
+export function chipFieldTakesMany(state: ChipFieldState, anchors: readonly Anchor[]): string | null {
   if (state.blocked !== null) return state.blocked;
   if (state.capturing) return ADD_TO_MESSAGE_CAPTURING;
   if (state.picking) return CANVAS_CHIP_PICKING;
   if (state.composing) return CANVAS_CHIP_COMPOSING;
-  const after = [...state.reserved ?? [], ...state.segments, { kind: "chip" as const, anchor }];
-  return distinctTargets(after) > LIMITS.anchors ? ANCHOR_LIMIT_TEXT : null;
+  if (anchors.length === 0) return ADD_TO_MESSAGE_OUTSIDE_FRAMES;
+  const base = [...state.reserved ?? [], ...state.segments];
+  const existing = distinctTargets(base);
+  const after = distinctTargets([...base, ...anchors.map(anchor => ({ kind: "chip" as const, anchor }))]);
+  if (after <= LIMITS.anchors) return null;
+  const room = Math.max(0, LIMITS.anchors - existing);
+  if (room === 0) return ANCHOR_LIMIT_TEXT;
+  const needed = after - existing;
+  return `These need ${needed} places, and the message has room for ${room}. Remove some chips or select fewer.`;
+}
+
+export function chipTargets(list: readonly SelectionView[], composer: ChipFieldState): { anchors: Anchor[]; skipped: number; reason: string | null } {
+  const anchors: Anchor[] = [];
+  for (const item of list) {
+    const anchor = targetAnchor(item);
+    if (anchor?.frame) anchors.push(anchor);
+  }
+  const skipped = list.length - anchors.length;
+  if (composer.capturing) return { anchors, skipped, reason: ADD_TO_MESSAGE_CAPTURING };
+  if (anchors.length === 0) return { anchors, skipped, reason: ADD_TO_MESSAGE_OUTSIDE_FRAMES };
+  return { anchors, skipped, reason: chipFieldTakesMany(composer, anchors) };
 }
 
 // Home's chips all belong to the root they were added in, so a draft that lands in another root (a switch, Edit on

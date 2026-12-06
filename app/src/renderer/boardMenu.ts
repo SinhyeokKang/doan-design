@@ -10,7 +10,7 @@ import type { SelectionView } from "./selection";
 export type BoardMenuItemId = "add" | "zoom" | "play" | "webp" | "prototype";
 export interface BoardMenuItem { id: BoardMenuItemId; label: string; reason: string | null }
 
-export interface BoardMenuState extends Omit<PlayState, "selection"> {
+export interface BoardMenuState extends Omit<PlayState, "selection" | "selections"> {
   unlisted: boolean;
   // The size bubble's Add to message (bubbleAddAvailability).
   add: { enabled: boolean; reason: string | null };
@@ -18,14 +18,35 @@ export interface BoardMenuState extends Omit<PlayState, "selection"> {
   exporting: { webp: boolean; prototype: boolean };
 }
 
+export const MULTI_PLAY_REASON = "Select one prototype frame to play it.";
+export const MULTI_EXPORT_PROTOTYPE_REASON = "Select one prototype frame to export its prototype.";
+
+function isMarkedFrame(target: SelectionView, layout: BoardMenuState["layout"]): boolean {
+  const index = target.frameIndex;
+  const own = index === undefined ? undefined : layout?.frames[index];
+  return target.element === undefined && own !== undefined && own.id === target.frame?.id && own.prototype !== undefined;
+}
+
 // Groups in menu order, separated in the menu. Each unavailable item keeps its place with the reason its own action
 // gives elsewhere: the bubble's Add to message and Play, the canvas row's Export…, the prototype window's Export.
-export function boardMenuItems(target: SelectionView, state: BoardMenuState): BoardMenuItem[][] {
-  const play: PlayState = { ...state, selection: target };
+export function boardMenuItems(list: readonly SelectionView[], state: BoardMenuState): BoardMenuItem[][] {
+  if (list.length === 0) return [];
   const row = state.open?.row ?? null;
-  const index = target.frameIndex;
-  const own = index === undefined ? undefined : state.layout?.frames[index];
-  const marked = target.element === undefined && own !== undefined && own.id === target.frame?.id && own.prototype !== undefined;
+  if (list.length > 1) {
+    const marked = list.some(target => isMarkedFrame(target, state.layout));
+    const groups: BoardMenuItem[][] = [[
+      { id: "add", label: "Add to message", reason: state.add.enabled ? null : state.add.reason },
+      { id: "zoom", label: "Zoom to selection", reason: null },
+    ]];
+    if (marked) groups.push([{ id: "play", label: "Play prototype", reason: MULTI_PLAY_REASON }]);
+    const exports: BoardMenuItem[] = [{ id: "webp", label: "Export as WebP…", reason: canvasExportReason(row, state.exporting.webp, state.unlisted) }];
+    if (marked) exports.push({ id: "prototype", label: "Export prototype…", reason: canvasExportReason(row, state.exporting.prototype, state.unlisted) ?? MULTI_EXPORT_PROTOTYPE_REASON });
+    groups.push(exports);
+    return groups;
+  }
+  const target = list[0]!;
+  const play: PlayState = { ...state, selection: target, selections: [target] };
+  const marked = isMarkedFrame(target, state.layout);
   const plays = sizeBubblePlay(play);
   const groups: BoardMenuItem[][] = [[
     { id: "add", label: "Add to message", reason: state.add.enabled ? null : state.add.reason },

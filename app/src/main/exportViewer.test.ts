@@ -4019,11 +4019,14 @@ const markFixture = JSON.parse(readFileSync(new URL("../../../schema/fixtures/pr
 
 // A board state the viewer builds for the app's prototypePlay.ts: no picking or capture, the canvas file as the open
 // row, the layout's frames and links, and the selection's nearest frame.
-const boardState = (frames: PlayInput["frames"], selection: { kind: "frame" | "element"; id: string; index?: number } | null, gotos: { value: string; frame?: number }[] = [], shown = true): PlayState => ({
-  open: { folder: "", row: { path: "checkout.html" } }, status: null, picking: false, capturing: false,
-  selection: selection === null ? null : { frame: { id: selection.id }, ...(selection.kind === "element" ? { element: {} } : {}), ...(selection.index === undefined ? {} : { frameIndex: selection.index }) },
-  layout: shown ? { frames, gotos } : null,
-} as unknown as PlayState);
+const boardState = (frames: PlayInput["frames"], selection: { kind: "frame" | "element"; id: string; index?: number } | null, gotos: { value: string; frame?: number }[] = [], shown = true): PlayState => {
+  const view = selection === null ? null : { frame: { id: selection.id }, ...(selection.kind === "element" ? { element: {} } : {}), ...(selection.index === undefined ? {} : { frameIndex: selection.index }) };
+  return {
+    open: { folder: "", row: { path: "checkout.html" } }, status: null, picking: false, capturing: false,
+    selection: view, selections: view === null ? [] : [view],
+    layout: shown ? { frames, gotos } : null,
+  } as unknown as PlayState;
+};
 
 // The frame labels are the app's frameLabels.ts through viewerApp.js, drawn on the board only.
 describe("frame labels in the exported viewer", () => {
@@ -4048,7 +4051,7 @@ describe("frame labels in the exported viewer", () => {
       expect(app.labelPress(label, "select")).toEqual(appLabelPress(label, "select"));
       for (const selection of [null, { frame: { id: label.frame.id }, frameIndex: label.index }, { frame: { id: label.frame.id }, frameIndex: label.index, element: {} }, { frame: { id: "other" }, frameIndex: label.index }]) {
         for (const hovered of [null, label.index, label.index + 1]) {
-          const input = { selection, hovered, marked: [] };
+          const input = { selection: selection === null ? [] : [selection], hovered, marked: [] };
           expect(app.labelState(label, input)).toEqual(appLabelState(label, input as never));
         }
       }
@@ -4192,7 +4195,7 @@ describe("viewerApp.js: the app's judgments, generated", () => {
   test("the size bubble's items and label answer as the app's", () => {
     const app = generated();
     for (const play of [true, false]) for (const inspectorOpen of [true, false]) for (const inspectorFits of [true, false]) {
-      expect(app.bubbleItems({ play, inspectorOpen, inspectorFits })).toEqual(appBubbleItems({ play, inspectorOpen, inspectorFits }));
+      expect(app.bubbleItems({ count: 1, play, inspectorOpen, inspectorFits })).toEqual(appBubbleItems({ count: 1, play, inspectorOpen, inspectorFits }));
     }
     for (const rect of [{ x: 0, y: 0, width: 390, height: 520 }, { x: 1, y: 2, width: 10.125, height: 3.333 }]) expect(app.sizeLabel(rect)).toBe(appSizeLabel(rect));
   });

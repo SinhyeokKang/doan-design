@@ -1746,6 +1746,7 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-insp-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-subtle); }
 .doan-insp-value { display: flex; align-items: center; gap: var(--space-1h); min-width: 0; }
 .doan-insp-text { flex: none; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.doan-insp-text.mixed { color: var(--text-subtle); }
 .doan-insp-none { margin: 0; padding: var(--space-4) var(--space-2); color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 .doan-insp-swatch { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); border-radius: var(--radius-inline); box-shadow: inset 0 0 0 1px var(--border-prominent); }
 .doan-insp-swatch.transparent { background: repeating-conic-gradient(var(--surface-inset) 0 25%, var(--surface-panel) 0 50%) 0 0 / 8px 8px; }

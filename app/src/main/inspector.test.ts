@@ -3,9 +3,10 @@ import { afterEach, expect, test, vi } from "vitest";
 import { DocumentBindings } from "./document/bindings";
 import { inspectRows, type InspectInput } from "./inspect";
 import fixture from "./inspect.fixture.json";
+import { MAX_SELECTIONS } from "../formats/types";
 import { MAX_SELECTOR } from "../renderer/canvasMessage";
 import { ancestorLabel as exportedViewerLabel } from "./cssomMatched";
-import { ancestorLabel, createInspector, parseInspectRequest, type InspectRequest } from "./inspector";
+import { ancestorLabel, createInspector, parseInspectRequest, type InspectBatchRequest, type InspectRequest } from "./inspector";
 import { createWindowDebugger, type DebuggerLike } from "./windowDebugger";
 
 const CANVAS = { root: "/repo", path: ".doan/canvases/a.html" };
@@ -15,28 +16,28 @@ const URL_B = "http://127.0.0.1:4000/t/tok/k1/.doan/canvases/b.html";
 const c3 = (fixture as unknown as Record<string, InspectInput>)["#c3"];
 if (!c3) throw new Error("no fixture");
 
-test("parseInspectRequest accepts {selector, canvas: {root, path}, seq} with a 1 to 1,000 unit selector", () => {
-  expect(parseInspectRequest({ selector: "#a", canvas: CANVAS, seq: 3 })).toEqual({ selector: "#a", canvas: CANVAS, seq: 3 });
-  expect(parseInspectRequest({ selector: "a".repeat(1000), canvas: CANVAS, seq: 0 })).toEqual({ selector: "a".repeat(1000), canvas: CANVAS, seq: 0 });
+test("parseInspectRequest accepts a 1 to 1,000 unit selector and refuses the single {selector} shapes", () => {
+  expect(parseInspectRequest({ selectors: ["#a"], canvas: CANVAS, seq: 3 })).toEqual({ selectors: ["#a"], canvas: CANVAS, seq: 3 });
+  expect(parseInspectRequest({ selectors: ["a".repeat(1000)], canvas: CANVAS, seq: 0 })).toEqual({ selectors: ["a".repeat(1000)], canvas: CANVAS, seq: 0 });
   const bad: unknown[] = [
     null, undefined, "#a", [], {},
-    // The old `{selector}` shape.
     { selector: "#a" },
-    { selector: "", canvas: CANVAS, seq: 1 },
-    { selector: 3, canvas: CANVAS, seq: 1 },
-    { selector: "a".repeat(1001), canvas: CANVAS, seq: 1 },
-    { selector: "#a", canvas: CANVAS, seq: 1, extra: 1 },
+    { selector: "#a", canvas: CANVAS, seq: 1 },
+    { selectors: [""], canvas: CANVAS, seq: 1 },
+    { selectors: [3], canvas: CANVAS, seq: 1 },
+    { selectors: ["a".repeat(1001)], canvas: CANVAS, seq: 1 },
+    { selectors: ["#a"], canvas: CANVAS, seq: 1, extra: 1 },
   ];
   for (const value of bad) expect(parseInspectRequest(value), JSON.stringify(value)).toBeNull();
   // Astral characters count two units each.
-  expect(parseInspectRequest({ selector: "😀".repeat(501), canvas: CANVAS, seq: 1 })).toBeNull();
+  expect(parseInspectRequest({ selectors: ["😀".repeat(501)], canvas: CANVAS, seq: 1 })).toBeNull();
 });
 
 test("parseInspectRequest refuses a bad canvas or seq", () => {
   const canvases: unknown[] = [null, "/repo", [], {}, { root: "/repo" }, { path: CANVAS.path }, { root: "", path: CANVAS.path }, { root: "/repo", path: "" }, { root: 1, path: CANVAS.path }, { ...CANVAS, id: "x" }];
-  for (const canvas of canvases) expect(parseInspectRequest({ selector: "#a", canvas, seq: 1 }), JSON.stringify(canvas)).toBeNull();
+  for (const canvas of canvases) expect(parseInspectRequest({ selectors: ["#a"], canvas, seq: 1 }), JSON.stringify(canvas)).toBeNull();
   for (const seq of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, "1", null, undefined, 2 ** 53]) {
-    expect(parseInspectRequest({ selector: "#a", canvas: CANVAS, seq }), String(seq)).toBeNull();
+    expect(parseInspectRequest({ selectors: ["#a"], canvas: CANVAS, seq }), String(seq)).toBeNull();
   }
 });
 
@@ -163,7 +164,8 @@ test("overlapping requests run one after another", async () => {
   dbg.holdOn.clear();
   const second = inspector.inspect(request());
   dbg.release("DOM.getDocument");
-  expect(await first).toMatchObject({ ok: true });
+  // The first was overtaken mid-read and sends nothing further.
+  expect(await first).toEqual({ ok: false, reason: "unavailable" });
   expect(await second).toMatchObject({ ok: true });
   const methods = dbg.calls.map(([method]) => method);
   expect(methods.filter((m) => m === "DOM.disable")).toHaveLength(2);
@@ -488,7 +490,7 @@ test("inheritedFrom names a frame by its title or id and an element by its data-
 });
 
 test("the selector cap is the canvas messages' cap", () => {
-  const request = (length: number) => parseInspectRequest({ selector: "a".repeat(length), canvas: CANVAS, seq: 0 });
+  const request = (length: number) => parseInspectRequest({ selectors: ["a".repeat(length)], canvas: CANVAS, seq: 0 });
   expect(request(MAX_SELECTOR)).not.toBeNull();
   expect(request(MAX_SELECTOR + 1)).toBeNull();
 });
@@ -504,4 +506,144 @@ test.each([
 ] as [string, Record<string, string>][])("the app and the exported viewer name an ancestor <%s %o> alike", (localName, attributes) => {
   const element = { localName, getAttribute: (name: string) => attributes[name] ?? null } as unknown as Element;
   expect(ancestorLabel({ localName, attributes: Object.entries(attributes).flat() })).toBe(exportedViewerLabel(element));
+});
+
+test("parseInspectRequest accepts batched {selectors, canvas, seq} of 1 to 32 selectors", () => {
+  const max = Array.from({ length: MAX_SELECTIONS }, (_, i) => `#n${i}`);
+  expect(parseInspectRequest({ selectors: ["#a", "#b"], canvas: CANVAS, seq: 2 })).toEqual({ selectors: ["#a", "#b"], canvas: CANVAS, seq: 2 });
+  expect(parseInspectRequest({ selectors: max, canvas: CANVAS, seq: 0 })).toEqual({ selectors: max, canvas: CANVAS, seq: 0 });
+  const bad: unknown[] = [
+    { selectors: [], canvas: CANVAS, seq: 1 },
+    { selectors: [...max, "#extra"], canvas: CANVAS, seq: 1 },
+    { selectors: ["#a", ""], canvas: CANVAS, seq: 1 },
+    { selectors: ["#a", "a".repeat(MAX_SELECTOR + 1)], canvas: CANVAS, seq: 1 },
+    { selectors: ["#a", 2], canvas: CANVAS, seq: 1 },
+    { selectors: "#a", canvas: CANVAS, seq: 1 },
+    { selector: "#a", selectors: ["#a"], canvas: CANVAS, seq: 1 },
+    { selectors: ["#a"], canvas: CANVAS, seq: 1, extra: 1 },
+  ];
+  for (const value of bad) expect(parseInspectRequest(value), JSON.stringify(value)).toBeNull();
+});
+
+test("batched inspect answers per selector in order with one DOM/CSS enable and disable", async () => {
+  const dbg = new FakeDebugger();
+  const baseSend = dbg.sendCommand.bind(dbg);
+  dbg.sendCommand = async (method, params, sessionId) => {
+    if (method === "DOM.querySelector") {
+      const sel = (params as { selector: string }).selector;
+      dbg.calls.push([method, params, sessionId]);
+      if (!dbg.domOn) throw new Error("DOM agent is not enabled");
+      return { nodeId: sel === "#missing" ? 0 : 7 };
+    }
+    return baseSend(method, params, sessionId);
+  };
+  const { docs, inspector } = setup(dbg);
+  show(dbg, docs, "S1", "loader");
+  const batch: InspectBatchRequest = { selectors: ["#a", "#missing", "#b"], canvas: CANVAS, seq: 4 };
+  const result = await inspector.inspect(batch);
+  expect(result).toEqual({
+    ok: true,
+    results: [
+      { ok: true, rows: inspectRows({ ...c3, ancestors: ["body", "html"] }) },
+      { ok: false, reason: "not-found" },
+      { ok: true, rows: inspectRows({ ...c3, ancestors: ["body", "html"] }) },
+    ],
+  });
+  expect(dbg.sent("DOM.enable")).toHaveLength(1);
+  expect(dbg.sent("CSS.enable")).toHaveLength(1);
+  expect(dbg.sent("DOM.getDocument")).toHaveLength(1);
+  expect(dbg.sent("CSS.disable")).toHaveLength(1);
+  expect(dbg.sent("DOM.disable")).toHaveLength(1);
+});
+
+test("a queued batch overtaken by a newer batch answers unavailable without running CDP commands", async () => {
+  const { dbg, docs, inspector } = setup();
+  show(dbg, docs, "S1", "loader");
+  dbg.holdOn.add("DOM.getDocument");
+  const batch = (seq: number, selectors: string[]): InspectBatchRequest => ({ selectors, canvas: CANVAS, seq });
+  const first = inspector.inspect(batch(1, ["#a"]));
+  await vi.waitFor(() => expect(dbg.held).toHaveLength(1));
+  const second = inspector.inspect(batch(2, ["#b"]));
+  const third = inspector.inspect(batch(3, ["#c", "#d"]));
+  dbg.holdOn.delete("DOM.getDocument");
+  dbg.release("DOM.getDocument");
+  expect(await second).toEqual({ ok: false, reason: "unavailable" });
+  expect(await first).toEqual({ ok: false, reason: "unavailable" });
+  expect(await third).toMatchObject({ ok: true, results: [{ ok: true }, { ok: true }] });
+  expect(dbg.sent("DOM.enable")).toHaveLength(2);
+});
+
+test("a batch a newer request superseded mid-read sends no further CSS command, and the newer one reads within its budget", async () => {
+  const { dbg, docs, inspector } = setup();
+  show(dbg, docs, "S1", "loader");
+  dbg.holdOn.add("DOM.getDocument");
+  const wide = Array.from({ length: 32 }, (_, i) => `#n${i}`);
+  const first = inspector.inspect({ selectors: wide, canvas: CANVAS, seq: 1 });
+  await vi.waitFor(() => expect(dbg.held).toHaveLength(1));
+  const second = inspector.inspect({ selectors: ["#n0"], canvas: CANVAS, seq: 2 });
+  dbg.holdOn.delete("DOM.getDocument");
+  dbg.release("DOM.getDocument");
+  expect(await first).toEqual({ ok: false, reason: "unavailable" });
+  expect(await second).toMatchObject({ ok: true, results: [{ ok: true }] });
+  // Only the newer request's one selector was read.
+  expect(dbg.sent("CSS.getMatchedStylesForNode")).toHaveLength(1);
+  expect(dbg.sent("DOM.querySelector")).toHaveLength(1);
+  expect(dbg.sent("DOM.enable")).toHaveLength(2);
+});
+
+test("a timed-out batch's late cleanup does not turn DOM/CSS off under the next batch", async () => {
+  vi.useFakeTimers();
+  try {
+    const { dbg, docs, inspector } = setup();
+    show(dbg, docs, "S1", "loader");
+    dbg.holdOn.add("CSS.getMatchedStylesForNode");
+    const first = inspector.inspect({ selectors: ["#a", "#b"], canvas: CANVAS, seq: 1 });
+    await vi.waitFor(() => expect(dbg.held).toHaveLength(2));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await first).toEqual({ ok: false, reason: "unavailable" });
+    dbg.holdOn.delete("CSS.getMatchedStylesForNode");
+    const next = inspector.inspect({ selectors: ["#c", "#d"], canvas: CANVAS, seq: 2 });
+    // Release both held commands of the timed-out batch so its finally runs while the next batch is running.
+    dbg.release("CSS.getMatchedStylesForNode");
+    dbg.release("CSS.getMatchedStylesForNode");
+    expect(await next).toMatchObject({ ok: true, results: [{ ok: true }, { ok: true }] });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("batched inspect runs per-selector CDP reads concurrently and returns answers in selector order", async () => {
+  const dbg = new FakeDebugger();
+  const baseSend = dbg.sendCommand.bind(dbg);
+  let releaseFirst!: () => void;
+  let secondQueried = false;
+  dbg.sendCommand = async (method, params, sessionId) => {
+    if (method === "DOM.querySelector") {
+      const sel = (params as { selector: string }).selector;
+      dbg.calls.push([method, params, sessionId]);
+      if (!dbg.domOn) throw new Error("DOM agent is not enabled");
+      if (sel === "#b") secondQueried = true;
+      return { nodeId: sel === "#a" ? 7 : 8 };
+    }
+    if (method === "CSS.getMatchedStylesForNode" && (params as { nodeId: number }).nodeId === 7) {
+      dbg.calls.push([method, params, sessionId]);
+      await new Promise<void>((resolve) => { releaseFirst = resolve; });
+      return dbg.styles?.matched;
+    }
+    return baseSend(method, params, sessionId);
+  };
+  const { docs, inspector } = setup(dbg);
+  show(dbg, docs, "S1", "loader");
+  const pending = inspector.inspect({ selectors: ["#a", "#b"], canvas: CANVAS, seq: 1 });
+  // #b must be queried while #a's CSS read is still in flight (concurrent, not sequential).
+  await vi.waitFor(() => expect(secondQueried).toBe(true));
+  releaseFirst();
+  const result = await pending;
+  expect(result).toEqual({
+    ok: true,
+    results: [
+      { ok: true, rows: inspectRows({ ...c3, ancestors: ["body", "html"] }) },
+      { ok: true, rows: inspectRows({ ...c3, ancestors: [] }) },
+    ],
+  });
 });

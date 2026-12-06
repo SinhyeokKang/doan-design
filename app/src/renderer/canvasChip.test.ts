@@ -2,11 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import type { Anchor } from "../main/conversation/types";
 import type { CanvasRow, FolderEntry, GitInfo } from "../main/view";
 import type { FieldSegment } from "./anchorField";
-import { ADD_TO_MESSAGE_CAPTURING, ANCHOR_LIMIT_TEXT } from "./canvasPicker";
+import { ADD_TO_MESSAGE_CAPTURING, ADD_TO_MESSAGE_OUTSIDE_FRAMES, ANCHOR_LIMIT_TEXT } from "./canvasPicker";
 import { canvasUnlistedText } from "./canvasConversation";
+import type { SelectionView } from "./selection";
 import {
   CANVAS_CHIP_COMPOSING, CANVAS_CHIP_NO_COMPOSER, CANVAS_CHIP_NO_ID, CANVAS_CHIP_PICKING, CANVAS_CHIP_SENDING, CANVAS_CHIP_SHARED_ID, CANVAS_CHIP_UNREADABLE,
-  canvasChipTarget, canvasRowIdReason, chipFieldTakes, homeRootChange, refreshCanvasSegments, type CanvasChipComposer, type CanvasChipScreen,
+  canvasChipTarget, canvasRowIdReason, chipFieldTakes, chipFieldTakesMany, chipTargets, homeRootChange, refreshCanvasSegments, type CanvasChipComposer, type CanvasChipScreen,
 } from "./canvasChip";
 
 const row = (path: string, id?: string, extra: Partial<CanvasRow> = {}): CanvasRow => ({ path, url: `u-${path}`, ...(id === undefined ? {} : { id }), ...extra });
@@ -194,5 +195,68 @@ describe("refreshCanvasSegments", () => {
   it("returns the same segments when no path changed, and leaves missing and shared ids to send and press", () => {
     const segments = [chip(ref("checkout", ".doan/canvases/flows/checkout-flow.html")), chip(ref("gone")), chip(ref("twin", ".doan/canvases/twin-a.html")), chip({ frame: { id: "hero" } }), text("x")];
     expect(refreshCanvasSegments(segments, rows)).toBe(segments);
+  });
+});
+
+describe("chipTargets and chipFieldTakesMany", () => {
+  const frameView = (id: string, title?: string): SelectionView => ({
+    tag: "section",
+    frame: title === undefined ? { id } : { id, title },
+    path: [{ label: id, selector: `[data-doan-frame="${id}"]` }],
+  });
+  const noteView = (selector = "p.note"): SelectionView => ({
+    tag: "p",
+    element: { selector, html: "<p>note</p>", text: "note" },
+    path: [{ label: "p", selector }],
+  });
+  const emptyFrameEl = (): SelectionView => ({
+    tag: "button",
+    frame: { id: "" },
+    element: { selector: "button", html: "<button>ok</button>", text: "ok" },
+    path: [{ label: "button", selector: "button" }],
+  });
+
+  it("keeps chippable targets in selection order and counts skipped notes and empty-id frame elements", () => {
+    const out = chipTargets([frameView("f1", "Sign in"), noteView(), frameView("f2"), emptyFrameEl()], idle);
+    expect(out).toEqual({
+      anchors: [{ frame: { id: "f1", title: "Sign in" } }, { frame: { id: "f2" } }],
+      skipped: 2,
+      reason: null,
+    });
+  });
+
+  it("disables with the outside-frames reason when no selected item can be a chip", () => {
+    expect(chipTargets([noteView("p.a"), emptyFrameEl()], idle)).toEqual({
+      anchors: [],
+      skipped: 2,
+      reason: ADD_TO_MESSAGE_OUTSIDE_FRAMES,
+    });
+  });
+
+  it("counts places already in the composer once and allows filling up to exactly 32 places", () => {
+    const existing = places(30); // f0..f29
+    const fits = chipTargets([frameView("f0"), frameView("f30"), frameView("f31")], { ...idle, segments: existing });
+    expect(fits.reason).toBeNull();
+    expect(fits.anchors).toHaveLength(3);
+  });
+
+  it("disables with the draft room reason when remaining room > 0 is short, and ANCHOR_LIMIT_TEXT when room is 0", () => {
+    const five = Array.from({ length: 5 }, (_, i) => frameView(`new-${i}`));
+    expect(chipTargets(five, { ...idle, segments: places(29) }).reason).toBe(
+      "These need 5 places, and the message has room for 3. Remove some chips or select fewer.",
+    );
+    expect(chipTargets([frameView("new-1"), frameView("new-2")], { ...idle, segments: places(31) }).reason).toBe(
+      "These need 2 places, and the message has room for 1. Remove some chips or select fewer.",
+    );
+    expect(chipTargets([frameView("new-1"), frameView("new-2")], { ...idle, segments: places(32) }).reason).toBe(ANCHOR_LIMIT_TEXT);
+    expect(chipTargets([frameView("f0"), frameView("f1")], { ...idle, segments: places(32) }).reason).toBeNull();
+  });
+
+  it("refuses during capturing, picking, composing, or blocked composer", () => {
+    expect(chipTargets([frameView("f1")], { ...idle, capturing: true }).reason).toBe(ADD_TO_MESSAGE_CAPTURING);
+    expect(chipTargets([frameView("f1")], { ...idle, picking: true }).reason).toBe(CANVAS_CHIP_PICKING);
+    expect(chipTargets([frameView("f1")], { ...idle, composing: true }).reason).toBe(CANVAS_CHIP_COMPOSING);
+    expect(chipTargets([frameView("f1")], { ...idle, blocked: CANVAS_CHIP_SENDING }).reason).toBe(CANVAS_CHIP_SENDING);
+    expect(chipFieldTakesMany({ ...idle, composing: true }, [{ frame: { id: "f1" } }, { frame: { id: "f2" } }])).toBe(CANVAS_CHIP_COMPOSING);
   });
 });

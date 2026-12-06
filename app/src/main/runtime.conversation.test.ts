@@ -7,7 +7,7 @@ import type { FolderState } from "./folderState";
 // or a project removal (v7), which stay with the terminal's full token.
 const token = "f".repeat(64), conversation = "c".repeat(64), root = "/repo", path = ".doan/canvases/a.html";
 const state = () => ({
-  isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
+  isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), selections: vi.fn(() => []), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
   onboarding: vi.fn(async (): Promise<OnboardingResponse> => ({ v: 2, ok: true, op: "start", result: { sessionId: "s1", revision: 0, completed: false, agents: null, project: null, operations: [] } })),
   open: vi.fn(async (): Promise<OpenResponse> => ({ v: 4, ok: true, opened: true, frame: "none" })),
   playPrototype: vi.fn((): PrototypeResponse => ({ v: 6, ok: true, played: true })),
@@ -25,6 +25,7 @@ const requests = (credential: string) => ({
   // own permissions.
   v10: { v: 10, token: credential, op: "start", root, path, element: "submit" },
   v11: { v: 11, token: credential, op: "render-start", root, path, element: "submit" },
+  v14: { v: 14, token: credential, root },
   v2: { v: 2, token: credential, op: "start" },
   v7: { v: 7, token: credential, root },
 });

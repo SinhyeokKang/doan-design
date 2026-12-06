@@ -13,7 +13,7 @@ const request: RemoveRequest = { v: 7, token, root };
 const fixtures = join(__dirname, "../../../schema/fixtures/app-socket-v7/request");
 const removed: RemoveResponse = { v: 7, ok: true, removed: true, project: "repo", roots: [root, "/repo-fix"] };
 const state = (remove: RuntimeState["remove"] = async () => removed) => ({
-  isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
+  isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), selections: vi.fn(() => []), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
   onboarding: vi.fn(async (): Promise<OnboardingResponse> => ({ v: 2, ok: false, error: { code: "bad_request", message: "unused" } })),
   open: vi.fn(async (): Promise<OpenResponse> => ({ v: 4, ok: true, opened: true, frame: "none" })),
   playPrototype: vi.fn((): PrototypeResponse => ({ v: 6, ok: true, played: true })), remove: vi.fn(remove), sort: async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), renderCheck: vi.fn(), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }),
@@ -86,7 +86,7 @@ test("v1 to v4 and v6 never reach the removal and keep their own replies; an unk
     { v: 6, token, root, path, frame: "f", mark: "390x844" },
   ];
   for (const value of versions) expect(Reflect.get(await answerLine(JSON.stringify(value), token, service), "v"), String(value.v)).toBe(value.v);
-  expect(await answerLine(JSON.stringify({ ...request, v: 14 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  expect(await answerLine(JSON.stringify({ ...request, v: 15 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(await answerLine(JSON.stringify({ ...request, v: "7" }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(service.remove).not.toHaveBeenCalled();
 });

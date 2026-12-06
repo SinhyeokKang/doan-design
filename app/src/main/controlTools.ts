@@ -31,9 +31,22 @@ import type { UpdateSnapshot, InstallGate } from "./update/types";
 import { BUDDY_IDS } from "../renderer/buddies";
 
 // doan_get_context's view: the shown screen, with the canvas page's canvas even when nothing is selected.
-export function contextView(menu: { screen: string; overview?: boolean }, shown: { root: string; path: string } | null, selection: Selection | null) {
+export function contextView(menu: { screen: string; overview?: boolean }, shown: { root: string; path: string } | null, selections: readonly Selection[]) {
   const screen = menu.overview === true ? "overview" : menu.screen;
-  if (selection) return { screen, root: selection.root, canvas: selection.canvas, frame: selection.frame ?? null, element: selection.element ? { doanId: selection.element.doanId, selector: selection.element.selector } : null };
+  const last = selections.at(-1) ?? null;
+  if (last) {
+    return {
+      screen,
+      root: last.root,
+      canvas: last.canvas,
+      frame: last.frame ?? null,
+      element: last.element ? { doanId: last.element.doanId, selector: last.element.selector } : null,
+      selections: selections.map(item => ({
+        frame: item.frame ?? null,
+        element: item.element ? { doanId: item.element.doanId, selector: item.element.selector } : null,
+      })),
+    };
+  }
   return { screen, root: shown?.root ?? null, canvas: shown ? { path: shown.path } : null, frame: null, element: null };
 }
 
@@ -594,13 +607,13 @@ export class AppControl {
         if (receipt.status !== "completed" || typeof data !== "object" || data === null || !("kind" in data) || data.kind !== "exported" || !("reveal" in data) || typeof data.reveal !== "string") throw new Error("not_found");
         this.host.revealExport(data.reveal); return { status: "completed" };
       });
-    tool("doan_get_view", "Request current screen, bound canvas document, selection, viewport, panels and navigation facts. Read operation data with doan_get_operation.",
+    tool("doan_get_view", "Request current screen, bound canvas document, selection (and ordered selections list when selected), viewport, panels and navigation facts. Read operation data with doan_get_operation.",
       {}, operationOutput, true, (_args, caller) => this.host.operations.request(caller, { kind: "read_view" }));
     tool("doan_change_view", "Only when the person asks. Apply a zoom, pan, tool or view command only to the exact shown document returned by doan_get_view. A zoom scale is a factor: 1 is 100%, 1.5 is 150% (0.05 to 4). Read its actual result with doan_get_operation." + VIEW_DOCUMENT_NOTE,
       { root, path: z.string().min(1).max(4096), document: id, change: viewChange }, operationOutput, false, (args, caller) => {
         this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "view", ...args });
       });
-    tool("doan_change_selection", "Only when the person asks. Select an element/frame, step to its ancestor or clear selection on the exact shown document. Use it only when the person asks to select; to show where something is, use doan_locate. Completion waits for its actual selection answer." + VIEW_DOCUMENT_NOTE,
+    tool("doan_change_selection", "Only when the person asks. Select a single element/frame, step to its ancestor (clears when several items are selected) or clear selection on the exact shown document. Use it only when the person asks to select; to show where something is, use doan_locate. Completion waits for its actual selection answer." + VIEW_DOCUMENT_NOTE,
       { root, path: z.string().min(1).max(4096), document: id, change: selectionChange }, operationOutput, false, (args, caller) => {
         this.project(args.root); viewDocument(args.document);
         if (args.change.kind === "select" && !Object.values(args.change.anchor).some(Boolean)) throw new Error("bad_request");
@@ -624,7 +637,7 @@ export class AppControl {
       { root, target: z.object({ conversationId: id, provider, generation: z.number().int().nonnegative(), model: z.string().nullable() }).strict(), change: z.discriminatedUnion("kind", [
         z.object({ kind: z.literal("model"), value: z.string().max(512).nullable() }).strict(), z.object({ kind: z.literal("effort"), value: id }).strict(), z.object({ kind: z.literal("fast"), on: z.boolean() }).strict(),
       ]) }, operationOutput, false, (args, caller) => { this.conversation(args.root, args.target.conversationId); return this.host.operations.request(caller, { kind: "composer_choice", ...args }); });
-    tool("doan_get_element_tree", "Read the existing inspector's bounded element tree of the selected element's frame without changing selection or replacing its listener; with nothing selected it is blocked as no_selection. Read the completed operation's nodes." + VIEW_DOCUMENT_NOTE,
+    tool("doan_get_element_tree", "Read the existing inspector's bounded element tree of the last selected element's frame without changing selection or replacing its listener; with nothing selected it is blocked as no_selection. Read the completed operation's nodes." + VIEW_DOCUMENT_NOTE,
       { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "tree", ...args }); });
     tool("doan_copy_selection_text", "Only when the person asks. Copy the actual selected canvas text range to the clipboard through the existing plain-text copy workflow. Pin its shown document; this copies the full current range and does not alter the composer or focus." + VIEW_DOCUMENT_NOTE,
       { root, path: z.string().min(1).max(4096), document: id }, operationOutput, false, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "copy_text", ...args }); });
