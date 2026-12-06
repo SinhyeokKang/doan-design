@@ -14,10 +14,9 @@ func earlierDeadline(a, b time.Time) time.Time {
 func busyRetry(ctx Context, commandEnd time.Time, run func(time.Time) (map[string]any, *Error)) (map[string]any, *Error) {
 	end := earlierDeadline(commandEnd, ctx.Now().Add(busyWait))
 	for {
-		deadline := ctx.Now().Add(activeTimeout)
-		if deadline.After(end) {
-			deadline = end
-		}
+		// Only the command's end clips an attempt: the app acts on any request it reads, so a read cut to the busy
+		// cap would report a failure for a render that then starts.
+		deadline := earlierDeadline(ctx.Now().Add(activeTimeout), commandEnd)
 		result, e := run(deadline)
 		if e == nil || e.Code != "busy" {
 			return result, e
