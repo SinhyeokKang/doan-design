@@ -42,7 +42,8 @@ beforeAll(async () => {
         window.endFind = () => listener?.({ query: null, matches: [], current: -1 });
         // What the canvas controller's window listener would see: an Esc that reached it, a tool key it would take.
         window.addEventListener("keydown", event => {
-          if (event.key === "Escape" && !event.defaultPrevented) calls.push(["window-escape"]);
+          // As CanvasController.keydown, which leaves a composing Esc to the input method.
+          if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && event.keyCode !== 229) calls.push(["window-escape"]);
           const shortcut = toolShortcut(event, { canvasPage: true });
           if (shortcut) calls.push(["tool", shortcut.kind]);
         });
@@ -314,11 +315,10 @@ test("Esc while composing with a step's tooltip open is the IME's: the bar stays
   await frame.waitForTimeout(200);
   expect(await kinds(frame, "close")).toEqual([]);
   expect(await frame.locator(".doan-find").count()).toBe(1);
-  // Not composing, the same Esc closes the bar.
-  await field.evaluate(node => {
-    node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
-    node.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-  });
+  // Not composing, a later Esc (its own task) closes the bar.
+  await field.evaluate(node => { node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" })); });
+  await frame.waitForTimeout(50);
+  await field.evaluate(node => { node.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); });
   await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
 });
 
@@ -345,7 +345,82 @@ test("the controller ending the find itself closes the bar; the bar's own clear 
   expect(await kinds(frame, "ended")).toEqual([]);
   await field.fill("order");
   await expect.poll(() => kinds(frame, "find")).toEqual([["find", "order"], ["find", "order"]]);
+  // Focus outside the bar stays where it is.
+  await frame.locator("#outside").focus();
   await frame.evaluate(() => (window as unknown as { endFind(): void }).endFind());
   await expect.poll(() => kinds(frame, "ended")).toEqual([["ended"]]);
   expect(await frame.locator(".doan-find").count()).toBe(0);
+  expect(await kinds(frame, "close")).toEqual([]);
 });
+
+// PRODUCT 'Closing': a bar closed with focus in it hands focus to the canvas area, which App's close does.
+test("the controller ending the find while focus is in the bar closes it the way Esc does", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame, "order");
+  await answer(frame, "order", 3, 0);
+  await frame.evaluate(() => (window as unknown as { endFind(): void }).endFind());
+  await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
+  expect(await kinds(frame, "ended")).toEqual([]);
+});
+
+// The real sequence seen with the macOS Korean IME in the app: the key that ends a composition comes again as an
+// ordinary keydown right after compositionend.
+// One input event: the browser runs microtasks (React's render) between the events but no timer, and the echo comes
+// right after compositionend.
+const endComposition = (frame: Frame, text: string, key: "Enter" | "Escape") => frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate(async (node, [value, name]) => {
+  const tick = async () => { for (let i = 0; i < 3; i++) await Promise.resolve(); };
+  const input = node as HTMLInputElement;
+  input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+  input.value = value!;
+  input.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: value }));
+  await tick();
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, isComposing: true, keyCode: 229 }));
+  input.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: value }));
+  await tick();
+  input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: value }));
+  await tick();
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, keyCode: name === "Enter" ? 13 : 27 }));
+}, [text, key] as const);
+const press = (frame: Frame, key: "Enter" | "Escape") => frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate((node, name) => {
+  node.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, keyCode: name === "Enter" ? 13 : 27 }));
+}, key);
+
+test("the Enter that ended a composition, echoed as an ordinary key, neither steps nor searches; a later Enter steps", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame);
+  await endComposition(frame, "결제", "Enter");
+  // The echo ran nothing: the commit's own search comes after its delay.
+  expect(await kinds(frame, "find")).toEqual([]);
+  await expect.poll(() => kinds(frame, "find")).toEqual([["find", "결제"]]);
+  await answer(frame, "결제", 2, 0);
+  await frame.waitForTimeout(200);
+  expect(await kinds(frame, "step")).toEqual([]);
+  await press(frame, "Enter");
+  await expect.poll(() => kinds(frame, "step")).toEqual([["step", 1]]);
+});
+
+test("the Escape that ended a composition, echoed as an ordinary key, leaves the bar open; a later Escape closes it", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame, "order");
+  await endComposition(frame, "order", "Escape");
+  await frame.waitForTimeout(200);
+  expect(await kinds(frame, "close")).toEqual([]);
+  expect(await kinds(frame, "window-escape")).toEqual([]);
+  await press(frame, "Escape");
+  await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
+});
+
+test("with a step's tooltip open, the echoed Escape leaves the bar open; a later Escape closes it", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame, "order");
+  await answer(frame, "order", 12, 0);
+  await step(frame, "Next match").hover();
+  await frame.getByRole("tooltip").first().waitFor();
+  await endComposition(frame, "order", "Escape");
+  await frame.waitForTimeout(200);
+  expect(await kinds(frame, "close")).toEqual([]);
+  expect(await frame.locator(".doan-find").count()).toBe(1);
+  await press(frame, "Escape");
+  await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
+});
+

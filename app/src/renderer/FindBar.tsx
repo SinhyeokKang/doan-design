@@ -18,7 +18,9 @@ export interface FindHost {
 const TYPING_MS = 150;
 // `searched`: the text last sent; `pendingStep`: the opening ⌘G's step, taken at the first answer.
 // `clearing`: the bar's own clearFind is telling the listener, which is not the controller ending the find.
-interface BarState { value: string; result: FindView | null; searched: string | null; composing: boolean; clearing: boolean; pendingStep: 0 | 1 | -1; closed: boolean; openedAsk: number; timer: ReturnType<typeof setTimeout> | undefined }
+// `echo`: the Return or Esc that ended a composition, until that key comes again as an ordinary key (macOS sends it twice,
+// as the composer's chip field handles); `dropped`: that echo, once a tooltip's Esc handler has taken it.
+interface BarState { value: string; result: FindView | null; searched: string | null; composing: boolean; clearing: boolean; echo: "Enter" | "Escape" | null; dropped: Event | null; pendingStep: 0 | 1 | -1; closed: boolean; openedAsk: number; timer: ReturnType<typeof setTimeout> | undefined }
 // A press keeps focus where it is, so the field keeps typing and Space still pans from the board.
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
@@ -35,7 +37,7 @@ export function FindBar({ host, initial, ask, frames, remember, close, ended, bo
   // The last settled answer; null before one and after the find ends.
   const [result, setResult] = useState<FindView | null>(null);
   const reasonId = useId();
-  const state = useRef<BarState>({ value: initial, result: null, searched: null, composing: false, clearing: false, pendingStep: 0, closed: false, openedAsk: ask.seq, timer: undefined });
+  const state = useRef<BarState>({ value: initial, result: null, searched: null, composing: false, clearing: false, echo: null, dropped: null, pendingStep: 0, closed: false, openedAsk: ask.seq, timer: undefined });
   state.current.value = value;
   state.current.result = result;
   const asked = useRef(ask);
@@ -89,7 +91,8 @@ export function FindBar({ host, initial, ask, frames, remember, close, ended, bo
     const off = live.current.host.onFind(view => {
       if (view.query === null) {
         setResult(null);
-        if (!own.clearing && !own.closed) { own.closed = true; live.current.ended(); }
+        // Closed with focus in it, the bar hands focus to the canvas area, as Esc does.
+        if (!own.clearing && !own.closed) { own.closed = true; if (bar.current?.contains(document.activeElement)) live.current.close(); else live.current.ended(); }
         return;
       }
       setResult(view);
@@ -114,7 +117,15 @@ export function FindBar({ host, initial, ask, frames, remember, close, ended, bo
 
   // Esc anywhere in the bar closes it and never reaches the canvas's Esc steps (POSTMORTEM 2026-10-25).
   const onKeyDown = (event: ReactKeyboardEvent) => {
-    const key = findKey(event.nativeEvent);
+    const own = state.current, native = event.nativeEvent;
+    if (native.isComposing || native.keyCode === 229) { if (native.key === "Enter" || native.key === "Escape") own.echo = native.key; return; }
+    if (own.dropped === native || (own.echo !== null && native.key === own.echo)) {
+      own.echo = null; own.dropped = null;
+      event.preventDefault(); event.stopPropagation();
+      return;
+    }
+    own.echo = null;
+    const key = findKey(native);
     if (key === "close") { event.preventDefault(); event.stopPropagation(); finish(); return; }
     if (key === null || event.target !== field.current) return;
     event.preventDefault();
@@ -123,7 +134,9 @@ export function FindBar({ host, initial, ask, frames, remember, close, ended, bo
   };
   // An open tooltip takes Esc first (POSTMORTEM 2026-11-07): from the bar it closes the bar, from the board it is the board's.
   const tooltipEscape = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return;
+    const own = state.current;
+    if (event.isComposing || event.keyCode === 229) { own.echo = "Escape"; return; }
+    if (own.echo === "Escape") { own.echo = null; own.dropped = event; return; }
     if (bar.current?.contains(document.activeElement)) finish();
     else boardEscape(event);
   };
@@ -144,7 +157,14 @@ export function FindBar({ host, initial, ask, frames, remember, close, ended, bo
       <input ref={field} type="search" className="doan-input-control" aria-label="Find in canvas" placeholder="Find in canvas" spellCheck={false} value={value}
         onChange={event => { setValue(event.target.value); if (!state.current.composing) later(event.target.value); }}
         onCompositionStart={() => { state.current.composing = true; clearTimeout(state.current.timer); }}
-        onCompositionEnd={event => { state.current.composing = false; setValue(event.currentTarget.value); later(event.currentTarget.value); }} />
+        onCompositionEnd={event => {
+          const own = state.current;
+          own.composing = false;
+          setValue(event.currentTarget.value);
+          later(event.currentTarget.value);
+          // An input method that does not echo the ending key must not cost the next real press.
+          setTimeout(() => { own.echo = null; }, 0);
+        }} />
       {shown !== null && <span className="doan-input-label" aria-hidden="true">{findCount(shown.current, shown.matches.length)}</span>}
     </span></span>
     <span className="doan-find-steps">

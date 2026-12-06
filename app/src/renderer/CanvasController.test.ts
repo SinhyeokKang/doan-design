@@ -9780,6 +9780,19 @@ describe("find in canvas", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it("a layout for another document in the same canvas (a link) ends the find and tells the listener once", () => {
+    const h = harness();
+    try {
+      const listener = vi.fn();
+      h.controller.onFind(listener);
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20)]);
+      listener.mockClear();
+      h.layout({ href: h.other.url, document: "linked" });
+      expect(listener.mock.calls).toEqual([[{ query: null, matches: [], current: -1 }]]);
+    } finally { h.controller.dispose(); }
+  });
+
   it("opening another canvas ends the find", () => {
     const h = harness();
     try {
