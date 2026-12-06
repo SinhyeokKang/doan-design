@@ -600,7 +600,7 @@
     "Colors": null,
     "Imports": null,
     "URLs": [
-     "\\61.png"
+     "a.png"
     ],
     "ViewportHeights": null
    },
@@ -629,7 +629,7 @@
     "Colors": null,
     "Imports": null,
     "URLs": [
-     "\\61.png"
+     "a.png"
     ],
     "ViewportHeights": null
    },
@@ -1537,7 +1537,7 @@
      "b c.png",
      "C.png",
      "d.png",
-     "e\\).png",
+     "e).png",
      "f.png",
      "g",
      "h.png",
@@ -1630,7 +1630,7 @@
      "b c.png",
      "C.png",
      "d.png",
-     "e\\).png",
+     "e).png",
      "f.png",
      "g",
      "h.png",
