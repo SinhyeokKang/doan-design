@@ -44,6 +44,8 @@
 
 ## T4. renderer 막대, 강조 overlay, 다시 찾기, 검색어 기억
 
+- 공유 입력란에 trailing label 옵션(`.doan-input[data-ui-trailing]`)을 더하고 막대의 개수에 쓴다.
+
 - 테스트(red → green)
   - IME 조합 중 Return·⇧Return·⌘Return·Esc는 무시한다.
   - 막대의 Esc는 막대만 닫고, 선택과 inspector 값은 그대로다.
@@ -97,7 +99,7 @@
 
 ## T9. 문서 승격과 정리
 
-- spec '바뀌는 결정'의 PRODUCT·ARCHITECTURE와 DESIGN·`docs/design/`을 고친다(영어). DESIGN 'Accent places'의 step 9 fill 줄에 찾기 강조(일치와 현재 일치)를 더한다. `docs/design/canvas.md` 'No overlap'에 예외를 적는다: 찾기 막대는 top column의 notice와 겹칠 수 있고 그 위에 그려진다. 미확인 항목은 BACKLOG에 적는다.
+- spec '바뀌는 결정'의 PRODUCT·ARCHITECTURE와 DESIGN·`docs/design/`을 고친다(영어). DESIGN 'Accent places'의 step 9 fill 줄에 찾기 강조(일치와 현재 일치)를 더한다. 입력란 trailing label 옵션의 `.doan/ds/` 캔버스와 DESIGN 'Shared variants' 줄을 더한다. `docs/design/canvas.md` 'No overlap'에 예외를 적는다: 찾기 막대는 top column의 notice와 겹칠 수 있고 그 위에 그려진다. 미확인 항목은 BACKLOG에 적는다.
 - 초안을 `03-canvas/`로 옮기고 `doan ls`·`doan check`로 확인한다.
 - `docs/features/canvas-find/`를 지운다.
 - 검증: `doan check` 0 errors, `rg -n 'features/canvas-find|00-upcoming/canvas-find' docs .doan` → 0
