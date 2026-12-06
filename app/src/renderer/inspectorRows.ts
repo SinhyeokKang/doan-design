@@ -266,7 +266,7 @@ export function inspectRequestFor({ visible, accepted, flight, again }: InspectR
   return { flight: send, send };
 }
 
-function sameSelectors(a: readonly string[], b: readonly string[]): boolean {
+export function sameSelectors(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((selector, index) => selector === b[index]);
 }
 

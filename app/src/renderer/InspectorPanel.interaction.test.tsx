@@ -524,6 +524,20 @@ describe("focus that was in the inspector", () => {
     expect(row.focus).not.toHaveBeenCalled();
   });
 
+  test("a focused row that goes in multi-selection hands focus to the remaining row Tab stop before falling back to the board", () => {
+    const row = fake(), area = fake();
+    const { doc, aside } = setup({ row, area });
+    const multiSelection = {
+      canvas: { root: "/repo", path: "a.html" },
+      views: [SELECTION.view, { tag: "div", element: { selector: "#card", html: "<div>" }, path: [] } as SelectionView],
+    };
+    const panel = render(aside, { selection: multiSelection });
+    lose(panel, fake(".doan-insp-row"), doc);
+    render(aside, { selection: multiSelection });
+    expect(row.focus).toHaveBeenCalled();
+    expect(area.focus).not.toHaveBeenCalled();
+  });
+
   test("with no selection left it goes to the board area", () => {
     const area = fake();
     const { doc, aside } = setup({ area });

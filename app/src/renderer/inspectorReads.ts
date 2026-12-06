@@ -1,6 +1,6 @@
 import type { InspectBatchReply, InspectBatchRequest, InspectRefused } from "../main/inspector";
 import type { SelectionView } from "./selection";
-import { acceptInspect, inspectRequestFor, type InspectFlight, type InspectPanel, type InspectReply, type InspectTarget } from "./inspectorRows";
+import { acceptInspect, inspectRequestFor, sameSelectors, type InspectFlight, type InspectPanel, type InspectReply, type InspectTarget } from "./inspectorRows";
 
 export type InspectCall = (request: InspectBatchRequest) => Promise<InspectBatchReply | InspectRefused>;
 
@@ -23,10 +23,6 @@ export function inspectTarget(selection: InspectorSelection): InspectTarget | nu
 
 function sameViews(a: readonly SelectionView[], b: readonly SelectionView[]): boolean {
   return a === b || (a.length === b.length && a.every((view, index) => view === b[index]));
-}
-
-function sameSelectors(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((selector, index) => selector === b[index]);
 }
 
 // `seq` names the read in flight, so a new selection's delayed spinner starts again.

@@ -93,10 +93,14 @@ export function InspectorPanel({ shown, onHide, selection, document: shownDocume
 const EMPTY_READ: InspectorReadState = { panel: { kind: "empty" }, retrying: false, seq: 0 };
 
 // Where focus goes when the focused control in the panel left the page: a Retry that succeeded to the rows' Tab stop;
-// otherwise the head's trigger while a selection stays (its name says what is selected now), else the board area.
+// otherwise the head's trigger while single selection stays, a remaining row in multi-selection, else the board area.
 function focusAfterLoss(lost: Element, aside: Element): HTMLElement | null {
-  const row = lost.closest(".doan-insp-failed") === null ? null : aside.querySelector<HTMLElement>('.doan-insp-row[tabindex="0"]');
-  return row ?? aside.querySelector<HTMLElement>(".doan-insp-pick .ov-title") ?? document.querySelector<HTMLElement>(".doan-canvas-panel .area");
+  const retryRow = lost.closest(".doan-insp-failed") === null ? null : aside.querySelector<HTMLElement>('.doan-insp-row[tabindex="0"]');
+  if (retryRow !== null) return retryRow;
+  const trigger = aside.querySelector<HTMLElement>(".doan-insp-pick .ov-title");
+  if (trigger !== null) return trigger;
+  const multiRow = lost.closest(".doan-insp-row") === null ? null : aside.querySelector<HTMLElement>('.doan-insp-row[tabindex="0"]');
+  return multiRow ?? document.querySelector<HTMLElement>(".doan-canvas-panel .area");
 }
 
 // Each state of the read: no selection, a new selection's read (nothing until the delay, so a quick read never flashes the
