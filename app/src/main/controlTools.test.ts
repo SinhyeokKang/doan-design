@@ -125,7 +125,7 @@ describe("registered app control tools", () => {
     expect(description).toContain("accepted, running or waiting_for_user is not done");
     expect(description).not.toContain("report it as accepted");
   });
-  // U-079: agents reported a bare {status: accepted} as done; the result itself says what is left and how to confirm it.
+  // Agents read a bare {status: accepted} as done; the result itself says what is left and how to confirm it.
   it.each([
     [{ operationId: "op", status: "accepted" }, [/not done/, /doan_get_operation/, /completed/]],
     [{ operationId: "op", status: "running" }, [/not done/, /doan_get_operation/, /completed/]],

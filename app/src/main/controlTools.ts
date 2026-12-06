@@ -118,8 +118,8 @@ const pageOutput = z.object({ items: z.array(z.unknown()), nextCursor: z.string(
 const operationOutput = z.object({ operationId: z.string(), status: z.enum(["accepted", "waiting_for_user", "running", "completed", "partial", "cancelled", "blocked", "failed"]), targetCount: z.number().optional(), requiresSourceTurnCompletion: z.literal(true).optional(), data: z.unknown().optional(), next: z.string().optional() });
 const failureCodes = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "file_outside_project", "result_limit", "not_ready", "not_listed"]);
 
-// Agents reported a bare accepted receipt as done (U-079), so an unfinished operation says what is left in the result itself.
-export function unfinishedNext(value: Record<string, unknown>): string | undefined {
+// Agents read a bare accepted receipt as done, so an unfinished operation says what is left in the result itself.
+function unfinishedNext(value: Record<string, unknown>): string | undefined {
   if (typeof value.operationId !== "string") return undefined;
   if (value.status === "waiting_for_user") return "This is not done: it waits for the person. Tell them what they still do in Doan to finish it, and end your turn; doan_get_operation reads the result later.";
   if (value.status === "accepted" && value.requiresSourceTurnCompletion === true) return "This is not done: Doan starts this after this turn ends, so doan_get_operation cannot show it finished now. Say it was requested, not done, and what the person still does when it opens a screen for them; then end your turn.";
