@@ -4726,6 +4726,24 @@ describe("canvasScript find in a real DOM", { timeout: 60_000 }, () => {
     expect((await answer(frame, document, "hello", 2)).matches).toHaveLength(1);
   });
 
+  // checkVisibility() looks only at ancestors that skip their contents, never at the text's own holder.
+  test("leaves out text its own holder skips: a closed details (not its summary), content-visibility: hidden, until-found", async () => {
+    const { frame, document } = await open(`
+      <details><summary>tap summary</summary>tap direct<div style="display:contents">tap contents</div><p>tap child</p></details>
+      <details open><summary>open summary</summary>tap open</details>
+      <div style="content-visibility:hidden">tap cv</div>
+      <div hidden="until-found">tap until</div>`);
+    const texts = async (query: string, seq: number) => (await answer(frame, document, query, seq)).matches.length;
+    expect(await texts("tap direct", 1)).toBe(0);
+    expect(await texts("tap contents", 2)).toBe(0);
+    expect(await texts("tap child", 3)).toBe(0);
+    expect(await texts("tap summary", 4)).toBe(1);
+    expect(await texts("tap open", 5)).toBe(1);
+    expect(await texts("open summary", 6)).toBe(1);
+    expect(await texts("tap cv", 7)).toBe(0);
+    expect(await texts("tap until", 8)).toBe(0);
+  });
+
   test("clip-path inset(): sr-only text is dropped, a rounded card's text kept, a half cut keeps the half that shows", async () => {
     const { frame, document: token } = await open(`
       <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">hidden label</span>
