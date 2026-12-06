@@ -142,7 +142,8 @@ export function createInspector(deps: InspectorDeps): Inspector {
 
   const runBatch = async (selectors: readonly string[], canvas: InspectRequest["canvas"], end: Promise<void>, ticket: number): Promise<InspectBatchResult> => {
     started = ticket;
-    // A run past its budget sends no further command: its answer is already given.
+    // A run past its budget, or overtaken by a newer request, sends no further command: a newer request's own budget is
+    // already running, so this run's reads must not delay it.
     let spent = false;
     void end.then(() => { spent = true; });
     const main = await deps.window.mainFrame();
@@ -163,7 +164,7 @@ export function createInspector(deps: InspectorDeps): Inspector {
       return now !== null && now.frame === shown.frame && now.generation === shown.generation && deps.window.sessionOf(shown.frame) === session;
     };
     const command = (method: string, params: object = {}) => deps.debugger.sendCommand(method, params, session);
-    const send = (method: string, params: object = {}) => (spent ? Promise.reject(new Error("over budget")) : command(method, params));
+    const send = (method: string, params: object = {}) => (spent || ticket !== latest ? Promise.reject(new Error("over budget")) : command(method, params));
     try {
       await send("DOM.enable");
       await send("CSS.enable");

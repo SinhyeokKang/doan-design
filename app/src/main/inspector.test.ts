@@ -164,7 +164,8 @@ test("overlapping requests run one after another", async () => {
   dbg.holdOn.clear();
   const second = inspector.inspect(request());
   dbg.release("DOM.getDocument");
-  expect(await first).toMatchObject({ ok: true });
+  // The first was overtaken mid-read and sends nothing further.
+  expect(await first).toEqual({ ok: false, reason: "unavailable" });
   expect(await second).toMatchObject({ ok: true });
   const methods = dbg.calls.map(([method]) => method);
   expect(methods.filter((m) => m === "DOM.disable")).toHaveLength(2);
@@ -567,8 +568,26 @@ test("a queued batch overtaken by a newer batch answers unavailable without runn
   dbg.holdOn.delete("DOM.getDocument");
   dbg.release("DOM.getDocument");
   expect(await second).toEqual({ ok: false, reason: "unavailable" });
-  expect(await first).toMatchObject({ ok: true });
+  expect(await first).toEqual({ ok: false, reason: "unavailable" });
   expect(await third).toMatchObject({ ok: true, results: [{ ok: true }, { ok: true }] });
+  expect(dbg.sent("DOM.enable")).toHaveLength(2);
+});
+
+test("a batch a newer request superseded mid-read sends no further CSS command, and the newer one reads within its budget", async () => {
+  const { dbg, docs, inspector } = setup();
+  show(dbg, docs, "S1", "loader");
+  dbg.holdOn.add("DOM.getDocument");
+  const wide = Array.from({ length: 32 }, (_, i) => `#n${i}`);
+  const first = inspector.inspect({ selectors: wide, canvas: CANVAS, seq: 1 });
+  await vi.waitFor(() => expect(dbg.held).toHaveLength(1));
+  const second = inspector.inspect({ selectors: ["#n0"], canvas: CANVAS, seq: 2 });
+  dbg.holdOn.delete("DOM.getDocument");
+  dbg.release("DOM.getDocument");
+  expect(await first).toEqual({ ok: false, reason: "unavailable" });
+  expect(await second).toMatchObject({ ok: true, results: [{ ok: true }] });
+  // Only the newer request's one selector was read.
+  expect(dbg.sent("CSS.getMatchedStylesForNode")).toHaveLength(1);
+  expect(dbg.sent("DOM.querySelector")).toHaveLength(1);
   expect(dbg.sent("DOM.enable")).toHaveLength(2);
 });
 
