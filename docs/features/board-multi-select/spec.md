@@ -42,7 +42,8 @@
     - 드래그는 선택된 노드 아무거나에서 시작하고, ghost는 'N items' 묶음 하나다. 놓은 결과는 ⌘Z 한 번으로 되돌린다.
 14. board menu: 어느 선택 노드든 그 안을 우클릭하면 선택을 두고 전체 menu를 연다. 선택 밖을 우클릭하면 지금처럼 왼쪽 클릭과 같이 하나를 고르고 연다. Shift+F10은 묶음 박스를 기준으로 연다.
     - Add to message와 Zoom to selection은 모두를 대상으로 한다.
-    - Play prototype, Export as WebP…, Export prototype…은 사유를 보여 주며 비활성한다.
+    - Export as WebP…는 여러 개를 내보낸다(결정 23).
+    - Play prototype과 Export prototype…은 선택에 prototype으로 표시된 frame이 하나라도 있을 때만 보이고, 사유를 보여 주며 비활성한다.
     - menu의 접근성 이름은 초안에서 정한다.
 15. Zoom to selection(⇧2, zoom 메뉴, board menu)은 묶음 박스를 안전 영역에 맞춘다. 400% 상한은 지금과 같다. toolbar Play와 ⇧Space는 Play 표의 'Anything else' 행을 따라 Play drawer를 연다.
 16. Measuring: 묶음 박스를 선택 하나처럼 보고 지금 규칙대로 잰다. 선택된 노드와 그 자손에서는 Option이 hover를 숨기고 재지 않는다. 빨간 내부선은 묶음 박스에 하나만 긋는다.
@@ -53,6 +54,7 @@
 18. 헤드는 'N selected'이고 element menu 트리거는 없다.
     - 행은 하나라도 값을 지정한 행을 모두(합집합) 보인다. 모두 같으면 그 값이나 token을, 다르거나 일부가 지정하지 않았으면 'Mixed'를 보인다.
     - Mixed 행은 Tab 순서에 남지만 복사하지 않는다. tooltip은 사유와 값마다의 개수를 적고, '지정 안 함 ×N'도 넣는다. 값의 종류가 많으면 '+N more'로 접는다.
+    - row tooltip은 단일·다중 모두 row 아래에 열되 row의 오른쪽 끝(값 쪽)에 맞춘다(align end). 지금은 row 아래 왼쪽부터 연다(`InspectorPanel.tsx:292` `side="bottom" align="start"`). 이 과업에서 함께 바꾼다.
 19. 여러 개 선택 안에서 목록이 늘거나 줄면(reload로 일부를 잃은 경우 포함) 행과 scroll을 두고, 값이 오면 바꾼다. 하나에서 여러 개로, 또는 여러 개에서 하나로 바뀔 때만 새 선택으로 보고 행을 비운다.
 
 ### 에이전트
@@ -60,6 +62,15 @@
 20. `doan active`: 지금 필드(마지막 선택)를 그대로 두고 선택 목록을 더한다. `selections` 항목에는 `html`·`text`가 없다. 둘은 마지막 선택인 `selection`에만 있다(design.md '형식 변경'). 예전 skill을 쓰는 에이전트는 마지막 하나만 본다. 이것은 한계다.
 21. `doan_get_view`는 목록을 보여 준다. `doan_change_selection`은 지금처럼 하나만 고른다. 여러 개일 때 `parent`는 clear다(Esc와 같다). `doan_get_element_tree`는 마지막 선택의 frame을 읽는다.
 22. 내보낸 viewer는 이번 범위가 아니다. 지금처럼 하나만 고르고, ⇧-클릭은 일반 클릭이다.
+
+### 여러 개 WebP 내보내기
+
+23. 여러 개를 고른 채 board menu의 Export as WebP…를 누르면 macOS 폴더 선택 sheet가 한 번 뜬다.
+    - 고른 것마다 지금의 기본 이름(`<canvas file stem>-<frame id, else data-doan-id, else tag>.webp`)으로 파일을 하나씩 쓴다. 이름이 겹치면 `-2`, `-3`을 붙인다.
+    - 단일 export의 규칙(2배, 투명, 처음 열 때의 canvas, `.doan/` 안 폴더 거절, 같은 이름은 통째로 교체)을 그대로 쓴다.
+    - 차례로 하나씩 쓴다. 토스트는 진행('Exporting 2 of 5')을 보인 뒤 결과('Exported 4 of 5.'와 Show in Finder)를 보인다.
+    - 일부가 실패해도 나머지는 쓰고, 실패한 대상의 이름과 사유를 결과에 적는다. 버튼은 더하지 않는다.
+    - 메뉴 항목 이름과 문구는 초안에서 정한다. `doan export --webp`(CLI)는 바꾸지 않는다.
 
 ## 완료 조건
 
@@ -75,17 +86,18 @@
 10. 멀리 떨어진 frame A와 B를 고른 채 그 사이의 frame C 위에서 Option을 누르면 묶음 박스부터 C까지의 거리가 그려진다. A 안의 요소 위에서는 그려지지 않는다.
 11. ⇧2를 누르면 A와 B를 감싸는 박스가 보드에 맞춰진다. toolbar Play는 Play drawer를 연다.
 12. Esc 한 번에 여러 개 선택이 모두 지워진다. text range가 있으면 첫 Esc는 range만 지운다.
-13. 여러 개 선택에서 board menu는 Play prototype·Export as WebP…·Export prototype…을 사유와 함께 비활성으로 보인다.
+13. 여러 개 선택에서 board menu의 Export as WebP…는 폴더를 고르게 하고, 고른 것마다 파일을 하나씩 쓴다. 하나가 실패해도 나머지는 쓰이고, 결과 토스트에 실패한 이름과 사유가 나온다. Play prototype·Export prototype…은 prototype frame이 섞였을 때만 사유와 함께 비활성으로 보인다.
 14. `doan active --json`이 `selections`를 고른 순서대로 돌려주고, `selection`은 마지막 항목과 같으며 `html`·`text`를 가진다. 32개를 고른 상태에서도 응답이 64 KiB를 넘지 않는다.
 15. app 대화 안의 에이전트(conversation token)도 같은 결과를 받는다. 새 CLI가 예전 app에 붙으면 단일 `selection`만 돌려준다.
 16. reload 뒤 찾지 못한 대상만 선택에서 빠지고, 남은 대상은 유지되며 토스트가 뜬다.
 17. 하나만 고르는 동작(클릭·⌘-클릭·Esc·bubble·inspector·Measuring·label)은 지금과 같다.
+18. inspector row tooltip은 row 아래, 오른쪽 끝에 맞춰 열린다(단일 선택 포함).
 
 ## 비목표
 
 - 드래그 범위 선택(marquee), ⌘A로 모두 선택, 키보드로 다중 선택하기
 - 내보낸 viewer의 다중 선택
 - app control에서 다중 선택을 바꾸는 것(`doan_change_selection`의 더하기·빼기)
-- 여러 개를 한 번에 WebP나 prototype으로 내보내기, 여러 개 Play
+- 여러 개를 prototype으로 내보내기, 여러 개 Play, `doan export --webp`의 여러 대상
 - inspector에서 여러 값을 고치는 것(inspector는 계속 읽기 전용이다)
 - Picker의 다중 pick(Picker에서 ⇧-클릭은 지금처럼 point chip이다)

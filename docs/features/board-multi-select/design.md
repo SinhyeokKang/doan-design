@@ -45,7 +45,8 @@ Figma Help Center를 읽고 확인한 것과 확인하지 못한 것이다. 승�
 - `measure.ts` 호출부: 묶음 박스를 기준으로 재고, 선택된 노드와 그 자손에서는 재지 않는다.
 - `boardMenu.ts`: 여러 개일 때 항목, 비활성 사유, 우클릭 판정(어느 선택 노드든 그 안이면 유지), Shift+F10 위치(묶음 박스)를 정한다.
 - `zoomControl.ts`·`prototypePlay.ts`: Zoom to selection은 묶음 박스를 쓰고, toolbar Play는 여러 개면 drawer를 연다.
-- `inspectorRows.ts`·`inspectorReads.ts`·`InspectorPanel.tsx`: 묶음 요청을 보내고 Mixed로 합친다. 다중 안 변화와 새 선택을 구분한다.
+- `inspectorRows.ts`·`inspectorReads.ts`·`InspectorPanel.tsx`: 묶음 요청을 보내고 Mixed로 합친다. 다중 안 변화와 새 선택을 구분한다. row tooltip을 `align="end"`로 바꾼다(단일 선택 포함, `InspectorPanel.tsx:292`).
+- `boardExport.ts`·`BoardContextMenu.tsx`: 여러 개 WebP 내보내기(폴더 선택, 차례로 쓰기, 이름 충돌 `-2`, 진행·결과 토스트). main의 WebP 저장 경로(save panel, 쓰기)에 폴더 선택과 여러 파일 쓰기를 더한다. 한 canvas에 board export는 한 번에 하나라는 규칙은 묶음 전체에 적용한다.
 - `canvasChip.ts`·`canvasChipDrag.ts`·`selectionDrag.ts`: chip이 될 수 없는 대상을 건너뛰고 여러 chip을 한 번에 넣는다. ⌘Z 한 번으로 되돌리고, ghost는 'N items'다.
 - polite status: 목록이 바뀌면 'N selected'를 읽어 준다.
 - 토스트: 33번째 거절, chip 건너뜀, reload로 일부·모두 잃음.
@@ -95,7 +96,8 @@ Figma Help Center를 읽고 확인한 것과 확인하지 못한 것이다. 승�
 3. `unionRect(rects)` → 묶음 박스. clip이 반영된 rect를 받는다.
 4. `bubbleItems({ count, … })`: 여러 개면 `[count, size, add, inspect]`이고 play는 없다.
 5. `boardMenuItems(targets, state)`·`contextKeeps(targets, hit)`
-   - 여러 개면 add·zoom은 두고 play·webp·prototype은 비활성하며 사유를 단다.
+   - 여러 개면 add·zoom·webp는 쓸 수 있다(webp는 폴더 하나에 대상마다 파일 하나, spec 결정 23).
+   - play·prototype은 선택에 prototype으로 표시된 frame이 섞였을 때만 보이고, 그때 사유와 함께 비활성이다.
    - 우클릭 지점이 어느 선택 노드 안이면 선택을 유지한다.
    - 사유 문구는 `/design-draft`에서 `clarify` preset을 읽고 정한다.
 6. `mergeInspectRows(rowsPerNode)` → 행 목록, `mixed` 표시, 값별 개수(지정 안 함 포함, 많으면 '+N more')
@@ -113,6 +115,7 @@ Figma Help Center를 읽고 확인한 것과 확인하지 못한 것이다. 승�
     - 지금의 단일 Add to message 판정을 일반화한다.
 12. `activeResult(list, root)` → `{ selections }` 또는 `{}`: 소유 root가 아니거나 비어 있으면 `{}`. 항목에는 root를 싣지 않는다. 마지막 항목만 html·text를 가진다.
 
+13. `webpBatchNames(targets, stem)` → 대상별 파일 이름(겹치면 `-2`, `-3`). `webpBatchSummary(results)` → 진행·결과 토스트 문구와 실패 목록.
 ## 형식 변경
 
 - `schema/app-socket.v14.schema.json`을 새로 만든다. 지금 최신은 v13이고, 번호는 병합 시점에 `ls schema`로 다시 확인한다.
@@ -136,7 +139,7 @@ Figma Help Center를 읽고 확인한 것과 확인하지 못한 것이다. 승�
   - "one app-wide, memory-only selection"이 "selection list"로 바뀐다. lifetime 규칙(root 전환, 다른 canvas, Hand, pick에서 clear)은 목록 전체에 그대로 적용한다.
   - seq 규칙도 그대로다. 목록을 바꾸는 ⇧-클릭도 selection seq를 올리고, hover seq는 올리지 않는다.
 - ARCHITECTURE §4 'App-socket credentials'(v14 conversation 허용), `doan active` 절, 64 KiB 판단, §11 버전 목록·fixture 범위·Exception 문장, §12 `doan active` 출력 줄
-- PRODUCT §5 item 4: 'Not offered: the values of several elements at once'를 지우고, viewer는 하나만 고른다는 문장을 더한다.
+- PRODUCT §5 item 4: 'Not offered: the values of several elements at once'를 지우고, viewer는 하나만 고른다는 문장을 더한다. 'Board menu' Export as WebP…에 여러 개 내보내기를, 'Inspector' 'Tooltip'에 오른쪽 끝 정렬을 더한다.
 - serving scope, sandbox iframe, 토큰, git에는 영향이 없다. html·text는 계속 untrusted data다.
 - **agent-eval**: skill 문구와 CLI 출력이 바뀐다. `doan active`를 쓰는 R8e·R13b를 돈다(AGENTS.md 'Workflow').
 - **control-eval**: `doan_get_view` 출력, `doan_change_selection`, `doan_get_element_tree`가 바뀐다. C3·C3b·C4를 돈다(`/control-eval` 표).
@@ -167,9 +170,9 @@ T0에서 확인한다. 결과가 초안에 영향을 주면 T1 앞에 반영한�
   - `multi-selection`: 떨어진 top-level frame 두 개를 고른 상태다. 노드마다 outline을 그리고, 묶음 박스에도 같은 outline을 그리며, 그 아래에 bubble 하나를 둔다. 비교용으로 단일 선택 bubble을 shipped 그대로 그린다.
   - `shift-hover`: ⇧를 누른 채 hover할 때 더할 대상과 뺄 대상을 보여 준다. 부모·자식 대체 전후도 그린다.
   - `bubble-states`: 여러 개일 때 bubble의 기본, Add to message 비활성과 사유, focus ring, inspector가 양보한 상태(Show inspector 비활성)
-  - `inspector-mixed`: 'N selected' 헤드, 같은 값과 Mixed 행, Mixed tooltip(값별 개수, 'Not set', '+N more'), Reading styles, 읽기 실패와 Retry
+  - `inspector-mixed`: 'N selected' 헤드, 같은 값과 Mixed 행, Mixed tooltip(값별 개수, 'Not set', '+N more'), Reading styles, 읽기 실패와 Retry. row tooltip은 row 아래 오른쪽 끝에 맞춘다. 단일 선택의 token row tooltip 타일을 shipped와 달라진 점으로 표시해 함께 그린다.
   - `measuring-union`: Option을 누른 채 묶음 박스부터 사이 frame까지 잰다. 선택된 노드 위에서는 재지 않는다.
-  - `board-menu-multi`: 여러 개일 때 board menu의 항목과 비활성 사유, 접근성 이름
+  - `board-menu-multi`: 여러 개일 때 board menu의 항목과 비활성 사유, 접근성 이름. Export as WebP…는 이름을 그대로 두고 쓸 수 있다. 폴더 sheet 타일(파일 이름 목록, `-2` 충돌)과 토스트 타일(진행 "Exporting 2 of 5", 성공 "Exported 5 as WebP."와 Show in Finder, 일부 실패 "Exported 4 of 5. Couldn’t export “divider”. …"와 Show in Finder, 두 개가 서로 다른 사유로 실패, 모두 같은 사유로 실패 "Couldn’t export 5 as WebP. Doan couldn’t draw the canvas. Try again.")을 함께 그린다. 결과 토스트의 규칙: 실패한 대상은 고른 순서대로 이름과 사유를 적는다. 모두 같은 사유로 실패하면 "Couldn’t export N as WebP. <사유>" 한 문장으로 쓴다. 폴더 sheet에는 파일 목록이 없다(macOS 폴더 패널은 쓸 파일을 보이지 못한다). 초안은 목록을 sheet 옆 설명으로 둔다.
   - `drag-ghost`: 'N items' ghost를 composer로 끈다. 놓은 뒤 chip이 들어간 결과와 건너뜀 토스트를 그린다.
   - `toasts`: 33번째 거절, chip 건너뜀, reload로 일부·모두 잃음, polite status 문구
 - 문구의 단수·복수형
@@ -178,6 +181,7 @@ T0에서 확인한다. 결과가 초안에 영향을 주면 T1 앞에 반영한�
 - 결정(사용자 확정)
   - 묶음 박스는 Figma를 따른다. 근거는 사용자가 보여 준 Figma 다중 선택 스크린샷이다. 모든 선택 노드를 감싸는 박스에 shipped 선택 outline(`.mark`: 1.5px solid `--text-accent`)을 그대로 쓴다. 노드마다 자기 outline을 유지한다. 크기 조절을 하지 않으므로(PRODUCT §3 Out of scope 1) 모서리 핸들은 없다. size bubble은 shipped 모양 그대로다. Measuring 중에는 이 박스 안쪽에 1px 빨간 inset 선을 더한다.
   - board menu의 Play prototype과 Export prototype…은 prototype으로 표시한 frame이 선택에 하나 이상 있을 때만 보이고, 이때 사유와 함께 비활성이다. 하나도 없으면 menu에 없다.
+  - 사용자 확정 (2026-12-06): 초안 확정, 위 두 변경 반영 조건. 두 변경은 row tooltip의 끝 정렬(단일·다중)과 여러 개의 Export as WebP…(폴더 하나, 대상마다 파일 하나)다.
 - 토큰이 없는 리터럴: 없다(묶음 박스는 선택 outline의 토큰과 스타일을 그대로 쓴다).
 - polite status의 'Selection cleared'처럼 결정에 없는 문구는 그리지 않았다.
 
