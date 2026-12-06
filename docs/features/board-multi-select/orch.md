@@ -14,6 +14,8 @@
 
 ## 결정 로그
 
+- conductor 판단 — 통합 HEAD(bbdbb34c6)에서 `go test ./...`가 `cli/internal/export`의 내보낸 page sha256 고정 테스트 두 개로 실패했다. B2·C가 viewer 번들을 다시 생성했지만 Go 테스트를 gate에 넣지 않아 놓쳤다. 번들 변경은 리뷰에서 viewer 동작에 영향이 없다고 확인했으므로, S가 design-sync를 마친 뒤 hash를 갱신한다(번들이 다시 바뀔 수 있어서).
+
 - 사용자 지시 적용 — 2026-12-06 Gemini 5시간 한도(`Individual quota reached`, 약 2시간 뒤 초기화)로 C·D 워커가 함께 멈췄다. 두 dispatch를 `worker-stop`으로 닫았다. D fix 1회차는 Gemini가 남긴 미커밋 테스트 수정부터 Claude Sonnet high가 이어 간다. C는 커밋 세 개까지 끝내고 마지막 gate 중에 멈췄으므로 구현은 Gemini 몫으로 기록하고, gate는 conductor가 돌리며 리뷰는 Sonnet high가 한다. 이후 남은 구현·fix(C fix, `App.tsx` 연결, S)는 Claude 워커가 한다.
 
 - 사용자 지시 — Gemini의 5시간 사용 한도가 차면 남은 구현·fix를 Claude 워커(Opus medium 또는 Sonnet high)로 넘긴다. 워커가 한도 오류로 멈추면 그 batch를 같은 worktree에서 Claude 워커로 이어 가고, 기록 표에 전환 시점을 적는다.
