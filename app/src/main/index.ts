@@ -116,6 +116,7 @@ import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiSta
 import { linkTarget } from "./openLink";
 import { openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
 import { sortRequests } from "./sortRequests";
+import { sidebarSection } from "./sidebarSnapshot";
 import { applyWork, expireWork, nextWorkExpiry, retainWorkRoots, workItems, workItemsChanged, type WorkState } from "./workState";
 import { applyConversationWork, endConversationWork, type ConversationWork } from "./conversationWork";
 import { othersOnCanvas } from "./workOthers";
@@ -302,6 +303,8 @@ let inspector: Inspector | undefined;
 let selection: Selection | null = null;
 // The canvas page's canvas as read state accepted it (read-state:showing).
 let shownCanvas: { root: string; path: string } | null = null;
+// The main window's last sidebar snapshot, sanitized when read (sidebarSnapshot.ts); null until it reports one.
+let sidebarState: unknown = null;
 const documents = new DocumentBindings();
 // First run is open from a launch without a v1 completion record (the legacy `{}` is not one) until the session
 // reports completion. Settings and the menu wait for it.
@@ -753,7 +756,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   window.on("closed", () => {
     void agentAuth?.ownerClosed(owner);
     cancelPendingHide();
-    if (win === window) win = undefined;
+    if (win === window) { win = undefined; sidebarState = null; }
     folderRequests.clear();
   });
   opaqueFallback.adopt(window);
@@ -1504,7 +1507,7 @@ async function start(): Promise<void> {
       return shown ? { generation: shown.generation, fingerprint: shown.hash } : null;
     },
     inspect: (root, path, selector) => inspector?.inspect({ canvas: { root, path }, selector, seq: 0 }) ?? Promise.resolve({ ok: false, reason: "unavailable" }),
-    view: () => contextView(menuInputs, shownCanvas, selection) });
+    view: () => contextView(menuInputs, shownCanvas, selection), sidebar: () => sidebarSection(sidebarState, ready.entries()) });
   // A start, send or queue carries the sender's draft attachments, which main checks are that window's own and, once
   // accepted, takes from its draft (attachmentHandlers.ts).
   const carriesAttachments = (method: string): boolean => method === "start" || method === "send" || method === "queue";
@@ -1806,6 +1809,7 @@ async function start(): Promise<void> {
     if (kind === "prototype" && value.visible && !prototypeThumbnailRoot(value.root, prototype.controller.playing())) return;
     thumbs.visible(value.root, value.path, value.visible, kind);
   });
+  handle("sidebar:state", undefined, (event, value: unknown) => { if (fromWindow(event)) sidebarState = value; });
   handle("menu:state", undefined, (event, value: unknown) => {
     const next = parseMenuInputs(value);
     if (fromWindow(event) && next !== null) setMenuInputs(next);

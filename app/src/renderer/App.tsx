@@ -1,5 +1,5 @@
 import { ControlBatchDialog } from "./ControlBatchDialog";
-import type { ControlReceipt, ControlUiRequest } from "../main/controlOperations";
+import type { ControlReceipt, ControlUiAction, ControlUiRequest } from "../main/controlOperations";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ShellSidebar } from "./ShellSidebar";
@@ -35,6 +35,8 @@ import type { OpenAsk, OpenLinkResult, OpenResult } from "../main/deepLinks";
 import type { SortAsk, SortResult } from "../main/sortRequests";
 import { chooseOrder, effectiveOrder } from "./canvasOrder";
 import { sortRequestStep, updateLatest, withSort } from "./shellSort";
+import { sidebarRequestPlan, sidebarSnapshot } from "./sidebarControl";
+import type { SidebarSnapshot } from "../main/sidebarSnapshot";
 import type { ConversationHandoffNotice, HandoffMessageNotice, HandoffMultiNotice, HandoffNotice } from "../main/conversation/handoff";
 import type { MenuCommand, ViewCommand } from "../main/index";
 import { useControlFocusRecovery } from "./canvasControlFocus";
@@ -2224,9 +2226,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (action.kind === "read_view") {
       complete("completed", { screen: currentScreen.current, canvas: controller.current?.controlFacts() ?? null, protected: page.locked || !!modal || !!topDialog(),
         composer: shownComposer(), canvasComposerKey: canvasRun.current?.composerKey() ?? null, capturing: state.capturing, hiddenUi: canvasPageShown && uiHidden(shownColumns), panels: { sidebar: !sidebarHiddenRef.current, sidebarWidth: shownSidebar, inspector: inspectorPanel.open, inspectorWidth: shownInspector, conversation: rightPanelRef.current.open, conversationWidth: shownPanel, frameDrawer: playOpen },
-        projects: cards.map(card => ({ roots: card.rows.map(row => row.path), expanded: projectExpanded(shellRef.current[card.key] ?? { expanded: false, roots: card.rows.map(row => row.path) }, loadedRoot), folders: shellRef.current[card.key]?.folders ?? [] })),
         canBack: back !== null, canForward: forward !== null }); return;
     }
+    if (action.kind === "sidebar") { sidebarRequest(request, action, admitted, complete); return; }
     if (!memoryRead.current || page.locked || page.firstRun || modal || topDialog() || controlBatchRef.current || controlBuddyRef.current || controlDefaultsRef.current || controlConfigRef.current || controlConnectorDialogRef.current || controlAdd.current || controlCapture.current || controlRestore.current || controlRemoval.current ||
       (controlConnectionRef.current && !(action.kind === "connection" && action.action === "cancel") &&
         (action.kind === "connection" || controlConnectionStarted.current !== controlConnectionRef.current.id))) { complete("blocked", { reason: "ui_busy" }); return; }
@@ -2371,14 +2373,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       if (action.frameDrawer !== undefined) setPlayOpen(action.frameDrawer);
       complete("completed", { applied: action }); return;
     }
-    if (action.kind === "sidebar") {
-      const card = cards.find(card => card.rows.some(row => row.path === action.root));
-      if (!card) { complete("blocked", { reason: "project_not_open" }); return; }
-      if (action.expanded !== undefined && projectExpanded(shellRef.current[card.key] ?? { expanded: false, roots: card.rows.map(row => row.path) }, loadedRoot) !== action.expanded) discloseProject(card.key);
-      if (action.folders) setShellFolders(card.key, action.folders.paths, action.folders.open);
-      if (action.slot !== undefined) { void reorderProject(card.key, action.slot, "menu").then(moved => complete("completed", { moved })).catch(() => complete("failed")); return; }
-      complete("completed", { applied: action }); return;
-    }
     if (action.kind === "export") {
       const job = action.format === "html" ? window.doan.exportCanvas(action.root, action.path)
         : action.format === "prototype" && action.frame ? window.doan.exportBoardPrototype({ root: action.root, path: action.path, frame: action.frame })
@@ -2405,6 +2399,37 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       void job.then(result => complete(result === false || result === "failed" || result === "pageFailed" ? "blocked" : "completed", { result })).catch(() => complete("failed")); return;
     }
     void agentSignIn().control(action.provider, action.action, action.expectedGeneration).then(result => complete(result.status, result.data)).catch(() => complete("failed"));
+  }
+  // doan_change_sidebar by the person's sidebar rules: judged whole before anything changes (sidebarRequestPlan), then
+  // applied through the chevron, folder, Sort by, Move and Collapse all paths, sort decided from the latest snapshot.
+  function sidebarRequest(request: ControlUiRequest, action: Extract<ControlUiAction, { kind: "sidebar" }>, admitted: boolean, complete: (status: "blocked" | "completed" | "failed", data?: unknown) => void): void {
+    const page = openPage(), connection = controlConnectionRef.current;
+    const otherControl = !!(controlBatchRef.current || controlBuddyRef.current || controlDefaultsRef.current || controlConfigRef.current || controlConnectorDialogRef.current || controlAdd.current || controlCapture.current || controlRestore.current || controlRemoval.current ||
+      (connection && controlConnectionStarted.current !== connection.id));
+    const decision = sidebarRequestPlan(action, {
+      ready: memoryRead.current,
+      busy: currentScreen.current === "settings" ? "settings" : page.firstRun ? "first_run" : modal || topDialog() ? "dialog" : otherControl ? "control" : null,
+      lock: page.locked === "add_projects" || page.locked === "project_settings" ? page.locked : null,
+      cards, projects: shellLatest.current, loadedRoot, settled: cardsSettled(allEntriesRef.current), collapsible: canCollapseAll(cards, shellLatest.current, loadedRoot, collapseKeep),
+    });
+    if ("refused" in decision) { complete("blocked", { reason: decision.refused.code, ...(decision.refused.waitingFor ? { waitingFor: decision.refused.waitingFor } : {}) }); return; }
+    if (!admitted) {
+      void window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "begin" }).then(accepted => { if (accepted) live.current.controlRequest(request, true); }).catch(() => complete("failed")); return;
+    }
+    const plan = decision.plan, card = cards.find(item => item.key === plan.key);
+    const data: Record<string, unknown> = {};
+    if (card && action.expanded !== undefined) { if (plan.disclose) discloseProject(card.key); data.expanded = action.expanded; }
+    if (card && plan.folders) { setShellFolders(card.key, plan.folders.paths, plan.folders.open); data.folders = plan.folders; }
+    if (card && plan.sort) {
+      const step = sortRequestStep(shellLatest.current, card.key, card.rows.map(row => row.path), plan.sort);
+      updateShellProjects(() => step.projects); Object.assign(data, step.result);
+    }
+    if (plan.collapseAll) { if (!collapseAllProjects()) { complete("blocked", { reason: "nothing_to_collapse" }); return; } data.collapsed = true; }
+    if (card && plan.slot !== undefined) {
+      if (plan.slot === null) data.moved = false;
+      else { void reorderProject(card.key, plan.slot, "menu").then(moved => complete("completed", { ...data, moved })).catch(() => complete("failed")); return; }
+    }
+    complete("completed", data);
   }
   // A cancelled confirmation returns focus without asking main to execute its fixed target set.
   function cancelControlBatch(): void {
@@ -2958,10 +2983,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const collapsible = !onSettings && canCollapseAll(cards, shellProjects, loadedRoot, collapseKeep);
   // App owns the fold state, so the View menu and ⌥L fold with the sidebar hidden too. Each fold is marked touched like
   // the chevron's, so a startup read that lands later does not undo it.
-  function collapseAllProjects() {
-    if (live.current.modal || onSettings) return;
+  function collapseAllProjects(): boolean {
+    if (live.current.modal || onSettings) return false;
     const projects = shellLatest.current;
-    if (!canCollapseAll(cards, projects, loadedRoot, collapseKeep)) return;
+    if (!canCollapseAll(cards, projects, loadedRoot, collapseKeep)) return false;
     const targets = collapseTargets(cards, projects, loadedRoot, collapseKeep);
     for (const target of targets) {
       if (target.project) touchFold(target.key);
@@ -2982,7 +3007,11 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       return next;
     });
     setCollapsedCount(count => count + 1);
+    return true;
   }
+  // The sidebar as drawn, for doan_get_context; sent only when it changes.
+  const sidebarFacts = JSON.stringify(sidebarSnapshot({ cards, projects: shellProjects, loadedRoot, settled: cardsSettled(allEntries), locked: pageLocked, collapsible }));
+  useEffect(() => { void window.doan.setSidebarState(JSON.parse(sidebarFacts) as SidebarSnapshot).catch(console.error); }, [sidebarFacts]);
   useEffect(() => {
     // The Project Settings page enables the menu as Settings does; its flag only names the page in `doan remove`'s busy
     // sentence. Under the overlay there are no canvas or Overview items (ARCHITECTURE §7 'Problem overlay').

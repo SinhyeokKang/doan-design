@@ -3,6 +3,7 @@ import type { WorkItem } from "../main/workState";
 import type { ConversationWork } from "../main/conversationWork";
 import type { OpenAnswer, OpenAsk, OpenLinkResult } from "../main/deepLinks";
 import type { SortAnswer, SortAsk } from "../main/sortRequests";
+import type { SidebarSnapshot } from "../main/sidebarSnapshot";
 import type { AuthCheckReply, AuthPromptEvent, AuthReply, AuthSnapshot, AuthStartReply } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
 import type { UsageEntry } from "../main/agentAuth/usageTypes";
@@ -427,6 +428,7 @@ const api = {
   locateProject: (path: string): Promise<LocateResult> => ipcRenderer.invoke("folders:locate", { path }),
   revealProject: (path: string): Promise<void> => ipcRenderer.invoke("folders:reveal", { path }),
   setMenuState: (inputs: MenuInputs): Promise<void> => ipcRenderer.invoke("menu:state", inputs),
+  setSidebarState: (snapshot: SidebarSnapshot): Promise<void> => ipcRenderer.invoke("sidebar:state", snapshot),
   // Move to Trash names a listed canvas row by root and path; main checks it against its list and the disk and judges
   // busy again. Ask the plan when the dialog opens, then move on confirm.
   planCanvasTrash: (root: string, path: string): Promise<TrashPlanReply> => ipcRenderer.invoke("canvas:trashPlan", { root, path }),
