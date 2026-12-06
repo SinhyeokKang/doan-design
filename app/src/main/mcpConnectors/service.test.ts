@@ -48,7 +48,7 @@ function userServer(name: string): string {
 }
 function service(over: Partial<McpServiceOptions> = {}): McpService {
   return new McpService({
-    store, preferences, realHome: realHome(), userDataDir: dir, antigravityProfileDir: agyProfile, spawn: cli.spawn, spawnPty: cli.spawnPty, baseArgs: BASE_ARGS, tmpdir: join(dir, "tmp"),
+    store, preferences, realHome: realHome(), userDataDir: dir, antigravityProfileDir: agyProfile, spawn: cli.spawn, spawnPty: cli.spawnPty, baseArgs: BASE_ARGS,
     auth: {
       state: provider => states[provider],
       acquire: async (provider, use, added = {}): Promise<Lease> => {
@@ -68,7 +68,11 @@ function service(over: Partial<McpServiceOptions> = {}): McpService {
     },
     readiness: provider => readiness[provider],
     openExternal: async url => { opened.push(url); },
-    hookLinks: onLink => { hook = onLink; hooks += 1; return { env: { DOAN_AUTH_LINK: "/tmp/doan-auth-link-x/links" }, close: () => { hook = null; } }; },
+    hookLinks: (tmp, onLink) => {
+      hook = onLink; hooks += 1;
+      const file = join(tmp, "doan-auth-link-x", "links"); write(file, "");
+      return { env: { DOAN_AUTH_LINK: file }, file, close: () => { hook = null; } };
+    },
     publish: snapshot => { published.push(snapshot); },
     ...over,
   });
@@ -82,7 +86,6 @@ beforeEach(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), "doan-mcp-service-")));
   dir = join(base, "userData");
   for (const provider of ["claude", "codex", "antigravity"] as const) mkdirSync(profile(provider), { recursive: true });
-  mkdirSync(join(dir, "tmp"));
   cli = new FakeCli(); store = new ConnectorStore(dir);
   preferences = createPreferencesStore(prefsFile());
   states = { claude: connected("claude"), codex: connected("codex"), antigravity: connected("antigravity") }; refusals = {};
@@ -162,7 +165,7 @@ describe("connect", () => {
     expect(p.pty).toBe(true);
     expect(p.command).toBe("/verified/bin/claude");
     expect(p.cwd).toBe(profile("claude"));
-    expect(p.env).toMatchObject({ DOAN_AUTH_LINK: "/tmp/doan-auth-link-x/links", CLAUDE_CONFIG_DIR: profile("claude") });
+    expect(p.env).toMatchObject({ DOAN_AUTH_LINK: join(dir, "agent-auth", "tmp", "doan-auth-link-x", "links"), CLAUDE_CONFIG_DIR: profile("claude") });
     expect(cli.commands("claude")).toEqual([
       ["mcp", "get", "doan-notion"],
       ["mcp", "add", "--transport", "http", "--scope", "user", "doan-notion", "https://mcp.notion.com/mcp"],
@@ -760,6 +763,45 @@ describe("sign-out and replacement logout", () => {
     expect(fileJson()).toEqual({ v: 1, servers: [custom], everConnected: { "doan-notion": ["codex"] } });
   });
 
+  // The new account is already committed while the step runs, and nothing at startup re-runs it: a quit or crash during
+  // the list or a logout must leave the old account's servers pending, not their tokens unrecorded.
+  it("a Claude replacement records its logouts before it lists or logs out, and clears each one that it logs out", async () => {
+    cli.registered.claude.set("doan-notion", { url: "https://mcp.notion.com/mcp", auth: true });
+    cli.hanging.add("claude list");
+    const s = service();
+    const step = s.logoutForAuth("claude", request("claude", { kind: "replace", previousAccountId: "a1", nextAccountId: "a2" }));
+    const list = await until(() => cli.processes.find(p => p.provider === "claude" && p.sub[1] === "list"), "list");
+    expect(store.blocked("claude", "doan-notion")).toBe(true);
+    expect(new ConnectorStore(dir).blocked("claude", "doan-notion")).toBe(true);
+    // Unlisted, every known server is logged out; the ones never registered here fail and stay recorded.
+    list.stop();
+    const { failed } = await step;
+    expect(failed).not.toContain("doan-notion");
+    expect(store.blocked("claude", "doan-notion")).toBe(false);
+    expect(store.pending("claude").map(entry => entry.name).sort()).toEqual([...failed].sort());
+    await s.idle();
+  });
+  // A lost pending file blocks every doan- server until one logout of it succeeds; withdrawing this step's own record of
+  // a server it did not log out must not count as one.
+  it("a replacement leaves a server blocked by a lost pending file blocked when it logs nothing out there", async () => {
+    write(join(dir, "mcp-connectors-pending.json"), "{");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const s = service();
+    await s.logoutForAuth("codex", request("codex", { kind: "replace", staging: null }));
+    expect(cli.registered.codex.has("doan-atlassian")).toBe(false);
+    expect(store.blocked("codex", "doan-atlassian")).toBe(true);
+    expect(store.blocked("codex", "doan-notion")).toBe(false);
+    await s.idle();
+  });
+  it("a replacement keeps a record that was pending before it, even when its own logout of that server succeeds later", async () => {
+    store.record([{ provider: "codex", name: "doan-figma", url: "https://mcp.figma.com/mcp" }]);
+    cli.failing.add("codex logout doan-figma");
+    const s = service();
+    expect(await s.logoutForAuth("codex", request("codex", { kind: "replace", staging: null }))).toEqual({ failed: ["doan-figma"] });
+    expect(store.pending("codex")).toEqual([{ provider: "codex", name: "doan-figma", url: "https://mcp.figma.com/mcp" }]);
+    await s.idle();
+  });
+
   it.each([
     ["codex", null, null], ["claude", "a1", null], ["claude", null, "a2"], ["claude", null, null],
   ] as const)("keeps %s history when replacement cannot compare %s with %s", async (provider, previousAccountId, nextAccountId) => {
@@ -863,6 +905,68 @@ describe("review fixes", () => {
     expect(store.blocked("claude", "doan-notion")).toBe(true);
   });
 
+  // A sign-in or sign-out stops the provider's MCP work; one that is cancelled or fails leaves the same connection, so no
+  // ready-key change brings that work back (POSTMORTEM 2026-11-05).
+  const begin = (provider: McpProvider, kind: "signIn" | "signOut" = "signIn") => { states[provider] = { ...states[provider], attempt: { id: "a1", kind, owner: kind === "signIn" ? 7 : null, cancelled: false } }; };
+  it("a pending logout a cancelled sign-in stopped runs again once that sign-in ends", async () => {
+    store.record([{ provider: "claude", name: "doan-notion", url: "https://mcp.notion.com/mcp" }]);
+    cli.registered.claude.set("doan-notion", { url: "https://mcp.notion.com/mcp", auth: true });
+    cli.hanging.add("claude logout doan-notion");
+    const s = service();
+    s.authChanged("claude");
+    await until(() => cli.processes.find(each => each.sub[1] === "logout"), "logout");
+    begin("claude"); s.authChanged("claude");
+    await s.stopProvider("claude");
+    cli.hanging.clear();
+    states.claude = connected("claude"); s.authChanged("claude");
+    await s.idle();
+    expect(store.blocked("claude", "doan-notion")).toBe(false);
+  });
+  it("Codex's start retry a failed sign-in stopped runs again without a Codex connection", async () => {
+    store.record([{ provider: "codex", name: "doan-notion", url: "https://mcp.notion.com/mcp" }]);
+    states.codex = { ...connected("codex"), connection: null, phase: "disconnected", verified: false };
+    readiness.codex = { ready: false, cause: "not_connected", action: "signIn" };
+    cli.registered.codex.set("doan-notion", { url: "https://mcp.notion.com/mcp", auth: true });
+    cli.hanging.add("codex logout doan-notion");
+    const s = service();
+    s.authChanged("codex");
+    await until(() => cli.processes.find(each => each.sub[1] === "logout"), "logout");
+    begin("codex"); s.authChanged("codex");
+    await s.stopProvider("codex");
+    cli.hanging.clear();
+    states.codex = { ...states.codex, attempt: null, error: { code: "sign_in_failed" } }; s.authChanged("codex");
+    await s.idle();
+    expect(store.blocked("codex", "doan-notion")).toBe(false);
+  });
+  it("Codex's start retry a successful sign-out stopped runs again without the connection", async () => {
+    store.record([{ provider: "codex", name: "doan-notion", url: "https://mcp.notion.com/mcp" }]);
+    cli.registered.codex.set("doan-notion", { url: "https://mcp.notion.com/mcp", auth: true });
+    cli.hanging.add("codex logout doan-notion");
+    const s = service();
+    s.authChanged("codex");
+    await until(() => cli.processes.find(each => each.sub[1] === "logout"), "logout");
+    begin("codex", "signOut"); s.authChanged("codex");
+    await s.stopProvider("codex");
+    cli.hanging.clear();
+    states.codex = { ...connected("codex"), connection: null, phase: "disconnected", verified: false };
+    readiness.codex = { ready: false, cause: "not_connected", action: "signIn" }; refusals.codex = "not_connected";
+    s.authChanged("codex");
+    await s.idle();
+    expect(store.blocked("codex", "doan-notion")).toBe(false);
+  });
+  it("a status read a cancelled sign-in stopped is read again, so no row stays Checking", async () => {
+    cli.hanging.add("claude get doan-notion");
+    const s = service();
+    s.refresh("claude");
+    await until(() => cli.processes.find(each => each.provider === "claude" && each.sub[1] === "get"), "get");
+    begin("claude"); readiness.claude = { ready: false, cause: "busy", action: "wait" }; s.authChanged("claude");
+    await s.stopProvider("claude");
+    cli.hanging.clear();
+    states.claude = connected("claude"); readiness.claude = { ready: true }; s.authChanged("claude");
+    await s.idle();
+    expect(status(s, "claude", "doan-notion")).not.toBe("checking");
+  });
+
   it("a pending logout that succeeds after quit does not edit the pending file", async () => {
     vi.useFakeTimers();
     store.record([{ provider: "codex", name: "doan-notion", url: "https://mcp.notion.com/mcp" }]);
@@ -913,6 +1017,8 @@ describe("review fixes", () => {
     const logout = cli.processes.find(p => p.sub[1] === "logout")!;
     expect(logout.env.CODEX_HOME).toBe(launched[0]!.profileDir);
     expect(logout.env.CODEX_HOME).not.toBe(profile("codex"));
+    // Under userData, which the fence closes: a fenced agent cannot plant a .env or config.toml in it.
+    expect(logout.env.CODEX_HOME!.startsWith(`${join(dir, "agent-auth", "tmp")}/doan-mcp-logout-`)).toBe(true);
     expect(existsSync(logout.env.CODEX_HOME!)).toBe(false);
     expect(store.blocked("codex", "doan-notion")).toBe(false);
   });
@@ -1173,6 +1279,7 @@ describe("outer fence", () => {
     const { seen, spawn, spawnPty } = watched();
     const s = service({ spawn, spawnPty, fence: { userData: dir, exec: EXEC } });
     s.refresh(); await s.idle();
+    const reads = seen.length;
     expect(s.connect("claude", "doan-notion")).toEqual({ ok: true });
     await login("claude");
     const claude = seen.filter(c => c.command !== "/verified/bin/codex");
@@ -1184,6 +1291,12 @@ describe("outer fence", () => {
       expect(unwrap(c.args).command).toBe("/verified/bin/claude");
       expect(c.cwd).toBe(profile("claude"));
     }
+    // Only the login gets the link file and a fence that reopens it: the Connect's get and add start the stdio servers
+    // .claude.json names, which a fenced agent can plant to write its own link there.
+    const link = `AUTH_LINK=${realpathSync.native(join(dir, "agent-auth", "tmp", "doan-auth-link-x", "links"))}`;
+    expect(seen.slice(0, reads).some(c => c.args.includes(link))).toBe(false);
+    expect(seen.slice(reads).filter(c => c.command !== "/verified/bin/codex").map(c => ({ pty: c.pty, linked: c.args.includes(link) })))
+      .toEqual(seen.slice(reads).filter(c => c.command !== "/verified/bin/codex").map(c => ({ pty: c.pty, linked: c.pty })));
     expect(seen.some(c => c.command === "/verified/bin/codex")).toBe(true);
     s.cancel("claude", "doan-notion"); await s.idle();
   });

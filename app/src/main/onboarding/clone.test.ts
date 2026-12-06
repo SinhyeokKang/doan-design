@@ -7,6 +7,8 @@ import { afterEach, describe, expect, it, test, vi } from "vitest";
 const after: { chmod?: () => void; mkdir?: () => void; rename?: () => void } = {};
 // A filesystem step that fails with this errno instead of running.
 const failing: { rmdir?: string; rename?: string } = {};
+// Every recursive removal's target, to see where a tree is removed.
+const removed: string[] = [];
 const denied = (code: string) => Object.assign(new Error(code), { code });
 vi.mock("node:fs/promises", async original => {
   const real = await original<typeof import("node:fs/promises")>();
@@ -16,6 +18,7 @@ vi.mock("node:fs/promises", async original => {
     mkdir: async (...args: Parameters<typeof real.mkdir>) => { const made = await real.mkdir(...args); after.mkdir?.(); return made; },
     rename: async (...args: Parameters<typeof real.rename>) => { if (failing.rename) throw denied(failing.rename); await real.rename(...args); after.rename?.(); },
     rmdir: async (...args: Parameters<typeof real.rmdir>) => { if (failing.rmdir) throw denied(failing.rmdir); return real.rmdir(...args); },
+    rm: async (...args: Parameters<typeof real.rm>) => { if (args[1]?.recursive) removed.push(String(args[0])); return real.rm(...args); },
   };
 });
 import { DOCK, NETWORK_LOCALE, TERMINAL } from "../launchEnv.fixture";
@@ -23,7 +26,7 @@ import { cloneArgs, cloneEnv, cloneFailure, locateGit, runClone, type CloneProce
 
 const dirs: string[] = [];
 afterEach(() => {
-  delete after.chmod; delete after.mkdir; delete after.rename; delete failing.rmdir; delete failing.rename;
+  delete after.chmod; delete after.mkdir; delete after.rename; delete failing.rmdir; delete failing.rename; removed.length = 0;
   for (const dir of dirs.splice(0)) { try { execFileSync("chmod", ["-R", "u+rwx", dir]); } catch { /* gone */ } rmSync(dir, { recursive: true, force: true }); }
 });
 function temp(): string { const dir = mkdtempSync(join(tmpdir(), "doan-clone-test-")); dirs.push(dir); return dir; }
@@ -153,6 +156,19 @@ describe("runClone", () => {
     expect(result).toEqual({ kind: "failed", code: "cleanup_failed", leftovers: [run.target()] });
     expect(existsSync(run.target())).toBe(true);
     expect(existsSync(destination)).toBe(false);
+  });
+
+  // A Full-access agent can write in the destination's parent and swap a folder of the tree for a link while a removal
+  // walks it (POSTMORTEM 2026-11-26); aside is a directory no fenced process can write.
+  it.each([["a failed clone", false], ["a published clone the commit refused", true]] as const)("moves %s into the aside directory before removing it", async (_, published) => {
+    const parent = temp(), aside = join(temp(), "agent-auth", "tmp"), destination = join(parent, "studio");
+    const run = fake(target => { mkdirSync(join(target, "sub")); writeFileSync(join(target, "sub", "f"), "x"); }, Promise.resolve(published ? 0 : 1));
+    const result = await runClone({ git: "git", url: "u", destination, env, signal: signal().signal, spawn: run.spawn, aside, ...published ? { commit: () => false } : {} });
+    expect(result.kind).toBe(published ? "cancelled" : "failed");
+    expect(readdirSync(parent)).toEqual([]);
+    expect(removed).toHaveLength(1);
+    expect(removed[0]!.startsWith(`${aside}/`)).toBe(true);
+    expect(readdirSync(aside)).toEqual([]);
   });
 
   it.each(["chmod", "mkdir", "rename"] as const)("ends cancelled with nothing left when the cancel lands right after %s", async stage => {

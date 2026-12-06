@@ -487,6 +487,11 @@ describe("cloneCheckout", () => {
     expect(d.deps.initialize).not.toHaveBeenCalled();
     expect(d.deps.ls).not.toHaveBeenCalled();
   });
+  it("hands the clone the aside directory its cleanup moves trees into", async () => {
+    const run = vi.fn(async (request: { aside?: string }) => { expect(request.aside).toBe("/u/agent-auth/tmp"); return { kind: "cancelled" as const }; });
+    await cloneCheckout("u", "/tmp/z", new AbortController().signal, { git: async () => ok, run, aside: "/u/agent-auth/tmp" });
+    expect(run).toHaveBeenCalledOnce();
+  });
   it("passes missing git, failures, leftovers and cancels through", async () => {
     const signal = new AbortController().signal;
     const run = vi.fn();
