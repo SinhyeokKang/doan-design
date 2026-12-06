@@ -255,8 +255,8 @@ export function CanvasConversation(props: CanvasConversationProps) {
   const live = conversationId ? store.live(root, conversationId) : false;
 
   useEffect(() => { if (!support.presets?.ok) support.readPresets(); }, []);
-  // A chip's image thumbnail lives as long as some draft holds the chip; every draft change redraws this host.
-  useEffect(() => support.keepThumbnails(store.attachmentKeys()));
+  // A chip's image thumbnail lives as long as some draft holds the chip.
+  useEffect(() => support.keepThumbnails(store.attachmentKeys()), [store.drafts]);
   useEffect(() => calls.onAgentAuth(snapshot => support.setAuth(snapshot)), []);
   const ringUsage = useRingUsage(calls);
   // The body's own composer: the panel around it differs by window.

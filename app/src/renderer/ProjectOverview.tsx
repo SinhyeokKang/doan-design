@@ -165,8 +165,8 @@ export function ProjectOverview(props: ProjectOverviewProps) {
 
   // Presets are read once for the run; accounts come from main's snapshots.
   useEffect(() => { if (!support.presets?.ok) support.readPresets(); }, []);
-  // A chip's image thumbnail lives as long as some draft holds the chip; every draft change redraws this host.
-  useEffect(() => support.keepThumbnails(run.store.attachmentKeys()));
+  // A chip's image thumbnail lives as long as some draft holds the chip.
+  useEffect(() => support.keepThumbnails(run.store.attachmentKeys()), [run.store.drafts]);
   useEffect(() => window.doan.onAgentAuth(snapshot => support.setAuth(snapshot)), []);
   const ringUsage = useRingUsage(window.doan);
 
