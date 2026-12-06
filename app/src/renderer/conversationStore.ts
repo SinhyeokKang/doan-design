@@ -264,12 +264,11 @@ export class ConversationStore {
     return c?.scheduledAt ? `${c.scheduledAt}\n${c.queued}` : null;
   }
   // The failed turn's message waits queued for the reset; Edit and resend would send it twice, so it hides until that
-  // row is removed. It hides while a send is out too.
+  // row is removed.
   resendHidden(conversationId: string): boolean {
     const ends = (this.threads.get(conversationId)?.events ?? []).filter(event => event.type === "turn.done" || event.type === "turn.failed" || event.type === "interrupted");
     const end = ends.at(-1);
-    // A send still out owns the draft's files, so Edit and resend replacing that draft would take them from it.
-    return this.sending(conversationId).length > 0 || end?.type === "turn.failed" && (this.queues.get(conversationId)?.items ?? []).some(item => item.turnId === end.turnId);
+    return end?.type === "turn.failed" && (this.queues.get(conversationId)?.items ?? []).some(item => item.turnId === end.turnId);
   }
   questionDraft(conversationId: string, requestId: string): QuestionDraft {
     return this.questions.get(conversationId)?.get(requestId) ?? EMPTY_QUESTION_DRAFT;
@@ -451,8 +450,9 @@ export class ConversationStore {
       for (const attachment of restored.attachments) if (attachment.id) void this.calls.removeAttachment(attachment.id).catch(() => false);
       return false;
     }
-    // The restored chips are issued afresh, so every file of the replaced draft goes back.
-    dropAll(this.calls, before);
+    // The restored chips are issued afresh, so every file of the replaced draft goes back, except those a send still
+    // being prepared took from it: main takes them when it accepts that send.
+    if (!(this.pendingSends.get(conversationId) ?? []).length) dropAll(this.calls, before);
     this.setDrafts(drafts => new Map(drafts).set(key, restored));
     return true;
   }

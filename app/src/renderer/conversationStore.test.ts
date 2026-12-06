@@ -938,33 +938,28 @@ describe("restoring a failed request with a draft decision", () => {
       expect(begin).toHaveBeenCalledTimes(accepted ? 1 : 0);
     }
   });
-  // The draft is still the send in preparation's own (the composer keeps it until main answers), so replacing it
-  // would give its files back and main would refuse the send as attachment_missing.
+  // The draft is still the send in preparation's own (the composer keeps it until main answers), so its files are not
+  // given back, or main would refuse the send as attachment_missing.
   const withFile = async () => {
     const h = await failed();
     const attachment = { key: "k1", id: "att-1", name: "a.pdf", kind: "file" as const, pasted: false, status: "ready" as const, size: 1, path: "/u/a.pdf" };
     h.store.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, { ...draft("Person's draft"), attachments: [attachment] }));
     return h;
   };
-  test("a send in preparation keeps its draft and files: Edit and resend is unavailable", async () => {
+  test("Replace during a send in preparation restores the request but keeps that send's files", async () => {
     const h = await withFile(), removeAttachment = vi.fn(async () => true);
     doan.removeAttachment = removeAttachment;
-    h.store.sendPending(A, { id: "s1", text: "Person's draft", anchors: [], attachments: [] });
-    const replace = vi.fn(async () => true);
-    expect(await h.store.restoreFailedRequest(ROOT, A, { replace, begin: async () => true, current: () => true })).toBe("unavailable");
-    expect(replace).not.toHaveBeenCalled();
+    const settle = h.store.sendPending(A, { id: "s1", text: "Person's draft", anchors: [], attachments: [] });
+    expect(await h.store.restoreFailedRequest(ROOT, A, { replace: async () => true, begin: async () => true, current: () => true })).toBe("restored");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Original request").segments);
     expect(removeAttachment).not.toHaveBeenCalled();
-    expect(h.store.drafts.get(`conversation:${A}`)?.attachments).toHaveLength(1);
+    settle();
   });
-  test("a send that begins while Replace is open keeps its draft and files", async () => {
-    const h = await withFile(), consent = deferred<boolean>(), removeAttachment = vi.fn(async () => true);
+  test("Replace without a send in preparation gives the replaced draft's files back", async () => {
+    const h = await withFile(), removeAttachment = vi.fn(async () => true);
     doan.removeAttachment = removeAttachment;
-    const result = h.store.restoreFailedRequest(ROOT, A, { replace: () => consent.promise, begin: async () => true, current: () => true });
-    h.store.sendPending(A, { id: "s1", text: "Person's draft", anchors: [], attachments: [] });
-    consent.resolve(true);
-    expect(await result).toBe("changed");
-    expect(removeAttachment).not.toHaveBeenCalled();
-    expect(h.store.drafts.get(`conversation:${A}`)?.attachments).toHaveLength(1);
+    expect(await h.store.restoreFailedRequest(ROOT, A, { replace: async () => true, begin: async () => true, current: () => true })).toBe("restored");
+    expect(removeAttachment).toHaveBeenCalledExactlyOnceWith("att-1");
   });
   test("an agent-origin request cannot be restored as a person's request", async () => {
     const h = await failed(true), replace = vi.fn(async () => true);
