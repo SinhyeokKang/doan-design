@@ -4,6 +4,8 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Undecided
 
+- What Locate says for a chip whose target is found but shows nothing (fully clipped, `display:none`, `opacity: 0`). PRODUCT §5 item 6 covers only a target that is not found; Locate now centres on and outlines the target's own box in that case, as before the clip was read.
+
 - Supporting sources without a GitHub remote, and migrating an existing in-repo Doan project to a separate folder. Migration would need to move root-keyed state such as conversations and seen canvases and rewrite canvas links. Both are outside the current GitHub-source setup in PRODUCT §5 item 0 'Doan files'.
 
 - An agent that edits only files `doan check` does not take as paths (a script or image under `.doan/assets/`) has no edited path to pass, and the guide keeps the no-argument form for a human's request (ARCHITECTURE §1 rule E, §12 'doan check'). Whether such an edit should check the canvases that use the file is not decided.
@@ -282,6 +284,9 @@ What Doan has not settled or not shown yet: product questions without a decision
 - On the Overview the docked buddy's WebGL canvas makes `.ov-main`'s rounded clip (`overflow: hidden`, 24 px on the left corners only) a compositor mask layer of about 1432×1436 device px while the buddy shows; removing it would change that clip.
 - The Welcome group photo's source (`.doan/assets/buddies/group/group.png`) is 1478 px wide, below the 1920 px a 960 px photo needs at 2× density, so it can look soft on a Retina display and softer in larger windows, where the photo grows; replace it when a larger source exists.
 - Copies at 0.1.0-rc.2 and earlier never update to a stable release (electron-updater's GitHub provider follows only the copy's own `rc` channel; fixed for later rc copies, ARCHITECTURE §7 'App updates'): they reported Up to date after 0.1.0 was published (2026-11-08) and need a manual reinstall.
+- A `data-doan-frame` inside a box that clips it is outlined by its whole box when the frame drawer jumps to it: the layout's `frames` rects are posted unclipped (`canvasScript.ts` `frames`), and cutting them would change the board's layout data every reader shares (fit, frame labels, play), so it waits for a separate clipped rect in the layout message. Text-range and Locate rects are cut (POSTMORTEM 2026-11-19).
+- Locate reads the chip anchors' `clip`, which cuts by every overflowing ancestor and ignores `visibleRect`'s escape for absolutely and fixed positioned elements and its non-overflow displays, so an absolute dropdown escaping an unpositioned `overflow: hidden` card is outlined only inside the card while hover outlines its whole box.
+- A canvas text drag over a long `overflow: auto` list walks every hidden row on each pointer move: fully clipped line rects no longer count toward `MAX_TEXT_RECTS`, and each row's holder reads its own `clipChain`.
 - Content wider than `doan:width` overflows the board horizontally; nothing addresses it (seen while investigating the `doan-project-settings` clip, which had other causes). Whether `doan check`, the guide or the app should handle it is undecided.
 - On a Mac whose system language is Korean, the text edit menu never shows spelling suggestions for English words: Chromium marks the word, but `dictionarySuggestions` is empty because `NSSpellChecker` guesses in `ko` (with `-NSPreferredSpellServerLanguage en` the suggestions appear). Language settings are outside the text edit menu (PRODUCT §5 'Text edit menu').
 - `doan export` does not follow a local document inside `iframe`, `frame`, `object` or `embed` (it refuses the export), nor a file that JavaScript reads through `import` or `fetch` (it is left out, and the request fails in the file).
