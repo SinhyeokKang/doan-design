@@ -14,6 +14,8 @@
 
 ## 결정 로그
 
+- conductor 판단 — C는 `App.tsx`를 고치지 않고 `InspectorColumn`이 단일·묶음 요청을 모두 받게 둔다. `App.tsx`(inspectCall 타입, `state.selections` 전달)와 preload `inspect` 좁히기는 D 통합 뒤 conductor가 C에게 다시 보낸다. 초안의 `.doan-insp-text.mixed` 한 줄은 C가 `styles.css`에 더한다.
+
 - conductor 판단 — polite status는 spec 결정 11대로 목록이 바뀔 때마다 'N selected'를 읽는다. 개수가 같은 대체(결정 4)도 읽는다. 초안 `toasts`의 주석 "whenever the count changes"는 T13에서 결정에 맞춘다(B2 리뷰 🟡3).
 - conductor 판단 — B2 fix 1회차에서 `canvasScript.ts`를 B2 소유에 더했다. 선택 노드·자손 위 Option 측정 숨김은 노드 관계를 아는 canvas script에서만 판정할 수 있다. B1은 통합이 끝났다.
 
