@@ -59,7 +59,7 @@
 | 링크 | 세션·워크트리 | 시작 | PR·병합 | 상태 |
 |---|---|---|---|---|
 | 1. handoff-send-control-tools | term_e2246932 · `handoff-send-control-tools-orch` (`feat/handoff-send-control-tools`) | 2026-12-06 | PR #537 · `64e469263` | 병합 |
-| 2. sort-to-change-sidebar | term_8b6e14a8 · `sort-to-change-sidebar-orch` (`feat/sort-to-change-sidebar`) | 2026-12-06 | | 진행 중 |
+| 2. sort-to-change-sidebar | term_8b6e14a8 · `sort-to-change-sidebar-orch` (`feat/sort-to-change-sidebar`) | 2026-12-06 | PR #538 · `49f0f082f` | 병합 |
 
 ## 인계 기록
 
@@ -69,3 +69,4 @@
 - 2026-12-06 lead: control-eval PR #535를 병합했다(`3dfd3b300`). 링크 1을 시작했다. 브리프로 넘긴 것: control-eval 형식으로 handoff·send C 시나리오를 옮긴다, `design.md`의 §14 인용 문장을 고친다, U-077~079는 범위 밖이다, preset-read-activity가 병렬로 진행 중이다(`types.ts`, `ConversationThread.tsx`가 겹칠 수 있다).
 - 2026-12-06 lead: 링크 1 PR #537을 병합했다(`64e469263`). 사용자가 T7 초안을 확정했고, 받은 chip은 누를 수 없는 그대로 두기로 했다. 미검증으로 남은 것: Codex Default에서 새 canvas 쓰기가 한 번 거부된 원인(조사하지 않음), connector가 여러 개인 Codex, Grok·Antigravity·Copilot. README는 `/publish` 대상이다. 링크 2를 시작했고, 링크 1 PR 본문의 'For link 2'를 메일로 넘겼다.
 - 2026-12-06 사용자: 링크 2가 병합되면 lead가 develop 체크아웃에서 `/control-eval` 전체 회차를 한 번 돌린다(사용자가 시작한 전체 회차). 이어서 lead.md 6단계로 세 PR(#535·#536·#537)과 링크 2가 남긴 미검증 항목을 확인한다.
+- 2026-12-06 lead: lead 세션을 term_9e1bc14e로 넘겼다. 링크 2 PR #538을 병합했다(`49f0f082f`). 체인을 끝낸다. 미검증으로 남은 것: 로컬 `/verify --eval`이 사용자 Doan.app의 ui-state.json 변경과 타이밍 테스트 2개 때문에 깨끗하지 않았다. 프로젝트가 여러 개일 때 slot 이동, Add Projects·Project Settings lock은 실제 앱에서 보지 않았다. C10 Claude는 다시 돌리지 않았다. 이 항목은 control-eval 전체 회차 뒤 lead.md 6단계에서 확인한다.
