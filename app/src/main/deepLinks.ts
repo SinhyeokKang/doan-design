@@ -55,7 +55,7 @@ export function resolveOpenLink(text: string, entries: readonly LinkFolder[]): O
   return target;
 }
 
-export function openLinkQueue(deliver: (url: string) => void): { receive(url: string): void; ready(): void } {
+export function openLinkQueue(deliver: (url: string) => void): { receive(url: string): void; ready(): void; pause(): void } {
   let ready = false, pending: string | undefined;
   return {
     receive(url) { if (ready) deliver(url); else pending = url; },
@@ -65,6 +65,8 @@ export function openLinkQueue(deliver: (url: string) => void): { receive(url: st
       pending = undefined;
       if (url !== undefined) deliver(url);
     },
+    // A replaced renderer has not restored yet: links wait for its ready again.
+    pause() { ready = false; },
   };
 }
 

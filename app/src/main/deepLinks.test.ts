@@ -19,6 +19,14 @@ test("waits for readiness, keeping only the latest startup URL and consuming it 
   queue.receive("next");
   expect(deliver.mock.calls).toEqual([["last"], ["next"]]);
 });
+test("a paused queue holds the latest URL until it is ready again", () => {
+  const deliver = vi.fn(), queue = openLinkQueue(deliver);
+  queue.ready(); queue.pause();
+  queue.receive("first"); queue.receive("last");
+  expect(deliver).not.toHaveBeenCalled();
+  queue.ready();
+  expect(deliver.mock.calls).toEqual([["last"]]);
+});
 test("navigation requires an exact registered root and listed canvas", () => {
   const url = cases.build[0]!.expected, root = cases.build[0]!.root, canvas = cases.build[0]!.path;
   expect(resolveOpenLink("bad", [])).toEqual({ kind: "malformed" });
