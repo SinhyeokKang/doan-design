@@ -72,5 +72,5 @@
 
 | batch | 통합 hash | 비고 |
 |---|---|---|
-| A | df4c7da85, 0b1570a3d, 007a1e44e | cherry-pick 충돌 없음. worker terminal 해제, worktree `bms-a`는 C가 끝날 때까지 남긴다. |
+| A | df4c7da85, 0b1570a3d, 007a1e44e | cherry-pick 충돌 없음. A+B1 HEAD(bba34876c)에서 go test·vet, typecheck, lint, vitest 628 files·20,645 tests, eval 테스트, eval self-test PASS(55)를 conductor가 확인했다. worker terminal 해제, worktree `bms-a`는 C가 끝날 때까지 남긴다. |
 | B1 | 8683f3c97, 95f8351b0, f0bcaa054 | cherry-pick 충돌 없음. worker terminal은 해제했고 worktree `bms-b1`은 B2가 끝날 때까지 남긴다. |
