@@ -30,7 +30,7 @@ function legacyInspection(operation: OnboardingOperation): OnboardingOperation {
 }
 
 export const ONBOARDING_CHANNELS = {
-  start: "onboarding:start", status: "onboarding:status", check: "onboarding:check", cancel: "onboarding:cancel",
+  start: "onboarding:start", status: "onboarding:status", cancel: "onboarding:cancel",
   inspect: "onboarding:inspect", select: "onboarding:select", clone: "onboarding:clone", complete: "onboarding:complete",
   changed: "onboarding:changed",
 } as const;
