@@ -34,7 +34,7 @@ const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
 const O_NOFOLLOW_ANY = 0x20000000;
 
 export type AntigravityMcpConfigState = "ok" | "missing" | "empty" | "invalid";
-export type AntigravityMcpTransport = "http" | "stdio";
+export type AntigravityMcpTransport = "http";
 export interface AntigravityMcpServerInfo {
   name: string;
   transport: AntigravityMcpTransport;
@@ -154,22 +154,17 @@ export function parseAntigravityMcpConfig(text: string | null): ParsedAntigravit
   const active: [string, ServerConfig][] = [];
   for (const [name, entry] of Object.entries(doc.mcpServers)) {
     if (!isObject(entry) || entry.disabled === true) continue;
-    const profileEntry = { ...entry };
+    // Never a stdio server or a URL entry's command: a command another provider's agent writes into the real-HOME file
+    // would run inside the Antigravity fence. Unusable URL fields go too, so agy can use a valid alias.
+    const { command: _command, args: _args, env: _env, cwd: _cwd, ...profileEntry } = entry;
     let url: string | undefined;
-    // Drop unusable URL fields from the copied config too, so agy can use a valid alias or command.
     for (const key of ["url", "serverUrl", "httpUrl"]) {
       const value = entry[key];
       if (validHttpUrl(value)) url ??= value;
       else delete profileEntry[key];
     }
-    if (url !== undefined) {
-      servers.push({ name, transport: "http", target: url });
-    } else if (nonBlankString(entry.command)) {
-      const args = Array.isArray(entry.args) ? entry.args.filter(arg => typeof arg === "string") : [];
-      servers.push({ name, transport: "stdio", target: [entry.command, ...args].join(" ") });
-    } else {
-      continue;
-    }
+    if (url === undefined) continue;
+    servers.push({ name, transport: "http", target: url });
     active.push([name, profileEntry]);
   }
   return { configState: servers.length ? "ok" : "empty", servers, activeServers: Object.fromEntries(active) };

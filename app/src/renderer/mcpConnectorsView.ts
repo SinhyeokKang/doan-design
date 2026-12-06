@@ -24,7 +24,7 @@ export interface McpSectionView { provider: McpProvider; title: string; header: 
 export interface McpPageView { notice: Notice<never> | null; addDisabled: boolean; sections: McpSectionView[] }
 
 export type AntigravityMcpConfigState = "ok" | "missing" | "empty" | "invalid";
-export type AntigravityMcpTransport = "http" | "stdio";
+export type AntigravityMcpTransport = "http";
 export interface AntigravityMcpServerInfo { name: string; transport: AntigravityMcpTransport; target: string }
 export interface AntigravityMcpSnapshot { enabled: boolean; configState: AntigravityMcpConfigState | null; servers: AntigravityMcpServerInfo[]; configPath: string }
 
@@ -99,16 +99,10 @@ function sectionHeader(status: AuthStatusDto): McpSectionView["header"] {
   return { reason, action: { command: "openAgents", label: "Open Agents settings", variant: "prominent", disabled: false, ariaLabel: `Open Agents settings for ${agent}` } };
 }
 
-export function antigravityMcpLogo({ transport, target }: Pick<AntigravityMcpServerInfo, "transport" | "target">): string | null {
-  const targets = transport === "http" ? [target] :
-    Array.from(target.matchAll(/(?:^|[\s"'=])(https?:\/\/[^\s"']+)/gi), match => match[1]!);
-  for (const candidate of targets) {
-    const url = URL.parse(candidate);
-    if (url?.protocol !== "https:" && url?.protocol !== "http:") continue;
-    const logo = PRESET_LOGOS.get(url.hostname);
-    if (logo) return logo;
-  }
-  return null;
+export function antigravityMcpLogo({ target }: Pick<AntigravityMcpServerInfo, "transport" | "target">): string | null {
+  const url = URL.parse(target);
+  if (url?.protocol !== "https:" && url?.protocol !== "http:") return null;
+  return PRESET_LOGOS.get(url.hostname) ?? null;
 }
 
 export function antigravityMcpSectionView(snapshot: AntigravityMcpSnapshot | null | undefined, status: AuthStatusDto | undefined,
@@ -127,7 +121,7 @@ export function antigravityMcpSectionView(snapshot: AntigravityMcpSnapshot | nul
   }
   let configMessage: string | null = null;
   if (state === "missing") configMessage = `No Antigravity MCP config found at ${configPath}. Add servers in Antigravity.`;
-  if (state === "empty") configMessage = `No enabled MCP servers in ${configPath}.`;
+  if (state === "empty") configMessage = `No enabled URL servers in ${configPath}.`;
   if (state === "invalid") configMessage = `Couldn’t read ${configPath}. Fix the file in Antigravity and reopen this page.`;
   const servers = state === "ready" ? savedServers.map(server => ({ ...server, logo: antigravityMcpLogo(server) })) : [];
   const saveError: AntigravityMcpSectionView["saveError"] = failedValue === null ? null : {

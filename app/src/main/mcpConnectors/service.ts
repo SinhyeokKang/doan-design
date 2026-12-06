@@ -470,7 +470,7 @@ export class McpService implements McpConversationFacts {
       this.started.add(provider);
       if (provider === "codex" && !this.closed) this.chore(provider, owner => this.retryPending(provider, null, owner).then(() => {}));
     }
-    const ready = state.connection && state.verified && !state.expired && !this.options.auth.settling(provider) ? state.connection.connectionId : null;
+    const ready = this.readyKey(provider);
     // A cancelled or failed sign-in or sign-out ends with the same ready key, so nothing below queues again the work it
     // stopped (POSTMORTEM 2026-11-05).
     const resume = this.halted.has(provider) && !state.attempt && !this.options.auth.settling(provider);
@@ -712,13 +712,20 @@ export class McpService implements McpConversationFacts {
     }
   }
 
+  // The connection whose sign-in can run MCP commands now; a change of it runs prepare(), which reconciles.
+  private readyKey(provider: McpProvider): string | null {
+    const state = this.options.auth.state(provider);
+    return state.connection && state.verified && !state.expired && !this.options.auth.settling(provider) ? state.connection.connectionId : null;
+  }
+
   // Logout before remove at every provider holding the registration (Codex builds the keychain key from the
-  // registered URL), and only then out of the file. A provider without a Doan connection is left to its reconcile.
+  // registered URL), and only then out of the file. A provider whose sign-in is not ready (none, expired, unverified,
+  // settling) is left to the reconcile that runs once it is.
   private async removeFlow(name: string, attempt: Attempt): Promise<void> {
     const touched: McpProvider[] = [];
     try {
       for (const provider of MCP_PROVIDERS) {
-        if (!this.options.auth.state(provider).connection) continue;
+        if (this.readyKey(provider) === null) continue;
         const removed = await this.exclusive(provider, async () => {
           const lease = await this.lease(provider);
           try { return await this.unregister(attempt, lease, provider, name, true); } finally { await lease.release(); }
