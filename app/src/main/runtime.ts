@@ -4,9 +4,9 @@ import { chmod, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckV13Request, WorkOther, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketErrorCode, SocketRequest, SocketResponse } from "../formats/types";
+import { MAX_SELECTIONS, type ActiveSelectionLast, type ActiveSelectionSummary, type ActiveV14Response, type ActiveV14Selections, type OpenRequest, type OpenResponse, type PrototypeRequest, type PrototypeResponse, type RemoveRequest, type RemoveResponse, type RenderRequest, type RenderResponse, type RenderCheckRequest, type RenderCheckV13Request, type WorkOther, type WorkRequest, type WorkResponse, type OnboardingRequest, type OnboardingResponse, type RuntimeFile, type Selection, type SocketErrorCode, type SocketRequest, type SocketResponse } from "../formats/types";
 import { checkRefusal, type CheckAnswer } from "./renderCheckRequests";
-import { validateRenderCheckRequest, validateRenderCheckV13Request, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
+import { validateActiveV14Request, validateRenderCheckRequest, validateRenderCheckV13Request, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
 import { autoRegisterRoot } from "./autoFolders";
 import { canvasKind } from "../formats/canvasPath";
 import type { ConversationUpdate } from "./conversationWork";
@@ -25,6 +25,7 @@ export const AUTO_REGISTER_WAIT_MS = 1500;
 export interface ActiveState {
   isOpen(root: string): boolean;
   selection(): Selection | null;
+  selections?(): readonly Selection[];
 }
 export interface RuntimeState extends ActiveState {
   // A terminal start, update or done (never one naming a conversation).
@@ -100,6 +101,40 @@ export function tokenMatches(given: string, token: string): boolean {
 // root.
 export function socketResponse(selection: Selection | null, root: string): SocketResponse {
   return { v: 1, ok: true, result: selection !== null && selection.root === root ? { selection } : {} };
+}
+
+function summarySelection(item: Selection): ActiveSelectionSummary {
+  return {
+    canvas: item.canvas,
+    ...(item.frame !== undefined ? { frame: item.frame } : {}),
+    ...(item.element !== undefined ? {
+      element: {
+        selector: item.element.selector,
+        ...(item.element.doanId !== undefined ? { doanId: item.element.doanId } : {}),
+      },
+    } : {}),
+  };
+}
+
+function lastSelection(item: Selection): ActiveSelectionLast {
+  return {
+    canvas: item.canvas,
+    ...(item.frame !== undefined ? { frame: item.frame } : {}),
+    ...(item.element !== undefined ? { element: item.element } : {}),
+  };
+}
+
+// Builds the v14 active result for `root`: empty when nothing is selected or another root owns the list; strips root
+// from every item and keeps html/text only on the last item so 32 items fit within the 64 KiB socket line limit.
+export function activeResult(list: readonly Selection[], root: string): { selections?: ActiveV14Selections } {
+  if (list.length === 0 || list.length > MAX_SELECTIONS || !list.every((item) => item.root === root)) return {};
+  const last = lastSelection(list[list.length - 1]!);
+  const earlier = list.slice(0, -1).map(summarySelection);
+  return { selections: [...earlier, last] };
+}
+
+function activeV14Error(code: SocketErrorCode, message: string): ActiveV14Response {
+  return { v: 14, ok: false, error: { code, message } };
 }
 
 function socketError(code: SocketErrorCode, message: string): SocketResponse {
@@ -196,13 +231,20 @@ function workApplied(state: RuntimeState, request: WorkRequest): WorkResponse {
 }
 
 // Unknown versions keep the v1 refusal. No version exposes state before its token matched. conversation: the app
-// conversations' credential, accepted for v1, v3, v4, v6, v10, v11 and v13; onboarding and removal take the full token.
-type Answer = SocketResponse | OnboardingResponse | WorkResponse | OpenResponse | PrototypeResponse | RemoveResponse | RenderResponse | CheckAnswer;
+// conversations' credential, accepted for v1, v3, v4, v6, v10, v11, v13 and v14; onboarding and removal take the full token.
+type Answer = SocketResponse | ActiveV14Response | OnboardingResponse | WorkResponse | OpenResponse | PrototypeResponse | RemoveResponse | RenderResponse | CheckAnswer;
 export async function answerLine(line: string, token: string, state: RuntimeState, conversation?: string): Promise<Answer> {
   let value: unknown;
   try { value = JSON.parse(line); } catch { value = null; }
   const scoped = (given: string) => tokenMatches(given, token) || (conversation !== undefined && tokenMatches(given, conversation));
   const checkV: unknown = typeof value === "object" && value !== null && !Array.isArray(value) ? Reflect.get(value, "v") : undefined;
+  if (checkV === 14) {
+    if (!validateActiveV14Request(value)) return activeV14Error("bad_request", "The request is not an app-socket v14 request.");
+    if (!scoped(value.token)) return activeV14Error("bad_token", "The token does not match this app.");
+    if (!state.isOpen(value.root)) return activeV14Error("project_not_open", "The project is not open in Doan.");
+    const list = state.selections ? state.selections() : (() => { const current = state.selection(); return current ? [current] : []; })();
+    return { v: 14, ok: true, result: activeResult(list, value.root) };
+  }
   if (checkV === 11 || checkV === 13) {
     const request = checkV === 11 ? (validateRenderCheckRequest(value) ? value : null) : validateRenderCheckV13Request(value) ? value : null;
     if (request === null) return checkRefusal("bad_request", checkV);

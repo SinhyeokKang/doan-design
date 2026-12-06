@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
@@ -34,9 +36,9 @@ func appError(code, message string) *Error {
 	return &Error{Code: code, Message: message, NextSteps: steps}
 }
 
-// decodeVersioned reads exactly one JSON object and normalizes a numeric v, so 1.0 reads as 1 (as config does) and any
+// decodeVersionedFor reads exactly one JSON object and normalizes a numeric v, so want.0 reads as want and any
 // other number is a version mismatch regardless of the rest of the shape.
-func decodeVersioned(data []byte) (map[string]any, bool, error) {
+func decodeVersionedFor(data []byte, want float64) (map[string]any, bool, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
 	var value any
@@ -53,12 +55,16 @@ func decodeVersioned(data []byte) (map[string]any, bool, error) {
 	}
 	if n, ok := obj["v"].(json.Number); ok {
 		v, e := n.Float64()
-		if e != nil || v != 1 {
+		if e != nil || v != want {
 			return obj, true, nil
 		}
 		obj["v"] = v
 	}
 	return obj, false, nil
+}
+
+func decodeVersioned(data []byte) (map[string]any, bool, error) {
+	return decodeVersionedFor(data, 1)
 }
 
 func readRuntime(data []byte) (runtimeFile, string) {
@@ -102,6 +108,94 @@ func readResponse(line []byte, root string) (map[string]any, *Error) {
 	}
 	delete(selection, "root")
 	return selection, nil
+}
+
+// readResponseV14 reads an app-socket v14 reply and returns the ordered selections list (nil when empty).
+func readResponseV14(line []byte, root string) ([]any, *Error) {
+	obj, mismatch, e := decodeVersionedFor(line, 14)
+	if mismatch {
+		return nil, appError("app_protocol_mismatch", "Doan answered with another protocol version")
+	}
+	if e != nil {
+		return nil, internal(errors.New("Doan sent a response that is not a JSON object"))
+	}
+	if e := formats.ValidateActiveV14Response(obj); e != nil {
+		return nil, internal(errors.New("Doan sent a response that does not match app-socket v14"))
+	}
+	if obj["ok"] == false {
+		switch obj["error"].(map[string]any)["code"] {
+		case "bad_token":
+			return nil, appError("app_not_running", "Doan rejected the token in its runtime file")
+		case "project_not_open":
+			return nil, appError("project_not_open", notOpenMessage(root))
+		default:
+			return nil, internal(errors.New("Doan rejected the request as malformed"))
+		}
+	}
+	selections, ok := obj["result"].(map[string]any)["selections"].([]any)
+	if !ok {
+		return nil, nil
+	}
+	return selections, nil
+}
+
+func activeRequestLine(ctx Context, rt runtimeFile, root string, v int, deadline time.Time) ([]byte, *Error) {
+	conn, e := ctx.Dial(rt.Socket, deadline)
+	if e != nil {
+		return nil, appError("app_not_running", "Cannot connect to Doan: "+e.Error())
+	}
+	defer conn.Close()
+	if e := conn.SetDeadline(deadline); e != nil {
+		return nil, internal(e)
+	}
+	request, e := json.Marshal(map[string]any{"v": v, "token": rt.Token, "root": root})
+	if e != nil {
+		return nil, internal(e)
+	}
+	if _, e := conn.Write(append(request, '\n')); e != nil {
+		return nil, appError("app_not_running", "Cannot send to Doan: "+e.Error())
+	}
+	return readLine(conn)
+}
+
+func formatSelectionItem(item map[string]any) string {
+	canvas, _ := item["canvas"].(map[string]any)
+	path, _ := canvas["path"].(string)
+	var parts []string
+	if frame, ok := item["frame"].(map[string]any); ok {
+		if id, _ := frame["id"].(string); id != "" {
+			parts = append(parts, "frame: "+id)
+		}
+	}
+	if el, ok := item["element"].(map[string]any); ok {
+		if id, _ := el["doanId"].(string); id != "" {
+			parts = append(parts, "element: "+id)
+		} else if sel, _ := el["selector"].(string); sel != "" {
+			parts = append(parts, "element: "+sel)
+		}
+	}
+	if len(parts) == 0 {
+		return "- " + path
+	}
+	return fmt.Sprintf("- %s (%s)", path, strings.Join(parts, ", "))
+}
+
+func activeText(selections []any, selection map[string]any) string {
+	items := selections
+	if len(items) == 0 && selection != nil {
+		items = []any{selection}
+	}
+	if len(items) == 0 {
+		return "No active selection"
+	}
+	lines := make([]string, 0, len(items)+1)
+	lines = append(lines, fmt.Sprintf("%d selected", len(items)))
+	for _, raw := range items {
+		if item, ok := raw.(map[string]any); ok {
+			lines = append(lines, formatSelectionItem(item))
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // readRuntimeBytes runs before the 2 s budget starts, so it must not block:
@@ -157,32 +251,37 @@ func Active(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		return Outcome{}, appError(code, "The Doan runtime file is not valid: "+ctx.RuntimePath)
 	}
 	deadline := ctx.Now().Add(activeTimeout)
-	conn, e := ctx.Dial(rt.Socket, deadline)
-	if e != nil {
-		return Outcome{}, appError("app_not_running", "Cannot connect to Doan: "+e.Error())
-	}
-	defer conn.Close()
-	if e := conn.SetDeadline(deadline); e != nil {
-		return Outcome{}, internal(e)
-	}
-	request, e := json.Marshal(map[string]any{"v": 1, "token": rt.Token, "root": r.Root})
-	if e != nil {
-		return Outcome{}, internal(e)
-	}
-	if _, e := conn.Write(append(request, '\n')); e != nil {
-		return Outcome{}, appError("app_not_running", "Cannot send to Doan: "+e.Error())
-	}
-	line, failure := readLine(conn)
+	line, failure := activeRequestLine(ctx, rt, r.Root, 14, deadline)
 	if failure != nil {
 		return Outcome{}, failure
 	}
-	selection, failure := readResponse(line, r.Root)
+	if earlierAppRefusal(line) {
+		line, failure = activeRequestLine(ctx, rt, r.Root, 1, deadline)
+		if failure != nil {
+			return Outcome{}, failure
+		}
+		selection, failure := readResponse(line, r.Root)
+		if failure != nil {
+			return Outcome{}, failure
+		}
+		result := map[string]any{"repo": r.Root}
+		if selection != nil {
+			result["selection"] = selection
+		}
+		return Outcome{Result: result, Text: activeText(nil, selection)}, nil
+	}
+	selections, failure := readResponseV14(line, r.Root)
 	if failure != nil {
 		return Outcome{}, failure
 	}
 	result := map[string]any{"repo": r.Root}
-	if selection != nil {
-		result["selection"] = selection
+	var last map[string]any
+	if len(selections) > 0 {
+		result["selections"] = selections
+		if m, ok := selections[len(selections)-1].(map[string]any); ok {
+			last = m
+			result["selection"] = m
+		}
 	}
-	return Outcome{Result: result}, nil
+	return Outcome{Result: result, Text: activeText(selections, last)}, nil
 }

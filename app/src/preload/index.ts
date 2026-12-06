@@ -36,7 +36,7 @@ import type { TestNotificationReply } from "../main/notifyService";
 import type { AboutRead } from "../main/about";
 import type { StarMoment } from "../main/starPrompt";
 import type { InstallGate, UpdateSnapshot } from "../main/update/types";
-import type { InspectRefused, InspectReply, InspectRequest } from "../main/inspector";
+import type { InspectBatchReply, InspectBatchRequest, InspectRefused, InspectReply, InspectRequest } from "../main/inspector";
 import type { FolderEntry, ReadStateProblem } from "../main/view";
 import type { EndingTarget, MarkReadRequest, ReadTarget } from "../main/readState";
 import type { TrashPlanReply, TrashReply } from "../main/canvasTrash";
@@ -392,10 +392,16 @@ const api = {
   // The stored root, or null when the sheet was cancelled or the folder refused.
   openFolder: (): Promise<string | null> => ipcRenderer.invoke("folders:open"),
   reopenFolder: (path: string): Promise<void> => ipcRenderer.invoke("folders:reopen", path),
-  // Main validates it again and keeps one selection for `doan active`.
-  setSelection: (selection: Selection | null): Promise<void> => ipcRenderer.invoke("selection:set", selection),
+  // Main validates the whole list (1–32) and keeps it for `doan active`; empty array clears.
+  // Accepts single Selection | null only until renderer callers switch to Selection[].
+  setSelection: (selections: Selection[] | Selection | null): Promise<void> =>
+    ipcRenderer.invoke("selection:set", Array.isArray(selections) ? selections : selections === null ? [] : [selections]),
   // Main reads the shown canvas with CDP; values and token names are canvas text.
-  inspect: (request: InspectRequest): Promise<InspectReply | InspectRefused> => ipcRenderer.invoke("inspect:get", request),
+  inspect: ((request: InspectRequest | InspectBatchRequest): Promise<InspectReply | InspectBatchReply | InspectRefused> =>
+    ipcRenderer.invoke("inspect:get", request)) as {
+      (request: InspectBatchRequest): Promise<InspectBatchReply | InspectRefused>;
+      (request: InspectRequest): Promise<InspectReply | InspectRefused>;
+    },
   onFolders(listener: (entries: FolderEntry[], focus?: FolderFocus) => void): () => void {
     let active = true;
     const receive = (_event: Electron.IpcRendererEvent, entries: FolderEntry[], focus?: FolderFocus) => listener(entries, focus);

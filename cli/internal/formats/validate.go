@@ -21,7 +21,7 @@ func (refusingLoader) Load(url string) (any, error) {
 var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(refusingLoader{})
-	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v6", "app-socket.v7", "app-socket.v10", "app-socket.v11", "app-socket.v13"}
+	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v6", "app-socket.v7", "app-socket.v10", "app-socket.v11", "app-socket.v13", "app-socket.v14"}
 	// Register every file before compiling any: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
 	for _, name := range files {
 		filename := name + ".schema.json"
@@ -65,6 +65,8 @@ var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 		"render-check-response":     schemaBase + "app-socket.v11.schema.json#/$defs/response",
 		"render-check-v13-request":  schemaBase + "app-socket.v13.schema.json#/$defs/request",
 		"render-check-v13-response": schemaBase + "app-socket.v13.schema.json#/$defs/response",
+		"active-v14-request":        schemaBase + "app-socket.v14.schema.json#/$defs/request",
+		"active-v14-response":       schemaBase + "app-socket.v14.schema.json#/$defs/response",
 	}
 	compiled := make(map[string]*jsonschema.Schema, len(targets))
 	for name, url := range targets {
@@ -134,4 +136,11 @@ func ValidateRenderCheckV13Request(value any) error {
 }
 func ValidateRenderCheckV13Response(value any) error {
 	return validate("render-check-v13-response", value)
+}
+
+func ValidateActiveV14Request(value any) error {
+	return validate("active-v14-request", value)
+}
+func ValidateActiveV14Response(value any) error {
+	return validate("active-v14-response", value)
 }

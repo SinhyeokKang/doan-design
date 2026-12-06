@@ -77,8 +77,8 @@ const ajvFromApp = createRequire(join(import.meta.dirname, "../../app/package.js
 // Default options as in validate.ts; only ajv's strict-mode warnings are muted,
 // which do not change what validates.
 const ajv = new ajvFromApp.default({ logger: false });
-// Add every file before the first getSchema: v3's frame $refs v4's frameId by its absolute $id.
-for (const version of ["v2", "v3", "v4", "v6", "v10", "v11", "v13"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
+// Add every file before the first getSchema: v3's frame $refs v4's frameId, and v14 $refs v1 by its absolute $id.
+for (const version of ["v1", "v2", "v3", "v4", "v6", "v10", "v11", "v13", "v14"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
 const V2 = "https://doan.design/schema/app-socket.v2.schema.json";
 const requestSchema = ajv.getSchema(`${V2}#/$defs/request`);
 const responseSchema = ajv.getSchema(`${V2}#/$defs/response`);
@@ -102,6 +102,42 @@ const prototypeRequestSchema = ajv.getSchema(`${V6}#/$defs/request`);
 const prototypeResponseSchema = ajv.getSchema(`${V6}#/$defs/response`);
 export const validPrototypeRequest = (v: unknown): boolean => prototypeRequestSchema(v);
 export const validPrototypeResponse = (v: unknown): boolean => prototypeResponseSchema(v);
+
+const V14 = "https://doan.design/schema/app-socket.v14.schema.json";
+const activeV14RequestSchema = ajv.getSchema(`${V14}#/$defs/request`);
+const activeV14ResponseSchema = ajv.getSchema(`${V14}#/$defs/response`);
+export const validActiveV14Request = (v: unknown): boolean => activeV14RequestSchema(v);
+export const validActiveV14Response = (v: unknown): boolean => activeV14ResponseSchema(v);
+
+function stripSelectionV14(item: Obj, isLast: boolean): Obj {
+  const out: Obj = { canvas: item.canvas };
+  if ("frame" in item && item.frame !== undefined) out.frame = item.frame;
+  if ("element" in item && isObj(item.element)) {
+    if (isLast) out.element = item.element;
+    else {
+      const el: Obj = { selector: item.element.selector };
+      if ("doanId" in item.element && item.element.doanId !== undefined) el.doanId = item.element.doanId;
+      out.element = el;
+    }
+  }
+  return out;
+}
+
+export function answerV14(line: string, token: string, root: string, selections: readonly Obj[], conversation?: string): Obj {
+  const fail = (code: string, message: string) => ({ v: 14, ok: false, error: { code, message } });
+  let request: unknown;
+  try { request = JSON.parse(line); } catch { request = null; }
+  if (!validActiveV14Request(request)) return fail("bad_request", "The request is not an app-socket v14 request.");
+  const r = request as { token: string; root: string };
+  if (r.token !== token && (conversation === undefined || r.token !== conversation)) return fail("bad_token", "The token does not match this app.");
+  if (r.root !== root) return fail("project_not_open", "The project is not open in Doan.");
+  if (selections.length === 0 || !selections.every(item => item.root === root)) return { v: 14, ok: true, result: {} };
+  return {
+    v: 14,
+    ok: true,
+    result: { selections: selections.map((item, idx) => stripSelectionV14(item, idx === selections.length - 1)) },
+  };
+}
 
 // The fake is deterministic (session `s_eval`, `op_<n>`, `insp_<n>`) so self-test fixtures can name ids ahead;
 // real agents still have to read them from replies.
@@ -485,7 +521,7 @@ function renderApp(o: FakeAppOptions, token: string, runtime: string) {
 export interface FakeApp { runtimePath: string; onboardingLog: string; workLog: string; openLog: string; prototypeLog: string; errorLog: string; close(): Promise<void> }
 // Without workOthers the fake is an older app with no `others`.
 // cli: the doan whose canvas list the fake reads, as the app does; a v4 request with a frame needs it.
-interface FakeAppOptions { dir: string; root: string; selection: Obj | null; cli?: string; conversationToken?: string; renderImage?: string; playbackFile?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null }
+interface FakeAppOptions { dir: string; root: string; selection: Obj | null; selections?: Obj[]; cli?: string; conversationToken?: string; renderImage?: string; playbackFile?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null }
 
 // The manifest initializeRepo keeps beside the runtime file.
 export const APP_WRITES = "app-writes.json";
@@ -590,6 +626,12 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
       if (!(v === 11 ? validPlaybackResponse : validPlaybackV13Response)(response)) throw new Error(`the eval fake app built an invalid v${v} reply`);
       logRenderExchange(join(o.dir, "render.jsonl"), parsed, response,
         response.ok && parsed.op === "render-start" ? contents(parsed.path as string)?.toString("utf8") : undefined);
+      return response;
+    }
+    if (isObj(parsed) && parsed.v === 14) {
+      const list = o.selections ?? (o.selection ? [o.selection] : []);
+      const response = answerV14(line, token, o.root, list, o.conversationToken);
+      if (!validActiveV14Response(response)) throw new Error(`the eval fake app built an invalid v14 reply: ${JSON.stringify(response)}`);
       return response;
     }
     if (isObj(parsed) && parsed.v === 10) {

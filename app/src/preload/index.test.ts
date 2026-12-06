@@ -112,10 +112,14 @@ test("unsubscribes view commands", () => {
 
 test("sends the selection to main on its dedicated IPC channel", async () => {
   const selection = { root: "/repo", canvas: { path: ".doan/canvases/a.html" } };
+  await api.setSelection([selection]);
+  await api.setSelection([]);
   await api.setSelection(selection);
   await api.setSelection(null);
-  expect(mocks.invoke).toHaveBeenNthCalledWith(1, "selection:set", selection);
-  expect(mocks.invoke).toHaveBeenNthCalledWith(2, "selection:set", null);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(1, "selection:set", [selection]);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(2, "selection:set", []);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(3, "selection:set", [selection]);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(4, "selection:set", []);
 });
 
 test("inspect sends the request to inspect:get as it is", async () => {

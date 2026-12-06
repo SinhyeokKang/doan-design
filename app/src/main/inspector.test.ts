@@ -561,9 +561,9 @@ test("a queued batch overtaken by a newer batch answers unavailable without runn
   dbg.holdOn.add("DOM.getDocument");
   const batch = (seq: number, selectors: string[]): InspectBatchRequest => ({ selectors, canvas: CANVAS, seq });
   const first = inspector.inspect(batch(1, ["#a"]));
+  await vi.waitFor(() => expect(dbg.held).toHaveLength(1));
   const second = inspector.inspect(batch(2, ["#b"]));
   const third = inspector.inspect(batch(3, ["#c", "#d"]));
-  await vi.waitFor(() => expect(dbg.held).toHaveLength(1));
   dbg.holdOn.delete("DOM.getDocument");
   dbg.release("DOM.getDocument");
   expect(await second).toEqual({ ok: false, reason: "unavailable" });

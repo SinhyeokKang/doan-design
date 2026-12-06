@@ -1,3 +1,6 @@
+// Shared cap for multi-selection lists across main, preload, and renderer.
+export const MAX_SELECTIONS = 32;
+
 export interface SelectionElement {
   doanId?: string;
   selector: string;
@@ -5,6 +8,35 @@ export interface SelectionElement {
   text?: string;
   truncated?: boolean;
 }
+
+export interface SelectionSummaryElement {
+  doanId?: string;
+  selector: string;
+}
+
+export interface ActiveSelectionSummary {
+  canvas: { path: string; id?: string };
+  frame?: { id: string; title?: string };
+  element?: SelectionSummaryElement;
+}
+
+export interface ActiveSelectionLast {
+  canvas: { path: string; id?: string };
+  frame?: { id: string; title?: string };
+  element?: SelectionElement;
+}
+
+export type ActiveV14Selections = [...ActiveSelectionSummary[], ActiveSelectionLast];
+
+export interface ActiveV14Request {
+  v: 14;
+  token: string;
+  root: string;
+}
+
+export type ActiveV14Response =
+  | { v: 14; ok: true; result: { selections?: ActiveV14Selections } }
+  | { v: 14; ok: false; error: { code: SocketErrorCode; message: string } };
 
 export interface RuntimeFile {
   v: 1;

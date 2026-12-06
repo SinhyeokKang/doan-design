@@ -552,7 +552,7 @@ const ROOT = "/Users/sam/code/app";
 const SELECTION = { root: ROOT, canvas: { path: ".doan/canvases/a.html", id: "a" }, element: { selector: "button", html: "<button>Go</button>" } };
 
 function runtimeState() {
-  const state = mocks.startRuntime.mock.calls[0]?.[1] as { isOpen(root: string): boolean; selection(): unknown } | undefined;
+  const state = mocks.startRuntime.mock.calls[0]?.[1] as { isOpen(root: string): boolean; selection(): unknown; selections?(): unknown } | undefined;
   if (!state) throw new Error("runtime not started");
   return state;
 }

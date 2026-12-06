@@ -50,7 +50,7 @@ import { accessSync, constants as fsConstants, lstatSync, readFileSync, readlink
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PrototypeRequest, PrototypeResponse, Selection } from "../formats/types";
+import { MAX_SELECTIONS, type PrototypeRequest, type PrototypeResponse, type Selection } from "../formats/types";
 import { validateSelection } from "../formats/validate";
 import { childOfTopFrame, frameNavigationAllowed, fromAppFrame, isCanvasFrame } from "./canvasFrame";
 import { editMenuInput, editMenuTemplate } from "./editMenu";
@@ -88,7 +88,7 @@ import { DESIGN_SKILL_CHANNELS, DESIGN_SKILL_REFUSED, designSkillGetRequest, fil
 import { initOutcome, folderState, realHome } from "./folderState";
 import { revealTarget, type FolderEntry } from "./view";
 import { createWindowDebugger, type WindowDebugger } from "./windowDebugger";
-import { createInspector, parseInspectRequest, type InspectRefused, type InspectReply, type Inspector } from "./inspector";
+import { createInspector, parseInspectRequest, type InspectBatchReply, type InspectRefused, type InspectReply, type Inspector } from "./inspector";
 import { CONVERSATION_RUNTIME, startRuntime, type Runtime } from "./runtime";
 import { menuState, SCREENS, updateMenu, type Screen } from "./menuState";
 import { electronUpdater, hasFeedConfig, releaseNotesUrl, UpdateService } from "./update/service";
@@ -287,9 +287,10 @@ const onboardingStarted = new Promise<OnboardingService>(resolve => { onboarding
 let conversationLists = new Map<string, readonly { path: string; rev?: number }[]>();
 let windowDebugger: WindowDebugger | undefined;
 let inspector: Inspector | undefined;
-// One selection app-wide; the socket answers it only for
+// One selection list app-wide; the socket answers it only for
 // its own project. Memory only, never written to disk.
-let selection: Selection | null = null;
+let selections: Selection[] = [];
+const clearSelection = (): void => { selections = []; };
 // The canvas page's canvas as read state accepted it (read-state:showing).
 let shownCanvas: { root: string; path: string } | null = null;
 // The main window's last sidebar snapshot, sanitized when read (sidebarSnapshot.ts); null until it reports one.
@@ -700,8 +701,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { selection = null; shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
-  window.webContents.on("did-navigate", () => { selection = null; shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -904,7 +905,7 @@ async function start(): Promise<void> {
   // What main keeps for roots that left the list, by Remove, Locate, a vanished auto-registered worktree or an upward
   // re-root (shell.ts `left`): one place, so a store keyed by root is wired into all of them at once. `before`: the list before.
   function rootsLeft(paths: string[], before: FolderEntry[]): void {
-    if (selection && paths.includes(selection.root)) selection = null;
+    if (selections.some(item => paths.includes(item.root))) clearSelection();
     // Background work a done turn left in a removed project stops without asking, as on sign-out.
     conversations?.stopBackground(paths);
     prototype.controller.rootsRemoved(paths);
@@ -1079,7 +1080,7 @@ async function start(): Promise<void> {
   // `doan active` is an extra; the app works without it, and the CLI then
   // reports that the app is not running.
   runtime = await startRuntime(userData, {
-    isOpen, selection: () => selection,
+    isOpen, selection: () => selections.at(-1) ?? null, selections: () => selections,
     work(request) { updateWork(applyWork(workState, request, Date.now())); },
     // Before the conversation service exists no turn runs, so every update is dropped.
     conversationWork(request) { updateConversationWork(applyConversationWork(conversationWork, request, conversations?.liveTurns() ?? new Map(), Date.now())); },
@@ -1498,7 +1499,7 @@ async function start(): Promise<void> {
       return shown ? { generation: shown.generation, fingerprint: shown.hash } : null;
     },
     inspect: (root, path, selector) => inspector?.inspect({ canvas: { root, path }, selector, seq: 0 }) ?? Promise.resolve({ ok: false, reason: "unavailable" }),
-    view: () => contextView(menuInputs, shownCanvas, selection), sidebar: () => sidebarSection(sidebarState, ready.entries()) });
+    view: () => contextView(menuInputs, shownCanvas, selections), sidebar: () => sidebarSection(sidebarState, ready.entries()) });
   // A start, send or queue carries the sender's draft attachments, which main checks are that window's own and, once
   // accepted, takes from its draft (attachmentHandlers.ts).
   const carriesAttachments = (method: string): boolean => method === "start" || method === "send" || method === "queue";
@@ -1621,7 +1622,7 @@ async function start(): Promise<void> {
   // those roots is cleared in one place. The store reads its list before the first await.
   async function removeRoots(roots: readonly string[]): Promise<{ kind: "removed"; paths: string[] } | { kind: "unavailable" }> {
     const before = ready.entries();
-    if (selection && roots.includes(selection.root)) selection = null;
+    if (selections.some(item => roots.includes(item.root))) clearSelection();
     const removed = await ready.remove(roots);
     if (removed.paths.length === 0) return { kind: "unavailable" };
     rootsLeft(removed.paths, before);
@@ -1668,7 +1669,7 @@ async function start(): Promise<void> {
     }
     // The old row leaves the list, as on Remove.
     const before = ready.entries();
-    if (selection?.root === from) selection = null;
+    if (selections.some(item => item.root === from)) clearSelection();
     await ready.replace(from, judged.root);
     if (judged.root !== from) rootsLeft([from], before);
     return { kind: "located", root: judged.root };
@@ -1814,13 +1815,26 @@ async function start(): Promise<void> {
   // older selection the human no longer sees.
   handle("selection:set", undefined, (event, value: unknown) => {
     if (!fromWindow(event)) return;
-    selection = validateSelection(value) && isOpen(value.root) ? value : null;
+    if (!Array.isArray(value) || value.length === 0 || value.length > MAX_SELECTIONS) { clearSelection(); return; }
+    const validated: Selection[] = [];
+    let owner: string | null = null;
+    for (const item of value) {
+      if (!validateSelection(item) || !isOpen(item.root)) { clearSelection(); return; }
+      if (owner === null) owner = item.root;
+      else if (item.root !== owner) { clearSelection(); return; }
+      validated.push(item);
+    }
+    selections = validated;
   });
   // Main reads the shown canvas with CDP; values and token names are canvas text. A request refused for its sender or
   // shape has nothing to echo and gets a bare unavailable.
-  handle("inspect:get", { ok: false, reason: "unavailable" }, async (event, value: unknown): Promise<InspectReply | InspectRefused> => {
+  handle("inspect:get", { ok: false, reason: "unavailable" }, async (event, value: unknown): Promise<InspectReply | InspectBatchReply | InspectRefused> => {
     const request = parseInspectRequest(value);
     if (!fromWindow(event) || request === null) return { ok: false, reason: "unavailable" };
+    if ("selectors" in request) {
+      const result = inspector ? await inspector.inspect(request) : { ok: false as const, reason: "unavailable" as const };
+      return { ...request, ...result };
+    }
     const result = inspector ? await inspector.inspect(request) : { ok: false as const, reason: "unavailable" as const };
     return { ...request, ...result };
   });
