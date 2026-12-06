@@ -93,3 +93,4 @@
 - 리뷰 RF: 🔴0 🟡1 ⚪4. 🟡1: `builtinWork` 셸 카드 허용을 sandbox가 묶는다는 주석이 틀렸다(승인된 Codex 명령은 sandbox 밖에서 돈다). conductor 결정: 허용은 유지(P의 C11–C15 round가 이 정책으로 도는 중이고, 첫 기록 round의 정책을 바꾸지 않기 위해), 주석을 사실대로 고친다(E fix round 3). 한계로 ARCHITECTURE §14에 적는다: seed 밖 쓰기는 real-state 비교만 사후에 잡는다.
   - ⚪1(점 anchor의 dy 누락에도 같은 안내), ⚪2(HANDOFF_GUIDANCE 새 문장의 어색함), ⚪4(source 파일은 절대 경로로만): P 재측정 결과를 본 뒤 정한다. 지금 바꾸면 도는 측정의 프롬프트·설명이 달라진다. ⚪3(realpath와 open 사이 경쟁)은 기존 문제라 기록만 한다. RF release.
 - E fix round 3 통합(`dd2bbdc6c`, 주석만).
+- P 재측정 중 escalation: C11–C15 round `control-eval-hsct-261206-2`에서 받는 대화 provider가 runner의 `endedAt` 기록보다 0.4–2.4초 먼저 떠서 tee가 시간 기준으로 잘못 나뉜다(10개 중 6개, C15는 두 agent 모두 received=[]로 실패). 결과: C12 codex·C14 두 agent pass, C11 codex·C12 claude·C13 partial, C11 claude fail(judge). real-state·정리는 모두 깨끗. E fix round 4: tee를 대화 id로 나누게 한다. P는 agent-eval과 T12 일부를 계속한다.
