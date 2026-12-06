@@ -11,7 +11,7 @@
 | `bad_request` | main(zod·조합) | `collapseAll`과 `expanded`·`folders`를 함께 줌, slot이 범위 밖 | 에이전트 수정 |
 | `project_not_open` | main / renderer | 등록되지 않은 root, 카드에 없는 root(숨은 auto-registered root 포함) | 에이전트 수정 |
 | `not_found` | main(정렬 경로) / renderer(폴더) | 아래 '정렬 경로'와 '폴더 대상' | 에이전트 수정 |
-| `not_listed` | renderer | shown worktree의 목록이 아직 없음(problem·loading) | 상태 |
+| `not_listed` | renderer | shown worktree가 problem이라 목록이 없음(loading은 `not_ready`) | 상태 |
 | `not_ready` | main / renderer | 앱 준비 전, 그 root가 loading, ui-state를 아직 읽지 않음, 카드 미확정 | 저절로 풀림 |
 | `ui_busy` | renderer | Settings, modal, first run, 다른 control 흐름, Add Projects·Project Settings lock 중 정렬·slot | 사람이 끝내야 함 |
 | `reorder_unavailable` | renderer | 프로젝트가 하나뿐 | 상태 |
@@ -148,3 +148,6 @@ renderer는 모든 사전 조건(lock, slot 범위, 폴더, listed, 정렬 대�
 
 - 사람이 프로젝트를 드래그하는 중에 control `slot`이 오면, drag의 `projects` 이벤트는 key 집합만 비교한다. 그래서 drop이 이전 index 기준으로 계산될 수 있다. 드물어서 BACKLOG에 적는다.
 - 숨은 auto-registered root를 `root`로 넘기면 `project_not_open`이다(지금과 같다).
+- 판정 뒤 적용 단계(expanded → folders → sort → collapseAll → slot)에서 한 필드의 쓰기가 throw하면 앞서 쓴 필드는 남고 결과는 `failed`다. 판정이 같은 스냅숏에서 끝나므로 실제로는 거의 일어나지 않는다.
+- Settings 페이지 위에 dialog가 열려 있으면 `waitingFor`는 `settings`다. 사람은 dialog를 먼저 닫아야 한다. 드물다.
+- renderer 스냅숏 크기에는 제한이 없다. 보내는 쪽은 main-window main frame뿐이고, main은 읽을 때 정리한다.

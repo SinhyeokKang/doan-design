@@ -21,6 +21,7 @@
 | D9 | C10은 공유 control seed를 그대로 쓴다. seed의 디자인 시스템 그룹은 비어 있으므로, 프롬프트를 "목록을 정렬해" 대신 "그룹을 이름순으로 정렬되게 바꿔"로 고친다. 경로 `.doan/ds`와 체크는 그대로다 | conductor 판단 — seed는 C1–C15가 함께 쓰고, 바꾸면 모든 시나리오에 새 id가 필요하다(ARCHITECTURE §14 'Scenarios are fixed') |
 | D10 | R0의 ⚪1(정렬과 다른 필드를 함께 보내면 실패), ⚪2(같은 정렬 반복은 실패), 🟡5(공통 체크가 allow-list와 겹침)는 그대로 둔다 | spec 완료 조건 8 "1회"·"다른 경로 정렬 0", S2 대체를 이름으로 드러낸다 |
 | D11 | T6 grep의 예외: `eval/control/fixtures/scenarios/{C3b/pass-codex,C6/pass-codex,C7/fail-codex}/turn-1.jsonl`은 예전 guide 문장을 담은 실제 provider 기록이다. 기록을 고치면 기록이 아니게 되므로 남긴다 | conductor 판단 — 참조가 아니라 녹화된 출력이다 |
+| D12 | 아직 읽는 중인 프로젝트의 `expanded`·`folders`는 `not_ready`, problem만 `not_listed`다. spec 완료 조건 4와 design 거부 표를 고쳤다. R1 ⚪3·⚪4와 스냅숏 크기는 design '한계'에 적었다 | conductor 판단 — design 표의 `not_ready` 행("그 root가 loading")과 postmortem 2026-11(저절로 풀리는 상태와 풀리지 않는 상태를 나눈다). 같은 root의 sort도 `not_ready`다 |
 | D7 | 새 제품·범위 결정은 없다. 체인 시작 점검에서 열린 '확인 필요' 항목이 없다고 승인되었다 | chain.md 인계 기록 |
 
 ## 배치
@@ -29,7 +30,7 @@
 |---|---|---|---|---|---|---|
 | B0 | T0, T5 | `.scratch/runtime-test/sort-to-change-sidebar/`, `eval/control/**`(C10, 공통 체크, fixture) | — | Sonnet high (런타임 관찰과 시나리오 작성, 단계가 많고 판단은 적음) | T0 스크린샷·DOM 기록, `node eval/control/run.ts --self-test` PASS, `node --test 'eval/**/*.test.ts'` | 통합됨 `89037758a`·`91f1e2f05`(수정 라운드 1), 통합 HEAD self-test PASS |
 | B1 | T1, T2, T3, T4, T6 | `app/src/**`, `cli/**`, `schema/**`, `eval/lib/**`, `eval/run.ts`, `eval/scenarios/S1`·`S2` | — | Opus medium (renderer 게이트·스냅숏 경쟁·IPC 경계, 틀리면 사람의 사이드바 상태가 어긋난다) | 각 task 검증 + T6 grep 0건 | 완료 `8619dc232`..`2330bfe14`(5 commit), gate 통과, R1 리뷰 중 |
-| R1 | B1 리뷰 | 없음(보고만) | B1 | Opus medium (diff가 크고 경계 판단이 많음) | `/code-review` 🔴 0 | 진행 중 (`ctx_157012512716`) |
+| R1 | B1 리뷰 | 없음(보고만) | B1 | Opus medium (diff가 크고 경계 판단이 많음) | `/code-review` 🔴 0 | 1회차 🔴0 🟡2 ⚪6 → 수정 라운드 1을 B1에 보냄 (`ctx_2aeadb74a017`) |
 | R0 | B0 리뷰 | 없음(보고만) | B0 | Sonnet high (eval 체크 정합) | `/code-review` 🔴 0 | 1회차 🔴0 🟡5 → 🟡1–4 수정, 나머지 D10 |
 | B3 | T7, T8 | `.scratch/`, `docs/usability-eval/rounds-2026-12.md`, `docs/USABILITY-EVAL.md`(U-068) | B0·B1 통합 | Sonnet high (실행·기록, 단계가 많음) | rounds 기록, 흐름별 기대값 일치, real-state PASS | 대기 |
 | — | T9, T10 | PRODUCT, ARCHITECTURE, BACKLOG, README, DIRECTORY, feature 디렉터리 삭제 | B3 | conductor | `verify.mjs --eval` PASS, T10 grep | 대기 |
