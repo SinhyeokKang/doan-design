@@ -14,6 +14,8 @@
 
 ## 결정 로그
 
+- conductor 판단 — B2가 물어 와 `chipField.ts`·`ComposerParts.tsx`·`DockedComposer.tsx`(여러 chip 한 번의 ⌘Z, multi-drop)와 `frameLabels.ts`(선택된 label 모두 강조)를 B2 소유에 더했다. 다른 batch가 이 파일을 쓰지 않는다.
+
 - 사용자 확정 — `doan active` v14 응답이 64 KiB를 넘으면 가장 먼저 고른 항목부터 빼고 마지막 항목은 남기며, 뺀 개수를 `omitted`로 싣는다(A 리뷰 🟠1). design.md '형식 변경'에 반영했다.
 - conductor 판단 — 묶음 inspector 읽기는 PoC 조건과 같게 한 session 안에서 동시에 보낸다(A 리뷰 🟡1, PoC 780 ms 동시 vs 991 ms 순차).
 
