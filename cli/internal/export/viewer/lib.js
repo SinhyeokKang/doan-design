@@ -455,21 +455,35 @@ function shortcutCommand(event) {
 // `focus` says where focus goes after the key: into the list at `active`, back to the trigger
 // (Escape, or a pick), or nowhere new. Arrow keys stop at the ends (frameDrawerList.ts).
 
-function popupOpen(count, current) {
-  return { open: count > 0, active: count > 0 ? clamp(current, 0, count - 1) : -1, focus: "list", pick: -1, prevent: true };
+function popupOpen(count, current, disabled) {
+  if (count <= 0) return { open: false, active: -1, focus: "list", pick: -1, prevent: true };
+  let active = clamp(current, 0, count - 1);
+  if (disabled?.[active]) {
+    active = -1;
+    for (let i = 0; i < count; i++) if (!disabled[i]) { active = i; break; }
+  }
+  return { open: true, active, focus: active >= 0 ? "list" : "none", pick: -1, prevent: true };
 }
 
 // `code` is the physical key: an open list keeps V and H (any layout) as handled, so the tool does
 // not change under it.
-function popupKey(popup, key, count, code) {
+function popupKey(popup, key, count, code, disabled) {
   const close = { open: false, active: -1, focus: "trigger", pick: -1, prevent: true };
   if (key === "Escape") return close;
   if (code === "KeyV" || code === "KeyH") return { ...popup, focus: "none", prevent: true };
-  if (key === "Enter" || key === " ") return popup.active >= 0 && popup.active < count ? { ...close, pick: popup.active } : close;
+  if (key === "Enter" || key === " ") return popup.active >= 0 && popup.active < count && !disabled?.[popup.active] ? { ...close, pick: popup.active } : close;
   // Like a menu, Tab does not walk out of the open list into the page.
   if (key === "Tab") return { ...popup, focus: "none", prevent: true };
+  const step = (from, delta) => {
+    for (let i = from; i >= 0 && i < count; i += delta) if (!disabled?.[i]) return i;
+    return popup.active;
+  };
   const last = count - 1;
-  const next = key === "ArrowDown" ? Math.min(popup.active + 1, last) : key === "ArrowUp" ? Math.max(popup.active - 1, 0) : key === "Home" ? 0 : key === "End" ? last : null;
+  const next = key === "ArrowDown" ? step(popup.active + 1, 1)
+    : key === "ArrowUp" ? step(popup.active - 1, -1)
+    : key === "Home" ? step(0, 1)
+    : key === "End" ? step(last, -1)
+    : null;
   if (next === null || count === 0) return { ...popup, focus: "none", prevent: false };
   return { ...popup, active: next, focus: "list", prevent: true };
 }

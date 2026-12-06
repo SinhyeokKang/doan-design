@@ -226,6 +226,8 @@ addEventListener("message", (event) => {
   else if (data.type === "pan" && typeof data.pan === "boolean") { showHand(data.pan); inspection.pan(data.pan); }
   else inspection.command(data);
 });
+// The shell's startup inspect-mode often posts before the srcdoc iframe attaches this listener.
+post({ type: "inspect-listen" });
 
 // The document's own scroll (before the height fits) is not an inner scroller: a wheel there pans
 // the board.

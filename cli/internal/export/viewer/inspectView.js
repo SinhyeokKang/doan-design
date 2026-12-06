@@ -3,7 +3,7 @@
 // shows, is folded or yields to a narrow window; the column only decides whether styles are read.
 // `onSelection` hears every change of the selection's frame or marks, for Play prototype, the size
 // bubble and the Option measurement.
-function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
+function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen) {
   const panel = $("inspector"), show = $("inspector-show"), hide = $("inspector-hide");
   const trigger = $("element-trigger"), wrap = $("element-trigger-wrap"), menu = $("element-menu"), tree = $("element-tree");
   const body = $("inspect-body"), status = $("inspect-status"), rowTip = $("inspect-row-tip"), headTip = $("inspector-tip");
@@ -50,12 +50,16 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   });
   handle.addEventListener("pointermove", event => {
     if (resize?.pointer !== event.pointerId) return;
+    if ((event.buttons & 1) === 0) { finishResize(true); return; }
     paintWidth(resize.start + resize.x - event.clientX);
     resize.now = shown;
   });
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) handle.addEventListener(type, event => {
     if (resize?.pointer === event.pointerId) finishResize(true);
   });
+  window.addEventListener("pointerdown", event => {
+    if (resize?.pointer === event.pointerId) finishResize(true);
+  }, true);
   window.addEventListener("keydown", event => {
     if (!resize || event.key !== "Escape") return;
     event.preventDefault();
@@ -153,7 +157,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   }
   // The sandbox can read sibling WindowProxy identities synchronously. This empty context marks
   // which opening owns a native press before inspect-mode arrives, without intercepting hit tests.
-  let inputMarker = null, inputId = 0, acknowledged = false;
+  let inputMarker = null, inputId = 0, acknowledged = false, listened = false, reloadHandled = false;
   function syncInputWindow(panning) {
     if (panning) {
       inputMarker?.remove();
@@ -194,6 +198,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
     $("inspector-show-wrap").hidden = open; $("inspector-sep").hidden = open;
     show.setAttribute("aria-expanded", String(open));
     epoch++; seq = 0; acknowledged = false;
+    if (reason === "reload") { listened = false; reloadHandled = false; }
     if (pendingPick !== null) {
       if (reason === "reload" && pendingPick.phase === "sent") pendingPick.phase = "reloaded";
       else pendingPick = null;
@@ -208,7 +213,6 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   show.addEventListener("click", () => { if (bounds) { wanted = true; mode(true); } });
   hide.addEventListener("click", () => { wanted = false; mode(true); });
   new ResizeObserver(() => mode(false)).observe(shell);
-  canvas.addEventListener("load", () => mode(false, "reload"));
   function bindHeadTooltip(button, tip) {
     let timer = 0;
     function display() {
@@ -459,6 +463,24 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
   }
   return {
     accept(event) {
+      if (canvas.contentWindow && event.source === canvas.contentWindow && event.origin === "null" && isRecord(event.data)) {
+        if (event.data.type === "inspect-listen") {
+          if (listened || acknowledged) {
+            onListen?.(true);
+            mode(false, "reload");
+            listened = true;
+            reloadHandled = true;
+            return;
+          }
+          listened = true;
+          command("inspect-mode", { open: true, styles: !panel.hidden, retain: false, input: inputMarker?.name ?? null });
+          areaKey = "";
+          syncArea();
+          if (labelFrame !== null) command("inspect-label-hover", { frame: labelFrame });
+          onListen?.(false);
+          return;
+        }
+      }
       const message = inspectorMessages.parseMessage(event, canvas.contentWindow, epoch, seq, document.activeElement === canvas || handDrag);
       if (!message) return;
       seq = message.seq;
@@ -513,6 +535,21 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection) {
       command("inspect-escape"); return true;
     },
     blocks(target) { return dragging || resize !== null || target === handle || panel.contains(target) || !menu.hidden; },
+    resizing() { return resize !== null; },
+    initialReady() {
+      const ready = listened || acknowledged;
+      if (ready) reloadHandled = false;
+      return ready;
+    },
+    consumeReload() {
+      if (!reloadHandled) return false;
+      reloadHandled = false;
+      return true;
+    },
+    reload() {
+      reloadHandled = false;
+      mode(false, "reload");
+    },
     menuOpen() { return !menu.hidden; },
     pan(on) {
       syncInputWindow(on);
