@@ -949,7 +949,8 @@ export function canvasScript(lib: CanvasLib): void {
         selectedList = described.map((item) => ({ el: item.el, anchor: item.anchor }));
         if (described.length > 0) {
           const targets = described.map((item) => item.target);
-          postSelection("select", { targets, target: targets.at(-1) ?? null });
+          // `answer` keeps the renderer from reading this as the person's click.
+          postSelection("select", { targets, target: targets.at(-1) ?? null, answer: "kept" });
         }
       }
       const rects = selectedList.map((entry) => rectOf(entry.el));

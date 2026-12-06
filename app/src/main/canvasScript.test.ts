@@ -5110,6 +5110,8 @@ describe("canvasScript multi-selection", () => {
     expect(selects).toHaveLength(1);
     expect(selects[0]!.seq).toBe(seqBefore);
     expect(targetIds(selects[0]!)).toEqual(["frame-a", "note-1"]);
+    // Not a click: the renderer reads an answer as a command's reply, not the person's.
+    expect(selects[0]!.answer).toBe("kept");
 
     const layout = ofType(canvas, "layout").at(-1) as { seq: number; selected: unknown; selectedRects: unknown[] };
     expect(layout.seq).toBe(seqBefore);

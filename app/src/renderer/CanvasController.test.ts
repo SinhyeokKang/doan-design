@@ -10038,6 +10038,46 @@ describe("multi-select", () => {
     } finally { h.controller.dispose(); }
   });
 
+  describe("a select that tells which selected nodes the canvas kept", () => {
+    const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
+
+    it("is not the person's click: no person activity and no focus check", async () => {
+      vi.useFakeTimers();
+      const h = selectionHarness();
+      try {
+        vi.setSystemTime(1_000_000);
+        h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+        await flush();
+        h.pointer.mockClear();
+        h.viewport.focus.mockClear();
+        const clickedAt = h.controller.personMovedAt();
+        vi.setSystemTime(1_010_000);
+        h.receive({ type: "select", seq: 1, answer: "kept", targets: [targetA], target: targetA });
+        await flush();
+        expect(h.state().selections).toHaveLength(1);
+        expect(h.controller.personMovedAt()).toBe(clickedAt);
+        expect(h.pointer).not.toHaveBeenCalled();
+        expect(h.viewport.focus).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("does not end a pending app-control selection as superseded", async () => {
+      const h = selectionHarness();
+      try {
+        h.layout({ document: "doc-1" });
+        h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+        const result = h.controller.controlSelection({ root: "/repo", path: h.row.path, document: "doc-1" }, { kind: "select", anchor: { selector: "#late" } });
+        const command = h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>).filter(message => message.type === "select-anchor").at(-1)!;
+        let settled = false; void result.then(() => { settled = true; });
+        h.receive({ type: "select", seq: command.seq, answer: "kept", targets: [targetA], target: targetA });
+        await Promise.resolve();
+        expect(settled).toBe(false);
+        h.receive({ type: "select", seq: command.seq, answer: "select-anchor", targets: [targetB], target: targetB });
+        await expect(result).resolves.toMatchObject({ outcome: "selected" });
+      } finally { h.controller.dispose(); }
+    });
+  });
+
   it("applies measuring class only to the union box outline, never to individual selected marks", () => {
     const h = selectionHarness();
     try {

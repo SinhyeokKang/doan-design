@@ -1239,6 +1239,8 @@ export class CanvasController {
     this.selectionSeq = message.seq;
     const settleControl = () => {
       const pending = this.controlSelected; if (!pending || message.seq < pending.seq) return;
+      // The canvas's report of nodes it lost, at the seq of a command it has not answered yet, is no answer to it.
+      if (message.answer === "kept" && message.seq === pending.seq) return;
       this.finishControlSelection(message.seq !== pending.seq || message.answer !== pending.answer ? "superseded" : message.type === "clear" ? "cleared" : message.targets.length === 0 ? "missing" : "selected");
     };
     if (message.type === "clear") { this.clearSelection(false); this.publish(); settleControl(); return; }
