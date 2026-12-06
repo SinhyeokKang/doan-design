@@ -125,11 +125,11 @@ Figma Help Center를 읽고 확인한 것과 확인하지 못한 것이다. 승�
   - 응답 `result`는 `selections`(1–32개)만 싣고, 비면 `{}`다. 항목은 v1 `$defs/selection`을 absolute `$id`로 참조하고 `root`를 뺀다. v3가 v4 `frameId`를 참조하는 방식을 따른다(ARCHITECTURE §11).
   - 마지막이 아닌 항목에는 `html`·`text`가 없다.
 - v1 응답은 `additionalProperties: false`라서 v1에 필드를 더하면 예전 CLI가 깨진다. 그래서 버전을 올린다. app은 v1 요청에 지금처럼 답한다.
-- 64 KiB 응답 한도: 항목 하나의 상한은 selector 1,000에 doanId·frame id·title이 200씩이다. 32개면 html·text 없이 약 50 KB이고, 마지막 항목의 html 2,000과 text 500을 더해도 한도 안이다. app이 직렬화한 응답 크기를 상한 입력으로 테스트해 고정하고(`runtime.test.ts`), 이 결정을 ARCHITECTURE §4에 적는다.
+- 64 KiB 응답 한도: 상한은 code point 수라서 한글처럼 여러 byte인 문자나 JSON이 escape하는 제어 문자로 채우면 32개 응답이 64 KiB를 넘는다(71 KB, 311 KB). 사용자 확정: app은 직렬화한 응답(줄바꿈 포함, UTF-8 byte)이 한도를 넘으면 가장 먼저 고른 항목부터 빼고, 마지막 항목(html·text 포함)은 늘 남긴다. 뺀 개수는 `omitted`(1 이상, 뺐을 때만)로 싣는다. CLI는 `--json`에 그대로 내고 사람용 출력에 적는다. 여러 byte 문자와 escape 최악 입력으로 테스트해 고정하고(`runtime.test.ts`), 이 결정을 ARCHITECTURE §4에 적는다.
 - 등록: `schema/embed.go`, `app/src/formats/validate.ts`, `cli/internal/formats/validate.go`
 - fixture: `schema/fixtures/app-socket-v14/`
   - valid: 1·2·32개, `{}`
-  - invalid: 33개, 항목의 `root`, 마지막이 아닌 항목의 `html`
+  - valid에 `omitted`가 있는 응답, invalid에 33개, 항목의 `root`, 마지막이 아닌 항목의 `html`, `omitted: 0`, `selections` 없는 `omitted`
   - TS와 Go가 모두 읽는다(`app/src/formats/validate.test.ts`, `cli/internal/formats/validate_test.go`).
 - CLI envelope: `doan active --json`의 `result`에 `selections`가 더해진다. 기존 `selection`은 그대로다.
 - `.doan/config.json`과 `runtime.json`은 바뀌지 않는다.

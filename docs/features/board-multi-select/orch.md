@@ -14,6 +14,9 @@
 
 ## 결정 로그
 
+- 사용자 확정 — `doan active` v14 응답이 64 KiB를 넘으면 가장 먼저 고른 항목부터 빼고 마지막 항목은 남기며, 뺀 개수를 `omitted`로 싣는다(A 리뷰 🟠1). design.md '형식 변경'에 반영했다.
+- conductor 판단 — 묶음 inspector 읽기는 PoC 조건과 같게 한 session 안에서 동시에 보낸다(A 리뷰 🟡1, PoC 780 ms 동시 vs 991 ms 순차).
+
 - conductor 판단 — PoC 결과로 design.md를 바꾸지 않는다. 32개 묶음 읽기는 300 ms를 넘어 'Reading styles'가 뜨지만, 초안 `inspector-mixed`에 이미 그 상태가 있다. 증거는 conductor `.scratch/board-multi-select/`에 복사했다.
 
 - conductor 판단 — T0 PoC도 Gemini(Hydrogen high)에게 준다. 앱을 띄워 재는 단계라 판단보다 단계가 많다. 사용자가 Gemini의 작업을 보고 싶어 한다.
@@ -28,7 +31,7 @@
 | batch | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
 | P0 | T0 | `.scratch/runtime-test/board-multi-select-poc/`만(시험 코드는 커밋하지 않는다) | — | Hydrogen high: 실제 앱 측정, 단계가 많다 | 측정 JSON, design.md 'PoC 의존' 1–3 판정 | 완료 — 세 항목 통과, worktree 제거 |
-| A | T2, T3 #12, T5 | `schema/**`, `cli/**`(skill.md 포함), `eval/lib/**`, `app/src/formats/**`, `app/src/main/{runtime,inspector,senderAllowed,controlTools,controlOperations}.ts`, `app/src/main/index.ts`의 `selection:set`·`inspect:get` 부분, `app/src/main/conversation/prompt.ts`, `app/src/preload/index.ts` | — | Neon medium: 프로토콜 버전·credential·CLI 하위 호환이 걸린 cross-component | `go test ./...`, `go vet ./...`, `npm --prefix app test`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test` | 구현 완료(d527b3f1a, a119c43f2) → Opus 리뷰 중 (`ctx_8219a42679df`) |
+| A | T2, T3 #12, T5 | `schema/**`, `cli/**`(skill.md 포함), `eval/lib/**`, `app/src/formats/**`, `app/src/main/{runtime,inspector,senderAllowed,controlTools,controlOperations}.ts`, `app/src/main/index.ts`의 `selection:set`·`inspect:get` 부분, `app/src/main/conversation/prompt.ts`, `app/src/preload/index.ts` | — | Neon medium: 프로토콜 버전·credential·CLI 하위 호환이 걸린 cross-component | `go test ./...`, `go vet ./...`, `npm --prefix app test`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test` | 리뷰 🔴0 🟠1 🟡1 ⚪6 → fix 1회차 중 (`ctx_f763151d9866`) |
 | B1 | T3 #1·2·10, T4 | `app/src/main/canvasScript.ts`(+test), `app/src/renderer/canvasMessage.ts`(+test), `app/src/renderer/selection.ts`(+test) | P0 | Neon medium: canvas script 이벤트·seq 경쟁, postmortem 함정이 많다 | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
 | B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 대기 |
 | C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 대기 |
@@ -58,6 +61,8 @@
 
 - B1 ⚪1: `refused` 메시지가 호환 필드 `target: null`을 싣는다. B2는 `refused` 판정을 `target === null`(anchorLost) 판정보다 먼저 둔다.
 - B1 ⚪4: `SelectionList`·`selectionList`·`lastSelection` 중 B2가 쓰지 않는 표현은 지운다.
+- A ⚪4: main은 목록의 단일 root만 강제하고 단일 canvas는 강제하지 않는다. 다른 canvas로 가면 목록을 지우는 규칙을 renderer가 지키는지 B2 리뷰에서 확인한다.
+- A deferred: preload `setSelection`·`inspect`의 호환 overload를 B2(·C)가 소비자를 옮긴 뒤 좁힌다. renderer 쪽 `doan_get_view`·`doan_change_selection`(`parent` clear)·`doan_get_element_tree`(마지막 선택의 frame) 처리와 canvas 전환·Hand·Picker의 `setSelection([])`는 B2 몫이다.
 - B1 ⚪5: renderer가 ⇧를 app 상태에서 다시 보낸다면 pointer 이벤트에서도 `shiftKey`를 갱신한다(postmortem 2026-11-26).
 
 ## 통합 기록
