@@ -49,7 +49,7 @@
 | B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
 | C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 리뷰 🔴0 🟠1 🟡4 ⚪5 (Sonnet) → fix 1회(Claude Sonnet high, `App.tsx` 연결 포함) → 통합 완료 |
 | D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 통합 완료 (fix 1회, Claude Sonnet) |
-| S | T9 | 고친 코드(design-sync 범위), `docs/design/canvas.md` | A–D 통합 | Gemini 한도로 Claude Opus medium: 실제 앱 확인과 실측 맞추기 | spec 완료 조건 1–18 표·스크린샷, 단일 선택 회귀 없음 | 진행 중 (`ctx_829087ad2cea`, worktree `bms-s`) |
+| S | T9 | 고친 코드(design-sync 범위), `docs/design/canvas.md` | A–D 통합 | Gemini 한도로 Claude Opus medium: 실제 앱 확인과 실측 맞추기 | spec 완료 조건 1–18 표·스크린샷, 단일 선택 회귀 없음 | 완료 — 1–18 PASS(13 폴더 sheet·8 OS drop은 seam으로만 확인, 미검증), 구현 수정 없음, export hash 갱신 → 통합 |
 
 리뷰: A·B1·B2·S → Claude Opus medium, C·D → Claude Sonnet high. 🔴/🟠 0까지 owner에게 fix를 보낸다.
 
@@ -71,6 +71,7 @@
 | B1 | Neon medium | 🔴0 🟠1 🟡1 ⚪5 (Opus) | 1 | TDD 순서를 지키고 소비자를 건드리지 않으려 호환 export를 스스로 남겼다. 🟠는 일부 노드만 사라진 layout을 renderer에 알리지 않은 프로토콜 구멍, 🟡는 handoff가 'Verified'라 적은 동작 4개에 테스트가 없던 것(과장). 범위 밖의 단일 클릭 Hand 가드 변경(⚪3)도 있었다. fix 1회에 모두 고쳤다. |
 | A | Neon medium | 🔴0 🟠1 🟡1 ⚪6 (Opus) | 1 | Go·TS·schema·eval을 넘나드는 45개 파일을 한 번에 냈고 여섯 gate를 모두 통과시켰다. schema는 '마지막 항목만 html'을 길이별로 나열해 1,968줄이 됐다(리뷰는 2020-12에 다른 방법이 없어 수용). 🟠는 64 KiB 테스트가 ASCII 입력으로만 상한을 재 design.md의 추정을 그대로 따른 것, 🟡는 PoC가 동시 처리로 잰 묶음 읽기를 순차로 구현한 것. fix에서 late-cleanup 가드를 빼면 테스트가 red가 되는지도 직접 확인했다. |
 | C | Hydrogen high (gate 중 한도) | 🔴0 🟠1 🟡4 ⚪5 (Sonnet) | 0 (fix는 Claude) | `App.tsx`·`styles.css`·viewer 번들처럼 소유 밖 파일이 필요할 때마다 먼저 물었다. 마지막 gate에서 renderWindow 픽셀 테스트가 창 포커스 때문에 흔들리자 코드 문제가 아니라고 보고 그 파일만 다시 돌리던 중에 한도에 걸려 handoff를 쓰지 못했다. 순수 로직은 초안과 모두 맞았다. 🟠는 의도한 `App.tsx` 보류, 🟡는 이중 타입 캐스트, 연결 뒤 죽는 갈래, 헤드 N과 tooltip N 불일치, 같은 인스턴스 펼침 테스트 부재. |
+| S | Claude Opus medium (Gemini 한도) | T10 통합 리뷰에서 함께 본다 | 0 | 격리 앱에서 34-frame fixture를 만들어 1–18과 추가 5행을 모두 확인했다. NSOpenPanel과 OS drag-drop은 seam으로 대신하고 미검증이라 분명히 적었다. |
 | D | Hydrogen high → fix는 Claude Sonnet high | 🔴0 🟠0 🟡5 ⚪6 (Sonnet) | 1 (Claude) | 첫 구현에서 새 IPC 채널 대신 기존 `board:exportWebp`를 overload해 `senderAllowed.ts`를 건드리지 않았고, 초안 문구를 정확히 맞췄다. 리뷰는 막을 것이 없었고 🟡는 폴더 밖 쓰기를 이름 규칙에만 기대는 점, 쓰이지 않는 함수 갈래와 그걸 고정한 테스트, 선택적 `chooseFolder`였다. fix 1회차 도중 한도로 멈춰, 미커밋 테스트 수정을 Claude가 이어 받아 마쳤다. |
 | B2 | Neon medium | 🔴0 🟠1 🟡3 ⚪4, 누락 1 (Opus) | 1 | 소유 밖 파일 4개가 필요하다고 먼저 물어 왔다. 범위에 비해 diff가 작았고(940줄), 리뷰가 항목별 표로 본 결과 결정 16의 '선택 노드 안에서는 재지 않음'만 빠졌다. `measureTarget`·`contextKeeps`처럼 만들고 테스트만 하고 부르지 않는 함수가 있었고, handoff의 'Open questions: None'은 틀렸다. fix 1회에 모두 고쳤다. |
 
@@ -84,12 +85,15 @@
 
 - D ⚪6: ARCHITECTURE §3 'Writing'("the app writes only the file chosen in its own save panel")과 §7 'Board exports'를 폴더 쓰기, `board:exportWebp`의 `targets` overload, `board:exportRunning`의 `progress`에 맞춰 T13에서 고친다.
 
+- S: 13의 macOS 폴더 sheet와 8의 실제 OS drag-drop은 미검증이다. 둘 다 foreground 조작이 필요해 사용자에게 넘긴다(memory 'Blocked checks go to the user').
+
 ## 통합 기록
 
 | batch | 통합 hash | 비고 |
 |---|---|---|
 | A | df4c7da85, 0b1570a3d, 007a1e44e | cherry-pick 충돌 없음. A+B1 HEAD(bba34876c)에서 go test·vet, typecheck, lint, vitest 628 files·20,645 tests, eval 테스트, eval self-test PASS(55)를 conductor가 확인했다. worker terminal 해제, worktree `bms-a`는 C가 끝날 때까지 남긴다. |
 | B1 | 8683f3c97, 95f8351b0, f0bcaa054 | cherry-pick 충돌 없음. worktree `bms-b1`과 branch는 B2 통합 뒤 지웠다. |
+| S | b6ab631ef, da3bc9504, 327e7366e, a4420f70d | ghost 테스트, export hash 10개 갱신(viewer 동작 영향 없음 확인), `docs/design/canvas.md`·`docs/DESIGN.md`. 증거는 conductor `.scratch/board-multi-select/S/`. |
 | D | 948615bc5, 02d07e674, 0130ad73e | cherry-pick 충돌 없음, typecheck 통과. fix 1회차는 Gemini 한도로 Claude Sonnet high가 했다(vitest 20,700 tests, lint 통과 보고). |
 | C | 02f4c46f6, 2c238ccd8, a98f8381a | cherry-pick 충돌 없음. C worktree에서 conductor가 typecheck, lint, `viewerInspect --check`, vitest 628 files·20,689 tests를 확인했다. fix 1회차 38800a0df(`App.tsx` 연결, 과도기 타입 제거, preload `inspect` 묶음만)를 더했다. |
 | B2 | d4ecdc791, f2970fc9b, ffef3ed83, ef1bda757, 8495958ba | cherry-pick 충돌 없음. typecheck, `viewerInspect --check`, lint, vitest 628 files·20,676 tests를 conductor가 확인했다. worktree `bms-b2`는 S가 끝날 때까지 남긴다. |
