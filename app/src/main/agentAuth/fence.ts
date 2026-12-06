@@ -13,7 +13,8 @@ export type FenceMechanism = "fence" | "codex-profile";
 
 // Real paths: Seatbelt compares resolved paths, so an unresolved -D value matches nothing. Codex gets its whole attachment
 // directory, not this turn's, because one server serves many turns and a policy is fixed at process start.
-export interface FencePaths { userData: string; profile: string; attachments: readonly string[] }
+// authLink: the sign-in link file of a process whose browser hook writes one (agentAuth/manager.ts hookLinks).
+export interface FencePaths { userData: string; profile: string; attachments: readonly string[]; authLink?: string }
 
 // The last matching rule wins, so the userData deny comes first. Ancestor metadata lets realpathSync reach the profile.
 const BASE = `(version 1)
@@ -93,14 +94,18 @@ export const CODEX_DOTENV = ".env";
 const codexSettingsFiles = (profile: string) => [`${profile}/config.toml`, `${profile}/hooks.json`, `${profile}/managed_config.toml`, `${profile}/${CODEX_DOTENV}`, `${profile}/rules`,
   `${profile}/AGENTS.md`, `${profile}/AGENTS.override.md`];
 
+// The link file sits in Doan's temporary directory, closed with the rest of userData; only the process the link is for
+// may write it, or another fenced agent could hand the person its own sign-in link.
+const AUTH_LINK = `(allow file-write* (literal (param "AUTH_LINK")))
+`;
 // attachments: the number of attachment directories; each one past the first gets its own parameter and rule.
-export function fencePolicy(provider: Provider, attachments = 0): string {
+export function fencePolicy(provider: Provider, attachments = 0, authLink = false): string {
   let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (provider === "grok" ? GROK_REPLACE : "") + (hooked(provider) ? HOOK : "");
   if (provider === "antigravity") {
     text += `(deny file-write* (subpath (string-append (param "PROFILE") "/${ANTIGRAVITY_MCP_REUSE_MARKER}")))\n`;
   }
   for (let n = 2; n <= attachments; n++) text += `(allow file-read* (subpath (param "ATTACHMENTS_${n}")))\n`;
-  return text;
+  return authLink ? text + AUTH_LINK : text;
 }
 export function fenceArgs(provider: Provider, paths: FencePaths): string[] {
   const { userData: u, profile: p, attachments } = paths;
@@ -110,8 +115,9 @@ export function fenceArgs(provider: Provider, paths: FencePaths): string[] {
   if (hooked(provider)) params.push(["BROWSER_HOOK", `${u}/agent-auth/${provider === "antigravity" ? "agy-bin/open" : "browser-hook"}`]);
   params.push(...agentParams(provider, p));
   attachments.slice(1).forEach((dir, i) => params.push([`ATTACHMENTS_${i + 2}`, dir]));
+  if (paths.authLink) params.push(["AUTH_LINK", paths.authLink]);
   // Paths go in -D, never into the policy text, so quotes or parentheses in a path cannot change the policy.
-  return ["-p", fencePolicy(provider, attachments.length), ...params.flatMap(([name, value]) => ["-D", `${name}=${value}`])];
+  return ["-p", fencePolicy(provider, attachments.length, paths.authLink !== undefined), ...params.flatMap(([name, value]) => ["-D", `${name}=${value}`])];
 }
 // sandbox-exec's own refusal (65 for a policy error, 71 when it cannot exec the command) comes with its own
 // "sandbox-exec:" line; a CLI that exits 65 or 71 by itself writes none, and failed as a CLI.
@@ -126,8 +132,8 @@ export function fencedCommand(command: string, args: readonly string[], fence?: 
 export const fencedEverywhere = (provider: Provider) => provider === "copilot" || provider === "grok" || provider === "antigravity";
 // Outside conversations: processes that start agent-writable MCP servers (.claude.json; for the usage read also any
 // .mcp.json above its cwd), and processes covered by fencedEverywhere. null: no fence can be built, so do not start.
-export function profileFencedCommand(provider: Provider, setup: { userData: string; exec?: string }, profileDir: string, command: string, args: readonly string[], realpath: (path: string) => string = path => realpathSync.native(path)): { command: string; args: string[] } | null {
-  const paths = resolveFencePaths({ provider, userData: setup.userData, profileDir, attachments: [] }, realpath);
+export function profileFencedCommand(provider: Provider, setup: { userData: string; exec?: string; authLink?: string }, profileDir: string, command: string, args: readonly string[], realpath: (path: string) => string = path => realpathSync.native(path)): { command: string; args: string[] } | null {
+  const paths = resolveFencePaths({ provider, userData: setup.userData, profileDir, attachments: [], ...setup.authLink !== undefined ? { authLink: setup.authLink } : {} }, realpath);
   return paths ? fencedCommand(command, args, fenceArgs(provider, paths), setup.exec) : null;
 }
 
@@ -135,7 +141,7 @@ export function profileFencedCommand(provider: Provider, setup: { userData: stri
 const CONTROL = /[\x00-\x1f\x7f]/;
 const usable = (path: string) => path.startsWith("/") && !CONTROL.test(path);
 // null: the fence cannot be built, and the run must not start without it.
-export function resolveFencePaths(input: { provider: Provider; userData: string; profileDir: string; attachments: readonly string[] }, realpath: (path: string) => string): FencePaths | null {
+export function resolveFencePaths(input: { provider: Provider; userData: string; profileDir: string; attachments: readonly string[]; authLink?: string }, realpath: (path: string) => string): FencePaths | null {
   if (![input.userData, input.profileDir, ...input.attachments].every(usable)) return null;
   let userData: string, profile: string;
   try { userData = realpath(input.userData); profile = realpath(input.profileDir); } catch { return null; }
@@ -143,8 +149,16 @@ export function resolveFencePaths(input: { provider: Provider; userData: string;
   const profiles = `${userData}/agent-auth/profiles`;
   const name = profile.slice(profiles.length + 1);
   if (!profile.startsWith(`${profiles}/`) || !name || name.includes("/")) return null;
+  let authLink: string | undefined;
+  if (input.authLink !== undefined) {
+    // Only hookLinks' own <userData>/agent-auth/tmp/<dir>/links: any other path would reopen part of userData.
+    try { authLink = usable(input.authLink) ? realpath(input.authLink) : undefined; } catch { return null; }
+    const tmp = `${userData}/agent-auth/tmp/`, dir = authLink?.slice(tmp.length, -"/links".length);
+    if (!authLink || !usable(authLink) || !authLink.startsWith(tmp) || !authLink.endsWith("/links") || !dir || dir.includes("/")) return null;
+  }
   const store = `${userData}/attachments`;
-  if (input.provider === "codex") return { userData, profile, attachments: [store] };
+  const link = authLink === undefined ? {} : { authLink };
+  if (input.provider === "codex") return { userData, profile, attachments: [store], ...link };
   // A pasted file is <store>/<id>/<file> (attachments.ts). Each path is resolved like userData, so one recorded through a
   // link still matches; one that does not resolve stays closed.
   const dirs: string[] = [];
@@ -153,7 +167,7 @@ export function resolveFencePaths(input: { provider: Provider; userData: string;
     const dir = path.slice(0, path.lastIndexOf("/"));
     if (dir.startsWith(`${store}/`) && !dir.slice(store.length + 1).includes("/") && !dirs.includes(dir)) dirs.push(dir);
   }
-  return { userData, profile, attachments: dirs };
+  return { userData, profile, attachments: dirs, ...link };
 }
 
 // Each listed directory's entries, as fenceListingDirs names them. A link gets a file rule: Doan makes no link inside
