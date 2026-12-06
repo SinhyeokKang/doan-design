@@ -1,5 +1,5 @@
 import { canvasKind } from "../formats/canvasPath";
-import { chipLabel, LIMITS, splitMarkers } from "../main/conversation/messageText";
+import { chipLabel, LIMITS, splitMarkers, validAnchor } from "../main/conversation/messageText";
 import type { Anchor } from "../main/conversation/types";
 
 // The composer and main exchange it as {text, anchors}, where each chip is a {{n}} marker.
@@ -148,7 +148,8 @@ export function writeFieldClipboard(scope: string | null, segments: readonly Fie
 }
 // Each chip alone: a canvas chip stays one in a field of its root, any other in a field of its canvas, and a new place
 // past LIMITS.anchors with `kept` (what the field keeps, reserved chips included) becomes its name. A canvas path is
-// checked here because isAnchor checks types only. null: paste the plain text.
+// checked against the field's root here; a chip main would refuse (validAnchor) is a name too, since isAnchor checks types
+// only. null: paste the plain text.
 export function pasteFieldClipboard(raw: string, here: { scope: string | null; root: string | null }, kept: readonly FieldSegment[]): FieldSegment[] | null {
   let value: unknown;
   try { value = JSON.parse(raw); } catch { return null; }
@@ -164,7 +165,7 @@ export function pasteFieldClipboard(raw: string, here: { scope: string | null; r
   return normalize((segments as FieldSegment[]).map(segment => {
     if (segment.kind === "text") return segment;
     const { canvas } = segment.anchor;
-    const fits = canvas ? here.root !== null && root === here.root && canvasKind(canvas.path) !== null : here.scope !== null && scope === here.scope;
+    const fits = validAnchor(segment.anchor) && (canvas ? here.root !== null && root === here.root : here.scope !== null && scope === here.scope);
     const key = targetKey(segment.anchor);
     if (fits && (places.has(key) || places.size < LIMITS.anchors)) { places.add(key); return segment; }
     return { kind: "text", text: chipLabel(segment.anchor).label };

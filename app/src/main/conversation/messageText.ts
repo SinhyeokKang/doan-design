@@ -1,4 +1,6 @@
 import { canvasStem, frameTitle } from "../../renderer/canvasTree";
+import { canvasKind } from "../../formats/canvasPath";
+import { CANVAS_ID } from "./replyAnchor";
 import type { Anchor } from "./types";
 
 // Shared by main and the renderer: this module must import nothing but types and pure helpers, because a renderer value
@@ -31,6 +33,28 @@ export function splitMarkers(text: string, count: number): MessagePart[] {
   return parts;
 }
 
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+export function string(value: unknown, limit: number, empty = false): value is string {
+  return typeof value === "string" && (empty || value.length > 0) && value.length <= limit && !value.includes("\0");
+}
+export function optional(value: unknown, limit: number): boolean { return value === undefined || string(value, limit, true); }
+function keys(value: Record<string, unknown>, allowed: string[]): boolean { return Object.keys(value).every(key => allowed.includes(key)); }
+// The one anchor rule: main validates sends with it, and the renderer judges a pasted chip by it.
+export function validAnchor(value: unknown): value is Anchor {
+  // canvasKind's listing rule is stricter than store.ts validCanvas's path check; importing store here would be a cycle.
+  if (isRecord(value) && value.canvas !== undefined) {
+    return keys(value, ["canvas"]) && isRecord(value.canvas) && keys(value.canvas, ["path", "id"]) && string(value.canvas.path, LIMITS.path) &&
+      canvasKind(value.canvas.path) !== null && string(value.canvas.id, LIMITS.label) && CANVAS_ID.test(value.canvas.id);
+  }
+  if (!isRecord(value) || !keys(value, ["frame", "element", "point"]) || (!value.frame && !value.element && !value.point)) return false;
+  if (value.element && value.point) return false;
+  if (value.frame !== undefined && (!isRecord(value.frame) || !keys(value.frame, ["id", "title"]) || !string(value.frame.id, LIMITS.label) || !optional(value.frame.title, LIMITS.label))) return false;
+  if (value.element !== undefined && (!isRecord(value.element) || !keys(value.element, ["doanId", "selector", "text", "tag"]) ||
+      !string(value.element.selector, LIMITS.selector) || !optional(value.element.doanId, LIMITS.label) || !optional(value.element.text, LIMITS.excerpt) || !optional(value.element.tag, LIMITS.label))) return false;
+  if (value.point !== undefined && (!isRecord(value.point) || !keys(value.point, ["frameId", "dx", "dy"]) ||
+      !optional(value.point.frameId, LIMITS.label) || typeof value.point.dx !== "number" || !Number.isFinite(value.point.dx) || typeof value.point.dy !== "number" || !Number.isFinite(value.point.dy))) return false;
+  return true;
+}
 export interface FrameName { id: string; title?: string }
 export interface ChipLabel { kind: "frame" | "element" | "point" | "canvas"; label: string; title: string }
 

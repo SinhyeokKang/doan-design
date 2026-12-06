@@ -122,6 +122,9 @@ test("draftProblem checks only what was typed: a chip passes, typed braces do no
   expect(draftProblem([text("Move "), chip, text(" left of "), chip], null, [], [])).toBeNull();
   // Braces typed on both sides of a chip are separate pieces.
   expect(draftProblem([text("{"), chip, text("}")], null, [], [])).toBeNull();
+  // Main removes every {{n}} from the joined message, so what is left on each side of a chip can join into a stray pair.
+  expect(draftProblem([text("}"), chip, text("}")], null, [], [])).toEqual(markers);
+  expect(draftProblem([text("{"), chip, text("{")], null, [], [])).toEqual(markers);
   expect(draftProblem([text("Literal {{1}} then "), chip], null, [], [])).toEqual(markers);
   expect(draftProblem([chip, text(" then }}")], null, [], [])).toEqual(markers);
   // Text segments next to each other read as one piece.
