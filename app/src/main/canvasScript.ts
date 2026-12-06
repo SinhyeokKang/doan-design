@@ -197,6 +197,29 @@ export function escapeTarget<T>(entered: readonly T[], selectedIsFrame: boolean)
   return entered[entered.length - (selectedIsFrame ? 2 : 1)] ?? null;
 }
 
+// Shift-click toggling: removes `target` if already selected, otherwise replaces any selected ancestors or descendants
+// and appends `target` at the end, refusing when the result would exceed `cap`.
+export function toggleSelection<T>(
+  list: readonly T[],
+  target: T,
+  options: { contains: (ancestor: T, descendant: T) => boolean; cap?: number },
+): { list: T[] } | { refused: "cap" } {
+  if (list.includes(target)) return { list: list.filter((item) => item !== target) };
+  const cap = options.cap ?? 32;
+  const kept = list.filter((item) => !options.contains(item, target) && !options.contains(target, item));
+  if (kept.length + 1 > cap) return { refused: "cap" };
+  return { list: [...kept, target] };
+}
+
+// The frame-stepping base for the next click: the selected node enclosing `hit`, or the last selected node.
+export function stepBase<T>(list: readonly T[], hit: T, contains: (ancestor: T, descendant: T) => boolean): T | null {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const item = list[i];
+    if (item !== undefined && contains(item, hit)) return item;
+  }
+  return list.at(-1) ?? null;
+}
+
 // A Select press on canvas text becomes a text drag once the pointer has moved `threshold` screen px from where it was
 // pressed (screen px, so the zoom does not change it), and stays one even back at its start.
 export type TextDragState = "press" | "drag";
@@ -379,6 +402,8 @@ interface CanvasLib {
   frameStep: typeof frameStep;
   contextStep: typeof contextStep;
   escapeTarget: typeof escapeTarget;
+  toggleSelection: typeof toggleSelection;
+  stepBase: typeof stepBase;
   textDragState: typeof textDragState;
   textBoundary: typeof textBoundary;
   nodeKind: typeof nodeKind;
@@ -413,6 +438,8 @@ export function canvasScript(lib: CanvasLib): void {
   const MAX_FIND_MATCHES = 1000;
   const MAX_FIND_RECTS = 20;
   const MAX_FIND_QUERY = 1000;
+  // canvasMessage.ts's MAX_SELECTIONS.
+  const MAX_SELECTIONS = 32;
   // Each navigation is injected once, but a canvas re-running us must not
   // double every listener.
   const mark = Symbol.for("doan.canvas");
@@ -509,19 +536,24 @@ export function canvasScript(lib: CanvasLib): void {
     selector?: string;
     frame?: string;
   }
+  interface SelectedEntry {
+    el: Element;
+    anchor: Anchor;
+  }
   type Rect = { x: number; y: number; width: number; height: number };
   let seq = 0;
   // Hover and modifier freshness is independent of selection command validity.
   let hoverSeq = 0;
-  let selected: Element | null = null;
-  let anchor: Anchor | null = null;
-  let pending: Anchor | null = null;
+  let selectedList: SelectedEntry[] = [];
+  let pending: Anchor[] | null = null;
   let pendingTimer = false;
   let firstLayoutAt: number | null = null;
   let hoverEl: EventTarget | null = null;
   let alt = false;
   // ⌘ turns the hover to the direct target (a ⌘-click's); a click itself reads its own metaKey.
   let meta = false;
+  let shift = false;
+  let handMode = false;
   let hoverQueued = false;
   // When the last pointer activity was posted (performance.now()).
   let activityAt = -Infinity;
@@ -605,20 +637,31 @@ export function canvasScript(lib: CanvasLib): void {
     for (let node: Element | null = el; node !== null && !isRoot(node); node = node.parentElement) if (isFrame(node)) list.unshift(node);
     return list;
   };
-  // A framework may have swapped the selected node for an equal one; the anchor finds it again first.
-  const current = () => {
-    if (selected !== null && !selected.isConnected && anchor !== null) selected = resolve(anchor) ?? selected;
-    return selected !== null && selected.isConnected ? selected : null;
+  // A framework may have swapped a selected node for an equal one; the anchor finds it again first.
+  const currentList = (): Element[] => {
+    const connected: Element[] = [];
+    for (const entry of selectedList) {
+      if (!entry.el.isConnected) entry.el = resolve(entry.anchor) ?? entry.el;
+      if (entry.el.isConnected) connected.push(entry.el);
+    }
+    return connected;
   };
+  const current = (): Element | null => currentList().at(-1) ?? null;
   // html or body clears (null), and so does the own background of an element outside every frame that holds frames;
-  // ⌘ selects the node itself, otherwise the next frame level below what the selection already entered.
-  const selectTarget = (target: Element, direct: boolean): Element | null => {
+  // ⌘ selects the node itself, a plain click on a multi-selected node narrows to it without stepping in, otherwise
+  // the next frame level below the stepping base.
+  const selectTarget = (target: Element, direct: boolean, additive: boolean): Element | null => {
     if (isRoot(target)) return null;
     const frames = framesOf(target);
     if (frames.length === 0 && target.querySelector("[data-doan-frame]") !== null) return null;
     if (direct) return target;
-    const now = current();
-    return lib.frameStep(frames, now === null ? [] : framesOf(now)) ?? target;
+    const list = currentList();
+    if (!additive && list.length > 1) {
+      const hit = list.find((sel) => withinSelection(sel, target));
+      if (hit !== undefined) return hit;
+    }
+    const base = lib.stepBase(list, target, withinSelection);
+    return lib.frameStep(frames, base === null ? [] : framesOf(base)) ?? target;
   };
 
   const describe = (start: Element) => {
@@ -706,8 +749,7 @@ export function canvasScript(lib: CanvasLib): void {
   const anchors = lib.chipAnchors(documentToken, () => {
     // Anchor measurement can precede layout's recovery in the same frame.
     // Leave a missing node for layout to report as a lost selection.
-    current();
-    return { element: selected, seq };
+    return { element: current(), seq };
   });
 
   const resolve = (wanted: Anchor): Element | null => {
@@ -738,8 +780,10 @@ export function canvasScript(lib: CanvasLib): void {
   };
   const postHover = () => {
     const over = hoverEl;
-    const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" || selectionDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta);
-    const rect = el !== null && el !== selected ? rectOf(el) : null;
+    const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" || selectionDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta, shift);
+    const list = currentList();
+    const selectedHit = el !== null && list.includes(el);
+    const rect = el !== null && (shift || !selectedHit) ? rectOf(el) : null;
     const frame = el === null ? undefined : listedFrame(el);
     const key = JSON.stringify(frame === undefined ? [hoverSeq, rect] : [hoverSeq, rect, frame]);
     if (key === lastHover) return;
@@ -750,19 +794,28 @@ export function canvasScript(lib: CanvasLib): void {
   // The renderer command this selection answers. A click can take a queued command's seq before it arrives, so seq alone
   // cannot tell that click from the answer; clicks never carry it.
   type Answer = "select-anchor" | "select-parent";
-  const apply = (described: NonNullable<ReturnType<typeof describe>>, answer?: Answer) => {
-    selected = described.el;
-    anchor = described.anchor;
+  type Described = NonNullable<ReturnType<typeof describe>>;
+  const describeAll = (elements: readonly Element[]): Described[] => {
+    const described: Described[] = [];
+    for (const el of elements) {
+      const item = describe(el);
+      if (item !== null) described.push(item);
+    }
+    return described;
+  };
+  const applyList = (described: readonly Described[], answer?: Answer) => {
+    selectedList = described.map((item) => ({ el: item.el, anchor: item.anchor }));
     pending = null;
-    postSelection("select", answer === undefined ? { target: described.target } : { target: described.target, answer });
+    const targets = described.map((item) => item.target);
+    const target = targets.at(-1) ?? null;
+    postSelection("select", answer === undefined ? { targets, target } : { targets, target, answer });
     postHover();
     anchors.schedule();
   };
 
   const drop = () => {
     endSelectionDrag(true, null, false);
-    selected = null;
-    anchor = null;
+    selectedList = [];
     pending = null;
     anchors.schedule();
   };
@@ -785,37 +838,69 @@ export function canvasScript(lib: CanvasLib): void {
   };
 
   // Human input raises seq so a renderer command already on its way loses.
-  const choose = (target: EventTarget | null, direct: boolean) => {
+  const choose = (target: EventTarget | null, direct: boolean, additive = false) => {
     if (!isElement(target)) return;
-    const next = selectTarget(target, direct);
+    const next = selectTarget(target, direct, additive);
     if (next === null) {
+      if (additive) return;
       drop();
       seq++;
       postSelection("clear", {});
       postHover();
       return;
     }
-    const described = describe(next);
-    if (described === null) return;
+    if (!additive) {
+      const described = describe(next);
+      if (described === null) return;
+      seq++;
+      applyList([described]);
+      return;
+    }
+    const result = lib.toggleSelection(currentList(), next, { contains: withinSelection, cap: MAX_SELECTIONS });
+    if ("refused" in result) {
+      seq++;
+      postSelection("select", { targets: [], target: null, refused: result.refused });
+      return;
+    }
+    if (result.list.length === 0) {
+      drop();
+      seq++;
+      postSelection("clear", {});
+      postHover();
+      return;
+    }
+    const described = describeAll(result.list);
+    if (described.length === 0) return;
     seq++;
-    apply(described);
+    applyList(described);
   };
 
-  // An anchor sent after a reload may name an element the canvas's own script has not drawn yet, so it is retried until
-  // 1 s after the first layout and the document's load, then answered with null.
+  // Anchors sent after a reload may name elements the canvas's own script has not drawn yet, so they are retried until
+  // 1 s after the first layout and the document's load, then answered with whichever were found (or empty/null).
   const tryPending = () => {
     if (pending === null) return;
-    const found = resolve(pending);
-    const described = found === null ? null : describe(found);
-    if (described !== null) {
-      apply(described, "select-anchor");
-      return;
+    const resolved: Element[] = [];
+    for (const wanted of pending) {
+      const found = resolve(wanted);
+      if (found !== null && !resolved.includes(found)) resolved.push(found);
+    }
+    if (resolved.length === pending.length) {
+      const described = describeAll(resolved);
+      if (described.length === pending.length) {
+        applyList(described, "select-anchor");
+        return;
+      }
     }
     const deadline = (firstLayoutAt ?? performance.now()) + ANCHOR_RETRY_MS;
     if (performance.now() >= deadline) {
       if (document.readyState !== "complete") return;
+      const described = describeAll(resolved);
+      if (described.length > 0) {
+        applyList(described, "select-anchor");
+        return;
+      }
       drop();
-      postSelection("select", { target: null, answer: "select-anchor" });
+      postSelection("select", { targets: [], target: null, answer: "select-anchor" });
       postHover();
       return;
     }
@@ -846,13 +931,19 @@ export function canvasScript(lib: CanvasLib): void {
     // `viewport` lets the renderer drop a layout measured before its last
     // resize of the iframe reached this document.
     const message: Record<string, unknown> = { type: "layout", document: documentToken, href: location.href, height: height.sent, viewport: innerHeight, frames: list, truncated, gotos };
-    if (selected !== null) {
-      // A framework may swap the node for an equal one; look once more by the
-      // same anchor before giving the selection up.
-      if (!selected.isConnected) selected = anchor === null ? null : resolve(anchor);
-      if (selected === null) anchor = null;
+    if (selectedList.length > 0) {
+      // A framework may swap a node for an equal one; look once more by the
+      // same anchor before giving it up.
+      const kept: SelectedEntry[] = [];
+      for (const entry of selectedList) {
+        const el = entry.el.isConnected ? entry.el : resolve(entry.anchor);
+        if (el !== null && el.isConnected) kept.push({ el, anchor: entry.anchor });
+      }
+      selectedList = kept;
+      const rects = selectedList.map((entry) => rectOf(entry.el));
       message.seq = seq;
-      message.selected = selected === null ? null : rectOf(selected);
+      message.selected = rects.at(-1) ?? null;
+      message.selectedRects = rects;
     }
     post(message);
     refreshText();
@@ -920,21 +1011,48 @@ export function canvasScript(lib: CanvasLib): void {
       if (picking !== null) post({ type: "pick-started", href: location.href, document: documentToken, pick: picking });
       return;
     }
+    const parseCommandAnchor = (raw: unknown): Anchor | null => {
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+      const rec = raw as Record<string, unknown>;
+      if (!optionalString(rec.frame) || !optionalString(rec.doanId) || !optionalString(rec.selector)) return null;
+      if (rec.frame === undefined && rec.doanId === undefined && rec.selector === undefined) return null;
+      const wanted: Anchor = {};
+      if (typeof rec.frame === "string") wanted.frame = rec.frame;
+      if (typeof rec.doanId === "string") wanted.doanId = rec.doanId;
+      if (typeof rec.selector === "string") wanted.selector = rec.selector;
+      return wanted;
+    };
+    let wantedAnchors: Anchor[] | null = null;
     if (type === "select-anchor") {
-      if (!optionalString(frame) || !optionalString(doanId) || !optionalString(selector)) return;
-      if (frame === undefined && doanId === undefined && selector === undefined) return;
+      if (data.anchors !== undefined) {
+        if (!Array.isArray(data.anchors) || data.anchors.length === 0 || data.anchors.length > MAX_SELECTIONS) return;
+        const parsed: Anchor[] = [];
+        for (const item of data.anchors) {
+          const itemAnchor = parseCommandAnchor(item);
+          if (itemAnchor === null) return;
+          parsed.push(itemAnchor);
+        }
+        wantedAnchors = parsed;
+      } else {
+        const single = parseCommandAnchor({ frame, doanId, selector });
+        if (single === null) return;
+        wantedAnchors = [single];
+      }
     } else if (type === "pick-frame" || type === "hover-frame") {
       if (typeof index !== "number" || !Number.isInteger(index) || typeof id !== "string") return;
+      if (type === "pick-frame" && data.shift !== undefined && typeof data.shift !== "boolean") return;
     } else if (type === "hover-alt") {
       if (typeof data.alt !== "boolean") return;
     } else if (type === "hover-meta") {
       if (typeof data.meta !== "boolean") return;
+    } else if (type === "hover-shift") {
+      if (typeof data.shift !== "boolean") return;
     } else if (type === "hover-hand") {
       if (typeof data.hand !== "boolean") return;
     } else if (type === "hover-at") {
       if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return;
     } else if (type !== "clear" && type !== "hover-leave" && type !== "select-parent") return;
-    if (type === "hover-alt" || type === "hover-meta" || type === "hover-hand" || type === "hover-leave" || type === "hover-at" || type === "hover-frame") {
+    if (type === "hover-alt" || type === "hover-meta" || type === "hover-shift" || type === "hover-hand" || type === "hover-leave" || type === "hover-at" || type === "hover-frame") {
       if (next <= hoverSeq) return;
       hoverSeq = next;
     } else {
@@ -948,8 +1066,12 @@ export function canvasScript(lib: CanvasLib): void {
     } else if (type === "hover-meta") {
       meta = data.meta === true;
       postHover();
+    } else if (type === "hover-shift") {
+      shift = data.shift === true;
+      postHover();
     } else if (type === "hover-hand") {
-      hand = cursorSheet(hand, data.hand === true, "grab");
+      handMode = data.hand === true;
+      hand = cursorSheet(hand, handMode, "grab");
     } else if (type === "hover-leave") {
       hoverEl = null;
       lastHover = "";
@@ -974,26 +1096,42 @@ export function canvasScript(lib: CanvasLib): void {
       const now = current();
       const next = now === null ? null : lib.escapeTarget(framesOf(now), isFrame(now));
       const described = next === null ? null : describe(next);
-      if (described !== null) { apply(described, "select-parent"); return; }
+      if (described !== null) { applyList([described], "select-parent"); return; }
       drop();
       postSelection("clear", { answer: "select-parent" });
       postHover();
-    } else if (type === "select-anchor") {
-      const wanted: Anchor = {};
-      if (typeof frame === "string") wanted.frame = frame;
-      if (typeof doanId === "string") wanted.doanId = doanId;
-      if (typeof selector === "string") wanted.selector = selector;
-      pending = wanted;
+    } else if (type === "select-anchor" && wantedAnchors !== null) {
+      pending = wantedAnchors;
       tryPending();
     } else if (typeof index === "number") {
       const el = document.querySelectorAll("[data-doan-frame]")[index];
-      const described = el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id ? null : describe(el);
-      if (described !== null) { apply(described); return; }
+      const matched = el !== undefined && lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) === id ? el : null;
+      if (matched !== null) {
+        if (data.shift === true) {
+          const result = lib.toggleSelection(currentList(), matched, { contains: withinSelection, cap: MAX_SELECTIONS });
+          if ("refused" in result) {
+            postSelection("select", { targets: [], target: null, refused: result.refused });
+            return;
+          }
+          if (result.list.length === 0) {
+            drop();
+            postSelection("clear", {});
+            postHover();
+            return;
+          }
+          const described = describeAll(result.list);
+          if (described.length > 0) { applyList(described); return; }
+        } else {
+          const described = describe(matched);
+          if (described !== null) { applyList([described]); return; }
+        }
+      }
       // The frame went before the command arrived: it still ends, with the selection kept, so its seq is answered.
-      const now = current();
-      const kept = now === null ? null : describe(now);
-      if (kept !== null) postSelection("select", { target: kept.target, answer: "kept" });
-      else postSelection("clear", { answer: "kept" });
+      const kept = describeAll(currentList());
+      if (kept.length > 0) {
+        const targets = kept.map((item) => item.target);
+        postSelection("select", { targets, target: targets.at(-1) ?? null, answer: "kept" });
+      } else postSelection("clear", { answer: "kept" });
     }
   };
 
@@ -1389,9 +1527,9 @@ export function canvasScript(lib: CanvasLib): void {
           dragClick = false;
         } else if (type === "click" && picking !== null) {
           pickAt(event.target, event.shiftKey ? { x: event.clientX, y: event.clientY } : null);
-        } else if (type === "click") {
+        } else if (type === "click" && !handMode && !spaceHeld) {
           const target = event.target;
-          if (!isElement(target) || target.isConnected) choose(target, event.metaKey);
+          if (!isElement(target) || target.isConnected) choose(target, event.metaKey, event.shiftKey);
         }
       },
       { capture: true },
@@ -1403,12 +1541,14 @@ export function canvasScript(lib: CanvasLib): void {
   // A nested iframe has no script of ours; a click inside it only shows here
   // as focus moving into it.
   addEventListener("blur", () => {
-    // The ⌘ and ⌥ held on the way into a nested iframe, before the release below forgets them.
+    // The ⌘, ⇧ and ⌥ held on the way into a nested iframe, before the release below forgets them.
     const direct = meta;
+    const additive = shift;
     const usesCanvas = alt;
-    // ⌘ and ⌥ released while focus was elsewhere (⌘Tab) never come back as a keyup.
-    if (meta) {
+    // ⌘, ⇧ and ⌥ released while focus was elsewhere (⌘Tab) never come back as a keyup.
+    if (meta || shift) {
       meta = false;
+      shift = false;
       postHover();
     }
     if (alt) {
@@ -1436,7 +1576,7 @@ export function canvasScript(lib: CanvasLib): void {
       }
       if (usesCanvas) return;
       if (!active.isConnected) return;
-      choose(active, direct);
+      choose(active, direct, additive);
       // Focus goes back to this document, or the next press in the same nested frame moves no focus and goes unheard,
       // and a frame step would never reach the nested frame itself.
       if ("blur" in active && typeof active.blur === "function") active.blur();
@@ -1455,6 +1595,7 @@ export function canvasScript(lib: CanvasLib): void {
       if (alt !== event.altKey) postSelection("key", { key: "Alt", alt: event.altKey, seq: hoverSeq });
       alt = event.altKey;
       meta = event.metaKey;
+      shift = event.shiftKey;
       hoverEl = event.target;
       if (hoverQueued) return;
       hoverQueued = true;
@@ -1499,6 +1640,10 @@ export function canvasScript(lib: CanvasLib): void {
         meta = true;
         postHover();
       }
+      if (event.key === "Shift") {
+        shift = true;
+        postHover();
+      }
       if (toolKeyAllowed(event)) {
         // ⇧Space plays the prototype and never pans.
         if (event.code === "Space" && event.shiftKey) {
@@ -1540,6 +1685,10 @@ export function canvasScript(lib: CanvasLib): void {
       }
       if (event.key === "Meta") {
         meta = false;
+        postHover();
+      }
+      if (event.key === "Shift") {
+        shift = false;
         postHover();
       }
       if (event.key !== "Alt") return;
@@ -1900,8 +2049,9 @@ export function canvasScript(lib: CanvasLib): void {
         postText(false);
       }
       if (event.metaKey || event.altKey || event.shiftKey || picking !== null || spaceHeld) return;
-      const sel = pending === null ? current() : null;
-      const armed = sel !== null && isElement(event.target) && withinSelection(sel, event.target) && hasValidFrame(sel);
+      const list = pending === null ? currentList() : [];
+      const pressTarget = isElement(event.target) ? event.target : null;
+      const armed = list.length > 0 && pressTarget !== null && list.some((sel) => withinSelection(sel, pressTarget)) && list.some(hasValidFrame);
       const start = textStart(event, armed);
       if (start !== null) {
         rangePress = ++pressCount;
@@ -1996,8 +2146,9 @@ export function canvasScript(lib: CanvasLib): void {
       if (held || picking !== null || pending !== null) return;
       const target = event.target;
       if (!isElement(target) || !target.isConnected) return;
-      const step = lib.contextStep(current(), target, event.metaKey);
-      if (!step.keep) choose(target, step.direct);
+      const list = currentList();
+      const keep = list.some((sel) => lib.contextStep(sel, target, event.metaKey).keep);
+      if (!keep) choose(target, event.metaKey);
       if (current() === null) return;
       post({ type: "context", href: location.href, document: documentToken, seq, viewport: innerHeight });
     },
@@ -2021,7 +2172,7 @@ export function canvasScript(lib: CanvasLib): void {
 }
 
 export function canvasScriptSource(): string {
-  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree, findText, findMatches, findRectShown, insetBox };
+  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, toggleSelection, stepBase, textDragState, textBoundary, nodeKind, nodeLabel, elementTree, findText, findMatches, findRectShown, insetBox };
   return `(${canvasScript.toString()})({${Object.entries(lib).map(([name, fn]) => `${name}: ${fn.toString()}`).join(", ")}}); void 0;`;
 }
 

@@ -515,12 +515,14 @@ describe("parseCanvasMessage: hover", () => {
 describe("parseCanvasMessage: select", () => {
   test("accepts a full target and copies only known keys", () => {
     const raw = select({ extra: 1 }, { extra: 1, frame: { ...target().frame, extra: 1 }, element: { ...target().element, extra: 1 }, path: [{ ...target().path[0], extra: 1 }] });
+    const expectedTarget = { ...target(), path: [target().path[0]] };
     expect(parseCanvasMessage(raw)).toEqual({
       type: "select",
       href: HREF,
       seq: 3,
       viewport: 150,
-      target: { ...target(), path: [target().path[0]] },
+      targets: [expectedTarget],
+      target: expectedTarget,
     });
   });
 
@@ -529,13 +531,13 @@ describe("parseCanvasMessage: select", () => {
     expect(parseCanvasMessage(select({ target: frameOnly }))).toMatchObject({ target: { frame: { id: "hero" }, path: target().path } });
     const { frame: _frame, frameIndex: _index, ...noFrame } = target();
     expect(parseCanvasMessage(select({ target: noFrame }))).toHaveProperty("target.tag", "span");
-    expect(parseCanvasMessage(select({ target: null }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, target: null });
+    expect(parseCanvasMessage(select({ target: null }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, targets: [], target: null });
   });
 
   test("keeps the command a selection answers, and drops a message naming any other", () => {
     expect(parseCanvasMessage(select())).not.toHaveProperty("answer");
     expect(parseCanvasMessage(select({ answer: "select-anchor" }))).toHaveProperty("answer", "select-anchor");
-    expect(parseCanvasMessage(select({ answer: "select-anchor", target: null }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, target: null, answer: "select-anchor" });
+    expect(parseCanvasMessage(select({ answer: "select-anchor", target: null }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, targets: [], target: null, answer: "select-anchor" });
     for (const answer of ["select-comment", "pick-frame", "clear", "", 1, null, true]) expect(parseCanvasMessage(select({ answer }))).toBeNull();
     expect(parseCanvasMessage({ type: "clear", href: HREF, seq: 3, viewport: 150, answer: "select-anchor" })).toEqual({ type: "clear", href: HREF, seq: 3, viewport: 150 });
   });

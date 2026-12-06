@@ -1079,27 +1079,29 @@ describe("canvasScript selection input", () => {
     const event = click(canvas, span, { metaKey: true });
     expect(event.prevented).toBe(true);
     expect(event.stopped).toBe(true);
+    const expectedTarget = {
+      rect: { x: 10, y: 20, width: 60.5, height: 18 },
+      tag: "span",
+      frame: { id: "hero", title: "Hero", implements: "app/src/renderer/App.tsx" },
+      frameIndex: 1,
+      element: { selector: '[data-doan-id="cta"] > span:nth-of-type(1)', html: "<span>Sign in</span>", text: "Sign in" },
+      // The fake span's text is not a child text node, so its own-text name is its tag.
+      name: "span",
+      path: [
+        { label: "hero", selector: '[data-doan-frame="hero"]' },
+        { label: "form", selector: '[data-doan-frame="hero"] > form:nth-of-type(1)' },
+        { label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" },
+        { label: "span", selector: '[data-doan-id="cta"] > span:nth-of-type(1)' },
+      ],
+    };
     expect(ofType(canvas, "select")).toEqual([
       {
         type: "select",
         href: HREF,
         seq: 1,
         viewport: 150,
-        target: {
-          rect: { x: 10, y: 20, width: 60.5, height: 18 },
-          tag: "span",
-          frame: { id: "hero", title: "Hero", implements: "app/src/renderer/App.tsx" },
-          frameIndex: 1,
-          element: { selector: '[data-doan-id="cta"] > span:nth-of-type(1)', html: "<span>Sign in</span>", text: "Sign in" },
-          // The fake span's text is not a child text node, so its own-text name is its tag.
-          name: "span",
-          path: [
-            { label: "hero", selector: '[data-doan-frame="hero"]' },
-            { label: "form", selector: '[data-doan-frame="hero"] > form:nth-of-type(1)' },
-            { label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" },
-            { label: "span", selector: '[data-doan-id="cta"] > span:nth-of-type(1)' },
-          ],
-        },
+        targets: [expectedTarget],
+        target: expectedTarget,
       },
     ]);
   });
@@ -1756,7 +1758,7 @@ describe("canvasScript messages from the renderer", () => {
     expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 1, target: { element: { doanId: "dup", selector: "body > p:nth-of-type(2)" } } });
     canvas.advance(1000);
     canvas.fromParent({ type: "select-anchor", seq: 2, selector: "!bad" });
-    expect(ofType(canvas, "select")[1]).toEqual({ type: "select", href: HREF, seq: 2, viewport: 150, target: null, answer: "select-anchor" });
+    expect(ofType(canvas, "select")[1]).toEqual({ type: "select", href: HREF, seq: 2, viewport: 150, targets: [], target: null, answer: "select-anchor" });
   });
 
   test("select-anchor with only a frame id selects that frame", () => {
@@ -1828,7 +1830,7 @@ describe("canvasScript messages from the renderer", () => {
     expect(ofType(canvas, "select")).toHaveLength(1);
     canvas.document.readyState = "complete";
     canvas.trigger("load");
-    expect(ofType(canvas, "select")[1]).toEqual({ type: "select", href: HREF, seq: 2, viewport: 150, target: null, answer: "select-anchor" });
+    expect(ofType(canvas, "select")[1]).toEqual({ type: "select", href: HREF, seq: 2, viewport: 150, targets: [], target: null, answer: "select-anchor" });
   });
 
   test("pick-frame selects the frame at that index only when its id matches", () => {
@@ -4844,7 +4846,7 @@ describe("toggleSelection", () => {
 
   test("enforces the cap: allows 31->32, refuses unrelated 33rd, allows replacement at 32", () => {
     const items = Array.from({ length: 33 }, (_, i): TreeNode => ({ id: `n${i}`, parent: root }));
-    const childOf0: TreeNode = { id: "child0", parent: items[0] };
+    const childOf0: TreeNode = { id: "child0", parent: items[0]! };
     const thirtyOne = items.slice(0, 31);
     const thirtyTwo = items.slice(0, 32);
     const at32 = toggleSelection(thirtyOne, items[31]!, { contains, cap: 32 });
@@ -4960,7 +4962,7 @@ describe("canvasScript multi-selection", () => {
     const document = (ofType(canvas, "layout").at(-1) as { document: string }).document;
     canvas.fromParent({ type: "pick-start", seq: 1, document });
     click(canvas, frameA, { shiftKey: true, clientX: 42, clientY: 84 });
-    expect(ofType(canvas, "picked")).toEqual([expect.objectContaining({ point: { x: 42, y: 84 } })]);
+    expect(ofType(canvas, "picked")).toEqual([expect.objectContaining({ point: { x: 42 + Number(canvas.context.scrollX), y: 84 + Number(canvas.context.scrollY) } })]);
     expect(ofType(canvas, "select")).toHaveLength(0);
     canvas.fromParent({ type: "pick-cancel", seq: 2, document });
 
@@ -4999,11 +5001,11 @@ describe("canvasScript multi-selection", () => {
     expect(ofType(canvas, "hover").at(-1)?.rect).toBeNull();
 
     // Pressing Shift recomputes hover to innerA (the next Shift-click target).
-    canvas.fireWindow("keydown", input({ key: "Shift", shiftKey: true }));
+    canvas.fireWindow("keydown", input({ target: canvas.body, key: "Shift", shiftKey: true }));
     expect(ofType(canvas, "hover").at(-1)?.rect).toEqual({ x: innerA.rect.left, y: innerA.rect.top, width: innerA.rect.width, height: innerA.rect.height });
 
     // Releasing Shift recomputes hover back to null.
-    canvas.fireWindow("keyup", input({ key: "Shift", shiftKey: false }));
+    canvas.fireWindow("keyup", input({ target: canvas.body, key: "Shift", shiftKey: false }));
     expect(ofType(canvas, "hover").at(-1)?.rect).toBeNull();
 
     // App-driven hover-shift command also recomputes hover.
@@ -5056,6 +5058,7 @@ describe("canvasScript multi-selection", () => {
 
   test("selection drag starts from any selected node, not only the last", () => {
     const { canvas, frameA, frameB } = multiCanvas();
+    (canvas.document as Record<string, unknown>).elementFromPoint = () => frameA;
     click(canvas, frameA);
     click(canvas, frameB, { shiftKey: true });
     canvas.posted.length = 0;

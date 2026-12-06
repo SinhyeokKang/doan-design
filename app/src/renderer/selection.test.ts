@@ -14,7 +14,8 @@ const view: SelectionView = {
   path: [{ label: "hero", selector: '[data-doan-frame="hero"]' }, { label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" }],
   interactive: "control",
 };
-const select = (over: Partial<SelectMessage> = {}): SelectMessage => ({ type: "select", href: HREF, seq: 5, viewport: 150, target: { rect, ...view } satisfies SelectTarget, ...over });
+const selectTarget: SelectTarget = { rect, ...view };
+const select = (over: Partial<SelectMessage> = {}): SelectMessage => ({ type: "select", href: HREF, seq: 5, viewport: 150, targets: [selectTarget], target: selectTarget, ...over });
 const layout = (over: Partial<LayoutMessage> = {}): LayoutMessage => ({ type: "layout", href: HREF, height: 900, viewport: 150, frames: [], truncated: false, gotos: [], seq: 5, selected: rect, ...over });
 
 describe("acceptSelectionMessage", () => {

@@ -6,6 +6,29 @@ import { sameDocument, type CanvasViewUpdate } from "./canvasView";
 // The rect stays in CanvasController so a pan or a scroll never re-renders React.
 export type SelectionView = Omit<SelectTarget, "rect">;
 
+export interface SelectionList {
+  readonly items: readonly SelectionView[];
+  readonly last: SelectionView | null;
+}
+
+export function selectionList(items: readonly SelectionView[]): SelectionList {
+  return { items: [...items], last: items.at(-1) ?? null };
+}
+
+export function lastSelection(items: readonly SelectionView[]): SelectionView | null {
+  return items.at(-1) ?? null;
+}
+
+export type ReloadToast = "none" | "some" | "all";
+
+export function selectionAfterReload<T, U = T>(list: readonly T[], found: readonly (U | null)[]): { remaining: U[]; toast: ReloadToast } {
+  const remaining = found.filter((item): item is U => item !== null);
+  if (list.length === 0) return { remaining, toast: "none" };
+  if (remaining.length === 0) return { remaining, toast: "all" };
+  if (remaining.length < list.length) return { remaining, toast: "some" };
+  return { remaining, toast: "none" };
+}
+
 export const SELECTION_LOST = "The selection is no longer in the canvas.";
 
 // A toast, not a board notice: as one it stayed indefinitely and competed with the agent notice at the top centre.
@@ -33,6 +56,7 @@ export function acceptSelectionMessage(expected: Expectation, message: Selection
   if (message.seq < expected.seq) return "drop";
   if (message.type === "clear" || viewportCurrent(expected, message.viewport)) return "apply";
   if (message.type === "hover") return "drop";
+  if (message.refused !== undefined) return "apply";
   return message.target === null ? "apply" : "applyWithoutRect";
 }
 
@@ -41,6 +65,13 @@ export function selectedFromLayout(expected: Expectation, layout: LayoutMessage)
   if (layout.selected === undefined || layout.seq === undefined || layout.seq < expected.seq) return undefined;
   if (layout.selected === null) return null;
   return viewportCurrent(expected, layout.viewport) ? layout.selected : undefined;
+}
+
+// undefined: nothing to apply. null: all selected elements were lost.
+export function selectedRectsFromLayout(expected: Expectation, layout: LayoutMessage): CanvasRect[] | null | undefined {
+  if (layout.selectedRects === undefined || layout.seq === undefined || layout.seq < expected.seq) return undefined;
+  if (layout.selectedRects.length === 0) return null;
+  return viewportCurrent(expected, layout.viewport) ? layout.selectedRects : undefined;
 }
 
 export type SelectionTrigger =
@@ -74,8 +105,13 @@ export function mainSelection(open: { folder: string; canvas: string; row: Pick<
 }
 
 // Without a selection or one being found, Esc and a blank click change nothing: no draft prompt, no preventDefault.
-export function shouldGuardEscape(selection: SelectionView | null, reanchor: AnchorRequest | null): boolean {
-  return selection !== null || reanchor !== null;
+export function shouldGuardEscape(
+  selection: SelectionView | readonly SelectionView[] | null,
+  reanchor: AnchorRequest | readonly AnchorRequest[] | null,
+): boolean {
+  const hasSelection = Array.isArray(selection) ? selection.length > 0 : selection !== null;
+  const hasReanchor = Array.isArray(reanchor) ? reanchor.length > 0 : reanchor !== null;
+  return hasSelection || hasReanchor;
 }
 
 export interface AnchorRequest {
@@ -91,6 +127,10 @@ export function anchorRequest(view: SelectionView): AnchorRequest {
   const own = view.path.at(-1);
   if (own) request.selector = own.selector;
   return request;
+}
+
+export function anchorRequests(views: readonly SelectionView[]): AnchorRequest[] {
+  return views.map(anchorRequest);
 }
 
 // Up to two decimals, trailing zeros dropped.
