@@ -477,6 +477,50 @@ describe("kept operations", () => {
     expect(state(await t.ask({ op: "status", sessionId: id, operationId: first.operationId })).operations).toEqual([first]);
     expect(await t.ask({ op: "check", sessionId: id, requestId: "r0", provider: "codex" })).toMatchObject({ ok: false, error: { code: "request_conflict" } });
   });
+  // cancel and status share one record: an operation past the kept list still answers its id.
+  it("answers cancel for a retired operation with that operation", async () => {
+    const t = setup({ facts: { cli: "found", version: "unknown", tools: "ready" } });
+    const id = await session(t);
+    const first = operation(await t.ask({ op: "check", sessionId: id, requestId: "r0", provider: "claude" }));
+    for (let i = 1; i < 30; i++) await t.ask({ op: "check", sessionId: id, requestId: `r${i}`, provider: "claude" });
+    expect(state(await t.ask({ op: "status", sessionId: id })).operations.map(o => o.operationId)).not.toContain(first.operationId);
+    expect(operation(await t.ask({ op: "cancel", sessionId: id, requestId: "c0", operationId: first.operationId }))).toEqual(first);
+    expect(await t.ask({ op: "cancel", sessionId: id, requestId: "c1", operationId: "no-such-operation" })).toMatchObject({ ok: false, error: { code: "operation_not_found" } });
+  });
+  // Large inspections (up to 200 candidates each) kept together must not push start or status past the 64 KiB line.
+  it.each([false, true])("keeps the aggregate start and status under 64 KiB by leaving out the oldest finished operations (includeRoots %s)", async includeRoots => {
+    const t = setup({ auth: false });
+    const id = await session(t);
+    const candidates = (n: number) => Array.from({ length: 200 }, (_, i) => ({ path: `/Users/ada/projects/a-parent-folder-with-a-long-name-${n}/child-repository-with-a-long-name-${String(i).padStart(3, "0")}`, changes: [] }));
+    const inspected = [];
+    for (let n = 0; n < 4; n++) {
+      t.projects.inspectPath.mockResolvedValueOnce({ ok: true as const, candidates: candidates(n) });
+      inspected.push(operation(await t.ask({ op: "project_inspect", sessionId: id, requestId: `i${n}`, path: `/Users/ada/projects/p${n}`, ...(includeRoots ? { includeRoots } : {}) })));
+    }
+    for (const reply of [await t.ask({ op: "status", sessionId: id, ...(includeRoots ? { includeRoots } : {}) }), await t.ask({ op: "start" })]) {
+      expect(reply.ok, JSON.stringify(reply).slice(0, 200)).toBe(true);
+      expect(Buffer.byteLength(JSON.stringify(reply)) + 1).toBeLessThanOrEqual(64 * 1024);
+      const ids = state(reply).operations.map(o => o.operationId);
+      expect(ids).toContain(inspected.at(-1)!.operationId);
+      expect(ids).not.toContain(inspected[0]!.operationId);
+    }
+    // A left-out operation still answers by id.
+    expect(state(await t.ask({ op: "status", sessionId: id, operationId: inspected[0]!.operationId })).operations[0]!.operationId).toBe(inspected[0]!.operationId);
+  });
+  // Only the aggregate reply may leave operations out: a read by id answers that operation or refuses, never an empty list.
+  it.each([false, true])("never answers a read by id with an empty operation list (includeRoots %s)", async includeRoots => {
+    const t = setup({ auth: false });
+    const id = await session(t);
+    const long = "x".repeat(300);
+    const inspected = deferred<{ ok: true; candidates: { path: string; changes: never[] }[] }>();
+    t.projects.inspectPath.mockReturnValueOnce(inspected.promise);
+    // Still running when the write answers, so the write reply itself stays small.
+    const op = operation(await t.ask({ op: "project_inspect", sessionId: id, requestId: "i0", path: "/Users/ada/p", ...(includeRoots ? { includeRoots } : {}) }));
+    inspected.resolve({ ok: true, candidates: Array.from({ length: 200 }, (_, i) => ({ path: `/Users/ada/${long}/child-${i}`, changes: [] })) });
+    await vi.waitFor(() => { if (t.service.snapshot().operations.find(o => o.operationId === op.operationId)?.state !== "succeeded") throw new Error("running"); });
+    const reply = await t.ask({ op: "status", sessionId: id, operationId: op.operationId, ...(includeRoots ? { includeRoots } : {}) });
+    if (reply.ok) expect(state(reply).operations.map(o => o.operationId)).toEqual([op.operationId]);
+  });
 });
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));

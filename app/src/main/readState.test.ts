@@ -615,6 +615,20 @@ test("explicit mark-read preserves edits made after inspection without showing t
   expect(a.marks(root)).toEqual({ x: "changed" });
 });
 
+// A canvas still in its grace has no dot yet, so a failed save leaves no failure behind to read the outcome from.
+test("explicit mark-read answers failed when the record cannot be saved for a canvas still in its grace", async () => {
+  const root = project({ a: "A" });
+  let fail = false;
+  const { state, list, marks, advance } = app(undefined, { localWrite: (file, text) => { if (fail) throw new Error("injected"); writeFileSync(file, text); } });
+  await list(root);
+  add(root, "c"); await list(root);
+  expect(marks(root)).toEqual({});
+  fail = true;
+  expect(await state.markInspected(root, pathOf("c"), hashOf("C"))).toBe("failed");
+  await advance(GRACE_MS);
+  expect(marks(root)).toEqual({ c: "new" });
+});
+
 // Mark all as read: an explicit path beside the canvas page's proof.
 test("Mark all as read records every unread canvas of the root at the content judged, leaving other roots and the page's state alone", async () => {
   const root = project({ a: "A", b: "B", c: "C" }), other = project({ a: "A" });

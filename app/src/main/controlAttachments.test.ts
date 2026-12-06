@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, mkdtempSync, mkdirSync, writeFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { expect, it } from "vitest";
@@ -39,6 +39,21 @@ it("resolves a relative path against the request's project root and keeps every 
     const read = control.read(root, ["notes.txt", "./docs/brief.txt"]);
     expect(read.files.recheck().map(record => record.name)).toEqual(["notes.txt", "brief.txt"]); read.dispose();
     expect(() => control.read(root, ["../outside.txt"])).toThrow("file_outside_project");
+    expect(() => control.read(root, ["gone.txt"])).toThrow("attachment_missing");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// A file that is there but cannot be attached is not "gone": the agent must drop it, not look for its current path.
+it("refuses a file that exists but cannot be attached as attachment_unreadable, not attachment_missing", () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-control-files-"));
+  try {
+    const root = join(dir, "repo");
+    mkdirSync(root); writeFileSync(join(root, "fake.png"), "not an image"); writeFileSync(join(root, "locked.txt"), "secret");
+    chmodSync(join(root, "locked.txt"), 0o000);
+    const store = new AttachmentStore(join(dir, "attachments"), { thumbnail: () => null, reencode: () => null });
+    const control = new ControlAttachments(store, requested => requested === root ? [root] : null);
+    expect(() => control.read(root, ["fake.png"])).toThrow("attachment_unreadable");
+    expect(() => control.read(root, ["locked.txt"])).toThrow("attachment_unreadable");
     expect(() => control.read(root, ["gone.txt"])).toThrow("attachment_missing");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
