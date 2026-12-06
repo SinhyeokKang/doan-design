@@ -696,8 +696,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
-  window.webContents.on("did-navigate", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("render-process-gone", () => { selection = null; shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("did-navigate", () => { selection = null; shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
