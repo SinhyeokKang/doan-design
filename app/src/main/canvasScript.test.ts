@@ -5092,4 +5092,112 @@ describe("canvasScript multi-selection", () => {
     expect(lost.target).toBeNull();
     expect(lost.answer).toBe("select-anchor");
   });
+
+  test("layout that loses a middle selected node posts select with the remaining ordered list and index-aligned selectedRects", () => {
+    const { canvas, frameA, frameB, note } = multiCanvas();
+    click(canvas, frameA);
+    click(canvas, frameB, { shiftKey: true });
+    click(canvas, note, { shiftKey: true });
+    const seqBefore = ofType(canvas, "select").at(-1)!.seq as number;
+    canvas.posted.length = 0;
+
+    // Remove the middle selected node (frameB) from the DOM without a reload.
+    frameB.isConnected = false;
+    frameB.parentElement!.children = frameB.parentElement!.children.filter((c) => c !== frameB);
+    canvas.fromParent({ type: "measure" });
+
+    const selects = ofType(canvas, "select");
+    expect(selects).toHaveLength(1);
+    expect(selects[0]!.seq).toBe(seqBefore);
+    expect(targetIds(selects[0]!)).toEqual(["frame-a", "note-1"]);
+
+    const layout = ofType(canvas, "layout").at(-1) as { seq: number; selected: unknown; selectedRects: unknown[] };
+    expect(layout.seq).toBe(seqBefore);
+    expect(layout.selectedRects).toEqual([
+      { x: frameA.rect.left, y: frameA.rect.top, width: frameA.rect.width, height: frameA.rect.height },
+      { x: note.rect.left, y: note.rect.top, width: note.rect.width, height: note.rect.height },
+    ]);
+    expect(layout.selected).toEqual(layout.selectedRects[1]);
+  });
+
+  test("right-click inside a non-last selected node keeps the entire multi-selection", () => {
+    const { canvas, frameA, btnA, frameB } = multiCanvas();
+    click(canvas, frameA);
+    click(canvas, frameB, { shiftKey: true });
+    canvas.posted.length = 0;
+
+    canvas.fireWindow("pointerdown", input({ target: btnA, button: 2 }));
+    canvas.fireWindow("contextmenu", input({ target: btnA, button: 2 }));
+    expect(ofType(canvas, "select")).toHaveLength(0);
+    expect(ofType(canvas, "context")).toHaveLength(1);
+    canvas.fromParent({ type: "measure" });
+    expect((ofType(canvas, "layout").at(-1) as { selectedRects: unknown[] }).selectedRects).toHaveLength(2);
+  });
+
+  test("select-anchor waits until the retry deadline before dropping missing anchors, and resolves early when all appear", () => {
+    const { canvas, main } = multiCanvas();
+    canvas.document.readyState = "complete";
+    canvas.posted.length = 0;
+
+    // Before the 1 s deadline, a partial match waits and posts nothing yet.
+    canvas.fromParent({ type: "select-anchor", seq: 1, anchors: [{ frame: "frame-a" }, { doanId: "late" }] });
+    expect(ofType(canvas, "select")).toHaveLength(0);
+
+    // Appearing before the deadline resolves both at once.
+    const late = node("div", { "data-doan-id": "late" }, [], { rect: { left: 90, top: 90, width: 30, height: 30 } });
+    late.parentElement = main;
+    main.children.push(late);
+    canvas.advance(500);
+    canvas.fromParent({ type: "measure" });
+    expect(ofType(canvas, "select")).toHaveLength(1);
+    expect(targetIds(ofType(canvas, "select")[0]!)).toEqual(["frame-a", "late"]);
+
+    // When a node never appears, nothing posts before deadline and only the lost one is dropped after it.
+    canvas.posted.length = 0;
+    canvas.fromParent({ type: "select-anchor", seq: 2, anchors: [{ frame: "frame-a" }, { doanId: "never" }] });
+    canvas.advance(400);
+    canvas.fromParent({ type: "measure" });
+    expect(ofType(canvas, "select")).toHaveLength(0);
+    canvas.advance(200);
+    canvas.fromParent({ type: "measure" });
+    expect(ofType(canvas, "select")).toHaveLength(1);
+    expect(targetIds(ofType(canvas, "select")[0]!)).toEqual(["frame-a"]);
+  });
+
+  test("layout re-resolves a non-last selected item by its anchor before measuring selectedRects", () => {
+    const { canvas, btnA, innerA, frameB } = multiCanvas();
+    click(canvas, btnA, { metaKey: true });
+    click(canvas, frameB, { shiftKey: true });
+    canvas.posted.length = 0;
+
+    // Swap the first (non-last) selected node for a new node with the same data-doan-id and a new rect.
+    btnA.isConnected = false;
+    const replacement = node("button", { "data-doan-id": "btn-a" }, [], { rect: { left: 77, top: 88, width: 44, height: 22 } });
+    replacement.parentElement = innerA;
+    innerA.children = [replacement];
+    canvas.fromParent({ type: "measure" });
+
+    expect(ofType(canvas, "select")).toHaveLength(0);
+    const layout = ofType(canvas, "layout").at(-1) as { selectedRects: unknown[] };
+    expect(layout.selectedRects).toEqual([
+      { x: 77, y: 88, width: 44, height: 22 },
+      { x: frameB.rect.left, y: frameB.rect.top, width: frameB.rect.width, height: frameB.rect.height },
+    ]);
+  });
+
+  test("nested-iframe blur while Shift is held toggles the target into multi-selection", () => {
+    const nested = node("iframe", {}, [], { rect: { left: 260, top: 20, width: 80, height: 60 } });
+    const frameA = node("section", { "data-doan-frame": "frame-a" }, [], { rect: { left: 0, top: 0, width: 200, height: 200 } });
+    const frameB = node("section", { "data-doan-frame": "frame-b" }, [nested], { rect: { left: 250, top: 0, width: 200, height: 200 } });
+    const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [frameA, frameB]) });
+    canvas.posted.length = 0;
+
+    click(canvas, frameA);
+    canvas.fireWindow("keydown", input({ target: canvas.body, key: "Shift", shiftKey: true }));
+    canvas.document.activeElement = nested;
+    canvas.fireWindow("blur", {});
+    canvas.advance(0);
+
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["frame-a", "frame-b"]);
+  });
 });

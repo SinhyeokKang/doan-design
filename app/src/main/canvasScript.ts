@@ -934,12 +934,22 @@ export function canvasScript(lib: CanvasLib): void {
     if (selectedList.length > 0) {
       // A framework may swap a node for an equal one; look once more by the
       // same anchor before giving it up.
+      const prevCount = selectedList.length;
       const kept: SelectedEntry[] = [];
       for (const entry of selectedList) {
         const el = entry.el.isConnected ? entry.el : resolve(entry.anchor);
         if (el !== null && el.isConnected) kept.push({ el, anchor: entry.anchor });
       }
       selectedList = kept;
+      if (selectedList.length > 0 && selectedList.length < prevCount) {
+        // Tell the renderer which nodes remain so its list and selectedRects stay index-aligned.
+        const described = describeAll(selectedList.map((entry) => entry.el));
+        selectedList = described.map((item) => ({ el: item.el, anchor: item.anchor }));
+        if (described.length > 0) {
+          const targets = described.map((item) => item.target);
+          postSelection("select", { targets, target: targets.at(-1) ?? null });
+        }
+      }
       const rects = selectedList.map((entry) => rectOf(entry.el));
       message.seq = seq;
       message.selected = rects.at(-1) ?? null;
@@ -1527,7 +1537,8 @@ export function canvasScript(lib: CanvasLib): void {
           dragClick = false;
         } else if (type === "click" && picking !== null) {
           pickAt(event.target, event.shiftKey ? { x: event.clientX, y: event.clientY } : null);
-        } else if (type === "click" && !handMode && !spaceHeld) {
+        } else if (type === "click") {
+          if (event.shiftKey && (handMode || spaceHeld)) return;
           const target = event.target;
           if (!isElement(target) || target.isConnected) choose(target, event.metaKey, event.shiftKey);
         }
