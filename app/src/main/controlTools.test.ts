@@ -477,9 +477,30 @@ describe("the canvas path arguments of the document, export and Trash tools", ()
     }
     expect((await call(h.tools.get("doan_trash_canvases")!.handler, { root: "/repo", targets: [{ path, expectedState: "a".repeat(64) }, { path: `/repo/${path}`, expectedState: "a".repeat(64) }] })).structuredContent).toEqual({ status: "blocked", error: { code: "state_changed" } });
   });
+  it.each([
+    ["doan_change_view", { document: "1-2", change: { kind: "command", command: "fit" } }, "view"],
+    ["doan_change_selection", { document: "1-2", change: { kind: "clear" } }, "selection"],
+    ["doan_capture_area", { document: "1-2", composerKey: "k" }, "capture"],
+    ["doan_get_element_tree", { document: "1-2" }, "tree"],
+    ["doan_copy_selection_text", { document: "1-2" }, "copy_text"],
+    ["doan_read_selection_text", { document: "1-2" }, "read_text"],
+    ["doan_locate", { document: "1-2", anchor: { frame: "hero" } }, "locate"],
+    ["doan_open_new_composer", {}, "new_composer"],
+  ] as const)("passes %s an absolute canvas path as the project-relative one the renderer compares", async (name, rest, kind) => {
+    const h = setup();
+    const result = await call(h.tools.get(name)!.handler, { root: "/repo", path: `/repo/${path}`, ...rest });
+    expect(result.structuredContent, JSON.stringify(result.structuredContent)).toMatchObject({ operationId: "op" });
+    expect(h.operations.request).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ kind, root: "/repo", path }));
+  });
+  it("controls the prototype run of an absolute canvas path", async () => {
+    const control = vi.fn(() => true);
+    const h = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [{ path }] }], prototype: { control, snapshot: () => null } } as unknown as Partial<ControlHost>);
+    await call(h.tools.get("doan_change_prototype")!.handler, { root: "/repo", path: `/repo/${path}`, gen: 1, change: { kind: "reload" } });
+    expect(control).toHaveBeenCalledWith({ root: "/repo", path, gen: 1 }, { kind: "reload" });
+  });
   it("says each of them takes a path relative to the project or absolute", () => {
     const tools = registered().tools;
-    for (const name of ["doan_get_document", "doan_inspect", "doan_export", "doan_inspect_trash", "doan_trash_canvases"])
+    for (const name of ["doan_get_document", "doan_inspect", "doan_export", "doan_inspect_trash", "doan_trash_canvases", "doan_change_view", "doan_change_selection", "doan_capture_area", "doan_get_element_tree", "doan_copy_selection_text", "doan_read_selection_text", "doan_locate", "doan_open_new_composer", "doan_change_prototype"])
       expect(tools.get(name)!.config.description, name).toContain("relative to the project or absolute");
   });
 });
