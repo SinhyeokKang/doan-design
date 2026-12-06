@@ -95,7 +95,7 @@
 
 - T11: agent-eval R8e·R13b는 두 에이전트 모두 직전과 같은 partial(나빠지지 않음). control-eval C3b·C3c는 pass/pass로 같다. C4는 claude가 직전 pass에서 fail이 됐지만, `doan_get_view`의 `selection: null, selections: []`만 보고 바르게 선택을 요청했는데 check가 `frame`/`element` null이나 `no_selection` 결과만 알아보는 scenario 결함이다(새 scenario id가 필요하다, 이 feature 범위 밖). codex C4는 직전과 같은 fail(U-077 재발). C3는 C3c가 대체해 돌리지 않았다. 다중 선택을 다루는 scenario는 없다.
 
-- T13: 문서 승격 리뷰(Sonnet) 🔴0 🟠0 🟡5 ⚪6 → 문서 worker(Claude Opus medium)가 fix 1회차 중.
+- T13: 문서 승격 리뷰(Sonnet) 🔴0 🟠0 🟡5 ⚪6 → fix 1회(Claude Opus medium) → 통합(문서 커밋 12개, 마지막 db733774e).
 
 ## 통합 기록
 
