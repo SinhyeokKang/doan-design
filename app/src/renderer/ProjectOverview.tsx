@@ -165,6 +165,8 @@ export function ProjectOverview(props: ProjectOverviewProps) {
 
   // Presets are read once for the run; accounts come from main's snapshots.
   useEffect(() => { if (!support.presets?.ok) support.readPresets(); }, []);
+  // A chip's image thumbnail lives as long as some draft holds the chip; every draft change redraws this host.
+  useEffect(() => support.keepThumbnails(run.store.attachmentKeys()));
   useEffect(() => window.doan.onAgentAuth(snapshot => support.setAuth(snapshot)), []);
   const ringUsage = useRingUsage(window.doan);
 
@@ -300,8 +302,10 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     return !!result?.ok && [...run.drafts.values()].some(draft => draft.attachments.some(a => a.key === chip && a.status === "ready"));
   };
   const chooseFiles = (report: (text: string) => void) => {
-    const at = key;
+    const at = key, mark = run.store.dropMark();
     void window.doan.chooseAttachments().catch(() => []).then(results => {
+      // The sheet was open while this draft was dropped (its conversation deleted, its project removed): the files go back.
+      if (run.store.droppedSince(mark, at)) { for (const result of results) if (result.ok) void window.doan.removeAttachment(result.attachment.id); return; }
       const { chosen, release, notices } = chosenAttachments((run.drafts.get(at) ?? EMPTY_DRAFT).attachments.length, results);
       for (const id of release) void window.doan.removeAttachment(id);
       const keys = chosen.map(() => crypto.randomUUID());
