@@ -2,7 +2,7 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { createBoardExport, createCanvasExport, createPrototypeExport, exportName, interpretExport, prototypeExportName, webpExportName, type ExportTarget } from "./canvasExport";
+import { createBoardExport, createCanvasExport, createPrototypeExport, exportName, folderWriter, interpretExport, prototypeExportName, webpExportName, type ExportTarget } from "./canvasExport";
 import type { RenderFailure, RenderResult, RenderTarget } from "./renderWindow";
 import type { CliRun } from "./folderState";
 import type { WindowKind } from "./senderAllowed";
@@ -55,6 +55,11 @@ describe("webpExportName", () => {
 
   test("a file named only .html gives the name alone", () => {
     expect(webpExportName(".doan/canvases/.html", { frame: "checkout" })).toBe("checkout.webp");
+  });
+
+  test("a canvas whose stem is .html (.html.html) keeps its stem", () => {
+    expect(webpExportName(".doan/canvases/.html.html", { frame: "checkout" })).toBe(".html-checkout.webp");
+    expect(webpExportName(".doan/canvases/.html.html", {})).toBe(".html.webp");
   });
 });
 
@@ -362,6 +367,27 @@ describe("createPrototypeExport", () => {
   });
 });
 
+describe("folderWriter", () => {
+  test("writes only into the chosen folder: an output in another folder, a subfolder or a parent is refused", async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), "doan-folder-writer-")));
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    const chosen = join(dir, "chosen"), other = join(dir, "other");
+    mkdirSync(join(chosen, "sub"), { recursive: true });
+    mkdirSync(other);
+    const bytes = Buffer.from("RIFF\u0004\u0000\u0000\u0000WEBP");
+    const write = await folderWriter(`${chosen}/`);
+    await write(join(chosen, "a.webp"), bytes);
+    expect(readFileSync(join(chosen, "a.webp"))).toEqual(bytes);
+    for (const output of [join(other, "a.webp"), join(chosen, "sub", "a.webp"), join(dir, "a.webp"), join(chosen, "..", "other", "a.webp")]) {
+      await expect(write(output, bytes)).rejects.toThrow();
+    }
+    expect(readdirSync(other)).toEqual([]);
+    expect(readdirSync(join(chosen, "sub"))).toEqual([]);
+    expect(readdirSync(dir).sort()).toEqual(["chosen", "other"]);
+    expect(readdirSync(chosen).sort()).toEqual(["a.webp", "sub"]);
+  });
+});
+
 describe("createBoardExport", () => {
   const ROOT = "/repo", PATH = ".doan/canvases/login.html";
   const bytes = Buffer.from("RIFF\u0004\u0000\u0000\u0000WEBP");
@@ -651,6 +677,40 @@ describe("createBoardExport", () => {
     expect(await h.exporter.webp({ root: ROOT, path: PATH, targets: [webp, webp] })).toEqual({ kind: "cancelled" });
     expect(h.running).not.toHaveBeenCalled();
     expect(h.render).not.toHaveBeenCalled();
+  });
+
+  test("multi-target WebP fails as a whole, without rendering, when the chosen folder is gone or is a file", async () => {
+    const h = harness();
+    const targets = [webp, { anchor: { frame: "b", selector: "#b" } }];
+    h.chooseFolder.mockResolvedValueOnce(join(h.dir, "missing"));
+    expect(await h.exporter.webp({ root: ROOT, path: PATH, targets })).toEqual({ kind: "failed", reason: "failed" });
+    const file = join(h.dir, "a-file");
+    writeFileSync(file, "not a folder");
+    h.chooseFolder.mockResolvedValueOnce(file);
+    expect(await h.exporter.webp({ root: ROOT, path: PATH, targets })).toEqual({ kind: "failed", reason: "failed" });
+    expect(h.render).not.toHaveBeenCalled();
+    expect(readFileSync(file, "utf8")).toBe("not a folder");
+  });
+
+  test("multi-target WebP fails the items after the chosen folder was swapped, and the batch goes on", async () => {
+    const h = harness();
+    h.render
+      .mockResolvedValueOnce({ ok: true, webp: bytes, width: 2, height: 2 })
+      .mockImplementationOnce(async () => {
+        renameSync(h.dir, `${h.dir}-moved`);
+        mkdirSync(h.dir);
+        return { ok: true, webp: bytes, width: 2, height: 2 };
+      })
+      .mockResolvedValueOnce({ ok: true, webp: bytes, width: 2, height: 2 });
+    const targets = ["a", "b", "c"].map(frame => ({ anchor: { frame, selector: `#${frame}` } }));
+    expect(await h.exporter.webp({ root: ROOT, path: PATH, targets })).toEqual({
+      kind: "done",
+      items: [{ kind: "exported" }, { kind: "failed", reason: "failed" }, { kind: "failed", reason: "failed" }],
+      reveal: expect.any(String),
+    });
+    expect(h.render).toHaveBeenCalledTimes(3);
+    expect(readdirSync(h.dir)).toEqual([]);
+    expect(readdirSync(`${h.dir}-moved`)).toEqual(["login-a.webp"]);
   });
 
   test("multi-target WebP refuses malformed batches before any folder dialog and holds the per-canvas export lock across the whole batch", async () => {

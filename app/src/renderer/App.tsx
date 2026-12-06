@@ -2001,7 +2001,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const progressState = boardExportProgress.current;
     const stop = window.doan.onBoardExportRunning(({ root, path, kind, progress }) => {
       const key = boardExportKey(root, path, kind);
-      setBoardExporting(previous => new Set(previous).add(key));
+      setBoardExporting(previous => previous.has(key) ? previous : new Set(previous).add(key));
       if (progress) {
         const text = webpBatchProgress(progress.index, progress.total);
         const existing = progressState.get(key);

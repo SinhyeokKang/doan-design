@@ -93,17 +93,12 @@ describe("webpExportToast", () => {
 });
 
 describe("webpBatchNames", () => {
-  const frameId = (id: string): SelectionView => ({ tag: "section", frame: { id }, frameIndex: 0, path: [] });
-  const btn = (doanId?: string): SelectionView => ({
-    tag: "button",
-    frame: { id: "sign-in" },
-    frameIndex: 0,
-    element: { ...(doanId ? { doanId } : {}), selector: "button", html: "<button>" },
-    path: [],
-  });
+  const frameTarget = (id: string) => ({ anchor: { frame: id, selector: `[data-doan-frame="${id}"]` }, tag: "section" });
+  const doanIdTarget = (doanId: string, tag = "button") => ({ anchor: { doanId, selector: `[data-doan-id="${doanId}"]` }, tag });
+  const tagTarget = (tag?: string) => ({ anchor: { selector: "button" }, ...(tag !== undefined ? { tag } : {}) });
 
   test("names each target <stem>-<frame id, else data-doan-id, else tag>.webp and suffixes collisions -2, -3", () => {
-    const targets = [frameId("sign-in"), frameId("sign-up"), btn("send-link"), btn(), btn(), btn()];
+    const targets = [frameTarget("sign-in"), frameTarget("sign-up"), doanIdTarget("send-link"), tagTarget("button"), tagTarget("button"), tagTarget("button")];
     expect(webpBatchNames(targets, "auth")).toEqual([
       "auth-sign-in.webp",
       "auth-sign-up.webp",
@@ -114,38 +109,54 @@ describe("webpBatchNames", () => {
     ]);
   });
 
-  test("does not reuse an enclosing frame id for an element and avoids colliding with an explicit -2 or case variant", () => {
-    expect(webpBatchNames([element, bare, frameId("button-2"), btn(), btn()], "login")).toEqual([
+  test("avoids colliding with an explicit -2, case variant, or NFC/NFD equivalent", () => {
+    expect(webpBatchNames([doanIdTarget("signin-button"), tagTarget("hr"), frameTarget("button-2"), tagTarget("button"), tagTarget("button")], "login")).toEqual([
       "login-signin-button.webp",
       "login-hr.webp",
       "login-button-2.webp",
       "login-button.webp",
       "login-button-3.webp",
     ]);
-    expect(webpBatchNames([frameId("Card"), frameId("card")], "ds")).toEqual([
+    expect(webpBatchNames([frameTarget("Card"), frameTarget("card")], "ds")).toEqual([
       "ds-Card.webp",
       "ds-card-2.webp",
     ]);
+    expect(webpBatchNames([frameTarget("caf\u00e9"), frameTarget("cafe\u0301")], "ds")).toEqual([
+      "ds-caf\u00e9.webp",
+      "ds-cafe\u0301-2.webp",
+    ]);
   });
 
-  test("falls back to the stem when no id/tag is usable, omits stem prefix for .html, and sanitizes invalid filename chars", () => {
-    const noTag: SelectionView = { ...bare, tag: "foreignObject:x" };
-    expect(webpBatchNames([noTag, { ...bare, element: { doanId: "a/b:c\u0000d", selector: "hr", html: "<hr>" } }], "auth")).toEqual([
-      "auth.webp",
-      "auth-a-b-c-d.webp",
+  test("element batch requests carry no enclosing frame id so elements use data-doan-id else tag, and omit invalid tags", () => {
+    const req = webpBatchRequest("/w/a", ".doan/canvases/login.html", [
+      element,
+      bare,
+      { ...bare, tag: "foreignObject:x" },
+      { ...bare, element: { doanId: "a/b:c\u0000d", selector: "hr", html: "<hr>" } },
     ]);
-    expect(webpBatchNames([frameId("checkout")], ".html")).toEqual(["checkout.webp"]);
-    expect(webpBatchNames([noTag], ".html")).toEqual([".html.webp"]);
+    expect(req.targets.map(item => item.anchor.frame)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(req.targets[2]).not.toHaveProperty("tag");
+    expect(webpBatchNames(req.targets, "login")).toEqual([
+      "login-signin-button.webp",
+      "login-hr.webp",
+      "login.webp",
+      "login-a-b-c-d.webp",
+    ]);
+  });
+
+  test("keeps the .html- prefix of a canvas named .html.html unless omitStem is set, and an id-less target takes the stem", () => {
+    expect(webpBatchNames([frameTarget("checkout")], ".html")).toEqual([".html-checkout.webp"]);
+    expect(webpBatchNames([frameTarget("checkout")], ".html", true)).toEqual(["checkout.webp"]);
+    expect(webpBatchNames([tagTarget()], ".html", true)).toEqual([".html.webp"]);
   });
 });
 
 describe("webpBatchSummary", () => {
   test("formats progress text", () => {
     expect(webpBatchProgress(2, 5)).toBe("Exporting 2 of 5");
-    expect(webpBatchSummary([{ name: "Sign in", kind: "exported", reveal: "r-1" }], 5).progress).toBe("Exporting 2 of 5");
   });
 
-  test("all exported returns success text with the first reveal id and no failures", () => {
+  test("all exported returns success text with the first reveal id", () => {
     expect(webpBatchSummary([
       { name: "Sign in", kind: "exported", reveal: "r-1" },
       { name: "Sign up", kind: "exported", reveal: "r-2" },
@@ -153,12 +164,8 @@ describe("webpBatchSummary", () => {
       { name: "Continue", kind: "exported", reveal: "r-4" },
       { name: "Cancel", kind: "exported", reveal: "r-5" },
     ])).toEqual({
-      progress: "Exporting 5 of 5",
       text: "Exported 5 as WebP.",
       reveal: "r-1",
-      exported: 5,
-      total: 5,
-      failures: [],
     });
   });
 
@@ -171,12 +178,8 @@ describe("webpBatchSummary", () => {
       { name: "Cancel", kind: "exported", reveal: "r-5" },
     ]);
     expect(singleFail).toEqual({
-      progress: "Exporting 5 of 5",
       text: "Exported 4 of 5. Couldn’t export “divider”. It has no size when the canvas file first opens. Export the frame that holds it instead.",
       reveal: "r-1",
-      exported: 4,
-      total: 5,
-      failures: [{ name: "divider", reason: "empty", message: "It has no size when the canvas file first opens. Export the frame that holds it instead." }],
     });
 
     const twoFail = webpBatchSummary([
@@ -187,15 +190,8 @@ describe("webpBatchSummary", () => {
       { name: "Cancel", kind: "exported", reveal: "r-5" },
     ]);
     expect(twoFail).toEqual({
-      progress: "Exporting 5 of 5",
       text: "Exported 3 of 5. Couldn’t export “divider”. It has no size when the canvas file first opens. Export the frame that holds it instead. Couldn’t export “Sign up”. It’s wider or taller than 8,191 px, the most a WebP image can hold at 2×.",
       reveal: "r-2",
-      exported: 3,
-      total: 5,
-      failures: [
-        { name: "divider", reason: "empty", message: "It has no size when the canvas file first opens. Export the frame that holds it instead." },
-        { name: "Sign up", reason: "tooLarge", message: "It’s wider or taller than 8,191 px, the most a WebP image can hold at 2×." },
-      ],
     });
   });
 
@@ -207,9 +203,7 @@ describe("webpBatchSummary", () => {
       { name: "Continue", kind: "failed", reason: "renderFailed" },
       { name: "Cancel", kind: "failed", reason: "renderFailed" },
     ]);
-    expect(allSame.text).toBe("Couldn’t export 5 as WebP. Doan couldn’t draw the canvas. Try again.");
-    expect(allSame.reveal).toBeUndefined();
-    expect(allSame.failures).toHaveLength(5);
+    expect(allSame).toEqual({ text: "Couldn’t export 5 as WebP. Doan couldn’t draw the canvas. Try again." });
   });
 
   test("all failing for different reasons lists each failure in chosen order with no reveal", () => {
@@ -217,8 +211,9 @@ describe("webpBatchSummary", () => {
       { name: "divider", kind: "failed", reason: "empty" },
       { name: "Sign up", kind: "failed", reason: "tooLarge" },
     ]);
-    expect(allDiff.text).toBe("Couldn’t export “divider”. It has no size when the canvas file first opens. Export the frame that holds it instead. Couldn’t export “Sign up”. It’s wider or taller than 8,191 px, the most a WebP image can hold at 2×.");
-    expect(allDiff.reveal).toBeUndefined();
+    expect(allDiff).toEqual({
+      text: "Couldn’t export “divider”. It has no size when the canvas file first opens. Export the frame that holds it instead. Couldn’t export “Sign up”. It’s wider or taller than 8,191 px, the most a WebP image can hold at 2×.",
+    });
   });
 });
 

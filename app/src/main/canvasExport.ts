@@ -3,7 +3,7 @@ import { constants, realpathSync } from "node:fs";
 import { lstat, open, rename, rm, stat } from "node:fs/promises";
 import { posix } from "node:path";
 import { MAX_SELECTIONS } from "../formats/types";
-import { webpBatchNames } from "../renderer/boardExport";
+import { webpBatchNames, type WebpBatchNameTarget } from "../renderer/boardExport";
 import type { CliRun } from "./folderState";
 import { trashRequest, trashTarget } from "./canvasTrash";
 import type { AnchorRequest } from "../renderer/selection";
@@ -86,14 +86,15 @@ export function prototypeExportName(path: string, frame: string): string {
   return `${name.replace(/[/:\u0000-\u001f\u007f]/g, "-")}.html`;
 }
 
-function canvasWebpStem(path: string): string {
-  return posix.basename(path).toLowerCase() === ".html" ? ".html" : exportName(path).slice(0, -".html".length);
+// A canvas file named only `.html` gives the name alone; `.html.html` has the stem `.html` and keeps it.
+function canvasWebpNames(path: string, targets: readonly WebpBatchNameTarget[]): string[] {
+  return webpBatchNames(targets, exportName(path).slice(0, -".html".length), posix.basename(path).toLowerCase() === ".html");
 }
 
 // Export as WebP…'s suggested name, `<canvas stem>-<name>.webp`: the frame id, else the data-doan-id, else the tag, the
 // first that is not empty; the stem alone when none is. Characters as in prototypeExportName.
 export function webpExportName(path: string, target: { frame?: string | undefined; doanId?: string | undefined; tag?: string | undefined }): string {
-  return webpBatchNames([target], canvasWebpStem(path))[0]!;
+  return canvasWebpNames(path, [target])[0]!;
 }
 
 // The CLI lists items one per line as `- <item>: <detail>`, the detail never containing ": " (contract with
@@ -262,7 +263,7 @@ export interface BoardExportDeps {
   // The save panel, a sheet of the main window, with `name` as its default file name; null when cancelled.
   choose(name: string, kind: BoardExportRunning["kind"]): Promise<string | null>;
   // The folder panel for multi-target WebP export, a sheet of the main window; null when cancelled.
-  chooseFolder?(count: number): Promise<string | null>;
+  chooseFolder(count: number): Promise<string | null>;
   running(running: BoardExportRunning): void;
   render(root: string, path: string, target: RenderTarget): Promise<RenderResult>;
   run(root: string, path: string, frame: string, output: string): Promise<CliRun>;
@@ -328,7 +329,8 @@ function tempName(name: string): string {
 // The app's only writes go into a panel-chosen folder, as the CLI writes an export (export.go writeExportWith). The
 // folder is checked now; each write goes only into that same folder, through a new temporary file renamed over the
 // target name, so a failure keeps the old file and a link at that name is replaced, never written through.
-async function folderWriter(dir: string): Promise<(output: string, bytes: Uint8Array) => Promise<void>> {
+export async function folderWriter(chosen: string): Promise<(output: string, bytes: Uint8Array) => Promise<void>> {
+  const dir = posix.resolve(chosen);
   const checked = await stat(dir);
   if (!checked.isDirectory()) throw new Error("not a folder");
   const same = async () => {
@@ -336,6 +338,7 @@ async function folderWriter(dir: string): Promise<(output: string, bytes: Uint8A
     if (now.dev !== checked.dev || now.ino !== checked.ino) throw new Error("the folder changed");
   };
   return async (output, bytes) => {
+    if (posix.dirname(posix.resolve(output)) !== dir) throw new Error("not in the chosen folder");
     await same();
     if ((await lstat(output).catch(() => null))?.isDirectory()) throw new Error("a folder has the chosen name");
     const temp = posix.join(dir, tempName(posix.basename(output)));
@@ -379,11 +382,11 @@ export function createBoardExport(deps: BoardExportDeps): BoardExport {
       if (typeof value === "object" && value !== null && "targets" in value) {
         const items = webpTargets(value);
         if (target === null || items === null) return { kind: "refused", reason: "notListed" };
-        return start("webp", target.root, target.path, () => deps.chooseFolder?.(items.length) ?? Promise.resolve(null),
+        return start("webp", target.root, target.path, () => deps.chooseFolder(items.length),
           async (dir, wrote): Promise<WebpBatchExportReply> => {
             if (dirInsideDoan(dir)) return { kind: "failed", reason: "insideDoan" };
             const write = await folderWriter(dir);
-            const names = webpBatchNames(items, canvasWebpStem(target.path));
+            const names = canvasWebpNames(target.path, items);
             const results: WebpBatchItemOutcome[] = [];
             let reveal: string | undefined;
             for (let i = 0; i < items.length; i += 1) {

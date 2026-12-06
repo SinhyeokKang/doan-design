@@ -216,7 +216,7 @@ test("one render at a time: a socket start while the board menu renders is busy,
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "doan-render-busy-")));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   const board = createBoardExport({
-    entries: () => listed(), choose: async () => join(dir, "a.webp"), running: () => {},
+    entries: () => listed(), choose: async () => join(dir, "a.webp"), chooseFolder: async () => dir, running: () => {},
     render: createRenderTarget(() => listed(), h.renderer), run: vi.fn(), reveal: () => {},
   });
   const menu = board.webp({ root, path, anchor: { doanId: "submit" } });

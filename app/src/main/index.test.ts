@@ -181,7 +181,7 @@ vi.mock("./preferences", async (importOriginal) => ({ ...await importOriginal<ty
 // Move to Trash checks the disk with the real calls (canvasTrash.ts); nothing else here reaches them.
 vi.mock("node:fs/promises", async (importOriginal) => {
   const real = await importOriginal<typeof import("node:fs/promises")>();
-  return { mkdir: mocks.mkdir, lstat: real.lstat, readdir: real.readdir, realpath: real.realpath };
+  return { mkdir: mocks.mkdir, lstat: real.lstat, readdir: real.readdir, realpath: real.realpath, stat: real.stat, open: real.open, rename: real.rename, rm: real.rm };
 });
 vi.mock("./onboarding/completion", async (importOriginal) => ({ ...await importOriginal<typeof import("./onboarding/completion")>(), readCompletion: mocks.readCompletion }));
 vi.mock("./onboarding/machine", () => ({ runProcess: vi.fn(async () => ({ code: 1, stdout: "", stderr: "" })), probeShell: mocks.probeShell }));
@@ -2341,6 +2341,28 @@ describe("board exports", () => {
     });
     expect(mocks.dialog.showSaveDialog).not.toHaveBeenCalled();
     expect(window().webContents.send.mock.calls.filter(([channel]) => channel === "board:exportRunning")).toEqual([]);
+
+    const outDir = realpathSync(mkdtempSync(join(tmpdir(), "doan-index-webp-")));
+    try {
+      const img1 = Buffer.from("RIFF\u0004\u0000\u0000\u0000WEBP1");
+      const img2 = Buffer.from("RIFF\u0004\u0000\u0000\u0000WEBP2");
+      mocks.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [outDir] });
+      webpRenderer.render
+        .mockResolvedValueOnce({ ok: true, webp: img1, width: 2, height: 2 })
+        .mockResolvedValueOnce({ ok: true, webp: img2, width: 2, height: 2 });
+      const reply = await invoke("board:exportWebp", window().webContents, null, batch);
+      expect(reply).toEqual({ kind: "done", items: [{ kind: "exported" }, { kind: "exported" }], reveal: expect.any(String) });
+      expect(readFileSync(join(outDir, "a-a.webp"))).toEqual(img1);
+      expect(readFileSync(join(outDir, "a-b.webp"))).toEqual(img2);
+      expect(window().webContents.send.mock.calls.filter(([channel]) => channel === "board:exportRunning")).toEqual([
+        ["board:exportRunning", { root: "/repo", path: row.path, kind: "webp", progress: { index: 1, total: 2 } }],
+        ["board:exportRunning", { root: "/repo", path: row.path, kind: "webp", progress: { index: 2, total: 2 } }],
+      ]);
+      await invoke("canvas:revealExport", window().webContents, null, (reply as { reveal: string }).reveal);
+      expect(mocks.electronShell.showItemInFolder).toHaveBeenCalledExactlyOnceWith(join(outDir, "a-a.webp"));
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
   });
 
   test("Export prototype… runs the bundled CLI on the frame, tells the main window it runs, and reveals through canvas:revealExport", async () => {
