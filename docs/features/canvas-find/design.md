@@ -94,4 +94,14 @@
   - `highlights`: 밝은, 어두운, 채도 높은 노란 보드 영역에서 일치 강조와 현재 일치. 100%, 25%(최소 6px), 400% 줌. 어떤 배경에서도 보이는 이중선, 현재 일치는 선 굵기와 색으로 구분. 안전 영역(보드에서 막대, toolbar, notice 열을 뺀 영역)을 이름 붙인 overlay로 보인다
   - `forced-colors`: forced colours에서 막대와 강조(`Highlight` 외곽선, 시스템 색)
   - `menus`: Edit 메뉴의 Find…(⌘F), Find Next(⌘G), Find Previous(⇧⌘G). 캔버스 페이지에서 켜지고 다른 곳에서 꺼진다. 메뉴 구조는 `app/src/main/index.ts`에서 그대로 옮긴다
+- lead 결정(초안 검토 뒤)
+  - 막대 416×42와 순서(입력란, 개수, 이전, 다음, Select, 구분선, 닫기)를 받아들였다.
+  - 보드가 448px보다 좁으면 Select를 lucide `square-mouse-pointer` 아이콘 버튼으로 줄인다.
+  - 막대가 열려 있으면 top column은 폭과 상관없이 항상 보드 위에서 66px에 놓인다. 받아들인 한계: 그 자리의 notice가 Fit 안쪽 여백(80px)을 넘어, 막대가 열린 동안 맞춘 캔버스의 위쪽을 최대 26px 가린다.
+  - 강조 모서리는 각지게 그린다(`--radius-inline`을 쓰지 않는다).
+  - Select 불가 이유: Hand는 "Switch to Select to select this.", frame 밖 일치는 "Only elements inside a frame can be selected."다. 이전·다음·Select의 불가 이유는 입력이 비었을 때 "Type text to find.", 결과가 없을 때 "No results."이고, tooltip과 `aria-describedby`로 보인다.
+  - 메뉴 자리(Select All 다음, Find 세 줄을 한 그룹으로)를 받아들였다.
+- 사용자 결정 대기
+  - 현재 일치를 accent(2px `--text-accent`, 바깥 2px 흰 선)로 그리는 것과, 이에 따라 DESIGN 'Accent places'(Icon colour)에 새 자리를 더하는 것
+  - forced colours에서 포커스된 입력란 테두리를 `Highlight`로 그리는 것
 - 지킬 것: 출시된 chrome(헤더, toolbar, notice 열, inspector, 대화 패널, tooltip, `ds/`의 버튼과 입력란)을 그대로 옮긴다. Light only, Accent places, 색 띠 금지, tokens first, 'No overlap'. 아이콘은 앱이 이미 쓰는 lucide(search, chevron-up·down, x). UI 문구는 영어이고 spec에서 정한 문구를 쓴다.

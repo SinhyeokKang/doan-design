@@ -16,11 +16,11 @@
 ## T1. `/design-draft`
 
 - `.doan/canvases/00-upcoming/canvas-find.html`에 그린다.
-  - 막대 위치: 보드 영역 우상단 막대(추천)와 비교용 위쪽 전폭 막대, 일치 목록 패널
+  - 막대 형태: 보드 영역 우상단에 떠 있는 막대(A)만 그린다. 다른 형태는 A가 거절될 때만 그린다.
   - spec 9의 모든 상태와 강조(여러 일치·현재 일치, 밝은 배경·어두운 배경·노란 배경)
   - Select 불가 이유, 좁은 보드, Hide UI, forced colours
 - 문구는 `clarify` preset을 읽고 정한다. 구현 뒤에는 `03-canvas/`로 옮긴다.
-- 검증: `doan check` 0 errors, 독립 리뷰 통과, 사용자 확인(막대 형태 결정 포함)
+- 검증: `doan check` 0 errors, 독립 리뷰 통과, 사용자 확인(막대 A 확인 포함)
 
 ---
 
