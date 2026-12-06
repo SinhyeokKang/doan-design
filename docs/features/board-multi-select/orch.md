@@ -51,7 +51,7 @@
 
 | batch | 구현 모델 | 리뷰 지적(🔴/🟠/🟡/⚪) | fix 회차 | 눈에 띈 점 |
 |---|---|---|---|---|
-| P0 | Hydrogen high | 리뷰 없음(측정만) | 0 | 약 40분. 36-frame 격리 앱에서 Playwright `_electron` probe를 직접 짜서 `app/runtime/`의 real-state 가드까지 썼다. 시험 코드를 patch로 남기고 되돌렸다. ⇧-클릭 trusted·텍스트 확장 없음, 32개 다시 그리기 ≤1.1 ms(reload reanchor 8.9 ms), 32개 묶음 읽기 991 ms 순차·780 ms 동시(2 s 안, 300 ms 'Reading styles' 기준은 넘는다). design.md 줄 번호가 canvas-find 뒤 `:1604`→`:1902`로 옮겨진 것도 짚었다. |
+| P0 | Hydrogen high | 리뷰 없음(측정만) | 0 | 36-frame 격리 앱에서 Playwright `_electron` probe를 직접 짜서 `app/runtime/`의 real-state 가드까지 썼다. 시험 코드를 patch로 남기고 되돌렸다. ⇧-클릭 trusted·텍스트 확장 없음, 32개 다시 그리기 ≤1.1 ms(reload reanchor 8.9 ms), 32개 묶음 읽기 991 ms 순차·780 ms 동시(2 s 안, 300 ms 'Reading styles' 기준은 넘는다). design.md 줄 번호가 canvas-find 뒤 `:1604`→`:1902`로 옮겨진 것도 짚었다. |
 
 ## 통합 기록
 
