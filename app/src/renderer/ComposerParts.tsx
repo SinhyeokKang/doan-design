@@ -124,7 +124,7 @@ export interface ComposerFieldHandle {
   // The caret stands at the very start with nothing selected (chipRemoval's Backspace).
   caretAtStart(): boolean;
   insertChip(anchor: Anchor): ChipInsert;
-  insertChips?(anchors: readonly Anchor[]): ChipInsert;
+  insertChips(anchors: readonly Anchor[]): ChipInsert;
   // Chips for a renamed or moved canvas, in place (chipField refreshChips); false while an IME composes.
   refreshChips(update: (anchor: Anchor) => Anchor): boolean;
   insertText(text: string): void;
@@ -135,7 +135,7 @@ export interface ComposerFieldHandle {
   element(): HTMLElement | null;
   showPointerDrop?: (point: { x: number; y: number } | null) => void;
   dropPointerChip?: (anchor: Anchor, point: { x: number; y: number } | null) => ChipInsert;
-  dropPointerChips?: (anchors: readonly Anchor[], point: { x: number; y: number } | null) => ChipInsert;
+  dropPointerChips: (anchors: readonly Anchor[], point: { x: number; y: number } | null) => ChipInsert;
 }
 export const ComposerField = forwardRef<ComposerFieldHandle, {
   value: readonly FieldSegment[]; onChange(value: FieldSegment[]): void; readOnly: boolean; placeholder: string;

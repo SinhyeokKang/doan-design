@@ -60,7 +60,7 @@ export interface DockedRequest { text: string; anchors: readonly Anchor[]; attac
 // caret and shows the 32-place line itself when the chip would pass the limit.
 export interface DockedFieldLink {
   insert(anchor: Anchor): ChipInsert;
-  insertMany?(anchors: readonly Anchor[]): ChipInsert;
+  insertMany(anchors: readonly Anchor[]): ChipInsert;
   focus(): void;
   composing(): boolean;
   element(): HTMLElement | null;
@@ -436,7 +436,7 @@ export function DockedComposer(props: DockedComposerProps) {
       insertMany: anchors => {
         const result = anchors.length === 1
           ? (field.current?.insertChip(anchors[0]!) ?? "refused")
-          : (field.current?.insertChips?.(anchors) ?? "refused");
+          : (field.current?.insertChips(anchors) ?? "refused");
         if (result === "limit") setLimitAt(shownKey.current);
         return result;
       },

@@ -2927,7 +2927,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (holds && !link.composing()) link.focus();
     const result = pending.anchors.length === 1
       ? link.insert(pending.anchors[0]!)
-      : (link.insertMany ? link.insertMany(pending.anchors) : link.insert(pending.anchors[0]!));
+      : link.insertMany(pending.anchors);
     if (pending.skipped > 0 && (result === "inserted" || result === "pending")) toast.show(skippedChipsToast(pending.skipped, pending.total));
   }
   // The toolbar's Select and Hand cancel a pick, then switch (the controller); focus stays on the pressed tool.
