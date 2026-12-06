@@ -256,7 +256,8 @@ export function CanvasConversation(props: CanvasConversationProps) {
 
   useEffect(() => { if (!support.presets?.ok) support.readPresets(); }, []);
   // A chip's image thumbnail lives as long as some draft holds the chip.
-  useEffect(() => support.keepThumbnails(store.attachmentKeys()), [store.drafts]);
+  const { drafts: heldDrafts } = store;
+  useEffect(() => support.keepThumbnails(store.attachmentKeys()), [support, store, heldDrafts]);
   useEffect(() => calls.onAgentAuth(snapshot => support.setAuth(snapshot)), []);
   const ringUsage = useRingUsage(calls);
   // The body's own composer: the panel around it differs by window.
