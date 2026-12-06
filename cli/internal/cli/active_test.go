@@ -276,6 +276,66 @@ func TestActiveFallsBackToV1OnEarlierApp(t *testing.T) {
 	}
 }
 
+func TestActiveV14OmittedPassesThroughJSONAndHumanOutput(t *testing.T) {
+	root := realPath(t, initialized(t))
+	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":14,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"footer"},"element":{"doanId":"cta","selector":"#cta","html":"<a>Go</a>","text":"Go"}}],"omitted":3}}`)}
+	o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	res := o.Result.(map[string]any)
+	if res["omitted"] != 3 {
+		t.Fatalf("omitted = %#v; want 3", res["omitted"])
+	}
+	if !strings.Contains(o.Text, "3 more not shown") {
+		t.Fatalf("human output %q does not mention omitted count", o.Text)
+	}
+}
+
+func TestActiveV1FallbackErrorsAndNoRetryOnOtherBadRequest(t *testing.T) {
+	root := realPath(t, initialized(t))
+	for _, tt := range []struct {
+		name     string
+		retry    string
+		wantCode string
+	}{
+		{"retry project_not_open", `{"v":1,"ok":false,"error":{"code":"project_not_open","message":"m"}}`, "project_not_open"},
+		{"retry bad_token", `{"v":1,"ok":false,"error":{"code":"bad_token","message":"m"}}`, "app_not_running"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			reqs := make(chan map[string]any, 2)
+			calls := 0
+			app := &fakeApp{requests: reqs, respond: func(c net.Conn, _ []byte) {
+				calls++
+				if calls == 1 {
+					c.Write([]byte(`{"v":1,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v1 request."}}` + "\n"))
+				} else {
+					c.Write([]byte(tt.retry + "\n"))
+				}
+				c.Close()
+			}}
+			activeCode(t, activeContext(t, root, app.dial(t)), root, tt.wantCode)
+			if calls != 2 {
+				t.Fatalf("calls = %d; want 2", calls)
+			}
+		})
+	}
+
+	t.Run("v1 bad_request with different message does not retry", func(t *testing.T) {
+		reqs := make(chan map[string]any, 2)
+		calls := 0
+		app := &fakeApp{requests: reqs, respond: func(c net.Conn, _ []byte) {
+			calls++
+			c.Write([]byte(`{"v":1,"ok":false,"error":{"code":"bad_request","message":"Something else."}}` + "\n"))
+			c.Close()
+		}}
+		activeCode(t, activeContext(t, root, app.dial(t)), root, "app_protocol_mismatch")
+		if calls != 1 {
+			t.Fatalf("calls = %d; want 1 (no retry)", calls)
+		}
+	})
+}
+
 func TestActiveNoSelection(t *testing.T) {
 	root := realPath(t, initialized(t))
 	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":14,"ok":true,"result":{}}`)}

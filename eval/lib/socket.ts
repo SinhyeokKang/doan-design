@@ -132,11 +132,15 @@ export function answerV14(line: string, token: string, root: string, selections:
   if (r.token !== token && (conversation === undefined || r.token !== conversation)) return fail("bad_token", "The token does not match this app.");
   if (r.root !== root) return fail("project_not_open", "The project is not open in Doan.");
   if (selections.length === 0 || !selections.every(item => item.root === root)) return { v: 14, ok: true, result: {} };
-  return {
-    v: 14,
-    ok: true,
-    result: { selections: selections.map((item, idx) => stripSelectionV14(item, idx === selections.length - 1)) },
-  };
+  const mapped = selections.map((item, idx) => stripSelectionV14(item, idx === selections.length - 1));
+  for (let start = 0; start < mapped.length - 1; start += 1) {
+    const kept = mapped.slice(start);
+    const result: Obj = start > 0 ? { selections: kept, omitted: start } : { selections: kept };
+    const response: Obj = { v: 14, ok: true, result };
+    if (Buffer.byteLength(`${JSON.stringify(response)}\n`, "utf8") <= 64 * 1024) return response;
+  }
+  const omitted = mapped.length - 1;
+  return { v: 14, ok: true, result: omitted > 0 ? { selections: [mapped[mapped.length - 1]], omitted } : { selections: mapped } };
 }
 
 // The fake is deterministic (session `s_eval`, `op_<n>`, `insp_<n>`) so self-test fixtures can name ids ahead;

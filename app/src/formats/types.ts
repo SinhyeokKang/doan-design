@@ -1,4 +1,4 @@
-// Shared cap for multi-selection lists across main, preload, and renderer.
+// ARCHITECTURE §3 'Caps'.
 export const MAX_SELECTIONS = 32;
 
 export interface SelectionElement {
@@ -35,7 +35,7 @@ export interface ActiveV14Request {
 }
 
 export type ActiveV14Response =
-  | { v: 14; ok: true; result: { selections?: ActiveV14Selections } }
+  | { v: 14; ok: true; result: { selections?: ActiveV14Selections; omitted?: number } }
   | { v: 14; ok: false; error: { code: SocketErrorCode; message: string } };
 
 export interface RuntimeFile {

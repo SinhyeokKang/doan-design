@@ -61,7 +61,7 @@ test("socketResponse returns the selection only for the same root", () => {
 });
 
 test("answerRequest checks the request, then the token, then the project", () => {
-  const state = { isOpen: (root: string) => root === ROOT, selection: () => SELECTION };
+  const state = { isOpen: (root: string) => root === ROOT, selection: () => SELECTION, selections: () => [SELECTION] };
   const code = (line: string) => {
     const response = answerRequest(line, TOKEN, state);
     expect(validateSocketResponse(response), line).toBe(true);
@@ -79,9 +79,9 @@ test("answerRequest checks the request, then the token, then the project", () =>
 
 test("answerRequest leaves out a selection from another open project", () => {
   const other = "/Users/sam/code/other";
-  const state = { isOpen: (root: string) => root === ROOT || root === other, selection: () => SELECTION };
+  const state = { isOpen: (root: string) => root === ROOT || root === other, selection: () => SELECTION, selections: () => [SELECTION] };
   expect(answerRequest(request(TOKEN, other), TOKEN, state)).toEqual({ v: 1, ok: true, result: {} });
-  expect(answerRequest(request(), TOKEN, { ...state, selection: () => null })).toEqual({ v: 1, ok: true, result: {} });
+  expect(answerRequest(request(), TOKEN, { ...state, selection: () => null, selections: () => [] })).toEqual({ v: 1, ok: true, result: {} });
 });
 
 // Real socket and files: the guarantees are checked as observed state, not as constants.
@@ -102,7 +102,7 @@ const NO_AUTO = { roots: () => [], readRoot: async (): Promise<FolderState> => (
 
 async function start(selection: Selection | null = SELECTION, onboarding: (request: OnboardingRequest) => Promise<OnboardingResponse> = noOnboarding): Promise<Runtime> {
   userData = await mkdtemp(join(tmpdir(), "doan-runtime-test-"));
-  runtime = await startRuntime(userData, { isOpen: (root) => root === ROOT, selection: () => selection, work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
+  runtime = await startRuntime(userData, { isOpen: (root) => root === ROOT, selection: () => selection, selections: () => (selection ? [selection] : []), work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
   return runtime;
 }
 
@@ -191,7 +191,7 @@ test("startRuntime replaces an older 0644 runtime.json and a stale temp file", a
   // Explicit, so the starting mode does not depend on the umask.
   await chmod(file, 0o644);
   await chmod(temp, 0o644);
-  runtime = await startRuntime(userData, { isOpen: () => true, selection: () => null, work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding: noOnboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
+  runtime = await startRuntime(userData, { isOpen: () => true, selection: () => null, selections: () => [], work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding: noOnboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   expect(JSON.parse(await readFile(file, "utf8"))).toEqual(runtimeFile(runtime.socket, runtime.token));
   expect((await readdir(userData)).sort()).toEqual([CONVERSATION_RUNTIME, "runtime.json"]);
@@ -382,7 +382,7 @@ test("a v2 answer slower than the socket limit is cut off, not awaited", async (
 
 test("a request whose answer throws is refused at once rather than left to the deadline", async () => {
   userData = await mkdtemp(join(tmpdir(), "doan-runtime-test-"));
-  runtime = await startRuntime(userData, { isOpen: () => { throw new Error("broken"); }, selection: () => null, work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding: noOnboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
+  runtime = await startRuntime(userData, { isOpen: () => { throw new Error("broken"); }, selection: () => null, selections: () => [], work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding: noOnboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
   const { text, ms } = await exchange(runtime.socket, `${request(runtime.token)}\n`);
   expect(JSON.parse(text)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(ms).toBeLessThan(1000);
@@ -393,7 +393,7 @@ test("a request whose answer throws is refused at once rather than left to the d
 test("a v5, v8, v9, v12 or unknown-version line is a v1 bad_request that changes nothing", async () => {
   const unused = () => { throw new Error("unused"); };
   const state = {
-    isOpen: vi.fn(() => true), selection: vi.fn(() => null), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []), onboarding: vi.fn(unused), open: vi.fn(unused),
+    isOpen: vi.fn(() => true), selection: vi.fn(() => null), selections: vi.fn(() => []), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []), onboarding: vi.fn(unused), open: vi.fn(unused),
     playPrototype: vi.fn(unused), remove: vi.fn(unused), render: vi.fn(unused), renderCheck: vi.fn(unused), roots: vi.fn(() => []), readRoot: vi.fn(unused), adopt: vi.fn(),
   };
   const asked = [state.work, state.conversationWork, state.onboarding, state.open, state.playPrototype, state.remove, state.render, state.renderCheck, state.readRoot, state.adopt];
@@ -506,4 +506,35 @@ test("serialized max-size 32-item v14 response fits within the 64 KiB socket lin
   const response = { v: 14 as const, ok: true as const, result: activeResult(list, ROOT) };
   expect(validateActiveV14Response(response)).toBe(true);
   expect(Buffer.byteLength(`${JSON.stringify(response)}\n`, "utf8")).toBeLessThanOrEqual(64 * 1024);
+});
+
+test("activeResult drops oldest items from the front and sets omitted when multi-byte or C0-escaped inputs exceed 64 KiB", () => {
+  const makeList = (fill: string) => Array.from({ length: MAX_SELECTIONS }, (_, i): Selection => ({
+    root: ROOT,
+    canvas: { path: `.doan/canvases/${"c".repeat(80)}.html`, id: "a".repeat(40) },
+    frame: { id: `f${i}-${"x".repeat(190)}`, title: fill.repeat(200) },
+    element: {
+      doanId: fill.repeat(200),
+      selector: fill.repeat(1000),
+      html: "h".repeat(2000),
+      text: "x".repeat(500),
+      truncated: i === MAX_SELECTIONS - 1,
+    },
+  }));
+
+  for (const [label, fill] of [["korean", "가"], ["c0-control", "\u0001"]] as const) {
+    const list = makeList(fill);
+    const result = activeResult(list, ROOT);
+    const response = { v: 14 as const, ok: true as const, result };
+    expect(validateActiveV14Response(response), label).toBe(true);
+    expect(Buffer.byteLength(`${JSON.stringify(response)}\n`, "utf8"), label).toBeLessThanOrEqual(64 * 1024);
+    expect(result.omitted, label).toBeGreaterThanOrEqual(1);
+    expect(result.selections, label).toBeDefined();
+    const kept = result.selections!;
+    expect(kept.length + result.omitted!, label).toBe(MAX_SELECTIONS);
+    // Oldest items were dropped from the front; the last item is preserved with html/text.
+    expect(kept[0]!.frame?.id, label).toBe(`f${result.omitted!}-${"x".repeat(190)}`);
+    expect(kept[kept.length - 1]!.frame?.id, label).toBe(`f${MAX_SELECTIONS - 1}-${"x".repeat(190)}`);
+    expect(kept[kept.length - 1]!.element, label).toMatchObject({ html: "h".repeat(2000), text: "x".repeat(500) });
+  }
 });

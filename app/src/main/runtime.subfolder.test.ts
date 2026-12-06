@@ -13,7 +13,7 @@ const now = 1_000_000;
 function service() {
   let work: WorkState = { roots: [root], sessions: [] };
   return {
-    isOpen: (value: string) => value === root, selection: () => null, conversationWork: vi.fn(),
+    isOpen: (value: string) => value === root, selection: () => null, selections: () => [], conversationWork: vi.fn(),
     work: (request: WorkRequest) => { work = applyWork(work, request, now); },
     workOthers: (request: WorkRequest): WorkOther[] => request.action === "done" ? [] : othersOnCanvas({ request, now, work: workItems(work), conversationWork: [], liveTurns: new Map() }),
     onboarding: async (): Promise<OnboardingResponse> => ({ v: 2, ok: false, error: { code: "bad_request", message: "unused" } }),

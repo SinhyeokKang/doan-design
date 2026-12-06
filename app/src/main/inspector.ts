@@ -73,6 +73,7 @@ export type InspectRefused = { ok: false; reason: "unavailable" };
 export interface Inspector {
   inspect(request: InspectRequest): Promise<InspectResult>;
   inspect(request: InspectBatchRequest): Promise<InspectBatchResult>;
+  inspect(request: InspectRequest | InspectBatchRequest): Promise<InspectResult | InspectBatchResult>;
 }
 
 interface DomNode {
@@ -177,21 +178,17 @@ export function createInspector(deps: InspectorDeps): Inspector {
       await send("DOM.enable");
       await send("CSS.enable");
       const { root } = (await send("DOM.getDocument", { depth: -1 })) as { root: DomNode };
-      const results: InspectResult[] = [];
-      for (const selector of selectors) {
+      const results = await Promise.all(selectors.map(async (selector): Promise<InspectResult> => {
         const { nodeId } = (await send("DOM.querySelector", { nodeId: root.nodeId, selector })) as { nodeId: number };
-        if (!nodeId) {
-          if (!still()) return { ok: false, reason: "not-shown" };
-          results.push(failed("not-found"));
-          continue;
-        }
+        if (!nodeId) return failed(still() ? "not-found" : "not-shown");
         const [matched, computed] = await Promise.all([
           send("CSS.getMatchedStylesForNode", { nodeId }) as Promise<MatchedStyles>,
           send("CSS.getComputedStyleForNode", { nodeId }) as Promise<{ computedStyle: { name: string; value: string }[] }>,
         ]);
-        if (!still()) return { ok: false, reason: "not-shown" };
-        results.push({ ok: true, rows: inspectRows({ matched, computed: computed.computedStyle, ancestors: ancestorsOf(root, nodeId) }) });
-      }
+        if (!still()) return failed("not-shown");
+        return { ok: true, rows: inspectRows({ matched, computed: computed.computedStyle, ancestors: ancestorsOf(root, nodeId) }) };
+      }));
+      if (!still() || results.some((item) => !item.ok && item.reason === "not-shown")) return { ok: false, reason: "not-shown" };
       return { ok: true, results };
     } catch {
       return { ok: false, reason: still() ? "unavailable" : "not-shown" };

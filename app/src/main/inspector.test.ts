@@ -579,15 +579,52 @@ test("a timed-out batch's late cleanup does not turn DOM/CSS off under the next 
     show(dbg, docs, "S1", "loader");
     dbg.holdOn.add("CSS.getMatchedStylesForNode");
     const first = inspector.inspect({ selectors: ["#a", "#b"], canvas: CANVAS, seq: 1 });
-    await vi.waitFor(() => expect(dbg.held).toHaveLength(1));
+    await vi.waitFor(() => expect(dbg.held).toHaveLength(2));
     await vi.advanceTimersByTimeAsync(2000);
     expect(await first).toEqual({ ok: false, reason: "unavailable" });
     dbg.holdOn.delete("CSS.getMatchedStylesForNode");
     const next = inspector.inspect({ selectors: ["#c", "#d"], canvas: CANVAS, seq: 2 });
-    // Release the timed-out batch's held command while the next batch is running.
+    // Release both held commands of the timed-out batch so its finally runs while the next batch is running.
+    dbg.release("CSS.getMatchedStylesForNode");
     dbg.release("CSS.getMatchedStylesForNode");
     expect(await next).toMatchObject({ ok: true, results: [{ ok: true }, { ok: true }] });
   } finally {
     vi.useRealTimers();
   }
+});
+
+test("batched inspect runs per-selector CDP reads concurrently and returns answers in selector order", async () => {
+  const dbg = new FakeDebugger();
+  const baseSend = dbg.sendCommand.bind(dbg);
+  let releaseFirst!: () => void;
+  let secondQueried = false;
+  dbg.sendCommand = async (method, params, sessionId) => {
+    if (method === "DOM.querySelector") {
+      const sel = (params as { selector: string }).selector;
+      dbg.calls.push([method, params, sessionId]);
+      if (!dbg.domOn) throw new Error("DOM agent is not enabled");
+      if (sel === "#b") secondQueried = true;
+      return { nodeId: sel === "#a" ? 7 : 8 };
+    }
+    if (method === "CSS.getMatchedStylesForNode" && (params as { nodeId: number }).nodeId === 7) {
+      dbg.calls.push([method, params, sessionId]);
+      await new Promise<void>((resolve) => { releaseFirst = resolve; });
+      return dbg.styles?.matched;
+    }
+    return baseSend(method, params, sessionId);
+  };
+  const { docs, inspector } = setup(dbg);
+  show(dbg, docs, "S1", "loader");
+  const pending = inspector.inspect({ selectors: ["#a", "#b"], canvas: CANVAS, seq: 1 });
+  // #b must be queried while #a's CSS read is still in flight (concurrent, not sequential).
+  await vi.waitFor(() => expect(secondQueried).toBe(true));
+  releaseFirst();
+  const result = await pending;
+  expect(result).toEqual({
+    ok: true,
+    results: [
+      { ok: true, rows: inspectRows({ ...c3, ancestors: ["body", "html"] }) },
+      { ok: true, rows: inspectRows({ ...c3, ancestors: [] }) },
+    ],
+  });
 });

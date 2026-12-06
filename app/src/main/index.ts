@@ -1831,12 +1831,8 @@ async function start(): Promise<void> {
   handle("inspect:get", { ok: false, reason: "unavailable" }, async (event, value: unknown): Promise<InspectReply | InspectBatchReply | InspectRefused> => {
     const request = parseInspectRequest(value);
     if (!fromWindow(event) || request === null) return { ok: false, reason: "unavailable" };
-    if ("selectors" in request) {
-      const result = inspector ? await inspector.inspect(request) : { ok: false as const, reason: "unavailable" as const };
-      return { ...request, ...result };
-    }
     const result = inspector ? await inspector.inspect(request) : { ok: false as const, reason: "unavailable" as const };
-    return { ...request, ...result };
+    return { ...request, ...result } as InspectReply | InspectBatchReply;
   });
 
   const command = cliCommand(process.env, app.isPackaged, process.resourcesPath);

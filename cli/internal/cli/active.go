@@ -110,33 +110,40 @@ func readResponse(line []byte, root string) (map[string]any, *Error) {
 	return selection, nil
 }
 
-// readResponseV14 reads an app-socket v14 reply and returns the ordered selections list (nil when empty).
-func readResponseV14(line []byte, root string) ([]any, *Error) {
+// readResponseV14 reads an app-socket v14 reply and returns the ordered selections list (nil when empty) and any omitted count.
+func readResponseV14(line []byte, root string) ([]any, int, *Error) {
 	obj, mismatch, e := decodeVersionedFor(line, 14)
 	if mismatch {
-		return nil, appError("app_protocol_mismatch", "Doan answered with another protocol version")
+		return nil, 0, appError("app_protocol_mismatch", "Doan answered with another protocol version")
 	}
 	if e != nil {
-		return nil, internal(errors.New("Doan sent a response that is not a JSON object"))
+		return nil, 0, internal(errors.New("Doan sent a response that is not a JSON object"))
 	}
 	if e := formats.ValidateActiveV14Response(obj); e != nil {
-		return nil, internal(errors.New("Doan sent a response that does not match app-socket v14"))
+		return nil, 0, internal(errors.New("Doan sent a response that does not match app-socket v14"))
 	}
 	if obj["ok"] == false {
 		switch obj["error"].(map[string]any)["code"] {
 		case "bad_token":
-			return nil, appError("app_not_running", "Doan rejected the token in its runtime file")
+			return nil, 0, appError("app_not_running", "Doan rejected the token in its runtime file")
 		case "project_not_open":
-			return nil, appError("project_not_open", notOpenMessage(root))
+			return nil, 0, appError("project_not_open", notOpenMessage(root))
 		default:
-			return nil, internal(errors.New("Doan rejected the request as malformed"))
+			return nil, 0, internal(errors.New("Doan rejected the request as malformed"))
 		}
 	}
-	selections, ok := obj["result"].(map[string]any)["selections"].([]any)
+	res := obj["result"].(map[string]any)
+	selections, ok := res["selections"].([]any)
 	if !ok {
-		return nil, nil
+		return nil, 0, nil
 	}
-	return selections, nil
+	omitted := 0
+	if n, ok := res["omitted"].(json.Number); ok {
+		if v, err := n.Int64(); err == nil && v > 0 {
+			omitted = int(v)
+		}
+	}
+	return selections, omitted, nil
 }
 
 func activeRequestLine(ctx Context, rt runtimeFile, root string, v int, deadline time.Time) ([]byte, *Error) {
@@ -180,7 +187,7 @@ func formatSelectionItem(item map[string]any) string {
 	return fmt.Sprintf("- %s (%s)", path, strings.Join(parts, ", "))
 }
 
-func activeText(selections []any, selection map[string]any) string {
+func activeText(selections []any, selection map[string]any, omitted int) string {
 	items := selections
 	if len(items) == 0 && selection != nil {
 		items = []any{selection}
@@ -189,7 +196,11 @@ func activeText(selections []any, selection map[string]any) string {
 		return "No active selection"
 	}
 	lines := make([]string, 0, len(items)+1)
-	lines = append(lines, fmt.Sprintf("%d selected", len(items)))
+	header := fmt.Sprintf("%d selected", len(items)+omitted)
+	if omitted > 0 {
+		header = fmt.Sprintf("%d selected (%d more not shown)", len(items)+omitted, omitted)
+	}
+	lines = append(lines, header)
 	for _, raw := range items {
 		if item, ok := raw.(map[string]any); ok {
 			lines = append(lines, formatSelectionItem(item))
@@ -268,9 +279,9 @@ func Active(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		if selection != nil {
 			result["selection"] = selection
 		}
-		return Outcome{Result: result, Text: activeText(nil, selection)}, nil
+		return Outcome{Result: result, Text: activeText(nil, selection, 0)}, nil
 	}
-	selections, failure := readResponseV14(line, r.Root)
+	selections, omitted, failure := readResponseV14(line, r.Root)
 	if failure != nil {
 		return Outcome{}, failure
 	}
@@ -282,6 +293,9 @@ func Active(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			last = m
 			result["selection"] = m
 		}
+		if omitted > 0 {
+			result["omitted"] = omitted
+		}
 	}
-	return Outcome{Result: result, Text: activeText(selections, last)}, nil
+	return Outcome{Result: result, Text: activeText(selections, last, omitted)}, nil
 }

@@ -25,7 +25,7 @@ export const AUTO_REGISTER_WAIT_MS = 1500;
 export interface ActiveState {
   isOpen(root: string): boolean;
   selection(): Selection | null;
-  selections?(): readonly Selection[];
+  selections(): readonly Selection[];
 }
 export interface RuntimeState extends ActiveState {
   // A terminal start, update or done (never one naming a conversation).
@@ -125,12 +125,19 @@ function lastSelection(item: Selection): ActiveSelectionLast {
 }
 
 // Builds the v14 active result for `root`: empty when nothing is selected or another root owns the list; strips root
-// from every item and keeps html/text only on the last item so 32 items fit within the 64 KiB socket line limit.
-export function activeResult(list: readonly Selection[], root: string): { selections?: ActiveV14Selections } {
+// from every item and keeps html/text only on the last item. If the serialized UTF-8 reply line exceeds the 64 KiB
+// socket limit (e.g. multi-byte or JSON-escaped characters), oldest items are dropped from the front until it fits,
+// always keeping the last item and reporting the dropped count in `omitted`.
+export function activeResult(list: readonly Selection[], root: string): { selections?: ActiveV14Selections; omitted?: number } {
   if (list.length === 0 || list.length > MAX_SELECTIONS || !list.every((item) => item.root === root)) return {};
   const last = lastSelection(list[list.length - 1]!);
   const earlier = list.slice(0, -1).map(summarySelection);
-  return { selections: [...earlier, last] };
+  for (let start = 0; start < earlier.length; start += 1) {
+    const selections: ActiveV14Selections = [...earlier.slice(start), last];
+    const result: { selections: ActiveV14Selections; omitted?: number } = start > 0 ? { selections, omitted: start } : { selections };
+    if (Buffer.byteLength(`${JSON.stringify({ v: 14, ok: true, result })}\n`, "utf8") <= LINE_LIMIT) return result;
+  }
+  return earlier.length > 0 ? { selections: [last], omitted: earlier.length } : { selections: [last] };
 }
 
 function activeV14Error(code: SocketErrorCode, message: string): ActiveV14Response {
@@ -242,8 +249,7 @@ export async function answerLine(line: string, token: string, state: RuntimeStat
     if (!validateActiveV14Request(value)) return activeV14Error("bad_request", "The request is not an app-socket v14 request.");
     if (!scoped(value.token)) return activeV14Error("bad_token", "The token does not match this app.");
     if (!state.isOpen(value.root)) return activeV14Error("project_not_open", "The project is not open in Doan.");
-    const list = state.selections ? state.selections() : (() => { const current = state.selection(); return current ? [current] : []; })();
-    return { v: 14, ok: true, result: activeResult(list, value.root) };
+    return { v: 14, ok: true, result: activeResult(state.selections(), value.root) };
   }
   if (checkV === 11 || checkV === 13) {
     const request = checkV === 11 ? (validateRenderCheckRequest(value) ? value : null) : validateRenderCheckV13Request(value) ? value : null;

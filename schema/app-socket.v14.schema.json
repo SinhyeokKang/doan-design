@@ -1913,9 +1913,18 @@
               "properties": {
                 "selections": {
                   "$ref": "#/$defs/selections"
+                },
+                "omitted": {
+                  "type": "integer",
+                  "minimum": 1
                 }
               },
-              "additionalProperties": false
+              "additionalProperties": false,
+              "dependentRequired": {
+                "omitted": [
+                  "selections"
+                ]
+              }
             }
           },
           "required": [
