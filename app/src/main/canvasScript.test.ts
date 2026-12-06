@@ -3938,6 +3938,53 @@ describe("overlay marks of a clipped element in a real DOM", { timeout: 60_000 }
   });
 });
 
+// Text-range rects in a real DOM: a range that runs from one clipping box into the next is drawn only where each shows.
+describe("text selection of clipped text in a real DOM", { timeout: 60_000 }, () => {
+  type Rect = { x: number; y: number; width: number; height: number };
+  test("a line wider than the box that clips it is drawn only to that box's edge", async () => {
+    const box = "width:100px;overflow:hidden;white-space:nowrap";
+    const body = `<div data-doan-frame="f" style="display:flex;gap:20px;font:16px/20px monospace">
+      <div style="${box}">${"a".repeat(40)}</div><div style="${box}">${"b".repeat(40)}</div></div>`;
+    const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body style="margin:0">${body}</body></html>`);
+    await dom.flush(frame);
+    const toCanvas = (data: unknown) =>
+      frame.parentFrame()!.evaluate(message => (window as unknown as { doanFrame: HTMLIFrameElement }).doanFrame.contentWindow!.postMessage(message, "*"), data);
+    await toCanvas({ type: "text-press", epoch: 0, probe: 1, x: 10, y: 10, sx: 10, sy: 10 });
+    await toCanvas({ type: "text-move", epoch: 0, x: 130, y: 10, sx: 130, sy: 10 });
+    await toCanvas({ type: "text-release", epoch: 0 });
+    const ranges = (await dom.flush(frame)).filter(m => (m as { type?: unknown }).type === "text-range") as { rects: Rect[] }[];
+    const rects = ranges.at(-1)?.rects ?? [];
+    expect(rects.some(r => r.x >= 120)).toBe(true);
+    expect(rects.every(r => r.x + r.width <= 100.5 || r.x >= 119.5), JSON.stringify(rects)).toBe(true);
+  });
+});
+
+// POSTMORTEM 2026-10-23: an anchor shows nothing when an ancestor is display:none or opacity 0 or it is itself
+// visibility:hidden; an ancestor's visibility:hidden does not hide a child that sets visibility:visible.
+describe("chip anchor visibility in a real DOM", { timeout: 60_000 }, () => {
+  test("the clip is empty exactly for the anchors that show nothing", async () => {
+    const body = `<div data-doan-frame="f" style="width:300px;height:300px">
+      <div style="opacity:0"><p data-doan-id="faded">x</p></div>
+      <div style="display:none"><p data-doan-id="none">x</p></div>
+      <p data-doan-id="own" style="visibility:hidden">x</p>
+      <div style="visibility:hidden"><p data-doan-id="shown" style="visibility:visible">x</p></div>
+      <div style="visibility:hidden"><p data-doan-id="inherited">x</p></div>
+      <p data-doan-id="plain">x</p></div>`;
+    const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body style="margin:0">${body}</body></html>`);
+    const layouts = (await dom.flush(frame)).filter(m => (m as { type?: unknown }).type === "layout") as { document?: string }[];
+    const ids = ["faded", "none", "own", "shown", "inherited", "plain"];
+    await frame.parentFrame()!.evaluate(message => (window as unknown as { doanFrame: HTMLIFrameElement }).doanFrame.contentWindow!.postMessage(message, "*"),
+      { type: "anchors-query", document: layouts[0]?.document, generation: 1, request: 1, targets: ids.map(id => ({ id, doanId: id })) });
+    const reply = (await dom.flush(frame)).find(m => (m as { type?: unknown }).type === "anchors") as
+      { results: { id: string; candidates: { doanId: string[] } }[]; rects: { node: string; clip: { width: number } }[] } | undefined;
+    const shows = Object.fromEntries((reply?.results ?? []).map(result => {
+      const node = result.candidates.doanId[0];
+      return [result.id, (reply?.rects.find(rect => rect.node === node)?.clip.width ?? 0) > 0];
+    }));
+    expect(shows).toEqual({ faded: false, none: false, own: false, shown: true, inherited: false, plain: true });
+  });
+});
+
 describe("nodeKind", () => {
   test("a frame is a frame whatever its tag or layout", () => {
     expect(nodeKind("section", "flex", "row", true)).toBe("frame");

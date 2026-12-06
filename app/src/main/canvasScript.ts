@@ -1772,6 +1772,7 @@ export function canvasScript(lib: CanvasLib): void {
   // would stack the overlay's alpha over the lines.
   const textRects = (range: Range): Rect[] => {
     const rects: Rect[] = [];
+    const chains = new Map<Element, ClipBox[]>();
     const root = range.commonAncestorContainer;
     const walker = document.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
     for (let node = root.nodeType === 3 ? root : walker.nextNode(); node !== null && rects.length < MAX_TEXT_RECTS; node = walker.nextNode()) {
@@ -1780,9 +1781,14 @@ export function canvasScript(lib: CanvasLib): void {
       part.selectNodeContents(node);
       if (node === range.startContainer) part.setStart(node, range.startOffset);
       if (node === range.endContainer) part.setEnd(node, range.endOffset);
+      const holder = node.parentElement;
+      let chain = holder === null ? [] : chains.get(holder);
+      if (chain === undefined && holder !== null) { chain = clipChain(holder); chains.set(holder, chain); }
       for (const r of Array.from(part.getClientRects())) {
-        if (r.width <= 0 || r.height <= 0) continue;
-        rects.push({ x: r.left, y: r.top, width: r.width, height: r.height });
+        // Static: a text node is never positioned, and its parent's own overflow clips it.
+        const shown = lib.visibleRect({ x: r.left, y: r.top, width: r.width, height: r.height }, "static", chain ?? []);
+        if (shown.width <= 0 || shown.height <= 0) continue;
+        rects.push(shown);
         if (rects.length === MAX_TEXT_RECTS) break;
       }
     }

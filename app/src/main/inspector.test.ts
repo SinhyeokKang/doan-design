@@ -27,6 +27,9 @@ test("parseInspectRequest accepts a 1 to 1,000 unit selector and refuses the sin
     { selectors: [3], canvas: CANVAS, seq: 1 },
     { selectors: ["a".repeat(1001)], canvas: CANVAS, seq: 1 },
     { selectors: ["#a"], canvas: CANVAS, seq: 1, extra: 1 },
+    // every() skips holes; the copy would hand undefined to DOM.querySelector (POSTMORTEM 2026-10-26).
+    // oxlint-disable-next-line no-sparse-arrays
+    { selectors: ["#a", , "#b"], canvas: CANVAS, seq: 1 },
   ];
   for (const value of bad) expect(parseInspectRequest(value), JSON.stringify(value)).toBeNull();
   // Astral characters count two units each.
