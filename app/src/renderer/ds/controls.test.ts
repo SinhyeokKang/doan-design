@@ -317,7 +317,7 @@ test("the capture snapshot hides app marks with opacity alone", () => {
   const hide = /\[data-capture-snapshot\] :is\(([^)]*(?:\([^)]*\)[^)]*)*)\) \{([^}]*)\}/.exec(styles);
   expect(hide).not.toBeNull();
   const targets = hide![1]!.split(",").map(target => target.trim());
-  expect(targets.sort()).toEqual([".capture-marquee", ".doan-agent-artist", ".doan-agent-glow", ".doan-canvas-bottom", ".doan-canvas-top", ".overlay", ".toast", ".star-prompt", "[data-radix-popper-content-wrapper]", ".docked-buddy"].sort());
+  expect(targets.sort()).toEqual([".capture-marquee", ".doan-agent-artist", ".doan-agent-glow", ".doan-canvas-bottom", ".doan-canvas-top", ".overlay", ".toast", ".star-prompt", "[data-radix-popper-content-wrapper]", ".docked-buddy", ".doan-find"].sort());
   expect(hide![2]!.trim()).toBe("opacity: 0 !important;");
   expect(styles).not.toMatch(/\[data-capture-snapshot\][^{]*\{[^}]*(visibility|display)/);
 });
@@ -380,4 +380,14 @@ test("zoom and history buttons at their limit take the disabled ink and no hover
   // Prefixed by the tools group so it outweighs the shared pressed rule, whose :is() counts its two-attribute argument.
   expect(styles).toContain('.doan-canvas-head-tools .doan-canvas-zoom > .doan-icon-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }');
   expect(styles).toContain('.shell-top .shell-history .doan-icon-button[aria-disabled="true"]:active { background: transparent; }');
+});
+
+// The trailing label option: the field wraps the text control and its label, so typed text never runs under the label;
+// the input's size, fill, corner and focus edge stay the shared input's.
+test("an input with a trailing label keeps the input's focus edge on the field", () => {
+  const css = read("./controls.css");
+  expect(rule(css, ".doan-input[data-ui-trailing]")).toBe("display: flex; align-items: center; padding-block: 0;");
+  expect(rule(css, ".doan-input[data-ui-trailing]:focus-within")).toBe("border-color: var(--border-prominent);");
+  expect(rule(css, ".doan-input-label")).toContain("font-variant-numeric: tabular-nums;");
+  expect(rule(css, ".doan-input-label")).toContain("color: var(--text-subtle);");
 });

@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { MAX_COPY_TEXT, MAX_FRAMES, MAX_GOTOS, MAX_HTML, MAX_SELECTOR, MAX_STRING, MAX_TEXT, MAX_TEXT_RECTS, MAX_TREE_NODES, MAX_VALUE, parseCanvasMessage, type ElementTreeMessage } from "../renderer/canvasMessage";
+import { MAX_COPY_TEXT, MAX_FIND_MATCHES, MAX_FIND_QUERY, MAX_FIND_RECTS, MAX_FRAMES, MAX_GOTOS, MAX_HTML, MAX_SELECTOR, MAX_STRING, MAX_TEXT, MAX_TEXT_RECTS, MAX_TREE_NODES, MAX_VALUE, parseCanvasMessage, type ElementTreeMessage, type FindMessage } from "../renderer/canvasMessage";
 import { MAX_PROTOTYPE_MARK } from "./prototype/mark";
 import { launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
-import { ancestorPath, canScrollAxis, canvasScriptSource, clipHtml, clipText, contextStep, documentHeight, elementSelector, elementTree, escapeTarget, frameBottom, frameStep, nextHeight, nodeKind, nodeLabel, textBoundary, textDragState, textQuote, visibleRect, type ChainLink } from "./canvasScript";
+import { ancestorPath, canScrollAxis, canvasScriptSource, clipHtml, clipText, contextStep, documentHeight, elementSelector, elementTree, escapeTarget, findMatches, findRectShown, findText, frameBottom, insetBox, frameStep, nextHeight, nodeKind, nodeLabel, textBoundary, textDragState, textQuote, visibleRect, type ChainLink } from "./canvasScript";
 
 describe("nextHeight", () => {
   test("sends the first measurement as is", () => {
@@ -2893,7 +2893,7 @@ describe("message caps", () => {
     const source = canvasScriptSource();
     // The bundler may print a literal as 1e5; Number reads either form.
     const value = (name: string) => Number(new RegExp(`const ${name} = ([0-9_.e]+);`).exec(source)?.[1]?.replaceAll("_", ""));
-    const caps = { MAX_FRAMES, MAX_GOTOS, MAX_STRING, MAX_PROTOTYPE_MARK, MAX_SELECTOR, MAX_HTML, MAX_TEXT, MAX_VALUE, MAX_COPY_TEXT, MAX_TEXT_RECTS };
+    const caps = { MAX_FRAMES, MAX_GOTOS, MAX_STRING, MAX_PROTOTYPE_MARK, MAX_SELECTOR, MAX_HTML, MAX_TEXT, MAX_VALUE, MAX_COPY_TEXT, MAX_TEXT_RECTS, MAX_FIND_MATCHES, MAX_FIND_RECTS, MAX_FIND_QUERY };
     expect(Object.fromEntries(Object.keys(caps).map(name => [name, value(name)]))).toEqual(caps);
   });
 });
@@ -4510,5 +4510,300 @@ describe("canvasScript selection drag", () => {
 
     up(t, 220, 60);
     expect(t.ours().filter(s => s.includes("cursor:"))).toEqual([]);
+  });
+});
+
+describe("findText", () => {
+  const norm = (text: string, pre = false) => findText([{ text, pre }]).text;
+
+  test("folds case and composes to NFC", () => {
+    expect(norm("Pay NOW")).toBe("pay now");
+    expect(norm("Café")).toBe("café");
+  });
+
+  test("composes Hangul written as jamo", () => {
+    expect(norm("한글")).toBe("한글");
+  });
+
+  test("collapses a run of whitespace to one space, also across a block's text nodes", () => {
+    expect(norm("a \n\t  b")).toBe("a b");
+    expect(findText([{ text: "Pay ", pre: false }, { text: "  now", pre: false }]).text).toBe("pay now");
+  });
+
+  test("keeps every space of pre text, each as a space", () => {
+    expect(norm("a  \n b", true)).toBe("a    b");
+  });
+
+  test("lowercases İ to i̇ and leaves ß as it is", () => {
+    expect(norm("İ")).toBe("i̇");
+    expect(norm("Straße")).toBe("straße");
+  });
+
+  test("keeps an emoji ZWJ sequence whole", () => {
+    expect(norm("A👩‍💻B")).toBe("a👩‍💻b");
+  });
+
+  test("a non-breaking space reads as a space", () => {
+    expect(norm("a b")).toBe("a b");
+  });
+});
+
+describe("findMatches", () => {
+  type Piece = string | { text: string; pre: boolean };
+  const ranges = (pieces: Piece[], query: string, max = 1000) =>
+    findMatches(findText(pieces.map(piece => typeof piece === "string" ? { text: piece, pre: false } : piece)), findText([{ text: query, pre: false }]).text, max);
+
+  test("maps a match back to its text node and source offsets", () => {
+    expect(ranges(["Hello Pay now"], "PAY")).toEqual([{ start: [0, 6], end: [0, 9] }]);
+  });
+
+  test("finds a match across inline text nodes", () => {
+    expect(ranges(["Pay", " now"], "pay now")).toEqual([{ start: [0, 0], end: [1, 4] }]);
+  });
+
+  test("a single space in the query matches a run of spaces", () => {
+    expect(ranges(["Pay   now"], "pay now")).toEqual([{ start: [0, 0], end: [0, 9] }]);
+    expect(ranges(["Pay", "   ", "now"], "pay  now")).toEqual([{ start: [0, 0], end: [2, 3] }]);
+  });
+
+  test("never cuts a character in the middle", () => {
+    // İ lowercases to two units; a query for its first still takes the whole letter.
+    expect(ranges(["İstanbul"], "i")).toEqual([{ start: [0, 0], end: [0, 1] }]);
+    expect(ranges(["Café au lait"], "café")).toEqual([{ start: [0, 0], end: [0, 5] }]);
+    expect(ranges(["Café"], "cafe")).toEqual([]);
+    expect(ranges(["a👩‍💻b"], "👩‍💻")).toEqual([{ start: [0, 1], end: [0, 6] }]);
+    expect(ranges(["한글"], "한")).toEqual([{ start: [0, 0], end: [0, 3] }]);
+  });
+
+  test("does not find ss in ß", () => {
+    expect(ranges(["Straße"], "strasse")).toEqual([]);
+  });
+
+  test("matches do not overlap, and stop at the cap", () => {
+    expect(ranges(["aaaa"], "aa")).toEqual([{ start: [0, 0], end: [0, 2] }, { start: [0, 2], end: [0, 4] }]);
+    expect(ranges(["a a a a"], "a", 3)).toHaveLength(3);
+  });
+
+  test("an empty query finds nothing", () => {
+    expect(ranges(["anything"], "")).toEqual([]);
+  });
+});
+
+describe("findRectShown", () => {
+  test("keeps a rect inside the viewport", () => {
+    expect(findRectShown({ x: 10, y: 20, width: 30, height: 12 }, 800, 600)).toEqual({ x: 10, y: 20, width: 30, height: 12 });
+  });
+
+  test("cuts a rect to the viewport and drops one outside it", () => {
+    expect(findRectShown({ x: -10, y: 590, width: 30, height: 20 }, 800, 600)).toEqual({ x: 0, y: 590, width: 20, height: 10 });
+    expect(findRectShown({ x: 900, y: 20, width: 30, height: 12 }, 800, 600)).toBeNull();
+  });
+
+  test("drops a rect of 1 px² or less", () => {
+    expect(findRectShown({ x: 10, y: 10, width: 1, height: 1 }, 800, 600)).toBeNull();
+    expect(findRectShown({ x: 10, y: 10, width: 0, height: 20 }, 800, 600)).toBeNull();
+    expect(findRectShown({ x: 10, y: 10, width: 2, height: 1 }, 800, 600)).toEqual({ x: 10, y: 10, width: 2, height: 1 });
+  });
+
+  test("after its ancestors' clip, text an overflow box hides is gone", () => {
+    const box = { position: "static", overflowX: "hidden", overflowY: "hidden", display: "block", box: { x: 0, y: 0, width: 100, height: 20 } };
+    expect(findRectShown(visibleRect({ x: 90, y: 0, width: 40, height: 16 }, "static", [box]), 800, 600)).toEqual({ x: 90, y: 0, width: 10, height: 16 });
+    expect(findRectShown(visibleRect({ x: 120, y: 0, width: 40, height: 16 }, "static", [box]), 800, 600)).toBeNull();
+  });
+});
+
+describe("insetBox", () => {
+  const box = { x: 100, y: 50, width: 200, height: 40 };
+
+  test("cuts an inset() clip-path's px and % (of the border box) from each side, as margins are written", () => {
+    expect(insetBox("inset(10px)", box)).toEqual({ x: 110, y: 60, width: 180, height: 20 });
+    expect(insetBox("inset(0px 50% 0px 0px)", box)).toEqual({ x: 100, y: 50, width: 100, height: 40 });
+    expect(insetBox("inset(10% 25%)", box)).toEqual({ x: 150, y: 54, width: 100, height: 32 });
+    expect(insetBox("inset(1px 2px 3px)", box)).toEqual({ x: 102, y: 51, width: 196, height: 36 });
+  });
+
+  test("ignores the rounded corners", () => {
+    expect(insetBox("inset(0px round 12px)", box)).toEqual(box);
+    expect(insetBox("inset(4px round 50% / 10px)", box)).toEqual({ x: 104, y: 54, width: 192, height: 32 });
+  });
+
+  test("an inset of half or more on both sides leaves nothing", () => {
+    expect(insetBox("inset(50%)", box)).toEqual({ x: 200, y: 70, width: 0, height: 0 });
+    expect(insetBox("inset(60%)", box)).toMatchObject({ width: 0, height: 0 });
+  });
+
+  test("other shapes, none and values it cannot read clip nothing it knows of", () => {
+    for (const value of ["none", "circle(50%)", "ellipse(10px 20px)", "polygon(0 0, 10px 0, 0 10px)", 'path("M0 0")', 'url("#c")', "inset(calc(10% + 2px))", "inset(1em)"]) expect(insetBox(value, box)).toBeNull();
+  });
+});
+
+describe("findRectShown with clip-path boxes", () => {
+  test("cuts a rect to every box an ancestor's inset() leaves", () => {
+    expect(findRectShown({ x: 0, y: 0, width: 100, height: 10 }, 800, 600, [{ x: 0, y: 0, width: 50, height: 600 }])).toEqual({ x: 0, y: 0, width: 50, height: 10 });
+    expect(findRectShown({ x: 0, y: 0, width: 100, height: 10 }, 800, 600, [{ x: 50, y: 5, width: 0, height: 0 }])).toBeNull();
+  });
+});
+
+describe("canvasScript find in a real DOM", { timeout: 60_000 }, () => {
+  type Frame = Awaited<ReturnType<ElectronDom["load"]>>;
+  const toCanvas = (frame: Frame, data: unknown) =>
+    frame.parentFrame()!.evaluate(message => (window as unknown as { doanFrame: HTMLIFrameElement }).doanFrame.contentWindow!.postMessage(message, "*"), data);
+  const open = async (body: string) => {
+    const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body>${body}</body></html>`);
+    const layout = (await dom.flush(frame)).find(message => (message as { type?: unknown }).type === "layout") as { document: string };
+    return { frame, document: layout.document };
+  };
+  const findsOf = (messages: unknown[]) => messages.filter(message => (message as { type?: unknown }).type === "find") as FindMessage[];
+  const ask = (frame: Frame, seq: number, document: string, query: string) => toCanvas(frame, { type: "find", seq, document, query });
+  const answer = async (frame: Frame, document: string, query: string, seq = 1) => {
+    await ask(frame, seq, document, query);
+    const finds = findsOf(await dom.flush(frame));
+    expect(finds.map(find => find.seq)).toContain(seq);
+    return finds.find(find => find.seq === seq)!;
+  };
+
+  const checkout = `
+    <div data-doan-frame="checkout" data-doan-title="Checkout" style="width:400px">
+      <button data-doan-id="pay"><b>Pay</b> now</button>
+      <p>Pay later</p>
+    </div>
+    <h1>Board: pay attention</h1>`;
+
+  test("answers each visible match in document order with its rects, anchor and frame", async () => {
+    const { frame, document } = await open(checkout);
+    const found = await answer(frame, document, "PAY");
+    expect(found).toMatchObject({ type: "find", document, seq: 1 });
+    expect(parseCanvasMessage(found)).toEqual(found);
+    expect(found.matches.map(match => match.frame)).toEqual(["checkout", "checkout", null]);
+    expect(found.matches[0]!.anchor).toEqual({ selector: '[data-doan-id="pay"] > b:nth-of-type(1)' });
+    expect(found.matches[1]!.anchor.doanId).toBeUndefined();
+    expect(found.matches.every(match => match.rects.length > 0 && match.rects.every(rect => rect.width > 0 && rect.height > 0))).toBe(true);
+    const [first, second, third] = found.matches.map(match => match.rects[0]!);
+    expect(first!.y).toBeLessThan(second!.y);
+    expect(second!.y).toBeLessThan(third!.y);
+  });
+
+  test("a match across inline nodes is anchored at the element holding all of it", async () => {
+    const { frame, document } = await open(checkout);
+    const found = await answer(frame, document, "pay  now");
+    expect(found.matches).toHaveLength(1);
+    expect(found.matches[0]!.anchor).toEqual({ selector: '[data-doan-id="pay"]', doanId: "pay" });
+  });
+
+  test("a match whose holder is a frame anchors to that frame", async () => {
+    const { frame, document } = await open(`<section data-doan-frame="hero" data-doan-title="Hero">Hello there</section>`);
+    const found = await answer(frame, document, "hello");
+    expect(found.matches[0]).toMatchObject({ anchor: { selector: '[data-doan-frame="hero"]', frame: "hero" }, frame: "hero" });
+  });
+
+  test("leaves out text nobody can see", async () => {
+    const { frame, document } = await open(`
+      <p>secret shown</p>
+      <p style="display:none">secret</p>
+      <p style="visibility:hidden">secret</p>
+      <p style="opacity:0">secret</p>
+      <div style="opacity:0"><p>secret</p></div>
+      <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap">secret</span>
+      <p style="clip-path:inset(50%)">secret</p>
+      <div style="width:60px;height:20px;overflow:hidden;white-space:nowrap"><span style="margin-left:200px">secret</span></div>
+      <script>"secret"</script><style>/* secret */</style><template>secret</template><noscript>secret</noscript>
+      <textarea>secret</textarea>`);
+    const found = await answer(frame, document, "secret");
+    expect(found.matches).toHaveLength(1);
+  });
+
+  // A display: contents element has no box, so checkVisibility() is false on it though its text shows.
+  test("finds text whose parent is display: contents, and still leaves it out under a hidden or invisible ancestor", async () => {
+    const { frame, document } = await open(`
+      <section data-doan-frame="pay" data-doan-title="Pay" style="display:contents">Pay now<span> later</span></section>
+      <div style="display:contents">Hello <b>bold</b></div>
+      <div style="display:none"><div style="display:contents">Hello hidden</div></div>
+      <div style="visibility:hidden"><div style="display:contents">Hello hidden</div></div>
+      <div style="display:contents;visibility:hidden">Hello hidden</div>`);
+    const pay = await answer(frame, document, "pay now", 1);
+    expect(pay.matches).toHaveLength(1);
+    expect(pay.matches[0]!.frame).toBe("pay");
+    expect((await answer(frame, document, "hello", 2)).matches).toHaveLength(1);
+  });
+
+  // checkVisibility() looks only at ancestors that skip their contents, never at the text's own holder.
+  test("leaves out text its own holder skips: a closed details (not its summary), content-visibility: hidden, until-found", async () => {
+    const { frame, document } = await open(`
+      <details><summary>tap summary</summary>tap direct<div style="display:contents">tap contents</div><p>tap child</p></details>
+      <details open><summary>open summary</summary>tap open</details>
+      <div style="content-visibility:hidden">tap cv</div>
+      <div hidden="until-found">tap until</div>`);
+    const texts = async (query: string, seq: number) => (await answer(frame, document, query, seq)).matches.length;
+    expect(await texts("tap direct", 1)).toBe(0);
+    expect(await texts("tap contents", 2)).toBe(0);
+    expect(await texts("tap child", 3)).toBe(0);
+    expect(await texts("tap summary", 4)).toBe(1);
+    expect(await texts("tap open", 5)).toBe(1);
+    expect(await texts("open summary", 6)).toBe(1);
+    expect(await texts("tap cv", 7)).toBe(0);
+    expect(await texts("tap until", 8)).toBe(0);
+  });
+
+  test("clip-path inset(): sr-only text is dropped, a rounded card's text kept, a half cut keeps the half that shows", async () => {
+    const { frame, document: token } = await open(`
+      <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">hidden label</span>
+      <div style="clip-path:inset(0 round 12px);padding:12px;width:300px"><p>card text</p></div>
+      <div style="clip-path:inset(0 50% 0 0);width:400px;font:20px monospace;white-space:nowrap"><span>halfhalfhalfhalf</span></div>`);
+    expect((await answer(frame, token, "hidden label", 1)).matches).toHaveLength(0);
+    expect((await answer(frame, token, "card text", 2)).matches).toHaveLength(1);
+    const half = await answer(frame, token, "halfhalfhalfhalf", 3);
+    expect(half.matches).toHaveLength(1);
+    const line = (await frame.evaluate(() => document.querySelectorAll("div")[1]!.querySelector("span")!.getBoundingClientRect().width));
+    const box = await frame.evaluate(() => document.querySelectorAll("div")[1]!.getBoundingClientRect());
+    expect(half.matches[0]!.rects[0]!.width).toBeCloseTo(Math.min(line, box.width / 2), 0);
+  });
+
+  test("does not join text across a block boundary, and does across inline elements", async () => {
+    const { frame, document } = await open(`<div>Hello<p>World</p>again</div><div><span>Ab</span><em>cd</em></div><div><span style="display:inline-block">Ef</span>gh</div>`);
+    expect((await answer(frame, document, "helloworld", 1)).matches).toHaveLength(0);
+    expect((await answer(frame, document, "worldagain", 2)).matches).toHaveLength(0);
+    expect((await answer(frame, document, "helloagain", 3)).matches).toHaveLength(0);
+    expect((await answer(frame, document, "abcd", 4)).matches).toHaveLength(1);
+    expect((await answer(frame, document, "efgh", 5)).matches).toHaveLength(0);
+  });
+
+  test("answers viewport rects and leaves out text scrolled out of the viewport sideways", async () => {
+    const { frame, document } = await open(`<p>near</p><div style="position:relative;width:6000px;height:20px"><span style="position:absolute;left:5000px">far</span></div>`);
+    await frame.evaluate(() => scrollTo(4800, 0));
+    expect((await answer(frame, document, "near", 1)).matches).toHaveLength(0);
+    const far = await answer(frame, document, "far", 2);
+    expect(far.matches).toHaveLength(1);
+    // 5000 + body margin − 4800 of scroll: a viewport point, never the document's.
+    expect(far.matches[0]!.rects[0]!.x).toBeCloseTo(208, 0);
+  });
+
+  test(`stops at ${MAX_FIND_MATCHES} matches and ${MAX_FIND_RECTS} rects a match`, async () => {
+    const many = Array.from({ length: MAX_FIND_MATCHES + 1 }, () => "<span>ab </span>").join("");
+    // Small enough to stay inside this harness's viewport: the app grows the iframe to the document, this harness does not.
+    const { frame, document } = await open(`<p style="font-size:4px;margin:0">${many}</p><p style="font-size:4px;margin:0">${"<span>x</span> ".repeat(100)}</p>`);
+    expect((await answer(frame, document, "ab", 1)).matches).toHaveLength(MAX_FIND_MATCHES);
+    const long = await answer(frame, document, "x ".repeat(50).trim(), 2);
+    expect(long.matches[0]!.rects).toHaveLength(MAX_FIND_RECTS);
+  });
+
+  test("runs on its own seq channel for its document, and leaves the selection as it was", async () => {
+    const { frame, document } = await open(checkout);
+    await toCanvas(frame, { type: "select-anchor", seq: 5, doanId: "pay" });
+    await ask(frame, 1, document, "pay");
+    await ask(frame, 1, document, "pay");
+    await ask(frame, 0, document, "pay");
+    for (const bad of [{ type: "find", seq: 2, document: "an earlier document", query: "pay" }, { type: "find", seq: 2, query: "pay" }, { type: "find", seq: 2.5, document, query: "pay" }, { type: "find", seq: 2, document, query: 3 }, { type: "find", seq: 2, document, query: "p".repeat(MAX_FIND_QUERY + 1) }]) await toCanvas(frame, bad);
+    await ask(frame, 2, document, "later");
+    await toCanvas(frame, { type: "measure" });
+    const messages = await dom.flush(frame);
+    expect(findsOf(messages).map(find => [find.seq, find.matches.length])).toEqual([[1, 3], [2, 1]]);
+    const selects = messages.filter(message => (message as { type?: unknown }).type === "select") as { seq: number }[];
+    expect(selects.map(message => message.seq)).toEqual([5]);
+    expect((messages.filter(message => (message as { type?: unknown }).type === "layout").at(-1) as { seq: number }).seq).toBe(5);
+  });
+
+  test("answers no matches for a blank query", async () => {
+    const { frame, document } = await open(checkout);
+    expect((await answer(frame, document, "   ")).matches).toEqual([]);
   });
 });

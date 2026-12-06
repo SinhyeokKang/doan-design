@@ -68,7 +68,7 @@ code, kbd { font-family: var(--type-family); }
 .capture-marquee { position: absolute; border: 1px solid var(--border-focus); box-shadow: 0 0 0 1px var(--surface-panel); background: var(--affordance-backdrop-hover); pointer-events: none; }
 /* Capture snapshot, set by attribute because the CSP blocks inline styles. Opacity only, never visibility or display,
    so focus and layout stay; !important beats the agent glow's opacity animation. */
-[data-capture-snapshot] :is(.overlay, .capture-marquee, .doan-canvas-top, .doan-canvas-bottom, .doan-agent-glow, .doan-agent-artist, .toast, .star-prompt, [data-radix-popper-content-wrapper], .docked-buddy) { opacity: 0 !important; }
+[data-capture-snapshot] :is(.overlay, .capture-marquee, .doan-canvas-top, .doan-canvas-bottom, .doan-agent-glow, .doan-agent-artist, .toast, .star-prompt, [data-radix-popper-content-wrapper], .docked-buddy, .doan-find) { opacity: 0 !important; }
 /* Their exit fade would leave them half drawn in the capture. */
 [data-capture-snapshot] :is(.toast, .star-prompt) { transition: none !important; }
 /* Screen px, so lines keep 1.5px at any scale (Chromium floors it to device pixels). The line sits outside the
@@ -97,6 +97,15 @@ code, kbd { font-family: var(--type-family); }
    keeps it under the selection and hover marks. */
 .text-range { position: absolute; left: 0; top: 0; transform-origin: 0 0; z-index: -1; }
 .text-range > .text-rect { position: absolute; background: color-mix(in srgb, var(--affordance-accent) 30%, transparent); }
+/* Find highlights in screen px (the 6px floor holds at any zoom), under the marks as the text range is. The text range's
+   hue, told apart by intensity only: matches 20%, the current match 55%. */
+.find-hits { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.find-hit { position: absolute; background: color-mix(in srgb, var(--affordance-accent) 20%, transparent); }
+.find-hit.current { background: color-mix(in srgb, var(--affordance-accent) 55%, transparent); }
+@media (forced-colors: active) {
+  .find-hit { forced-color-adjust: none; background: color-mix(in srgb, Highlight 35%, transparent); }
+  .find-hit.current { background: color-mix(in srgb, Highlight 35%, transparent); outline: 3px solid Highlight; }
+}
 /* Always 5px below the line's outer edge, even under the floating tools or off the area: 100% is the mark's
    padding box, so the 1.5px line is added. */
 .dims { position: absolute; top: calc(100% + 1.5px + 5px); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: var(--space-1); padding: 0 var(--space-1) 0 var(--space-2); background: var(--affordance-accent); color: var(--text-on-accent); box-shadow: var(--shadow-sm); font: var(--type-weight-regular) var(--type-caption-size)/var(--type-caption-line-height) var(--type-family); letter-spacing: var(--type-caption-letter-spacing); border-radius: calc((var(--type-caption-line-height) + 2 * var(--space-1)) / 2); white-space: nowrap; }
@@ -1981,6 +1990,21 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
    bubbles to the area and pans and zooms the board. */
 .doan-canvas-top > * { pointer-events: auto; }
 .doan-canvas-top > .doan-agent { align-self: center; }
+/* Over the top column and the tools (3): where it meets a notice it covers it. 360 wide, or the board less 32. */
+.doan-find { position: absolute; z-index: 4; top: var(--space-4); right: var(--space-4); display: flex; align-items: center; width: min(360px, calc(100% - 2 * var(--space-4))); }
+.doan-find-field { position: relative; display: flex; flex: 1; min-width: 0; margin-inline-end: var(--space-1); }
+.doan-find-field > svg { position: absolute; top: 50%; left: var(--space-3); width: var(--size-icon); height: var(--size-icon); transform: translateY(-50%); color: var(--text-metadata); pointer-events: none; }
+.doan-find-field > .doan-input { padding-inline-start: calc(var(--space-3) + var(--size-icon) + var(--space-2)); }
+.doan-find-steps { display: flex; flex: none; }
+.doan-find .doan-icon-button { color: var(--text-standard); }
+/* After the ink rule above; unavailable takes no hover or press fill. */
+.doan-find .doan-icon-button[aria-disabled="true"] { color: var(--text-disabled); }
+.doan-find .doan-find-steps .doan-icon-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
+@media (forced-colors: active) {
+  .doan-find .doan-input[data-ui-trailing]:focus-within { border-color: Highlight; }
+  .doan-find .doan-icon-button[aria-disabled="true"] { color: GrayText; }
+  .doan-find-field > svg { color: GrayText; }
+}
 /* Canvas-local, not a shared primitive. The wording gives way first; the button keeps its size. All top capsules share
    the app notice's height. */
 .doan-agent { display: flex; align-items: center; gap: var(--space-2); max-width: 100%; min-width: 0; min-height: var(--size-control); padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4); border-radius: var(--radius-pill); background: color-mix(in srgb, var(--affordance-prominent) 60%, transparent); -webkit-backdrop-filter: blur(var(--blur-md)); backdrop-filter: blur(var(--blur-md)); box-shadow: var(--shadow-sm); color: var(--text-on-prominent); pointer-events: auto; }

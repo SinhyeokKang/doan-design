@@ -9590,3 +9590,319 @@ it("settles a deferred control destination once on replacement, departure or tar
     }
   } finally { controller.dispose(); }
 });
+
+describe("find in canvas", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  type H = ReturnType<typeof selectionHarness>;
+  // The viewport is 800 × 600; the find bar's caller passes the area left for matches.
+  const SAFE = { x: 32, y: 80, width: 736, height: 440 };
+  const harness = () => { const h = selectionHarness(); h.layout({ document: "doc" }); return h; };
+  const posted = (h: H) => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>);
+  const finds = (h: H) => posted(h).filter(message => message.type === "find");
+  const match = (y: number, over: Record<string, unknown> = {}) => ({ rects: [{ x: 10, y, width: 40, height: 12 }], anchor: { selector: '[data-doan-id="cta"]', doanId: "cta" }, frame: "hero", ...over });
+  const answer = (h: H, matches: unknown[], over: Record<string, unknown> = {}) => {
+    const asked = finds(h).at(-1)!;
+    h.receive({ type: "find", document: asked.document, seq: asked.seq, matches, ...over });
+  };
+
+  it("asks the last laid-out document on its own seq channel, apart from the selection's", () => {
+    const h = harness();
+    try {
+      h.controller.find("Pay", SAFE);
+      h.controller.find("Pay now", SAFE);
+      expect(finds(h)).toEqual([{ type: "find", document: "doc", seq: 1, query: "Pay" }, { type: "find", document: "doc", seq: 2, query: "Pay now" }]);
+      // The selection channel still starts at 1: find did not raise its seq.
+      h.controller.selectElement({ selector: "#cta", doanId: "cta" });
+      expect(posted(h).at(-1)).toEqual({ type: "select-anchor", selector: "#cta", doanId: "cta", seq: 1 });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("asks nothing for an empty or blank query, and clears the matches", () => {
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20)]);
+      h.controller.find("   ", SAFE);
+      expect(finds(h)).toHaveLength(1);
+      expect(h.controller.findView()).toEqual({ query: null, matches: [], current: -1 });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("only the answer to the latest request, from the document it went to, counts", () => {
+    const h = harness();
+    try {
+      const listener = vi.fn();
+      h.controller.onFind(listener);
+      h.controller.find("a", SAFE);
+      h.controller.find("ab", SAFE);
+      h.receive({ type: "find", document: "doc", seq: 1, matches: [match(20)] });
+      h.receive({ type: "find", document: "other", seq: 2, matches: [match(20)] });
+      expect(listener).not.toHaveBeenCalled();
+      expect(h.controller.findView().matches).toEqual([]);
+      h.receive({ type: "find", document: "doc", seq: 2, matches: [match(20), match(40)] });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(h.controller.findView()).toMatchObject({ query: "ab", current: 0 });
+      expect(h.controller.findView().matches).toHaveLength(2);
+      expect(h.state()?.selection ?? null).toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a new document at the same href starts the find seq again, re-finds there and drops the old document's answer", () => {
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20)]);
+      h.controller.find("pay", SAFE);
+      h.layout({ document: "doc2" });
+      expect(finds(h).at(-1)).toEqual({ type: "find", document: "doc2", seq: 1, query: "pay" });
+      h.receive({ type: "find", document: "doc", seq: 2, matches: [] });
+      expect(h.controller.findView().matches).toHaveLength(1);
+      h.receive({ type: "find", document: "doc2", seq: 1, matches: [] });
+      expect(h.controller.findView().matches).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a find asked while the canvas loads goes to its first layout", () => {
+    const h = selectionHarness();
+    try {
+      h.controller.command("reload");
+      h.controller.find("pay", SAFE);
+      expect(finds(h)).toEqual([]);
+      h.layout({ document: "doc3" });
+      expect(finds(h)).toEqual([{ type: "find", document: "doc3", seq: 1, query: "pay" }]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("the canvas's own layout changes re-find 300 ms after the last, keeping the place and the view", () => {
+    vi.useFakeTimers();
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20), match(40), match(60)]);
+      h.controller.findStep(1, SAFE);
+      h.controller.findStep(1, SAFE);
+      const view = h.controller.currentView();
+      h.layout({ document: "doc" });
+      vi.advanceTimersByTime(200);
+      h.layout({ document: "doc" });
+      vi.advanceTimersByTime(299);
+      expect(finds(h)).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(finds(h)).toHaveLength(2);
+      // Fewer matches now: the place moves to the last, and a far one does not move the view.
+      answer(h, [match(5000), match(6000)]);
+      expect(h.controller.findView().current).toBe(1);
+      expect(h.controller.currentView()).toEqual(view);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("the first answer to a query makes its first match current and brings it into the safe area, keeping the zoom", () => {
+    const h = harness();
+    try {
+      const before = h.controller.currentView();
+      h.controller.find("pay", SAFE);
+      answer(h, [match(3000), match(20)]);
+      expect(h.controller.findView().current).toBe(0);
+      const view = h.controller.currentView();
+      expect(view.scale).toBe(before.scale);
+      const shown = boardToScreen(view, { x: 30, y: 3006 });
+      expect(shown).toEqual({ x: SAFE.x + SAFE.width / 2, y: SAFE.y + SAFE.height / 2 });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("next and previous wrap around, and move the view only for a match not already inside the safe area", () => {
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20), match(40), match(3000)]);
+      const start = h.controller.currentView();
+      h.controller.findStep(1, SAFE);
+      expect(h.controller.findView().current).toBe(1);
+      expect(h.controller.currentView()).toEqual(start);
+      h.controller.findStep(1, SAFE);
+      expect(h.controller.findView().current).toBe(2);
+      expect(h.controller.currentView()).not.toEqual(start);
+      h.controller.findStep(1, SAFE);
+      expect(h.controller.findView().current).toBe(0);
+      h.controller.findStep(-1, SAFE);
+      expect(h.controller.findView().current).toBe(2);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("next does nothing without matches", () => {
+    const h = harness();
+    try {
+      h.controller.find("zzz", SAFE);
+      answer(h, []);
+      const view = h.controller.currentView();
+      h.controller.findStep(1, SAFE);
+      expect(h.controller.findView()).toMatchObject({ current: -1 });
+      expect(h.controller.currentView()).toEqual(view);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("⌘Return selects the current match's anchor, and only its anchor, even from a forged answer", () => {
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20, { anchor: { selector: "#forged", doanId: "forged", controlDocument: "doc", controlExpires: 9e15 }, extra: true })]);
+      expect(h.controller.selectFindMatch()).toBe(true);
+      expect(posted(h).at(-1)).toEqual({ type: "select-anchor", selector: "#forged", doanId: "forged", seq: 1 });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("⌘Return does nothing with the Hand tool, for a match outside every frame, or without a match", () => {
+    const h = harness();
+    try {
+      expect(h.controller.selectFindMatch()).toBe(false);
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20, { frame: null }), match(40)]);
+      expect(h.controller.selectFindMatch()).toBe(false);
+      h.controller.findStep(1, SAFE);
+      h.controller.setTool("hand");
+      expect(h.controller.selectFindMatch()).toBe(false);
+      expect(posted(h).some(message => message.type === "select-anchor")).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("clearing forgets the query and the matches, drops a late answer and stops re-finding", () => {
+    vi.useFakeTimers();
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      h.controller.clearFind();
+      answer(h, [match(20)]);
+      expect(h.controller.findView()).toEqual({ query: null, matches: [], current: -1 });
+      h.layout({ document: "doc" });
+      h.layout({ document: "doc2" });
+      vi.advanceTimersByTime(1000);
+      expect(finds(h)).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a layout for another document in the same canvas (a link) ends the find and tells the listener once", () => {
+    const h = harness();
+    try {
+      const listener = vi.fn();
+      h.controller.onFind(listener);
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20)]);
+      listener.mockClear();
+      h.layout({ href: h.other.url, document: "linked" });
+      expect(listener.mock.calls).toEqual([[{ query: null, matches: [], current: -1 }]]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("opening another canvas ends the find", () => {
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20)]);
+      h.controller.openCanvas("/repo", h.other);
+      expect(h.controller.findView()).toEqual({ query: null, matches: [], current: -1 });
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("highlights", () => {
+    // Shown highlights in drawing order: screen px boxes, the current match marked.
+    const hits = (h: H) => h.marks.filter(mark => mark.className.split(" ").includes("find-hit") && !mark.hidden && mark.isConnected)
+      .map(mark => ({ current: mark.className.split(" ").includes("current"), left: mark.style.left, top: mark.style.top, width: mark.style.width, height: mark.style.height }));
+    const box = (h: H, rect: { x: number; y: number; width: number; height: number }) => {
+      const view = h.controller.currentView();
+      return { left: `${view.x + rect.x * view.scale}px`, top: `${view.y + rect.y * view.scale}px`, width: `${rect.width * view.scale}px`, height: `${rect.height * view.scale}px` };
+    };
+
+    it("draws every match on screen at screen px outside the board transform, the current one marked and last", () => {
+      const h = harness();
+      try {
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20), match(40, { rects: [{ x: 10, y: 40, width: 40, height: 12 }, { x: 10, y: 54, width: 20, height: 12 }] })]);
+        expect(hits(h)).toEqual([
+          { current: false, ...box(h, { x: 10, y: 40, width: 40, height: 12 }) },
+          { current: false, ...box(h, { x: 10, y: 54, width: 20, height: 12 }) },
+          { current: true, ...box(h, { x: 10, y: 20, width: 40, height: 12 }) },
+        ]);
+        h.controller.findStep(1, SAFE);
+        expect(hits(h).filter(hit => hit.current)).toEqual([
+          { current: true, ...box(h, { x: 10, y: 40, width: 40, height: 12 }) },
+          { current: true, ...box(h, { x: 10, y: 54, width: 20, height: 12 }) },
+        ]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("follows a pan, keeps at least 6 px around the match's centre, and leaves out boxes off the area", () => {
+      const h = harness();
+      try {
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20, { rects: [{ x: 10, y: 20, width: 2, height: 1 }] }), match(20000)]);
+        const view = h.controller.currentView();
+        const centre = { x: view.x + 11 * view.scale, y: view.y + 20.5 * view.scale };
+        expect(hits(h)).toEqual([{ current: true, left: `${centre.x - 3}px`, top: `${centre.y - 3}px`, width: "6px", height: "6px" }]);
+        h.controller.wheel({ dx: 10, dy: 20, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+        expect(hits(h)).toEqual([{ current: true, left: `${centre.x - 13}px`, top: `${centre.y - 23}px`, width: "6px", height: "6px" }]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("clearing the find, or an answer with no match, takes every highlight away", () => {
+      const h = harness();
+      try {
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20), match(40)]);
+        expect(hits(h)).toHaveLength(2);
+        h.controller.clearFind();
+        expect(hits(h)).toEqual([]);
+        h.controller.find("zzz", SAFE);
+        answer(h, [match(20)]);
+        h.controller.find("zzzz", SAFE);
+        answer(h, []);
+        expect(hits(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("following", () => {
+    const FRAMES = [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }, { id: "far", x: 0, y: 2000, width: 100, height: 100 }, { id: "farther", x: 0, y: 4000, width: 100, height: 100 }];
+    const setWork = (h: H, frame: string) =>
+      h.controller.setWork({ root: "/repo", path: h.row.path, work: { source: "terminal:claude:s1", key: "terminal:t1", frame, waiting: false }, keys: ["terminal:t1"] });
+
+    it("moving to a match is the person's activity, so following does not take the view", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      const h = selectionHarness();
+      try {
+        h.layout({ document: "doc", frames: FRAMES });
+        vi.advanceTimersByTime(5000);
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: null, keys: [] });
+        setWork(h, "intro");
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20), match(40)]);
+        h.controller.findStep(1, SAFE);
+        const before = h.controller.currentView();
+        vi.advanceTimersByTime(5000);
+        setWork(h, "far");
+        expect(h.controller.currentView()).toEqual(before);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("does not take the view while focus is in the find bar, rested or not, and follows once it leaves", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      const h = selectionHarness();
+      try {
+        h.layout({ document: "doc", frames: FRAMES });
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: null, keys: [] });
+        setWork(h, "intro");
+        h.doc.activeElement = { closest: (selector: string) => selector === ".doan-find" ? {} : null };
+        vi.advanceTimersByTime(5000);
+        const before = h.controller.currentView();
+        setWork(h, "far");
+        vi.advanceTimersByTime(10000);
+        expect(h.controller.currentView()).toEqual(before);
+        h.doc.activeElement = null;
+        vi.advanceTimersByTime(10000);
+        setWork(h, "farther");
+        expect(h.controller.currentView()).not.toEqual(before);
+      } finally { h.controller.dispose(); }
+    });
+  });
+});

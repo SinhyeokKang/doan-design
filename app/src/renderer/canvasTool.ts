@@ -33,6 +33,15 @@ export function overlayOpen(root: { querySelector(selector: string): unknown }):
   return root.querySelector(OPEN_OVERLAY) !== null;
 }
 
+// The find bar is not an overlay: the canvas keeps its copy, hover and drags while it is open. Following waits only while
+// focus is in it.
+export const FIND_BAR = ".doan-find";
+
+export function inFindBar(target: unknown): boolean {
+  if (typeof target !== "object" || target === null || !("closest" in target) || typeof target.closest !== "function") return false;
+  return (target as { closest(selector: string): unknown }).closest(FIND_BAR) !== null;
+}
+
 // By `code`, so a Korean layout's ㅍ and ㅗ still switch tools and ⇧2 is one key on every layout. A Space release always
 // counts: one pressed on the canvas may be released over the composer, and a held Space must not outlive the key.
 export function toolShortcut(event: ShortcutEvent, context: { canvasPage: boolean }): ToolShortcut | null {

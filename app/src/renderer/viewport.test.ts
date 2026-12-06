@@ -2,6 +2,7 @@ import { describe, expect, it, test } from "vitest";
 import {
   boardRectToScreen,
   elementView,
+  revealView,
   FIRST_LAYOUT_TIMEOUT_MS,
   FIT_INSET,
   FIT_SCALE_MAX,
@@ -382,5 +383,49 @@ describe("selectionView", () => {
   it("keeps the view for a rect that is not finite", () => {
     const current = { x: 1, y: 2, scale: 1 };
     expect(selectionView({ x: Number.NaN, y: 0, width: 10, height: 10 }, viewport, inset, current)).toBe(current);
+  });
+});
+
+// Find moves the view only to bring a match whole into the safe area (screen px), keeping the zoom.
+describe("revealView", () => {
+  const safe = { x: 32, y: 80, width: 600, height: 400 };
+  const view = { x: 0, y: 0, scale: 2 };
+
+  it("leaves the view alone when the match is already inside the safe area", () => {
+    expect(revealView({ x: 100, y: 100, width: 20, height: 10 }, safe, view)).toBeNull();
+    // Touching the edges still counts as inside.
+    expect(revealView({ x: 16, y: 40, width: 300, height: 200 }, safe, view)).toBeNull();
+  });
+
+  it("centres a match that is only partly inside, keeping the zoom", () => {
+    const rect = { x: 300, y: 100, width: 40, height: 10 };
+    const next = revealView(rect, safe, view)!;
+    expect(next.scale).toBe(2);
+    expect(boardRectToScreen(next, rect)).toEqual({ x: 32 + 300 - 40, y: 80 + 200 - 10, width: 80, height: 20 });
+  });
+
+  it("centres a match that is off screen", () => {
+    const next = revealView({ x: -500, y: 3000, width: 10, height: 10 }, safe, view)!;
+    expect(next).toEqual({ x: 32 + 300 - (-495) * 2, y: 80 + 200 - 3005 * 2, scale: 2 });
+  });
+
+  it("centres a match the find bar covers, as the caller leaves the bar out of the safe area", () => {
+    // A bar along the top right: the caller's safe area starts under it.
+    const underBar = { x: 32, y: 146, width: 600, height: 334 };
+    const rect = { x: 250, y: 50, width: 20, height: 10 };
+    expect(revealView(rect, safe, view)).toBeNull();
+    const next = revealView(rect, underBar, view)!;
+    const shown = boardRectToScreen(next, rect);
+    expect(shown.x + shown.width / 2).toBe(underBar.x + underBar.width / 2);
+    expect(shown.y + shown.height / 2).toBe(underBar.y + underBar.height / 2);
+  });
+
+  it("centres a match larger than the safe area on its centre", () => {
+    const next = revealView({ x: 0, y: 0, width: 1000, height: 10 }, safe, view)!;
+    expect(next).toEqual({ x: 32 + 300 - 500 * 2, y: 80 + 200 - 5 * 2, scale: 2 });
+  });
+
+  it("keeps the view for a rect it cannot place", () => {
+    expect(revealView({ x: Number.NaN, y: 0, width: 1, height: 1 }, safe, view)).toBeNull();
   });
 });

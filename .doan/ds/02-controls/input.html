@@ -9,7 +9,7 @@
 <link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
 <link rel="stylesheet" href="../../assets/ds-canvas.css">
 <style>
-/* Restated from ds/controls.css with :focus → .is-focus. */
+/* Restated from ds/controls.css with :focus and :focus-within → .is-focus. */
 :is(.doan-input, .doan-textarea).is-focus { border-color: var(--border-prominent); outline: none; }
 .w { width: 260px; }
 </style>
@@ -24,6 +24,11 @@
 <section class="dsc-frame" data-doan-frame="sizes" data-doan-title="Sizes" data-doan-implements="app/src/renderer/ds/controls.css">
 <h2>Sizes</h2>
 <div class="dsc-row"><div class="dsc-cell"><div class="w"><input class="doan-input" value="Default"></div><span class="dsc-label">default · <code>--size-control</code>, body type</span></div><div class="dsc-cell"><div class="w"><input class="doan-input" data-ui-size="sm" value="Small"></div><span class="dsc-label">sm · <code>--size-control-sm</code>, body-sm type</span></div></div>
+</section>
+<section class="dsc-frame" data-doan-frame="trailing" data-doan-title="Trailing label" data-doan-implements="app/src/renderer/ds/controls.css">
+<h2>Trailing label</h2>
+<p class="dsc-note"><code>.doan-input[data-ui-trailing]</code> wraps a <code>.doan-input-control</code> and a <code>.doan-input-label</code> in one field: it keeps the input's size, fill, corner and focus edge (<code>:focus-within</code>), and the label takes its own width <code>--space-2</code> after the text, so typed text never runs under it. The canvas find bar's count.</p>
+<div class="dsc-row"><div class="dsc-cell"><div class="w"><span class="doan-input" data-ui-trailing=""><input type="search" class="doan-input-control" aria-label="Find in canvas" placeholder="Find in canvas" value=""></span></div><span class="dsc-label">empty · no label, nothing reserved</span></div><div class="dsc-cell"><div class="w"><span class="doan-input" data-ui-trailing=""><input type="search" class="doan-input-control" aria-label="Find in canvas" placeholder="Find in canvas" value="order"><span class="doan-input-label" aria-hidden="true">3/12</span></span></div><span class="dsc-label">“3/12” · caption type, <code>--text-subtle</code>, tabular figures</span></div><div class="dsc-cell"><div class="w"><span class="doan-input" data-ui-trailing=""><input type="search" class="doan-input-control" aria-label="Find in canvas" placeholder="Find in canvas" value="refund"><span class="doan-input-label" aria-hidden="true">0/0</span></span></div><span class="dsc-label">“0/0”</span></div><div class="dsc-cell"><div class="w"><span class="doan-input" data-ui-trailing=""><input type="search" class="doan-input-control" aria-label="Find in canvas" placeholder="Find in canvas" value="e"><span class="doan-input-label" aria-hidden="true">150/99+</span></span></div><span class="dsc-label">“150/99+”</span></div><div class="dsc-cell"><div class="w"><span class="doan-input" data-ui-trailing=""><input type="search" class="doan-input-control" aria-label="Find in canvas" placeholder="Find in canvas" value="Thanks for your order, your receipt is on its way"><span class="doan-input-label" aria-hidden="true">1/1</span></span></div><span class="dsc-label">long query · ellipsis before the label</span></div><div class="dsc-cell"><div class="w"><span class="doan-input is-focus" data-ui-trailing=""><input type="search" class="doan-input-control" aria-label="Find in canvas" placeholder="Find in canvas" value="Thanks for your order, your receipt is on its way"><span class="doan-input-label" aria-hidden="true">1/1</span></span></div><span class="dsc-label">focus · <code>--border-prominent</code> on the field</span></div></div>
 </section>
 </main>
 </body>

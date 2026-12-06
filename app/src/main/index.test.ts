@@ -1378,6 +1378,26 @@ describe("menus", () => {
     expect(menuEnabled("Collapse All Projects")).toBe(false);
   });
 
+  test("Find items follow the canvas page and send their commands, right after Select All", async () => {
+    const contents = window().webContents;
+    const labels = submenu("Edit").map(item => item.label ?? item.role ?? item.type);
+    const at = labels.indexOf("selectAll");
+    expect(labels.slice(at, at + 6)).toEqual(["selectAll", "separator", "Find…", "Find Next", "Find Previous", "separator"]);
+    expect(submenu("Edit").find(item => item.label === "Find…")?.accelerator).toBe("CmdOrCtrl+F");
+    expect(submenu("Edit").find(item => item.label === "Find Next")?.accelerator).toBe("CmdOrCtrl+G");
+    expect(submenu("Edit").find(item => item.label === "Find Previous")?.accelerator).toBe("Shift+CmdOrCtrl+G");
+    for (const label of ["Find…", "Find Next", "Find Previous"]) expect(menuEnabled(label), label).toBe(false);
+    await invoke("menu:state", contents, null, state("canvas"));
+    for (const label of ["Find…", "Find Next", "Find Previous"]) expect(menuEnabled(label), `${label} during first run`).toBe(false);
+    await completeFirstRun();
+    await invoke("menu:state", contents, null, state("canvas"));
+    for (const label of ["Find…", "Find Next", "Find Previous"]) expect(menuEnabled(label), label).toBe(true);
+    click("Find…"); click("Find Next"); click("Find Previous");
+    for (const name of ["find", "findNext", "findPrevious"]) expect(contents.send).toHaveBeenCalledWith("menu-command", name);
+    await invoke("menu:state", contents, null, state("canvas", true));
+    for (const label of ["Find…", "Find Next", "Find Previous"]) expect(menuEnabled(label), label).toBe(false);
+  });
+
   test("Pick from Canvas follows the validated picker state, without a selection", async () => {
     const contents = window().webContents;
     const ready = { ...state("canvas"), pickerAvailable: true };

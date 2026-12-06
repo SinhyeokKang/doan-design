@@ -1,6 +1,6 @@
 import { ControlBatchDialog } from "./ControlBatchDialog";
 import type { ControlReceipt, ControlUiAction, ControlUiRequest } from "../main/controlOperations";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ShellSidebar } from "./ShellSidebar";
 import { useBuddySelection } from "./buddySelection";
@@ -80,6 +80,8 @@ import { CanvasConversation, CanvasConversationTitle, canvasConversationTitle, s
 import { captureAvailability } from "./canvasCapture";
 import { canvasUnlistedText, DUPLICATE_CANVAS_TEXT, sidebarRowRequest } from "./canvasConversation";
 import { overlayOpen } from "./canvasTool";
+import { FindBar } from "./FindBar";
+import { findAllowed, findMenuAction, type FindAsk } from "./findRules";
 import { keptColumns, toggleUi, uiHidden, type UiColumns } from "./hideUi";
 import { canvasStrongestSignal, panelOpenFor, type CanvasSignal, type PanelArrival, type PanelFocus, type PanelTrigger } from "./rightPanelOpen";
 import { HANDOFF_WAIT_MS, handoffArrival, handoffGoneText, handoffMultiStep, handoffToastText, type HandoffScreen } from "./handoffView";
@@ -149,8 +151,11 @@ import type { PreferencesPatch, PreferencesSnapshot } from "../main/preferences"
 import { preferenceAfterPick, rememberChoice, rememberFast, rememberPermission, shouldTurnOffFast, withFastChanges, type ComposerChoice } from "./rememberChoice";
 
 // Each command names its handler; one App does not know does nothing.
-export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void }): void {
+export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void; find: (name: FindCommand) => void }): void {
   if (name === "home") to.home();
+  else if (name === "find") to.find("find");
+  else if (name === "findNext") to.find("findNext");
+  else if (name === "findPrevious") to.find("findPrevious");
   else if (name === "collapseAll") to.collapseAll();
   else if (name === "toggleSidebar") to.toggleSidebar();
   else if (name === "toggleUi") to.toggleUi();
@@ -158,6 +163,8 @@ export function menuCommand(name: MenuCommand | (string & {}), to: { home: () =>
   else if (name === "pickFromCanvas") to.pickFromCanvas();
   else if (name === "quickOpen") to.quickOpen();
 }
+
+type FindCommand = "find" | "findNext" | "findPrevious";
 
 // A focus move that waits (a pick's end) carries the intent it started with (POSTMORTEM 2026-10-23): it holds while
 // focus stays where the wait left it, and ends for good once focus goes anywhere else.
@@ -643,6 +650,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Problem overlay (ARCHITECTURE §7): set by the render below, read by effects and listeners declared before it.
   // Whether a problem or reading overlay shows, whether it is a problem scene, and the body under it.
   const overlaidRef = useRef(false), sceneRef = useRef<{ key: string } | null>(null);
+  const [find, setFind] = useState<{ key: string; initial: string; ask: FindAsk } | null>(null);
+  const lastFind = useRef("");
   const bodyRef = useRef<"overview" | "canvas" | null>(null);
   // Whether an overlay showed at the last commit, so its going can hand focus on.
   const overlayCommitted = useRef(false);
@@ -1286,8 +1295,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // itself is not modal (POSTMORTEM 2026-10-25).
   const toastHeld = modal || (screen === "projectSettings" && projectSettings.locked);
   useLayoutEffect(() => { toast.setModal(toastHeld); }, [toastHeld]);
-  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, collapseAll: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
-  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, collapseAll: () => collapseAllProjects(), playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
+  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, collapseAll: () => {}, findCommand: (_name: FindCommand) => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
+  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, collapseAll: () => collapseAllProjects(), findCommand, playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
   const rememberFocus = () => { beforeModal.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
   const modalClosed = () => { focusAfterModal.current = true; };
   useEffect(() => {
@@ -2046,6 +2055,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       toggleSidebar: () => live.current.toggleSidebar(),
       toggleUi: () => live.current.toggleHiddenUi(),
       collapseAll: () => live.current.collapseAll(),
+      find: name => live.current.findCommand(name),
     });
   }), []);
   const onPage = screen === "addProjects", onSettings = screen === "settings", onProjectSettings = screen === "projectSettings";
@@ -2748,6 +2758,22 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // composer takes input and the canvas is loaded).
   const canvasPageShown = screen === "workspace" && !!state.open && shownOverview === null;
   const menuPicker = canvasPageShown && pickerReady;
+  // The find bar belongs to one canvas on the shown page: another canvas, leaving the page, a pick or capture mode closes
+  // it. The query is remembered for this run only.
+  const findHost = canvasPageShown && !overlaid && !state.picking && !state.capturing && state.open ? JSON.stringify([state.open.folder, state.open.canvas]) : null;
+  if (find !== null && find.key !== findHost) setFind(null);
+  function findCommand(name: FindCommand) {
+    const allowed = findAllowed({ canvasPage: canvasPageShown, covered: overlaidRef.current, modal: live.current.modal, overlay: overlayOpen(document), picking: state.picking, capturing: state.capturing });
+    const action = findMenuAction(name, { allowed, open: find !== null, remembered: lastFind.current });
+    if (action === null || findHost === null) return;
+    setFind(current => current === null || action.kind === "open"
+      ? { key: findHost, initial: lastFind.current, ask: { seq: (current?.ask.seq ?? 0) + 1, step: action.step } }
+      : { ...current, ask: { seq: current.ask.seq + 1, step: action.step } });
+  }
+  function closeFind() {
+    setFind(null);
+    viewport.current?.focus();
+  }
   // View > Hide UI reads Show UI while the canvas page's three columns are all folded.
   const shownColumns: UiColumns = { sidebar: !sidebarHidden, conversation: rightPanel.open, inspector: inspectorPanel.open };
   const menuUiHidden = canvasPageShown && uiHidden(shownColumns);
@@ -3533,6 +3559,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       agent={{ list: state.open ? run.listState(state.open.folder) : undefined, shown: canvasRun.current!.showing()?.conversationId ?? null, canvas: workingCanvas(state.open, state.unlisted, entry), buddy: buddySelection.shown, running: screen === "workspace" && overview === null, work, entries,
         conversationWork, frames: state.layout?.frames ?? null, onWork: target => controller.current?.setWork(target),
         onOpen: openRequest, onOpenSibling }}
+      findBar={find !== null && controller.current !== null ? <FindBar key={find.key} host={controller.current} initial={find.initial} ask={find.ask} frames={state.layout?.frames ?? []}
+        remember={query => { lastFind.current = query; }} close={closeFind} ended={() => setFind(null)} boardEscape={event => controller.current?.toolbarEscape(event)} /> : null}
       shield={screen === "workspace" && canvasDragging()} picking={picking} capturing={state.capturing} tool={state.tool} onTool={chooseTool} picker={{ enabled: pickerReady, reason: pickerView.reason, ...(pickerView.description ? { description: pickerView.description } : {}), onToggle: pickFromCanvas, button: pickerButton }} capture={capture} player={player} exporter={exporter} />
     {bubbleHost && <BubbleAdd host={bubbleHost} enabled={bubbleAddView.enabled} reason={bubbleAddView.reason} {...(bubbleAddView.description ? { description: bubbleAddView.description } : {})} button={bubbleAddButton}
       items={bubbleItems({ play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits })}
@@ -3670,11 +3698,13 @@ export function CanvasLoading() {
 // The window draws one canvas pane, so the failure line's id is fixed.
 const CANVAS_FAILED_ID = "doan-canvas-failed";
 
-function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, view, command, covered, overlaid, zoomTo, onToolbarEscape, selectFrame, conversation, inspector, agent, shield, picking, capturing, tool, onTool, picker, capture, player, exporter }: {
+function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, view, command, covered, overlaid, zoomTo, onToolbarEscape, selectFrame, conversation, inspector, agent, findBar, shield, picking, capturing, tool, onTool, picker, capture, player, exporter }: {
   navigation: CanvasHeaderNavigation | null; viewport: RefObject<HTMLDivElement | null>; board: RefObject<HTMLDivElement | null>; overlay: RefObject<HTMLDivElement | null>; dragLayer: RefObject<HTMLDivElement | null>;
   // covered: the Overview or a problem's overlay is over the pane. overlaid: the overlay, which names the problem itself.
   state: CanvasState; view: CanvasViewStore; command: (name: ViewCommand) => void; covered: boolean; overlaid: boolean;
   zoomTo(scale: number): void; onToolbarEscape(event: KeyboardEvent): void; selectFrame(index: number, id: string): void; conversation: { open: boolean; show(): void; badge: CanvasSignal | null }; inspector: { open: boolean; fits: boolean; show(): void; focused(node: Element): void }; agent: AgentProps;
+  // Over the top column; App owns its state.
+  findBar: ReactNode;
   // A sidebar canvas row is dragged: the board takes no drop, and the canvas never sees the drag.
   shield: boolean;
   picking: boolean; capturing: boolean; tool: CanvasState["tool"]; onTool(tool: CanvasState["tool"]): void; picker: PickerTool; capture: CaptureTool; player: PlayTool; exporter: ExportTool;
@@ -3699,6 +3729,7 @@ function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, vi
       {state.error && !overlaid && <div className="doan-notice doan-panel" role="status"><AlertIcon /><span className="grow-text selectable">{state.error}</span></div>}
       {state.unlisted && <div className="doan-notice doan-panel" role="status"><AlertIcon /><span className="grow-text selectable">This page is not a listed canvas. Choose a canvas from the Sidebar.</span></div>}
     </CanvasAgent>
+    {findBar}
     {/* A canvas closed for a missing or not set up root leaves no message: the overlay names the problem. */}
     {state.status && (state.status !== "missing" || state.message) && <div className="canvas-status" role="status">
       {/* Through a reload its Retry started, the failure and the busy Retry stay; once the line goes, focus that was

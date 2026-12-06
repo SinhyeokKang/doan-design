@@ -33,6 +33,13 @@ export const MAX_COPY_TEXT = 100_000;
 export const MAX_TEXT_RECTS = 2000;
 
 export const MAX_TREE_NODES = 200;
+// A find answer keeps its first MAX_FIND_MATCHES matches and each match its first MAX_FIND_RECTS rects; a rect
+// further than MAX_FIND_COORD px from the origin is dropped. Apart from MAX_TEXT_RECTS: a find is not a text range.
+export const MAX_FIND_MATCHES = 1000;
+export const MAX_FIND_RECTS = 20;
+export const MAX_FIND_COORD = 1_000_000;
+// UTF-16 units, as an input's maxLength counts.
+export const MAX_FIND_QUERY = 1000;
 
 export type ElementKind = "frame" | "flex-row" | "flex-column" | "grid" | "input" | "button" | "text" | "box";
 
@@ -184,6 +191,11 @@ export interface ElementTreeAnchor { selector: string; doanId?: string; frame?: 
 export interface ElementTreeNode { depth: number; name: string; kind: ElementKind; anchor: ElementTreeAnchor; rect: CanvasRect; selected?: true }
 export interface ElementTreeMessage { type: "element-tree"; href: string; document: string; seq: number; viewport: number; nodes: ElementTreeNode[]; truncated: boolean }
 
+// The find channel has its own seq and a `document` token, as the tree's. Rects are iframe viewport px (board px);
+// `anchor` names the element holding the whole match, as select-anchor takes it; `frame` is the nearest frame's id.
+export interface FindMatch { rects: CanvasRect[]; anchor: ElementTreeAnchor; frame: string | null }
+export interface FindMessage { type: "find"; document: string; seq: number; matches: FindMatch[] }
+
 // A press carries nothing, so a forged one can do no more than close the app's lists and move focus to the canvas.
 export interface PressMessage { type: "press" }
 // At most once a second.
@@ -197,7 +209,7 @@ export interface SelectionDragStartMessage { type: "selection-drag-start"; docum
 export interface SelectionDragMoveMessage { type: "selection-drag-move"; document: string; x: number; y: number }
 export type SelectionDragEndMessage = { type: "selection-drag-end"; document: string } & ({ x: number; y: number } | { cancelled: true });
 
-export type CanvasMessage = LayoutMessage | WheelMessage | SelectionMessage | AnchorsMessage | PickedMessage | PickStartedMessage | PressMessage | ActivityMessage | ContextMessage | TextRangeMessage | TextHitMessage | ElementTreeMessage | SelectionDragStartMessage | SelectionDragMoveMessage | SelectionDragEndMessage;
+export type CanvasMessage = LayoutMessage | WheelMessage | SelectionMessage | AnchorsMessage | PickedMessage | PickStartedMessage | PressMessage | ActivityMessage | ContextMessage | TextRangeMessage | TextHitMessage | ElementTreeMessage | FindMessage | SelectionDragStartMessage | SelectionDragMoveMessage | SelectionDragEndMessage;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -266,6 +278,7 @@ export function parseCanvasMessage(data: unknown): CanvasMessage | null {
     return { type: "text-hit", document, probe, hit };
   }
   if (data.type === "element-tree") return parseElementTree(data);
+  if (data.type === "find") return parseFind(data);
   if (data.type === "selection-drag-start" || data.type === "selection-drag-move" || data.type === "selection-drag-end") return parseSelectionDrag(data);
   if (data.type === "hover" || data.type === "select" || data.type === "clear" || data.type === "key") return parseSelectionMessage(data);
   return null;
@@ -367,6 +380,42 @@ function parseElementTree(data: Record<string, unknown>): ElementTreeMessage | n
     kept.push(node);
   }
   return { type: "element-tree", href, document, seq, viewport, nodes: kept, truncated };
+}
+
+function parseAnchor(raw: unknown): ElementTreeAnchor | null {
+  if (!isRecord(raw) || !within(raw.selector, MAX_SELECTOR) || !raw.selector) return null;
+  const anchor: ElementTreeAnchor = { selector: raw.selector };
+  if (raw.doanId !== undefined) {
+    if (!within(raw.doanId, MAX_STRING)) return null;
+    anchor.doanId = raw.doanId;
+  }
+  if (raw.frame !== undefined) {
+    if (!within(raw.frame, MAX_STRING)) return null;
+    anchor.frame = raw.frame;
+  }
+  return anchor;
+}
+
+// Over the caps it is cut, not refused: the first matches are still the canvas's. A malformed field refuses it whole.
+function parseFind(data: Record<string, unknown>): FindMessage | null {
+  const { document, seq, matches } = data;
+  if (!within(document, MAX_STRING) || !document || !seqValue(seq) || !Array.isArray(matches)) return null;
+  const kept: FindMatch[] = [];
+  for (const raw of matches.slice(0, MAX_FIND_MATCHES)) {
+    if (!isRecord(raw) || !Array.isArray(raw.rects)) return null;
+    const anchor = parseAnchor(raw.anchor);
+    const frame = raw.frame;
+    if (anchor === null || !(frame === null || within(frame, MAX_STRING))) return null;
+    const rects: CanvasRect[] = [];
+    for (const item of raw.rects) {
+      const rect = parseRect(item);
+      if (rect === null) return null;
+      const far = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height].some(value => Math.abs(value) > MAX_FIND_COORD);
+      if (!far && rects.length < MAX_FIND_RECTS) rects.push(rect);
+    }
+    if (rects.length > 0) kept.push({ rects, anchor, frame });
+  }
+  return { type: "find", document, seq, matches: kept };
 }
 
 function parseSelectionDrag(data: Record<string, unknown>): SelectionDragStartMessage | SelectionDragMoveMessage | SelectionDragEndMessage | null {

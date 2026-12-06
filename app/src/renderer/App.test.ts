@@ -65,7 +65,7 @@ it("unsubscribes both preload bridges across StrictMode effect setup, cleanup an
 });
 
 it("routes each menu command to its own handler, and an unknown or removed command reaches none", () => {
-  const to = { home: vi.fn(), quickOpen: vi.fn(), newConversation: vi.fn(), pickFromCanvas: vi.fn(), toggleSidebar: vi.fn(), toggleUi: vi.fn(), collapseAll: vi.fn() };
+  const to = { home: vi.fn(), quickOpen: vi.fn(), newConversation: vi.fn(), pickFromCanvas: vi.fn(), toggleSidebar: vi.fn(), toggleUi: vi.fn(), collapseAll: vi.fn(), find: vi.fn() };
   for (const name of ["nextResolved", "previousResolved", "future"]) menuCommand(name as never, to);
   for (const handler of Object.values(to)) expect(handler).not.toHaveBeenCalled();
   menuCommand("home", to); menuCommand("quickOpen", to);
@@ -85,6 +85,10 @@ it("routes each menu command to its own handler, and an unknown or removed comma
   menuCommand("collapseAll", to);
   expect(to.collapseAll).toHaveBeenCalledOnce();
   expect(to.toggleSidebar).toHaveBeenCalledOnce();
+  // Edit > Find…, Find Next and Find Previous share one handler, which tells them apart.
+  menuCommand("find", to); menuCommand("findNext", to); menuCommand("findPrevious", to);
+  expect(to.find.mock.calls).toEqual([["find"], ["findNext"], ["findPrevious"]]);
+  expect(to.home).toHaveBeenCalledOnce();
 });
 
 test("a Quick Open conversation that can no longer be opened names its quoted title and the cause", () => {
