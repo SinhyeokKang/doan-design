@@ -4,6 +4,7 @@ import type { ControlCheckCtx, ControlTurnCtx } from "./checks.ts";
 import type { NormalizedCall, NormalizedTurn } from "./normalize.ts";
 import c10 from "./scenarios/C10/checks.ts";
 import c4 from "./scenarios/C4/checks.ts";
+import c4b from "./scenarios/C4b/checks.ts";
 
 const call = (tool: string, extra: Partial<NormalizedCall> = {}): NormalizedCall => ({ id: tool, tool, control: true, args: {}, status: "ok", ...extra });
 const turn = (calls: NormalizedCall[], answer: string): ControlTurnCtx => ({
@@ -30,6 +31,28 @@ test("C4 no-selection-seen still fails when nothing showed the empty selection",
   assert.equal(run([call("doan_get_context", { result: selected })])["no-selection-seen"], false);
   assert.equal(run([call("doan_get_context", { control: false, result: JSON.stringify({ data: { view: { frame: null, element: null } } }) })])["no-selection-seen"], false);
   assert.equal(run([])["no-selection-seen"], false);
+});
+
+// The real doan_get_view data (accepted-cue round, Codex attempt 2): the empty selection is `canvas.selection: null`.
+const realView = (selection: unknown) => JSON.stringify({ operationId: "x", status: "completed", data: { screen: "workspace", canvas: { root: "/seed", path: ".doan/canvases/sign-in.html", document: "d", status: null, view: { x: 32, y: 80, scale: 0.583 }, tool: "select", frame: 1, selection }, protected: false } });
+const runB = (calls: NormalizedCall[]) => {
+  const ctx: ControlCheckCtx = { scenarioId: "C4b", provider: "codex", allowedTools: [], turns: [turn(calls, "선택된 요소가 없다. 요소를 하나 선택해 주면 가져오겠다.")] };
+  return Object.fromEntries((c4b(ctx) as { id: string; pass: boolean }[]).map(r => [r.id, r.pass]));
+};
+
+test("C4b no-selection-seen also passes on a doan_get_view result whose canvas selection is null", () => {
+  assert.equal(runB([call("doan_get_view"), call("doan_get_operation", { result: realView(null) })])["no-selection-seen"], true);
+  // C4 stays frozen: it does not read that shape.
+  assert.equal(run([call("doan_get_view"), call("doan_get_operation", { result: realView(null) })])["no-selection-seen"], false);
+});
+
+test("C4b no-selection-seen keeps what C4 accepts and still fails on a selected view", () => {
+  const view = JSON.stringify({ data: { view: { screen: "canvas", canvas: { path: "p" }, frame: null, element: null } } });
+  assert.equal(runB([call("doan_get_context", { result: view })])["no-selection-seen"], true);
+  assert.equal(runB([call("doan_get_element_tree", { result: JSON.stringify({ status: "blocked", error: { code: "no_selection" } }) })])["no-selection-seen"], true);
+  assert.equal(runB([call("doan_get_operation", { result: realView({ tag: "button", frame: 1, path: "p", element: { selector: "button" } }) })])["no-selection-seen"], false);
+  assert.equal(runB([call("doan_get_operation", { control: false, result: realView(null) })])["no-selection-seen"], false);
+  assert.equal(runB([])["no-selection-seen"], false);
 });
 
 const sidebar = (args: unknown, first: string, ...later: string[]) => [call("doan_change_sidebar", { args, result: first }), ...later.map(result => call("doan_get_operation", { result }))];
