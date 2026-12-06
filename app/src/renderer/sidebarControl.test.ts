@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { finalSlotInsertion, folderTarget, sidebarRequestPlan, sidebarSnapshot, type SidebarFacts, type SidebarChange } from "./sidebarControl";
 import type { FolderEntry } from "../main/view";
-import type { HomeCard } from "./homeCards";
+import { groupProjects, type HomeCard } from "./homeCards";
+import { moveProject } from "./projectOrder";
 import type { ShellProject } from "../restore/uiState";
 
 const list = (path: string, canvases: string[]): FolderEntry => ({ path, kind: "list", servedRev: 0, canvases: canvases.map(path => ({ path, url: `u-${path}` })) });
@@ -43,6 +44,17 @@ describe("slot: the final 0-based place among the shown cards", () => {
   });
 });
 
+test("a final place moves a card whose hidden auto-registered worktree moves with it", () => {
+  const worktree = (path: string, common: string): FolderEntry => ({ ...list(path, []), git: { common, main: path, worktrees: [path] } } as FolderEntry);
+  const hidden: FolderEntry = { path: "/w/a-wt", kind: "uninitialized", lastCommon: "/w/a/.git", autoRegistered: true };
+  const all = [worktree("/w/a", "/w/a/.git"), hidden, worktree("/w/b", "/w/b/.git"), worktree("/w/c", "/w/c/.git")];
+  // The sidebar's cards leave the hidden worktree out.
+  const shown = groupProjects(all.filter(entry => !entry.autoRegistered), new Map());
+  const decided = sidebarRequestPlan({ root: "/w/a", slot: 1 }, facts({ cards: shown, projects: {} }));
+  if (!("plan" in decided) || typeof decided.plan.slot !== "number") throw new Error("no move planned");
+  expect(moveProject(all, shown.map(card => card.key), "/w/a/.git", decided.plan.slot)).toEqual(["/w/b", "/w/a", "/w/a-wt", "/w/c"]);
+});
+
 describe("locks and busy screens", () => {
   const everything: SidebarChange[] = [
     { root: "/w/kit", expanded: false }, { root: "/w/kit", folders: { paths: [".doan/canvases"], open: true } }, { root: "/w/kit", slot: 0 },
@@ -78,10 +90,10 @@ describe("expansion and folders follow the shown worktree", () => {
     expect(plan({ root: "/w/app", expanded: true })).toEqual({ plan: { key: "app", disclose: true, collapseAll: false } });
     expect(plan({ root: "/w/app", expanded: true }, { loadedRoot: "/w/app" })).toEqual({ plan: { key: "app", disclose: false, collapseAll: false } });
   });
-  test("a problem or loading project has no chevron: expanded and folders are not listed", () => {
-    for (const root of ["/w/broken", "/w/reading"]) {
-      expect(plan({ root, expanded: true }), root).toEqual(refused("not_listed"));
-      expect(plan({ root, folders: { paths: [".doan/canvases/x"], open: true } }), root).toEqual(refused("not_listed"));
+  test("a problem project has no chevron: expanded and folders are not listed; a loading one is not ready yet", () => {
+    for (const [root, code] of [["/w/broken", "not_listed"], ["/w/reading", "not_ready"]] as const) {
+      expect(plan({ root, expanded: true }), root).toEqual(refused(code));
+      expect(plan({ root, folders: { paths: [".doan/canvases/x"], open: true } }), root).toEqual(refused(code));
     }
   });
   test("a root that is no card is not open", () => {
@@ -148,10 +160,12 @@ describe("sidebarSnapshot: the sidebar as the person sees it, in card order", ()
     expect(snapshot.cards[2]).toEqual({ key: "broken", roots: ["/w/broken"], selectedRoot: "/w/broken", state: "problem", expanded: true, folders: [], sort: [] });
     expect(snapshot.cards[3]).toMatchObject({ state: "loading", folders: [], sort: [] });
   });
-  test("reordering needs settled cards, more than one card and no page lock; collapsible is the button's", () => {
+  test("reordering needs settled cards, more than one card, no page lock and no Settings page; collapsible is the button's", () => {
     expect(snapshot).toMatchObject({ reorderable: true, collapsible: true });
     expect(sidebarSnapshot({ cards, projects: saved, loadedRoot: null, settled: false, locked: false, collapsible: false })).toMatchObject({ reorderable: false, collapsible: false });
     expect(sidebarSnapshot({ cards, projects: saved, loadedRoot: null, settled: true, locked: true, collapsible: true }).reorderable).toBe(false);
+    // As collapsible: the Settings page shows no project tree.
+    expect(sidebarSnapshot({ cards, projects: saved, loadedRoot: null, settled: true, locked: false, settings: true, collapsible: false }).reorderable).toBe(false);
     expect(sidebarSnapshot({ cards: [cards[1]!], projects: saved, loadedRoot: null, settled: true, locked: false, collapsible: true }).reorderable).toBe(false);
   });
 });

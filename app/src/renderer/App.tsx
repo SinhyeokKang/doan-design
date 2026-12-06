@@ -2985,7 +2985,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     return true;
   }
   // The sidebar as drawn, for doan_get_context; sent only when it changes.
-  const sidebarFacts = JSON.stringify(sidebarSnapshot({ cards, projects: shellProjects, loadedRoot, settled: cardsSettled(allEntries), locked: pageLocked, collapsible }));
+  const sidebarFacts = JSON.stringify(sidebarSnapshot({ cards, projects: shellProjects, loadedRoot, settled: cardsSettled(allEntries), locked: pageLocked, settings: onSettings, collapsible }));
   useEffect(() => { void window.doan.setSidebarState(JSON.parse(sidebarFacts) as SidebarSnapshot).catch(console.error); }, [sidebarFacts]);
   useEffect(() => {
     // The Project Settings page enables the menu as Settings does; its flag only names the page in `doan remove`'s busy

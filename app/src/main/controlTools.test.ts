@@ -423,7 +423,10 @@ describe("doan_change_sidebar", () => {
     for (const code of ["not_listed", "not_ready", "reorder_unavailable", "nothing_to_collapse", "ui_busy", "not_found"]) expect(description, code).toContain(code);
     for (const [waitingFor, step] of [["add_projects", "ask the person to finish"], ["project_settings", "ask the person to finish"], ["settings", "ask the person to leave"],
       ["dialog", "ask the person to close"], ["first_run", "ask the person to finish setup"], ["control", "try again after it ends"]] as const)
-      expect(description, waitingFor).toMatch(new RegExp(`${waitingFor}[^;.]*${step}`));
+      expect(description, waitingFor).toMatch(new RegExp(`\\b${waitingFor} \\([^;.]*${step}`));
+    // Still loading clears by itself; a problem project waits for the person.
+    for (const [code, step] of [["not_ready", "try again shortly"], ["not_listed", "tell the person"]] as const)
+      expect(description, code).toMatch(new RegExp(`\\b${code} \\([^)]*${step}`));
     expect(description).toContain("0-based place after the move");
     expect(description).toContain("doan_get_context's sidebar section");
     expect(description).toContain("{order, own}");

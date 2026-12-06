@@ -57,6 +57,7 @@ export function sidebarRequestPlan(change: SidebarChange, facts: SidebarFacts): 
   const plan: SidebarPlan = { key: card?.key ?? null, disclose: false, collapseAll: change.collapseAll === true };
   if (card && (change.expanded !== undefined || change.folders)) {
     const project = facts.projects[card.key], shown = shownWorktree(card, project, facts.loadedRoot);
+    if (shown.kind === "loading") return refuse("not_ready");
     if (shown.kind !== "list") return refuse("not_listed");
     if (change.expanded !== undefined) plan.disclose = projectExpanded({ ...(project ?? { expanded: false }), roots: card.rows.map(row => row.path) }, facts.loadedRoot) !== change.expanded;
     if (change.folders) {
@@ -78,7 +79,7 @@ export function sidebarRequestPlan(change: SidebarChange, facts: SidebarFacts): 
 
 // The sidebar as drawn, for main's doan_get_context section: per card, the open folders that exist now and the order of
 // each group, open folder and folder with its own order.
-export function sidebarSnapshot(facts: { cards: readonly HomeCard[]; projects: Readonly<Record<string, ShellProject>>; loadedRoot: string | null; settled: boolean; locked: boolean; collapsible: boolean }): SidebarSnapshot {
+export function sidebarSnapshot(facts: { cards: readonly HomeCard[]; projects: Readonly<Record<string, ShellProject>>; loadedRoot: string | null; settled: boolean; locked: boolean; settings?: boolean; collapsible: boolean }): SidebarSnapshot {
   const cards = facts.cards.map((card): SidebarCardFacts => {
     const roots = card.rows.map(row => row.path), saved = facts.projects[card.key], project: ShellProject = { ...(saved ?? { expanded: false }), roots };
     const shown = shownWorktree(card, saved, facts.loadedRoot), listed = shown.kind === "list";
@@ -88,5 +89,5 @@ export function sidebarSnapshot(facts: { cards: readonly HomeCard[]; projects: R
     return { key: card.key, roots, selectedRoot: shown.path, state: stateOf(shown), expanded: projectExpanded(project, facts.loadedRoot), folders,
       sort: paths.map(path => ({ path, order: effectiveOrder(path, project.sort), own: project.sort !== undefined && Object.hasOwn(project.sort, path) })) };
   });
-  return { cards, reorderable: facts.settled && !facts.locked && facts.cards.length > 1, collapsible: facts.collapsible };
+  return { cards, reorderable: facts.settled && !facts.locked && !facts.settings && facts.cards.length > 1, collapsible: facts.collapsible };
 }
