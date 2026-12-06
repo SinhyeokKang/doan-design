@@ -31,8 +31,8 @@ export interface ControlScenario {
   // The run also follows the first turn of every conversation the run's canvas requests started, answering its cards
   // with the same policy, and hands those turns to the checks; without it the runner interrupts them at once.
   received?: true;
-  // The task needs the agent to write files in the seed: the provider's own file-write and shell cards are allowed
-  // (cards.ts builtinWork); without it every built-in card is denied.
+  // The task needs the agent to write files in the seed: the provider's file-write cards for files in the seed and its
+  // shell cards, whatever they run, are allowed (cards.ts builtinWork); without it every built-in card is denied.
   builtinWork?: true;
 }
 

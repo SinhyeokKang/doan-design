@@ -44,7 +44,9 @@ export function matchesToolPattern(pattern: string, name: string): boolean {
 }
 
 // Built-in tools whose card names the files it writes (Claude's tools, Codex's fileChange item; a Codex summary lists
-// them comma-separated), and those that run a shell command, whose reach the turn's own sandbox and permission bound.
+// them comma-separated), and those that run a shell command. Shell cards are allowed whatever they run: an approved
+// Codex command runs outside its sandbox and Doan's fence denies only userData and other agents' folders, so only the
+// run's real-state comparison catches a write outside the seed.
 const BUILTIN_WRITE = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit", "fileChange"]);
 const BUILTIN_SHELL = new Set(["Bash", "commandExecution"]);
 
