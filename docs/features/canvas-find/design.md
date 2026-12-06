@@ -1,0 +1,107 @@
+# 캔버스 페이지 문구 찾기(⌘F) — design
+
+## 영향 받는 컴포넌트
+
+- **main**: `index.ts` Edit 메뉴에 Find…(⌘F), Find Next(⌘G), Find Previous(⇧⌘G)를 넣는다.
+  - 켜짐 조건은 `MenuInputs`/`menuState`가 정한다: 캔버스 페이지, modal·first run·lock 아님. 이 조건은 메뉴 테스트로 고정한다.
+  - pick·capture 중에는 renderer가 명령을 무시한다. 메뉴 입력을 새로 만들지 않는다.
+  - macOS accelerator는 텍스트 필드에서도 키를 가져간다(ARCHITECTURE §7, ⌥L 기록). 그래서 ⌘F는 대화 입력란에서도 찾기를 연다(사용자 결정).
+- **canvas script** (`app/src/main/canvasScript.ts`): `find` 요청을 받아 일치 목록을 돌려준다. 일치마다 들어 있는 것은 다음과 같다.
+  - iframe viewport 좌표의 rect 목록. 곧 board 좌표다. 문서 좌표와 섞지 않는다(ARCHITECTURE §3 'Ordering', postmortem 2026-12-02).
+  - 담긴 요소의 anchor. 선택과 같은 selector 규칙이다.
+  - frame id(없으면 null)
+  - 재사용: `textRects`(Text node rect, 겹침 없음), `rectOf`/`lib.visibleRect`(조상 clip). frame 경계에서는 자르지 않는다. frame은 스스로 자르지 않기 때문이다.
+  - 블록 경계는 computed `display`가 `inline`·`contents`가 아닌 가장 가까운 조상이다. `lib.textBoundary`는 텍스트 드래그의 frame 경계를 정하므로 블록 경계에 쓰지 않는다(T0).
+- **`canvasMessage.ts`**: `find` 응답을 파싱한다. 상한을 둔다: 일치 1,000개, 일치당 rect 수, 문자열 길이, 좌표 범위. 기존 `MAX_TEXT_RECTS`와의 관계를 정한다. 상한을 넘으면 잘라 낸다.
+- **renderer**
+  - 막대 UI와 상태
+  - `CanvasController.ts`
+    - 요청과 seq: element-tree처럼 자기 seq 채널과 raw post를 쓰고, 문서 token을 싣는다. selection seq는 올리지 않는다. 같은 href라도 token이 바뀌면 reset한다(postmortem 2026-11 "seq reset ran only on an href change").
+    - 뷰 이동: rect 중심, 줌 유지. 순수 함수는 `viewport.ts`에 둔다.
+    - 선택: 기존 `selectElement`(⌘-click direct, `transition`·`personActive` 포함)
+    - 사람의 활동: 찾기 이동을 `personActive`로 친다(Following).
+  - 강조 overlay: board transform 밖에 그려 선 두께를 유지한다(measurement와 같다). 화면에 보이는 rect만 그린다. 최소 6px.
+  - Capture area 제외 목록에 막대와 강조를 넣는다. pick·capture를 시작하면 막대를 닫는다.
+  - Following 판정(`canvasTool.ts`의 `OPEN_OVERLAY` 또는 rest 판정)에 막대 입력과 포커스를 넣는다.
+- **문서**: spec '바뀌는 결정'.
+
+## 보이는 텍스트 판정 (canvas script)
+
+- `TreeWalker`로 `<body>` 아래 텍스트 노드를 걷는다. `<template>`, `<script>`, `<style>`, `<noscript>`는 건너뛴다.
+- 부모 요소의 `checkVisibility({visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true})`가 false면 제외한다. Electron 45.3.4(Chromium 156)가 이 옵션을 지원한다. T0에서 `display:none`, `visibility:hidden`, 자신이나 조상의 opacity 0을 이 판정이 걸렀다.
+- sr-only와 `clip-path`에는 `checkVisibility`가 true를 돌려준다(T0). 그래서 다음 규칙을 따로 둔다: `clip`(absolute·fixed일 때)·`clip-path` 조상이 있거나 rect 면적이 1px² 이하면 제외한다.
+- `content-visibility: auto`인 글은 찾는다(T0 실측). canvas iframe의 viewport가 문서 높이 전체라서 화면 밖으로 건너뛰는 일이 없고, `checkVisibility`도 true다.
+- `Range.getClientRects()` rect를 조상의 overflow clip으로 자른다. 조상 사슬은 텍스트의 부모 요소부터 만든다(부모의 overflow가 자기 글을 자른다). 면적이 1px² 이하가 되면 버린다. iframe viewport 밖도 버린다. viewport가 문서 높이 전체라서, 실제로 밖이 생기는 경우는 문서를 옆으로 스크롤했을 때다.
+- rect는 iframe viewport 좌표다. 요소의 iframe 안 client rect와 같고, 앱 화면 위치는 iframe box + rect × 보드 배율이다(T0).
+- 정규화: 소문자화, NFC, 연속 공백 접기를 한다. `white-space`가 `pre` 계열이면 접지 않는다. 정규화된 위치를 원문 offset으로 되돌리는 매핑을 둔다. 길이가 바뀌는 소문자화(`İ`→`i̇`)와 surrogate·ZWJ 시퀀스는 문자 중간에서 끊지 않는다.
+- `toLowerCase`는 `ß`를 `ss`로 바꾸지 않는다. 그래서 "strasse"로는 "Straße"를 찾지 못한다(T0, 받아들인 한계).
+
+## 상호작용
+
+- ⌘F로 막대를 여는 길은 메뉴 accelerator뿐이다. 포커스가 canvas iframe에 있으면 keydown은 canvas 문서에만 가고 renderer에는 오지 않는다. canvas script는 ⌘가 눌린 키를 `key` 메시지로 넘기지 않는다(`toolKeyAllowed`). T0에서 지금 메뉴로 ⌘F를 누르면 canvas와 대화 입력란 어디에서도 아무 일도 일어나지 않았다(CDP 키 입력 기준). iframe에 포커스가 있을 때 native accelerator가 메뉴에 닿는지는 T6에서 확인한다.
+- 입력 지연은 150ms다. layout 변화 뒤 다시 찾기는 300ms debounce다. 이미 오는 `layout` 메시지를 신호로 쓴다(`MutationObserver`·`ResizeObserver`, canvasScript.ts).
+- 뷰 이동 안전 영역: 보드 영역에서 `FIT_INSET`, 막대, toolbar, notice 열을 뺀 사각형이다.
+- Esc 처리: 막대 입력란의 Esc는 `preventDefault`와 `stopPropagation`을 같이 한다. 그래야 `CanvasController.keydown`의 선택 단계가 돌지 않는다(postmortem 2026-10-25 "Delete confirmation did not consume Escape"). 막대가 Radix 계열 tooltip을 쓰면 postmortem 2026-11-07의 Esc 사례도 본다.
+- 검색어 기억은 renderer 메모리에만 하고, 앱이 꺼지면 잊는다. 저장하지 않는다.
+
+## 신뢰 경계
+
+- canvas script와 같은 세계의 canvas 코드가 `find` 응답을 위조할 수 있다. 위조로 일어날 수 있는 일은 다음과 같다.
+  - 강조와 뷰 이동
+  - Select를 누르면 위조 결과가 지목한 요소가 선택된다. 위조 click과 같은 수준이므로 새 권한은 아니다.
+- 검색어가 canvas main world로 간다. canvas 코드가 사람이 친 검색어를 읽어 외부로 보낼 수 있다. canvas는 외부 script를 허용하므로, 이것은 받아들인 위험으로 ARCHITECTURE §3 'Untrusted messages'에 적는다.
+
+## 순수 함수로 떼어낼 부분 (`/tdd` 대상)
+
+- 정규화와 offset 매핑: 대소문자, NFC, 공백 접기, `İ`·`ß`, surrogate·ZWJ, 한글 NFD
+- 일치 찾기: inline 노드에 걸친 일치, 블록 경계
+- rect 판정: overflow clip 교차, 0 면적, 1px² 이하, viewport 밖
+- 응답 파싱과 상한
+- 순번: 이동, 회전, 1건, 0건, 999·1,000·1,001 경계, 다시 찾은 뒤 순번 조정
+- 뷰 이동 판정: 안전 영역 안, 일부만 들어옴, 막대에 가려짐, 목표 위치
+- 막대 문구와 status 문구: "N of M", "No results", "N of 1,000+", frame 이름
+- Select 가능 판정: Hand, frame 밖, 일치 없음
+
+## 형식 변경
+
+- 없다. canvas 메시지는 내부 형식이다(ARCHITECTURE §3 'Selection').
+
+## Conventions·Decision 영향
+
+- ARCHITECTURE §1 'Conventions'와 `doan check`는 바뀌지 않는다.
+- spec '바뀌는 결정'의 PRODUCT·ARCHITECTURE 항목.
+
+## Postmortem에서 가져온 함정
+
+- 2026-11 "seq reset ran only on an href change": 문서 token 기준 reset.
+- 2026-12-02 canvas scroll·wheel recurrence: 좌표 공간을 섞지 않는다.
+- 2026-10-25 "Delete confirmation did not consume Escape": Esc를 소비한다.
+- 2026-11-26 forced colors recurrence, 2026-12-05 메뉴 아이콘: 강조와 막대의 forced colours.
+- macOS accelerator가 텍스트 필드 키를 가져가는 문제: ARCHITECTURE §7(⌥L)과 BACKLOG의 Collapse all 줄. #529 postmortem은 없다.
+
+## 위험과 미지수
+
+- 큰 보드의 성능: 상한 200ms(spec 11). T0의 PoC 스크립트로 한 번 찾는 시간을 5회 재어 중앙값을 냈다. `readme-features.html`(요소 6,587개)에서 일치 10건은 14ms, 1,000건 상한은 35ms, 0건은 10ms였다. 다른 큰 캔버스 3개는 모두 15ms 이하였다. 응답 직렬화와 강조 그리기 시간은 들어 있지 않다.
+- iframe에 포커스가 있을 때 ⌘F accelerator가 메뉴에 닿는지: T6에서 확인한다.
+
+## 초안
+
+- 캔버스: `.doan/canvases/00-upcoming/canvas-find.html`, canvas id `canvas-find`, 폭 1600(`03-canvas/`의 최근 초안과 같다). 구현 뒤에는 `.doan/canvases/03-canvas/`로 옮긴다(docs/DIRECTORY.md 'Design canvases').
+- 막대 형태: 사용자가 A(보드 영역 오른쪽 위에 16px 띄운 떠 있는 막대)를 먼저 그리라고 정했다. 위쪽 전폭 막대와 일치 목록 패널 같은 대안은 A가 거절될 때만 그린다.
+- frame
+  - `overview`: 캔버스 페이지(사이드바, 헤더, 보드, toolbar)에 막대 A가 열린 모습. 대화 패널이 닫힌 창과 열린 창
+  - `states`: 막대 A의 상태. 닫힘, 빈 입력(개수 칸이 비고 이전·다음·Select가 `aria-disabled`), 입력 중, IME 조합 중, "3 of 12", "No results", "3 of 1,000+", 1건, Select 직후(보드에 선택이 그려지고 막대는 열려 있음), Hand 도구(Select 불가, 이유 "Switch to Select to select this."), frame 밖 일치(Select 불가, 이유 문구는 `clarify` preset으로 정한다), 좁은 보드(약 360px, Select를 아이콘 버튼으로), Hide UI, 대화 패널과 inspector가 열린 상태의 막대
+  - `highlights`: 밝은, 어두운, 채도 높은 노란 보드 영역에서 일치 강조와 현재 일치. 100%, 25%(최소 6px), 400% 줌. 어떤 배경에서도 보이는 이중선, 현재 일치는 선 굵기와 색으로 구분. 안전 영역(보드에서 막대, toolbar, notice 열을 뺀 영역)을 이름 붙인 overlay로 보인다
+  - `forced-colors`: forced colours에서 막대와 강조(`Highlight` 외곽선, 시스템 색)
+  - `menus`: Edit 메뉴의 Find…(⌘F), Find Next(⌘G), Find Previous(⇧⌘G). 캔버스 페이지에서 켜지고 다른 곳에서 꺼진다. 메뉴 구조는 `app/src/main/index.ts`에서 그대로 옮긴다
+- lead 결정(초안 검토 뒤)
+  - 막대 416×42와 순서(입력란, 개수, 이전, 다음, Select, 구분선, 닫기)를 받아들였다.
+  - 보드가 448px보다 좁으면 Select를 lucide `square-mouse-pointer` 아이콘 버튼으로 줄인다.
+  - 막대가 열려 있으면 top column은 폭과 상관없이 항상 보드 위에서 66px에 놓인다. 받아들인 한계: 그 자리의 notice가 Fit 안쪽 여백(80px)을 넘어, 막대가 열린 동안 맞춘 캔버스의 위쪽을 최대 26px 가린다.
+  - 강조 모서리는 각지게 그린다(`--radius-inline`을 쓰지 않는다).
+  - Select 불가 이유: Hand는 "Switch to Select to select this.", frame 밖 일치는 "Only elements inside a frame can be selected."다. 이전·다음·Select의 불가 이유는 입력이 비었을 때 "Type text to find.", 결과가 없을 때 "No results."이고, tooltip과 `aria-describedby`로 보인다.
+  - 메뉴 자리(Select All 다음, Find 세 줄을 한 그룹으로)를 받아들였다.
+- 사용자 결정 대기
+  - 현재 일치를 accent(2px `--text-accent`, 바깥 2px 흰 선)로 그리는 것과, 이에 따라 DESIGN 'Accent places'(Icon colour)에 새 자리를 더하는 것
+  - forced colours에서 포커스된 입력란 테두리를 `Highlight`로 그리는 것
+- 지킬 것: 출시된 chrome(헤더, toolbar, notice 열, inspector, 대화 패널, tooltip, `ds/`의 버튼과 입력란)을 그대로 옮긴다. Light only, Accent places, 색 띠 금지, tokens first, 'No overlap'. 아이콘은 앱이 이미 쓰는 lucide(search, chevron-up·down, x). UI 문구는 영어이고 spec에서 정한 문구를 쓴다.
