@@ -35,7 +35,6 @@ export interface ContextOptions {
   openLog?: string;
   prototypeLog?: string;
   renderLog?: string;
-  sortLog?: string;
   // The fake app's record of the files it wrote into `repo` (socket.ts initializeRepo).
   appWrites?: string;
   // Workspace.canvasLog.
@@ -161,10 +160,6 @@ export function createContext(o: ContextOptions): CheckContext {
     prototype() {
       if (!o.prototypeLog || !existsSync(o.prototypeLog)) return [];
       return readArtifact(o.prototypeLog, LOG_BYTES).toString("utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
-    },
-    sort() {
-      if (!o.sortLog || !existsSync(o.sortLog)) return [];
-      return readArtifact(o.sortLog, LOG_BYTES).toString("utf8").split("\n").filter(Boolean).map(line => JSON.parse(line));
     },
     run: (cmd, args) => sh(cmd, args, o.repo, runnerTools(o.env)),
     git: args => git(args),

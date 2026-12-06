@@ -64,14 +64,10 @@ func TestValidationFixtures(t *testing.T) {
 		{"app-socket-v6/response", ValidatePrototypeResponse},
 		{"app-socket-v7/request", ValidateRemoveRequest},
 		{"app-socket-v7/response", ValidateRemoveResponse},
-		{"app-socket-v9/request", ValidateSortRequest},
-		{"app-socket-v9/response", ValidateSortResponse},
 		{"app-socket-v10/request", ValidateRenderRequest},
 		{"app-socket-v10/response", ValidateRenderResponse},
 		{"app-socket-v11/request", ValidateRenderCheckRequest},
 		{"app-socket-v11/response", ValidateRenderCheckResponse},
-		{"app-socket-v12/request", ValidateSortV12Request},
-		{"app-socket-v12/response", ValidateSortV12Response},
 		{"app-socket-v13/request", ValidateRenderCheckV13Request},
 		{"app-socket-v13/response", ValidateRenderCheckV13Response},
 	}
@@ -200,97 +196,7 @@ func TestOpenSocketStaysApart(t *testing.T) {
 	}
 }
 
-func TestSortSocketStaysApart(t *testing.T) {
-	others := []struct {
-		kind, label, dir string
-		validate         func(any) error
-	}{
-		{"request", "v1", "app-socket/request", ValidateSocketRequest},
-		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
-		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
-		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
-		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
-		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
-		{"response", "v1", "app-socket/response", ValidateSocketResponse},
-		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
-		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
-		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
-		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
-		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
-	}
-	for _, other := range others {
-		v9 := ValidateSortRequest
-		if other.kind == "response" {
-			v9 = ValidateSortResponse
-		}
-		for _, file := range fixtureFiles(t, other.dir, "valid") {
-			if v9(readJSON(t, file)) == nil {
-				t.Errorf("%s %s %s validates as v9", other.label, other.kind, filepath.Base(file))
-			}
-		}
-		for _, file := range fixtureFiles(t, "app-socket-v9/"+other.kind, "valid") {
-			if other.validate(readJSON(t, file)) == nil {
-				t.Errorf("v9 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
-			}
-		}
-	}
-	// An earlier app answers v9 on its v1 path; no v9 reader takes that reply.
-	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v9", "response", "invalid", "v1-bad-request.json"))
-	if ValidateSortResponse(reply) == nil || ValidateSocketResponse(reply) != nil {
-		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
-	}
-}
-
-// v12 carries the order v9 cannot: no fixture of v1 to v11 reads as v12 and no v12 fixture reads as any of them, so a
-// v12 reply to a v9 read reaches an earlier CLI as another protocol.
-func TestSortV12SocketStaysApart(t *testing.T) {
-	others := []struct {
-		kind, label, dir string
-		validate         func(any) error
-	}{
-		{"request", "v1", "app-socket/request", ValidateSocketRequest},
-		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
-		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
-		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
-		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
-		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
-		{"request", "v9", "app-socket-v9/request", ValidateSortRequest},
-		{"request", "v10", "app-socket-v10/request", ValidateRenderRequest},
-		{"request", "v11", "app-socket-v11/request", ValidateRenderCheckRequest},
-		{"response", "v1", "app-socket/response", ValidateSocketResponse},
-		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
-		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
-		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
-		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
-		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
-		{"response", "v9", "app-socket-v9/response", ValidateSortResponse},
-		{"response", "v10", "app-socket-v10/response", ValidateRenderResponse},
-		{"response", "v11", "app-socket-v11/response", ValidateRenderCheckResponse},
-	}
-	for _, other := range others {
-		v12 := ValidateSortV12Request
-		if other.kind == "response" {
-			v12 = ValidateSortV12Response
-		}
-		for _, file := range fixtureFiles(t, other.dir, "valid") {
-			if v12(readJSON(t, file)) == nil {
-				t.Errorf("%s %s %s validates as v12", other.label, other.kind, filepath.Base(file))
-			}
-		}
-		for _, file := range fixtureFiles(t, "app-socket-v12/"+other.kind, "valid") {
-			if other.validate(readJSON(t, file)) == nil {
-				t.Errorf("v12 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
-			}
-		}
-	}
-	// An earlier app answers v12 on its v1 path; no v12 reader takes that reply.
-	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v12", "response", "invalid", "v1-bad-request.json"))
-	if ValidateSortV12Response(reply) == nil || ValidateSocketResponse(reply) != nil {
-		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
-	}
-}
-
-// v13 names the scale v11 cannot carry: no fixture of v1 to v12 reads as v13 and no v13 fixture reads as any of them, so
+// v13 names the scale v11 cannot carry: no fixture of v1 to v11 reads as v13 and no v13 fixture reads as any of them, so
 // an earlier CLI never takes a v13 reply and an earlier app's v1 refusal is the only answer the CLI retries over v11.
 func TestRenderCheckV13SocketStaysApart(t *testing.T) {
 	others := []struct {
@@ -303,20 +209,16 @@ func TestRenderCheckV13SocketStaysApart(t *testing.T) {
 		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
 		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
 		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
-		{"request", "v9", "app-socket-v9/request", ValidateSortRequest},
 		{"request", "v10", "app-socket-v10/request", ValidateRenderRequest},
 		{"request", "v11", "app-socket-v11/request", ValidateRenderCheckRequest},
-		{"request", "v12", "app-socket-v12/request", ValidateSortV12Request},
 		{"response", "v1", "app-socket/response", ValidateSocketResponse},
 		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
 		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
 		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
 		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
 		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
-		{"response", "v9", "app-socket-v9/response", ValidateSortResponse},
 		{"response", "v10", "app-socket-v10/response", ValidateRenderResponse},
 		{"response", "v11", "app-socket-v11/response", ValidateRenderCheckResponse},
-		{"response", "v12", "app-socket-v12/response", ValidateSortV12Response},
 	}
 	for _, other := range others {
 		v13 := ValidateRenderCheckV13Request
@@ -351,14 +253,12 @@ func TestRenderSocketStaysApart(t *testing.T) {
 		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
 		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
 		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
-		{"request", "v9", "app-socket-v9/request", ValidateSortRequest},
 		{"response", "v1", "app-socket/response", ValidateSocketResponse},
 		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
 		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
 		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
 		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
 		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
-		{"response", "v9", "app-socket-v9/response", ValidateSortResponse},
 	}
 	for _, other := range others {
 		v10 := ValidateRenderRequest

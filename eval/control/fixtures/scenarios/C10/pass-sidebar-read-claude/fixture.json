@@ -1,0 +1,15 @@
+{
+  "provider": "claude",
+  "kind": "pass",
+  "note": "real run: one accepted sort of .doan/ds by name, confirmed by reading doan_get_context's sidebar section ({order: name, own: true}); doan_get_operation never called",
+  "source": "control-eval-sort-sidebar-261206/C10-claude",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}

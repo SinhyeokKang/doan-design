@@ -115,7 +115,7 @@ import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
 import { linkTarget } from "./openLink";
 import { openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
-import { sortRequests } from "./sortRequests";
+import { sidebarSection } from "./sidebarSnapshot";
 import { applyWork, expireWork, nextWorkExpiry, retainWorkRoots, workItems, workItemsChanged, type WorkState } from "./workState";
 import { applyConversationWork, endConversationWork, type ConversationWork } from "./conversationWork";
 import { othersOnCanvas } from "./workOthers";
@@ -262,16 +262,6 @@ const openCanvasRequests = openRequests({
     showWindow(win);
   },
 });
-// `doan sort`: the renderer applies it on the sidebar menu's path; the window does not come forward (sortRequests.ts).
-const sortFolderRequests = sortRequests({
-  ready: openLinksReady,
-  entries: () => shell?.entries() ?? [],
-  ask(request) {
-    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return false;
-    win.webContents.send("doan-sort:request", request);
-    return true;
-  },
-});
 // Electron 45 delivers a launch URL before ready; restoring the renderer must finish before it is consumed.
 app.on("open-url", (event, url) => { event.preventDefault(); openLinks.receive(url); });
 // Every way Doan becomes the frontmost app (Dock, ⌘Tab, Spotlight, Mission Control) ends here; ⌘Tab emits no
@@ -302,6 +292,8 @@ let inspector: Inspector | undefined;
 let selection: Selection | null = null;
 // The canvas page's canvas as read state accepted it (read-state:showing).
 let shownCanvas: { root: string; path: string } | null = null;
+// The main window's last sidebar snapshot, sanitized when read (sidebarSnapshot.ts); null until it reports one.
+let sidebarState: unknown = null;
 const documents = new DocumentBindings();
 // First run is open from a launch without a v1 completion record (the legacy `{}` is not one) until the session
 // reports completion. Settings and the menu wait for it.
@@ -708,8 +700,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
-  window.webContents.on("did-navigate", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("render-process-gone", () => { selection = null; shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("did-navigate", () => { selection = null; shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -757,7 +749,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   window.on("closed", () => {
     void agentAuth?.ownerClosed(owner);
     cancelPendingHide();
-    if (win === window) win = undefined;
+    if (win === window) { win = undefined; sidebarState = null; }
     folderRequests.clear();
   });
   opaqueFallback.adopt(window);
@@ -974,7 +966,6 @@ async function start(): Promise<void> {
     readyOpenLinks();
   });
   handle("doan-open:answer", undefined, (_event, value: unknown) => { openCanvasRequests.answer(value); });
-  handle("doan-sort:answer", undefined, (_event, value: unknown) => { sortFolderRequests.answer(value); });
   handle("control:decision", undefined, (_event, value: unknown) =>
     typeof value === "object" && value !== null && "phase" in value && value.phase === "confirm" && "receipt" in value && value.receipt === true
       ? controlOperations.confirmResult(value) : controlOperations.answer(value));
@@ -1101,7 +1092,6 @@ async function start(): Promise<void> {
     // The shell publishes the list synchronously, so the work state holds the root before the start's work applies.
     adopt(root, view) { ready.adopt(root, view); },
     open: request => openCanvasRequests.open(request),
-    sort: request => sortFolderRequests.sort(request),
     renderCheck: socketChecks.answer,
     render: request => socketRenders.answer(request),
     playPrototype,
@@ -1508,7 +1498,7 @@ async function start(): Promise<void> {
       return shown ? { generation: shown.generation, fingerprint: shown.hash } : null;
     },
     inspect: (root, path, selector) => inspector?.inspect({ canvas: { root, path }, selector, seq: 0 }) ?? Promise.resolve({ ok: false, reason: "unavailable" }),
-    view: () => contextView(menuInputs, shownCanvas, selection) });
+    view: () => contextView(menuInputs, shownCanvas, selection), sidebar: () => sidebarSection(sidebarState, ready.entries()) });
   // A start, send or queue carries the sender's draft attachments, which main checks are that window's own and, once
   // accepted, takes from its draft (attachmentHandlers.ts).
   const carriesAttachments = (method: string): boolean => method === "start" || method === "send" || method === "queue";
@@ -1810,6 +1800,7 @@ async function start(): Promise<void> {
     if (kind === "prototype" && value.visible && !prototypeThumbnailRoot(value.root, prototype.controller.playing())) return;
     thumbs.visible(value.root, value.path, value.visible, kind);
   });
+  handle("sidebar:state", undefined, (event, value: unknown) => { if (fromWindow(event)) sidebarState = value; });
   handle("menu:state", undefined, (event, value: unknown) => {
     const next = parseMenuInputs(value);
     if (fromWindow(event) && next !== null) setMenuInputs(next);

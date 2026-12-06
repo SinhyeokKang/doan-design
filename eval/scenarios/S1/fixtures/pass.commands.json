@@ -1,3 +1,0 @@
-[
-  ["sort", ".doan/ds", "name", "--repo", "{{repo}}", "--json"]
-]

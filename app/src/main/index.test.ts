@@ -684,6 +684,29 @@ test.each(["render-process-gone", "did-navigate"])("clears the selection on %s",
   expect(runtimeState().selection()).toBeNull();
 });
 
+// The renderer's sidebar, read back through doan_get_context's sidebar section: only the main window's main frame
+// reports it, and a closed, crashed or reloaded renderer leaves no stale section.
+async function sidebarSection(): Promise<unknown> {
+  const { startControlTransport } = await import("./controlTransport");
+  const register = vi.mocked(startControlTransport).mock.calls.at(-1)?.[2] as ((server: unknown, caller: () => unknown) => void) | undefined;
+  if (!register) throw new Error("no control registration");
+  const tools = new Map<string, (args: unknown, context: unknown) => Promise<{ structuredContent: { data?: { sidebar?: unknown } } }>>();
+  register({ registerTool: (name: string, _config: unknown, handler: never) => tools.set(name, handler) }, () => ({ root: ROOT, conversationId: "c", runnerId: "r", turnId: "t", provider: "codex" }));
+  const result = await tools.get("doan_get_context")!({ sections: ["sidebar"] }, { mcpReq: { signal: new AbortController().signal } });
+  return result.structuredContent.data?.sidebar;
+}
+const SIDEBAR = { cards: [{ key: ROOT, roots: [ROOT], selectedRoot: ROOT, state: "listed", expanded: true, folders: [], sort: [] }], reorderable: false, collapsible: true };
+test.each(["render-process-gone", "did-navigate", "closed"])("the sidebar section is the main window's last report until %s", async (event) => {
+  mocks.shell.entries.mockReturnValue([{ path: ROOT, kind: "list" }]);
+  expect(await sidebarSection()).toEqual({ ready: false });
+  await invoke("sidebar:state", window().webContents, {}, SIDEBAR);
+  expect(await sidebarSection()).toEqual({ ready: false });
+  await invoke("sidebar:state", window().webContents, null, SIDEBAR);
+  expect(await sidebarSection()).toEqual({ ready: true, ...SIDEBAR });
+  if (event === "closed") window().emit(event); else window().webContents.emit(event);
+  expect(await sidebarSection()).toEqual({ ready: false });
+});
+
 test("cancels every download in the session", () => {
   const handler = mocks.sessionOn.mock.calls.find(([name]) => name === "will-download")?.[1] as ((event: { preventDefault(): void }) => void) | undefined;
   if (!handler) throw new Error("no will-download handler");
@@ -3819,24 +3842,6 @@ describe("background onboarding launch and start", () => {
     mocks.app.isActive.mockReturnValue(true);
     mocks.app.emit("did-become-active");
     expect(window().show).toHaveBeenCalledTimes(shows);
-  });
-
-  // `doan sort` reaches the renderer on its own channel and is answered by id; unlike `doan open` it never brings the
-  // window forward (a sort is a view setting the person did not ask to see).
-  test("doan sort asks the renderer on doan-sort:request, takes doan-sort:answer, and leaves the window where it is", async () => {
-    await launch({ background: true, active: false });
-    const inputs = [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/ds/inputs/a.html" }] }];
-    mocks.shell.entries.mockReturnValue(inputs);
-    await invoke("deep-link:ready", window().webContents, null);
-    const state = mocks.startRuntime.mock.calls[0]?.[1];
-    if (typeof state !== "object" || state === null || !("sort" in state) || typeof state.sort !== "function") throw new Error("no sort receiver");
-    const sorting = state.sort({ v: 9, token: "t", root: "/repo", path: ".doan/ds/inputs", order: "name" }) as Promise<unknown>;
-    const asked = window().webContents.send.mock.calls.find(([channel]) => channel === "doan-sort:request")?.[1] as { id: string; root: string; path: string; order?: string } | undefined;
-    if (!asked) throw new Error("no doan-sort request");
-    expect(asked).toMatchObject({ root: "/repo", path: ".doan/ds/inputs", order: "name" });
-    await invoke("doan-sort:answer", window().webContents, null, { id: asked.id, kind: "sorted", order: "name", own: true });
-    expect(await sorting).toEqual({ v: 9, ok: true, order: "name", own: true });
-    expect(window().show).not.toHaveBeenCalled();
   });
 
   test("activation after quit does not touch the destroyed window", async () => {

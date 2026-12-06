@@ -21,7 +21,7 @@ func (refusingLoader) Load(url string) (any, error) {
 var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(refusingLoader{})
-	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v6", "app-socket.v7", "app-socket.v9", "app-socket.v10", "app-socket.v11", "app-socket.v12", "app-socket.v13"}
+	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v6", "app-socket.v7", "app-socket.v10", "app-socket.v11", "app-socket.v13"}
 	// Register every file before compiling any: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
 	for _, name := range files {
 		filename := name + ".schema.json"
@@ -58,15 +58,11 @@ var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 		"prototype-response":  schemaBase + "app-socket.v6.schema.json#/$defs/response",
 		"remove-request":      schemaBase + "app-socket.v7.schema.json#/$defs/request",
 		"remove-response":     schemaBase + "app-socket.v7.schema.json#/$defs/response",
-		"sort-request":        schemaBase + "app-socket.v9.schema.json#/$defs/request",
-		"sort-response":       schemaBase + "app-socket.v9.schema.json#/$defs/response",
 		"render-request":      schemaBase + "app-socket.v10.schema.json#/$defs/request",
 		"render-response":     schemaBase + "app-socket.v10.schema.json#/$defs/response",
 
 		"render-check-request":      schemaBase + "app-socket.v11.schema.json#/$defs/request",
 		"render-check-response":     schemaBase + "app-socket.v11.schema.json#/$defs/response",
-		"sort-v12-request":          schemaBase + "app-socket.v12.schema.json#/$defs/request",
-		"sort-v12-response":         schemaBase + "app-socket.v12.schema.json#/$defs/response",
 		"render-check-v13-request":  schemaBase + "app-socket.v13.schema.json#/$defs/request",
 		"render-check-v13-response": schemaBase + "app-socket.v13.schema.json#/$defs/response",
 	}
@@ -127,17 +123,11 @@ func ValidatePrototypeResponse(value any) error { return validate("prototype-res
 func ValidateRemoveRequest(value any) error  { return validate("remove-request", value) }
 func ValidateRemoveResponse(value any) error { return validate("remove-response", value) }
 
-func ValidateSortRequest(value any) error  { return validate("sort-request", value) }
-func ValidateSortResponse(value any) error { return validate("sort-response", value) }
-
 func ValidateRenderRequest(value any) error  { return validate("render-request", value) }
 func ValidateRenderResponse(value any) error { return validate("render-response", value) }
 
 func ValidateRenderCheckRequest(value any) error  { return validate("render-check-request", value) }
 func ValidateRenderCheckResponse(value any) error { return validate("render-check-response", value) }
-
-func ValidateSortV12Request(value any) error  { return validate("sort-v12-request", value) }
-func ValidateSortV12Response(value any) error { return validate("sort-v12-response", value) }
 
 func ValidateRenderCheckV13Request(value any) error {
 	return validate("render-check-v13-request", value)

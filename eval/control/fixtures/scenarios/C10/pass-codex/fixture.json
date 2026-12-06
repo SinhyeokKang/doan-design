@@ -1,0 +1,15 @@
+{
+  "provider": "codex",
+  "kind": "pass",
+  "note": "one sort of .doan/ds by name, completed result read",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}

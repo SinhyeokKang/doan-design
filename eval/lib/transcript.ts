@@ -10,7 +10,7 @@ export const DOAN_BOOLEAN_FLAGS: readonly string[] = ["json", "below", "clear-to
 
 // The commands run.go dispatches (compared both ways by transcript.test.ts). A check that looks for a command names one
 // of these, so a renamed command fails that test instead of leaving an absence check that can never fail.
-export const DOAN_COMMANDS: readonly string[] = ["init", "config", "ls", "skill", "design-skill", "check", "work", "active", "onboarding", "open", "remove", "export", "sort", "render", "play"];
+export const DOAN_COMMANDS: readonly string[] = ["init", "config", "ls", "skill", "design-skill", "check", "work", "active", "onboarding", "open", "remove", "export", "render", "play"];
 
 // The flags each command takes besides json and repo (run.go's table, compared by transcript.test.ts); work takes its
 // flags only as `work update`, and onboarding takes json and its own flags, not repo.
