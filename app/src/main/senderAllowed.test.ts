@@ -3,7 +3,7 @@ import { senderAllowed } from "./senderAllowed";
 import { AUTH_CHANNELS } from "./agentAuth/ipc";
 import { ONBOARDING_CHANNELS } from "./onboarding/service";
 const mainOnly = [
-  "app:home", "work:get", "deep-link:ready", "doan-open:answer", "doan-sort:answer",
+  "app:home", "work:get", "deep-link:ready", "doan-open:answer", "doan-sort:answer", "sidebar:state",
   // An app conversation's work content; conversation-work:changed is an event main sends, not a request.
   "conversation-work:get",
   "project:choose-token-css", "project:init",

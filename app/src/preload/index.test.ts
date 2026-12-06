@@ -163,6 +163,8 @@ test("project remove, locate and reveal use fixed channels", async () => {
   expect(mocks.invoke).toHaveBeenLastCalledWith("folders:reveal", { path: ROOT });
   await api.setMenuState({ screen: "home", modal: false });
   expect(mocks.invoke).toHaveBeenLastCalledWith("menu:state", { screen: "home", modal: false });
+  await api.setSidebarState({ cards: [], reorderable: false, collapsible: false });
+  expect(mocks.invoke).toHaveBeenLastCalledWith("sidebar:state", { cards: [], reorderable: false, collapsible: false });
 });
 
 test("Open Project keeps its own channel next to Add Project", async () => {
