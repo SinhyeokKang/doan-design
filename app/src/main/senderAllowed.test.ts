@@ -100,14 +100,14 @@ test("rejects unknown channels and every unregistered window", () => {
   for (const kind of ["main", "settings"]) for (const channel of [...removed, "", "setup:delete", "comments:evil", "toString", "__proto__", "agent-auth:changed", "agent-auth:prompt", "agent-auth:delete"]) expect(senderAllowed(channel, kind)).toBe(false);
 });
 test("restricts every onboarding session request channel to main", () => {
-  const unsent: string[] = [ONBOARDING_CHANNELS.changed, ONBOARDING_CHANNELS.check];
+  const unsent: string[] = [ONBOARDING_CHANNELS.changed];
   const requests = Object.values(ONBOARDING_CHANNELS).filter(channel => !unsent.includes(channel));
   expect(requests.filter(channel => !mainOnly.includes(channel))).toEqual([]);
   for (const channel of requests) expect(senderAllowed(channel, "settings")).toBe(false);
 });
 // An agent check reaches the session from the CLI over the app socket only.
 test("opens the onboarding check to no window", () => {
-  for (const kind of ["main", "prototype", "settings"]) expect(senderAllowed(ONBOARDING_CHANNELS.check, kind), kind).toBe(false);
+  for (const kind of ["main", "prototype", "settings"]) expect(senderAllowed("onboarding:check", kind), kind).toBe(false);
 });
 // The Add Projects page's session is the main window's.
 test("restricts every Add Projects page request channel to main", async () => {

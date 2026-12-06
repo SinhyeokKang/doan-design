@@ -620,8 +620,8 @@ test("a canvas stays visible while any window shows it", async () => {
   await started(f, 1);
   await thumbnails.get(f.root, ".doan/canvases/b.html", false, "main");
   await thumbnails.get(f.root, ".doan/canvases/c.html", true, "main");
-  await thumbnails.get(f.root, ".doan/canvases/c.html", false, "prototype");
-  thumbnails.visible(f.root, ".doan/canvases/c.html", false, "prototype");
+  await thumbnails.get(f.root, ".doan/canvases/c.html", false, "prototype:1");
+  thumbnails.visible(f.root, ".doan/canvases/c.html", false, "prototype:1");
   f.release();
   await started(f, 2);
   expect(f.captures.at(-1)?.endsWith("c.html")).toBe(true);
@@ -636,8 +636,8 @@ test("a closed window's visibility no longer counts", async () => {
   await started(f, 1);
   await thumbnails.get(f.root, ".doan/canvases/b.html", false, "main");
   await thumbnails.get(f.root, ".doan/canvases/c.html", false, "main");
-  thumbnails.visible(f.root, ".doan/canvases/c.html", true, "prototype");
-  thumbnails.viewerClosed("prototype");
+  thumbnails.visible(f.root, ".doan/canvases/c.html", true, "prototype:1");
+  thumbnails.viewerClosed("prototype:1");
   f.release();
   await started(f, 2);
   expect(f.captures.at(-1)?.endsWith("b.html")).toBe(true);
