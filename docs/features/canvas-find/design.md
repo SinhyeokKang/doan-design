@@ -83,3 +83,15 @@
 
 - 큰 보드의 성능: 상한 200ms(spec 11). T0의 PoC 스크립트로 한 번 찾는 시간을 5회 재어 중앙값을 냈다. `readme-features.html`(요소 6,587개)에서 일치 10건은 14ms, 1,000건 상한은 35ms, 0건은 10ms였다. 다른 큰 캔버스 3개는 모두 15ms 이하였다. 응답 직렬화와 강조 그리기 시간은 들어 있지 않다.
 - iframe에 포커스가 있을 때 ⌘F accelerator가 메뉴에 닿는지: T6에서 확인한다.
+
+## 초안
+
+- 캔버스: `.doan/canvases/00-upcoming/canvas-find.html`, canvas id `canvas-find`, 폭 1600(`03-canvas/`의 최근 초안과 같다). 구현 뒤에는 `.doan/canvases/03-canvas/`로 옮긴다(docs/DIRECTORY.md 'Design canvases').
+- 막대 형태: 사용자가 A(보드 영역 오른쪽 위에 16px 띄운 떠 있는 막대)를 먼저 그리라고 정했다. 위쪽 전폭 막대와 일치 목록 패널 같은 대안은 A가 거절될 때만 그린다.
+- frame
+  - `overview`: 캔버스 페이지(사이드바, 헤더, 보드, toolbar)에 막대 A가 열린 모습. 대화 패널이 닫힌 창과 열린 창
+  - `states`: 막대 A의 상태. 닫힘, 빈 입력(개수 칸이 비고 이전·다음·Select가 `aria-disabled`), 입력 중, IME 조합 중, "3 of 12", "No results", "3 of 1,000+", 1건, Select 직후(보드에 선택이 그려지고 막대는 열려 있음), Hand 도구(Select 불가, 이유 "Switch to Select to select this."), frame 밖 일치(Select 불가, 이유 문구는 `clarify` preset으로 정한다), 좁은 보드(약 360px, Select를 아이콘 버튼으로), Hide UI, 대화 패널과 inspector가 열린 상태의 막대
+  - `highlights`: 밝은, 어두운, 채도 높은 노란 보드 영역에서 일치 강조와 현재 일치. 100%, 25%(최소 6px), 400% 줌. 어떤 배경에서도 보이는 이중선, 현재 일치는 선 굵기와 색으로 구분. 안전 영역(보드에서 막대, toolbar, notice 열을 뺀 영역)을 이름 붙인 overlay로 보인다
+  - `forced-colors`: forced colours에서 막대와 강조(`Highlight` 외곽선, 시스템 색)
+  - `menus`: Edit 메뉴의 Find…(⌘F), Find Next(⌘G), Find Previous(⇧⌘G). 캔버스 페이지에서 켜지고 다른 곳에서 꺼진다. 메뉴 구조는 `app/src/main/index.ts`에서 그대로 옮긴다
+- 지킬 것: 출시된 chrome(헤더, toolbar, notice 열, inspector, 대화 패널, tooltip, `ds/`의 버튼과 입력란)을 그대로 옮긴다. Light only, Accent places, 색 띠 금지, tokens first, 'No overlap'. 아이콘은 앱이 이미 쓰는 lucide(search, chevron-up·down, x). UI 문구는 영어이고 spec에서 정한 문구를 쓴다.
