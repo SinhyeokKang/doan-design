@@ -17,15 +17,17 @@ export interface FindHost {
 
 const TYPING_MS = 150;
 // `searched`: the text last sent; `pendingStep`: the opening ⌘G's step, taken at the first answer.
-interface BarState { value: string; result: FindView | null; searched: string | null; composing: boolean; pendingStep: 0 | 1 | -1; closed: boolean; openedAsk: number; timer: ReturnType<typeof setTimeout> | undefined }
+// `clearing`: the bar's own clearFind is telling the listener, which is not the controller ending the find.
+interface BarState { value: string; result: FindView | null; searched: string | null; composing: boolean; clearing: boolean; pendingStep: 0 | 1 | -1; closed: boolean; openedAsk: number; timer: ReturnType<typeof setTimeout> | undefined }
 // A press keeps focus where it is, so the field keeps typing and Space still pans from the board.
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 // Mounted while open; unmounting ends the controller's find. `ask` changes for ⌘F and ⌘G while open; its value at mount
-// is the opening one, whose step waits for the first answer.
-export function FindBar({ host, initial, ask, frames, remember, close, boardEscape }: {
+// is the opening one, whose step waits for the first answer. `ended`: the controller ended the find itself (a link to
+// another document in the canvas iframe), so the bar closes as for another canvas.
+export function FindBar({ host, initial, ask, frames, remember, close, ended, boardEscape }: {
   host: FindHost; initial: string; ask: FindAsk; frames: readonly Pick<CanvasFrameRect, "id" | "title">[];
-  remember(query: string): void; close(): void; boardEscape(event: KeyboardEvent): void;
+  remember(query: string): void; close(): void; ended(): void; boardEscape(event: KeyboardEvent): void;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -33,13 +35,13 @@ export function FindBar({ host, initial, ask, frames, remember, close, boardEsca
   // The last settled answer; null before one and after the find ends.
   const [result, setResult] = useState<FindView | null>(null);
   const reasonId = useId();
-  const state = useRef<BarState>({ value: initial, result: null, searched: null, composing: false, pendingStep: 0, closed: false, openedAsk: ask.seq, timer: undefined });
+  const state = useRef<BarState>({ value: initial, result: null, searched: null, composing: false, clearing: false, pendingStep: 0, closed: false, openedAsk: ask.seq, timer: undefined });
   state.current.value = value;
   state.current.result = result;
   const asked = useRef(ask);
   asked.current = ask;
-  const live = useRef({ host, remember, close });
-  live.current = { host, remember, close };
+  const live = useRef({ host, remember, close, ended });
+  live.current = { host, remember, close, ended };
 
   const safe = (): CanvasRect => {
     const area = bar.current?.closest(".area");
@@ -55,7 +57,12 @@ export function FindBar({ host, initial, ask, frames, remember, close, boardEsca
   const run = (text: string) => {
     const own = state.current;
     clearTimeout(own.timer);
-    if (findQuery(text) === null) { own.searched = null; live.current.host.clearFind(); return; }
+    if (findQuery(text) === null) {
+      own.searched = null;
+      own.clearing = true;
+      try { live.current.host.clearFind(); } finally { own.clearing = false; }
+      return;
+    }
     own.searched = text;
     live.current.remember(text);
     live.current.host.find(text, safe());
@@ -80,7 +87,11 @@ export function FindBar({ host, initial, ask, frames, remember, close, boardEsca
   useEffect(() => {
     const own = state.current;
     const off = live.current.host.onFind(view => {
-      if (view.query === null) { setResult(null); return; }
+      if (view.query === null) {
+        setResult(null);
+        if (!own.clearing && !own.closed) { own.closed = true; live.current.ended(); }
+        return;
+      }
       setResult(view);
       const step = own.pendingStep;
       own.pendingStep = 0;
@@ -112,12 +123,13 @@ export function FindBar({ host, initial, ask, frames, remember, close, boardEsca
   };
   // An open tooltip takes Esc first (POSTMORTEM 2026-11-07): from the bar it closes the bar, from the board it is the board's.
   const tooltipEscape = (event: KeyboardEvent) => {
+    if (event.isComposing || event.keyCode === 229) return;
     if (bar.current?.contains(document.activeElement)) finish();
     else boardEscape(event);
   };
 
   const shown = result !== null && value.trim() !== "" ? result : null;
-  const reason = findStepReason(value, result === null ? null : result.matches.length);
+  const reason = findStepReason(value, result !== null && result.query === findQuery(value) ? result.matches.length : null);
   const match = shown?.matches[shown.current];
   const status = shown === null ? "" : findStatus(shown.current, shown.matches.length, findFrameName(frames, match?.frame ?? null));
   const stepButton = (direction: 1 | -1, label: string, key: string, shortcut: string, Icon: typeof ArrowUp) => <Tooltip><TooltipTrigger asChild>
@@ -131,7 +143,7 @@ export function FindBar({ host, initial, ask, frames, remember, close, boardEsca
     <span className="doan-find-field"><Search aria-hidden="true" /><span className="doan-input" data-ui-trailing="">
       <input ref={field} type="search" className="doan-input-control" aria-label="Find in canvas" placeholder="Find in canvas" spellCheck={false} value={value}
         onChange={event => { setValue(event.target.value); if (!state.current.composing) later(event.target.value); }}
-        onCompositionStart={() => { state.current.composing = true; }}
+        onCompositionStart={() => { state.current.composing = true; clearTimeout(state.current.timer); }}
         onCompositionEnd={event => { state.current.composing = false; setValue(event.currentTarget.value); later(event.currentTarget.value); }} />
       {shown !== null && <span className="doan-input-label" aria-hidden="true">{findCount(shown.current, shown.matches.length)}</span>}
     </span></span>

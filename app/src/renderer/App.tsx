@@ -3560,7 +3560,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         conversationWork, frames: state.layout?.frames ?? null, onWork: target => controller.current?.setWork(target),
         onOpen: openRequest, onOpenSibling }}
       findBar={find !== null && controller.current !== null ? <FindBar key={find.key} host={controller.current} initial={find.initial} ask={find.ask} frames={state.layout?.frames ?? []}
-        remember={query => { lastFind.current = query; }} close={closeFind} boardEscape={event => controller.current?.toolbarEscape(event)} /> : null}
+        remember={query => { lastFind.current = query; }} close={closeFind} ended={() => setFind(null)} boardEscape={event => controller.current?.toolbarEscape(event)} /> : null}
       shield={screen === "workspace" && canvasDragging()} picking={picking} capturing={state.capturing} tool={state.tool} onTool={chooseTool} picker={{ enabled: pickerReady, reason: pickerView.reason, ...(pickerView.description ? { description: pickerView.description } : {}), onToggle: pickFromCanvas, button: pickerButton }} capture={capture} player={player} exporter={exporter} />
     {bubbleHost && <BubbleAdd host={bubbleHost} enabled={bubbleAddView.enabled} reason={bubbleAddView.reason} {...(bubbleAddView.description ? { description: bubbleAddView.description } : {})} button={bubbleAddButton}
       items={bubbleItems({ play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits })}

@@ -32,11 +32,14 @@ beforeAll(async () => {
           find: (query, safe) => calls.push(["find", query, safe]),
           findStep: (direction, safe) => calls.push(["step", direction]),
           selectFindMatch: () => { calls.push(["select"]); return true; },
-          clearFind: () => calls.push(["clear"]),
+          // Like the controller, an end tells the listener at once.
+          clearFind: () => { calls.push(["clear"]); listener?.({ query: null, matches: [], current: -1 }); },
           onFind: next => { listener = next; return () => { if (listener === next) listener = null; }; },
         };
         const match = frame => ({ rects: [{ x: 0, y: 0, width: 10, height: 10 }], anchor: { selector: "#a" }, frame });
         window.answer = (query, total, current, frame = "checkout") => listener?.({ query, matches: Array.from({ length: total }, () => match(frame)), current });
+        // The controller ending the find itself: a link to another document in the canvas iframe.
+        window.endFind = () => listener?.({ query: null, matches: [], current: -1 });
         // What the canvas controller's window listener would see: an Esc that reached it, a tool key it would take.
         window.addEventListener("keydown", event => {
           if (event.key === "Escape" && !event.defaultPrevented) calls.push(["window-escape"]);
@@ -56,6 +59,7 @@ beforeAll(async () => {
               {bar && <FindBar host={host} initial={bar.initial} ask={bar.ask} frames={frames}
                 remember={query => calls.push(["remember", query])}
                 close={() => { calls.push(["close"]); setBar(null); }}
+                ended={() => { calls.push(["ended"]); setBar(null); }}
                 boardEscape={() => calls.push(["board-escape"])} />}
             </section>
           </TooltipProvider>;
@@ -274,4 +278,74 @@ test("on a narrow board the bar is the board less 32 and the field gives way fir
   await frame.evaluate(() => (window as unknown as { setWidth(width: number): void }).setWidth(360));
   await expect.poll(() => frame.locator(".doan-find").evaluate(node => node.getBoundingClientRect().width)).toBe(328);
   expect(await frame.locator(".doan-find button").evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width))).toEqual([32, 32, 32]);
+});
+
+const compose = (frame: Frame, steps: readonly (["start"] | ["text", string] | ["end", string])[]) => frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate((node, list) => {
+  const input = node as HTMLInputElement;
+  for (const [kind, text] of list) {
+    if (kind === "start") input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    else if (kind === "text") { input.value = text!; input.dispatchEvent(new InputEvent("input", { bubbles: true, isComposing: true, data: text, inputType: "insertCompositionText" })); }
+    else { input.value = text!; input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: text })); }
+  }
+}, steps);
+
+// macOS Korean IME commits a syllable and opens the next composition at once: nothing is searched in between.
+test("a commit followed at once by a new composition searches nothing until the last commit", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame);
+  await compose(frame, [["start"], ["text", "결"], ["end", "결"], ["start"], ["text", "결ㅈ"], ["text", "결제"]]);
+  // Well past the 150 ms delay the first commit armed.
+  await frame.waitForTimeout(400);
+  expect(await kinds(frame, "find")).toEqual([]);
+  await compose(frame, [["end", "결제"]]);
+  await expect.poll(() => kinds(frame, "find")).toEqual([["find", "결제"]]);
+});
+
+test("Esc while composing with a step's tooltip open is the IME's: the bar stays", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  const field = await open(frame, "order");
+  await answer(frame, "order", 12, 0);
+  await step(frame, "Next match").hover();
+  await frame.getByRole("tooltip").first().waitFor();
+  await field.evaluate(node => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    node.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: true, keyCode: 229 }));
+  });
+  await frame.waitForTimeout(200);
+  expect(await kinds(frame, "close")).toEqual([]);
+  expect(await frame.locator(".doan-find").count()).toBe(1);
+  // Not composing, the same Esc closes the bar.
+  await field.evaluate(node => {
+    node.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+    node.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
+});
+
+test("after a search with no match, new text leaves Previous and Next available until its own answer", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  const field = await open(frame, "refund");
+  await answer(frame, "refund", 0, -1);
+  await expect.poll(() => step(frame, "Next match").getAttribute("aria-disabled")).toBe("true");
+  await field.fill("pay");
+  expect(await step(frame, "Next match").getAttribute("aria-disabled")).toBeNull();
+  // Sent, not answered yet: still available.
+  await expect.poll(() => kinds(frame, "find")).toEqual([["find", "refund"], ["find", "pay"]]);
+  expect(await step(frame, "Next match").getAttribute("aria-disabled")).toBeNull();
+  await answer(frame, "pay", 0, -1);
+  await expect.poll(() => reason(frame, "Next match")).toBe("No results.");
+});
+
+test("the controller ending the find itself closes the bar; the bar's own clear for blank text does not", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  const field = await open(frame, "order");
+  await answer(frame, "order", 3, 0);
+  await field.fill("");
+  await expect.poll(() => kinds(frame, "clear")).toEqual([["clear"]]);
+  expect(await kinds(frame, "ended")).toEqual([]);
+  await field.fill("order");
+  await expect.poll(() => kinds(frame, "find")).toEqual([["find", "order"], ["find", "order"]]);
+  await frame.evaluate(() => (window as unknown as { endFind(): void }).endFind());
+  await expect.poll(() => kinds(frame, "ended")).toEqual([["ended"]]);
+  expect(await frame.locator(".doan-find").count()).toBe(0);
 });
