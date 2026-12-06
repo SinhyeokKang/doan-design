@@ -14,6 +14,8 @@
 
 ## 결정 로그
 
+- 사용자 승인 — T11 eval 전에 실행 중이던 /Applications/Doan.app을 conductor가 `osascript`로 종료했다(real-state 확인 보호). T11은 Claude Sonnet high가 별도 worktree `bms-eval`에서 돌린다(`ctx_e774e450fce0`). 계정은 개인 계정으로 확인했다.
+
 - conductor 판단 — 통합 HEAD(bbdbb34c6)에서 `go test ./...`가 `cli/internal/export`의 내보낸 page sha256 고정 테스트 두 개로 실패했다. B2·C가 viewer 번들을 다시 생성했지만 Go 테스트를 gate에 넣지 않아 놓쳤다. 번들 변경은 리뷰에서 viewer 동작에 영향이 없다고 확인했으므로, S가 design-sync를 마친 뒤 hash를 갱신한다(번들이 다시 바뀔 수 있어서).
 
 - 사용자 지시 적용 — 2026-12-06 Gemini 5시간 한도(`Individual quota reached`, 약 2시간 뒤 초기화)로 C·D 워커가 함께 멈췄다. 두 dispatch를 `worker-stop`으로 닫았다. D fix 1회차는 Gemini가 남긴 미커밋 테스트 수정부터 Claude Sonnet high가 이어 간다. C는 커밋 세 개까지 끝내고 마지막 gate 중에 멈췄으므로 구현은 Gemini 몫으로 기록하고, gate는 conductor가 돌리며 리뷰는 Sonnet high가 한다. 이후 남은 구현·fix(C fix, `App.tsx` 연결, S)는 Claude 워커가 한다.
@@ -95,6 +97,7 @@
 |---|---|---|
 | A | df4c7da85, 0b1570a3d, 007a1e44e | cherry-pick 충돌 없음. A+B1 HEAD(bba34876c)에서 go test·vet, typecheck, lint, vitest 628 files·20,645 tests, eval 테스트, eval self-test PASS(55)를 conductor가 확인했다. worker terminal 해제, worktree `bms-a`는 C가 끝날 때까지 남긴다. |
 | B1 | 8683f3c97, 95f8351b0, f0bcaa054 | cherry-pick 충돌 없음. worktree `bms-b1`과 branch는 B2 통합 뒤 지웠다. |
+| T10 refactor | 7개, 마지막 01d232b0f | Claude Sonnet high. 🟡1 fix(일부 유실 `select`에 `answer: "kept"`), 과도기 호환 표면 제거. 통합 HEAD 01d232b0f에서 conductor가 go test·vet, typecheck, lint, viewer 확인, vitest 629 files·20,720 tests, eval 테스트, self-test PASS를 확인했다. |
 | S | b6ab631ef, da3bc9504, 327e7366e, a4420f70d | ghost 테스트, export hash 10개 갱신(viewer 동작 영향 없음 확인), `docs/design/canvas.md`·`docs/DESIGN.md`. 증거는 conductor `.scratch/board-multi-select/S/`. |
 | D | 948615bc5, 02d07e674, 0130ad73e | cherry-pick 충돌 없음, typecheck 통과. fix 1회차는 Gemini 한도로 Claude Sonnet high가 했다(vitest 20,700 tests, lint 통과 보고). |
 | C | 02f4c46f6, 2c238ccd8, a98f8381a | cherry-pick 충돌 없음. C worktree에서 conductor가 typecheck, lint, `viewerInspect --check`, vitest 628 files·20,689 tests를 확인했다. fix 1회차 38800a0df(`App.tsx` 연결, 과도기 타입 제거, preload `inspect` 묶음만)를 더했다. |
