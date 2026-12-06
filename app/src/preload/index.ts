@@ -36,7 +36,7 @@ import type { TestNotificationReply } from "../main/notifyService";
 import type { AboutRead } from "../main/about";
 import type { StarMoment } from "../main/starPrompt";
 import type { InstallGate, UpdateSnapshot } from "../main/update/types";
-import type { InspectBatchReply, InspectBatchRequest, InspectRefused, InspectReply, InspectRequest } from "../main/inspector";
+import type { InspectBatchReply, InspectBatchRequest, InspectRefused } from "../main/inspector";
 import type { FolderEntry, ReadStateProblem } from "../main/view";
 import type { EndingTarget, MarkReadRequest, ReadTarget } from "../main/readState";
 import type { TrashPlanReply, TrashReply } from "../main/canvasTrash";
@@ -395,11 +395,7 @@ const api = {
   // Main validates the whole list (1–32) and keeps it for `doan active`; empty array clears.
   setSelection: (selections: Selection[]): Promise<void> => ipcRenderer.invoke("selection:set", selections),
   // Main reads the shown canvas with CDP; values and token names are canvas text.
-  inspect: ((request: InspectRequest | InspectBatchRequest): Promise<InspectReply | InspectBatchReply | InspectRefused> =>
-    ipcRenderer.invoke("inspect:get", request)) as {
-      (request: InspectBatchRequest): Promise<InspectBatchReply | InspectRefused>;
-      (request: InspectRequest): Promise<InspectReply | InspectRefused>;
-    },
+  inspect: (request: InspectBatchRequest): Promise<InspectBatchReply | InspectRefused> => ipcRenderer.invoke("inspect:get", request),
   onFolders(listener: (entries: FolderEntry[], focus?: FolderFocus) => void): () => void {
     let active = true;
     const receive = (_event: Electron.IpcRendererEvent, entries: FolderEntry[], focus?: FolderFocus) => listener(entries, focus);

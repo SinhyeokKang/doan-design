@@ -4,14 +4,11 @@ import { acceptInspect, inspectRequestFor, sameSelectors, type InspectFlight, ty
 
 export type InspectCall = (request: InspectBatchRequest) => Promise<InspectBatchReply | InspectRefused>;
 
-// Never one only sent to the canvas. Accepts both `view` (transitional single) and `views` (multi).
-export type InspectorSelection =
-  | { canvas: { root: string; path: string }; view: SelectionView }
-  | { canvas: { root: string; path: string }; views: readonly SelectionView[] };
+// Never one only sent to the canvas.
+export interface InspectorSelection { canvas: { root: string; path: string }; views: readonly SelectionView[] }
 
 export function selectionViews(selection: InspectorSelection | null): readonly SelectionView[] {
-  if (selection === null) return [];
-  return "views" in selection ? selection.views : [selection.view];
+  return selection === null ? [] : selection.views;
 }
 
 export function inspectTarget(selection: InspectorSelection): InspectTarget | null {

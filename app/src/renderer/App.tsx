@@ -107,7 +107,7 @@ import { InspectorColumn, type ElementTreeSource } from "./InspectorPanel";
 import { refocusOnActivation } from "./activationFocus";
 import type { InspectorSelection } from "./inspectorReads";
 import type { ElementTreeMessage } from "./canvasMessage";
-import type { InspectRequest } from "../main/inspector";
+import type { InspectBatchRequest } from "../main/inspector";
 import { SIDEBAR_BOUNDS, sidebarToggleView, sidebarWidth, type SidebarToggleView } from "./sidebarSize";
 import { duplicateIdText } from "./canvasView";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
@@ -283,6 +283,8 @@ export function validHistoryVisit(entries: readonly FolderEntry[], visit: Visit)
   return !!entry && entry.kind !== "notFound" && (entry.kind !== "list" || !visit.canvas || entry.canvases.some(row => row.path === visit.canvas));
 }
 
+// One identity, so the inspector's selection memo holds while nothing is applied.
+const NO_SELECTIONS: CanvasState["selections"] = [];
 const HEADER_SHOW_INSPECTOR = '.doan-canvas-head .doan-panel-show[data-panel-target="inspector"]';
 // The Overview's Conversations list and its open header menu, asked by role and name: the canvas page's panel shares
 // their classes, and a class rename would silently turn the check off.
@@ -791,7 +793,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // (POSTMORTEM 2026-11-17). Held in a ref, the stable hand stays out of every effect's dependencies.
   const activationFocus = useActivationFocus();
   const handFocus = useRef(activationFocus);
-  const inspectCall = useCallback((request: InspectRequest) => window.doan.inspect(request), []);
+  const inspectCall = useCallback((request: InspectBatchRequest) => window.doan.inspect(request), []);
   const elementTree = useMemo<ElementTreeSource>(() => ({
     request: () => controller.current?.requestElementTree() ?? false,
     subscribe: listener => { treeListener.current = listener; return () => { if (treeListener.current === listener) treeListener.current = null; }; },
@@ -3366,9 +3368,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }, [inspectorMotion, inspectorPanel.open]);
   const rendered = useMemo(() => state.open && state.layout ? { root: state.open.folder, path: state.open.canvas, frames: state.layout.frames } : undefined, [state.open?.folder, state.open?.canvas, state.layout]);
   // The inspector reads the selection the controller applied and published, never one only sent to the canvas.
-  const openFolder = state.open?.folder, openPath = state.open?.canvas, appliedSelection = state.unlisted ? null : state.selection;
-  const inspectorSelection = useMemo<InspectorSelection | null>(() => openFolder !== undefined && openPath !== undefined && appliedSelection !== null ? { canvas: { root: openFolder, path: openPath }, view: appliedSelection } : null,
-    [openFolder, openPath, appliedSelection]);
+  const openFolder = state.open?.folder, openPath = state.open?.canvas, appliedSelections = state.unlisted ? NO_SELECTIONS : state.selections;
+  const inspectorSelection = useMemo<InspectorSelection | null>(() => openFolder !== undefined && openPath !== undefined && appliedSelections.length > 0 ? { canvas: { root: openFolder, path: openPath }, views: appliedSelections } : null,
+    [openFolder, openPath, appliedSelections]);
   const run = homeRun.current;
   // Quick Open searches every listed project's conversations; a new map at each list change, so open results follow.
   const conversationLists = useMemo<ConversationLists>(() => new Map(entries.flatMap(entry => entry.kind === "list" ? [[entry.path, run.listState(entry.path)] as const] : [])),

@@ -11,7 +11,7 @@ import { InspectorReads, inspectTarget, type InspectorSelection } from "./inspec
 const CANVAS = { root: "/repo", path: ".doan/canvases/pay.html" };
 const element = (selector: string, extra: Partial<SelectionView> = {}): SelectionView => ({ tag: "button", frame: { id: "pay", title: "Payment" }, element: { selector, html: "<button>" }, path: [{ label: "pay", selector: "section" }, { label: "button", selector }], ...extra });
 const frame = (id: string): SelectionView => ({ tag: "section", frame: { id, title: "Payment" }, path: [{ label: id, selector: `[data-doan-frame="${id}"]` }] });
-const at = (view: SelectionView | readonly SelectionView[], canvas = CANVAS): InspectorSelection => "length" in view ? { canvas, views: view } : { canvas, view };
+const at = (view: SelectionView | readonly SelectionView[], canvas = CANVAS): InspectorSelection => ({ canvas, views: "length" in view ? view : [view] });
 const rows = (value: string): InspectRow[] => [{ group: "box", label: "Height", value, state: "hardcoded" }];
 const view = (value: string) => rowDisplay(rows(value));
 
@@ -260,6 +260,18 @@ describe("failures", () => {
 });
 
 describe("multi-selection batch reads", () => {
+  test("a multi-selection hidden then shown on one instance reads once, as one batched request", () => {
+    const { calls, inspect } = fakeInspect();
+    const reads = new InspectorReads(inspect);
+    const pair = at([element("#a"), element("#b")]);
+    reads.update(false, pair, "doc-1");
+    expect(calls).toHaveLength(0);
+    expect(reads.get().panel).toEqual({ kind: "empty" });
+    reads.update(true, pair, "doc-1");
+    expect(calls.map(call => call.request)).toEqual([{ selectors: ["#a", "#b"], canvas: CANVAS, seq: 1 }]);
+    expect(reads.get().panel).toEqual({ kind: "reading", rows: null });
+  });
+
   test("sends one batched request for the list; changes inside multi-selection keep rows while 1<->N drops them", async () => {
     const { calls, inspect } = fakeInspect();
     const reads = new InspectorReads(inspect);

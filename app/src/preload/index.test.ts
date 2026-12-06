@@ -10,7 +10,7 @@ import { DESIGN_SKILL_CHANNELS } from "../main/designSkills";
 import { MCP_CHANNELS } from "../main/mcpConnectors/ipc";
 import { ONBOARDING_CHANNELS } from "../main/onboarding/service";
 import { PROTOTYPE_CHANNELS } from "../main/prototype/ipc";
-import type { InspectRefused, InspectReply } from "../main/inspector";
+import type { InspectBatchReply, InspectRefused } from "../main/inspector";
 import type { DoanApi } from "./index";
 
 const mocks = vi.hoisted(() => ({
@@ -119,13 +119,13 @@ test("sends the selection to main on its dedicated IPC channel", async () => {
 });
 
 test("inspect sends the request to inspect:get as it is", async () => {
-  const request = { selector: "#a", canvas: { root: ROOT, path: ".doan/canvases/a.html" }, seq: 2 };
+  const request = { selectors: ["#a", "#b"], canvas: { root: ROOT, path: ".doan/canvases/a.html" }, seq: 2 };
   await api.inspect(request);
   expect(mocks.invoke).toHaveBeenCalledWith("inspect:get", request);
 });
 
 test("inspect's type includes the bare refusal main sends without an echo", () => {
-  expectTypeOf<Awaited<ReturnType<DoanApi["inspect"]>>>().toEqualTypeOf<InspectReply | InspectRefused>();
+  expectTypeOf<Awaited<ReturnType<DoanApi["inspect"]>>>().toEqualTypeOf<InspectBatchReply | InspectRefused>();
   expectTypeOf<InspectRefused>().toEqualTypeOf<{ ok: false; reason: "unavailable" }>();
 });
 

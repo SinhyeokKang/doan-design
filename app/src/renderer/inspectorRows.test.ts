@@ -270,7 +270,7 @@ test("the reply to the request in flight shows its rows", () => {
 });
 
 test("a late reply is dropped: an older seq, another selection, another canvas", () => {
-  const shown: InspectPanel = { kind: "rows", rows: [gap] };
+  const shown: InspectPanel = { kind: "rows", rows: rowDisplay([gap]) };
   expect(acceptInspect(shown, flight, reply({ seq: 4 }))).toBeNull();
   expect(acceptInspect(shown, flight, reply({ selectors: button.selectors }))).toBeNull();
   expect(acceptInspect(shown, flight, reply({ canvas: { root: "/repo/a", path: ".doan/canvases/cart.html" } }))).toBeNull();
@@ -281,7 +281,7 @@ test("a late reply is dropped: an older seq, another selection, another canvas",
 test("a refusal without the request's echo is never taken as the answer", () => {
   // Main refuses a request it cannot parse with a bare reply; it answers nothing in flight.
   expect(acceptInspect(reading, flight, { ok: false, reason: "unavailable" })).toBeNull();
-  expect(acceptInspect({ kind: "rows", rows: [gap] }, flight, { ok: false, reason: "unavailable" })).toBeNull();
+  expect(acceptInspect({ kind: "rows", rows: rowDisplay([gap]) }, flight, { ok: false, reason: "unavailable" })).toBeNull();
   expect(acceptInspect(reading, { ...flight, target: null }, { ok: false, reason: "unavailable" })).toBeNull();
 });
 
@@ -292,7 +292,7 @@ test("a node CDP cannot find is the empty state, not a failure", () => {
 test("a canvas not yet shown asks again once without a failure, keeping what the panel shows", () => {
   const first = acceptInspect(reading, flight, failure("not-shown"));
   expect(first).toEqual({ panel: reading, again: true, flight: { ...flight, notShown: true } });
-  const kept: InspectPanel = { kind: "reading", rows: [gap] };
+  const kept: InspectPanel = { kind: "reading", rows: rowDisplay([gap]) };
   expect(acceptInspect(kept, { ...flight, same: true }, failure("not-shown"))).toEqual({ panel: kept, again: true, flight: { ...flight, same: true, notShown: true } });
 });
 
@@ -329,7 +329,7 @@ test("an unavailable debugger is a failure with Retry", () => {
 });
 
 test("a same-selection read keeps the previous rows until its reply replaces them", () => {
-  const kept: InspectPanel = { kind: "reading", rows: [gap] };
+  const kept: InspectPanel = { kind: "reading", rows: rowDisplay([gap]) };
   const same = { ...flight, same: true };
   expect(acceptInspect(kept, same, reply({ seq: 4 }))).toBeNull();
   expect(acceptInspect(kept, same, reply())).toEqual({ panel: { kind: "rows", rows: rowDisplay([padding]) }, again: false, flight: same });

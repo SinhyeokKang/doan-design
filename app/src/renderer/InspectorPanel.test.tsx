@@ -5,7 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { InspectRow } from "../main/inspect";
 import { COPY_FAILED, INSPECTOR_EMPTY, INSPECTOR_FAILED, INSPECTOR_PANEL_ID, InspectorBody, InspectorColumn, InspectorPanel, selectionName, type ElementTreeSource } from "./InspectorPanel";
 import type { InspectorReadState } from "./inspectorReads";
-import { mergeInspectRows } from "./inspectorRows";
+import { mergeInspectRows, rowDisplay } from "./inspectorRows";
 import type { SelectionView } from "./selection";
 import { TooltipProvider } from "./components/ui/tooltip";
 
@@ -39,7 +39,7 @@ describe("the panel's states", () => {
   });
 
   test("the same selection read again keeps its rows, marked busy", () => {
-    const markup = body(read({ kind: "reading", rows: ROWS }));
+    const markup = body(read({ kind: "reading", rows: rowDisplay(ROWS) }));
     expect(markup).toContain('role="group" aria-label="Styles" aria-busy="true"');
     expect(markup).toContain('aria-label="Height, 52px"');
     expect(markup).not.toContain("doan-insp-loading");
@@ -58,12 +58,12 @@ describe("the panel's states", () => {
   });
 
   test("rows that are all browser defaults leave the panel's no-styles line", () => {
-    expect(body(read({ kind: "rows", rows: [ROWS[0]!, ROWS[6]!] }))).toContain('<p class="doan-insp-none">The canvas sets no styles here.</p>');
+    expect(body(read({ kind: "rows", rows: rowDisplay([ROWS[0]!, ROWS[6]!]) }))).toContain('<p class="doan-insp-none">The canvas sets no styles here.</p>');
   });
 });
 
 describe("rows", () => {
-  const markup = body(read({ kind: "rows", rows: ROWS }));
+  const markup = body(read({ kind: "rows", rows: rowDisplay(ROWS) }));
 
   test("only what the canvas sets, grouped in the person's order, with no source captions", () => {
     expect([...markup.matchAll(/<h3 class="doan-insp-group-title">([^<]+)<\/h3>/g)].map(match => match[1])).toEqual(["Box", "Typography", "Colors"]);
@@ -101,7 +101,7 @@ describe("the head and the column", () => {
   });
 
   test("with a selection the title is its name in the conversation head's title-menu trigger, opening a tree", () => {
-    const markup = html(<InspectorPanel shown={true} onHide={vi.fn()} selection={{ canvas: { root: "/repo", path: "a.html" }, view: PAY }} document="d" inspect={() => new Promise(() => {})} tree={tree} onNotice={vi.fn()} onEscape={vi.fn()} />);
+    const markup = html(<InspectorPanel shown={true} onHide={vi.fn()} selection={{ canvas: { root: "/repo", path: "a.html" }, views: [PAY] }} document="d" inspect={() => new Promise(() => {})} tree={tree} onNotice={vi.fn()} onEscape={vi.fn()} />);
     expect(markup).toMatch(/<span class="ov-title-wrap doan-conv-title doan-insp-pick"><button type="button" class="ov-title doan-button" data-ui-size="sm" data-ui-variant="trigger" aria-haspopup="tree" aria-label="pay-button, element\. Elements in this frame"/);
     expect(markup).toMatch(/<span>pay-button<\/span><svg[^>]*lucide-chevron-down chev/);
   });

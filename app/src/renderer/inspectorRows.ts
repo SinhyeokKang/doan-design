@@ -280,14 +280,12 @@ export type InspectReply = Partial<{ seq: number; canvas: InspectCanvas; selecto
   | { ok: false; reason: "not-shown" | "unavailable" }
 );
 
-export type InspectRows = readonly InspectRow[] | RowsView;
-
 export type InspectPanel =
   | { kind: "empty" }
   // Kept while the same selection or a multi-selection change is read again.
-  | { kind: "reading"; rows: InspectRows | null }
+  | { kind: "reading"; rows: RowsView | null }
   | { kind: "failed" }
-  | { kind: "rows"; rows: InspectRows };
+  | { kind: "rows"; rows: RowsView };
 
 // null: a late reply or a bare refusal changes nothing. `again`: main answers not-shown until the canvas is its shown
 // document again, so the caller asks once more on the next change; a second not-shown in a row is a failure.

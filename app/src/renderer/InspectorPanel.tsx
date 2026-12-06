@@ -1,11 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactElement } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactElement } from "react";
 import { Popover } from "radix-ui";
 import { ChevronDown, Columns3, Frame, Grid2x2, PanelRightClose, RectangleHorizontal, Rows3, Square, TextCursorInput, Type, type LucideIcon } from "lucide-react";
-import type { InspectBatchReply, InspectBatchRequest, InspectRefused, InspectReply as MainInspectReply, InspectRequest } from "../main/inspector";
 import type { CanvasRect, ElementKind, ElementTreeAnchor, ElementTreeMessage, ElementTreeNode } from "./canvasMessage";
 import type { SelectionView } from "./selection";
 import { treeScrollLeft } from "./treeScrollLeft";
-import { rowDisplay, rowTooltip, type RowView, type RowsView } from "./inspectorRows";
+import { rowTooltip, type RowView, type RowsView } from "./inspectorRows";
 import { InspectorReads, selectionViews, type InspectCall, type InspectorReadState, type InspectorSelection } from "./inspectorReads";
 import { ResizeHandle } from "./ConversationPanel";
 import type { PanelBounds } from "./rightPanelSize";
@@ -40,14 +39,11 @@ export function selectionName(view: SelectionView): string {
   return view.element.doanId || view.tag;
 }
 
-// Transitional compat while App.tsx keeps InspectRequest on inspectCall; at runtime it forwards straight to window.doan.inspect.
-export type InspectorInspectProp = (request: InspectBatchRequest & InspectRequest) => Promise<InspectBatchReply | MainInspectReply | InspectRefused>;
-
 // The inspector column: while folded or yielding it stays in the DOM out of the Tab order, so the Show button's aria-controls resolves. `onEscape`:
 // every panel tooltip hands its Escape to the canvas page (CanvasController.toolbarEscape), since Radix prevents the key first.
 export function InspectorColumn({ shown, width, bounds, onHide, onResize, preview, selection, document, inspect, tree, onNotice, onEscape }: {
   shown: boolean; width: number; bounds: PanelBounds; onHide(): void; onResize(width: number | undefined): void; preview(width: number): void;
-  selection: InspectorSelection | null; document: string | null; inspect: InspectorInspectProp; tree: ElementTreeSource; onNotice(text: string): void; onEscape(event: globalThis.KeyboardEvent): void;
+  selection: InspectorSelection | null; document: string | null; inspect: InspectCall; tree: ElementTreeSource; onNotice(text: string): void; onEscape(event: globalThis.KeyboardEvent): void;
 }) {
   return <div className="doan-insp-column" data-collapsed={shown ? undefined : ""} inert={!shown}>
     <ResizeHandle width={width} bounds={bounds} onResize={onResize} preview={preview} label="Resize inspector" />
@@ -56,9 +52,9 @@ export function InspectorColumn({ shown, width, bounds, onHide, onResize, previe
 }
 
 export function InspectorPanel({ shown, onHide, selection, document: shownDocument, inspect, tree, onNotice, onEscape }: {
-  shown: boolean; onHide(): void; selection: InspectorSelection | null; document: string | null; inspect: InspectorInspectProp; tree: ElementTreeSource; onNotice(text: string): void; onEscape(event: globalThis.KeyboardEvent): void;
+  shown: boolean; onHide(): void; selection: InspectorSelection | null; document: string | null; inspect: InspectCall; tree: ElementTreeSource; onNotice(text: string): void; onEscape(event: globalThis.KeyboardEvent): void;
 }) {
-  const [reads] = useState(() => new InspectorReads(request => (inspect as unknown as InspectCall)(request)));
+  const [reads] = useState(() => new InspectorReads(inspect));
   const read = useSyncExternalStore(reads.subscribe, reads.get, reads.get);
   useLayoutEffect(() => { reads.update(shown, selection, shownDocument); }, [reads, shown, selection, shownDocument]);
   const panel = useRef<HTMLElement | null>(null);
@@ -109,11 +105,10 @@ export function InspectorBody({ read, onRetry, onNotice, onEscape }: { read: Ins
   const failedId = useId();
   const { panel } = read;
   const rows = panel.kind === "rows" || panel.kind === "reading" ? panel.rows : null;
-  const shownRows = useMemo(() => rows === null ? null : "groups" in rows ? rows : rowDisplay(rows), [rows]);
   if (panel.kind === "empty") return <div className="doan-conv-body"><p className="doan-conv-empty">{INSPECTOR_EMPTY}</p></div>;
   return <div className="doan-insp-body doan-scroll">
     {panel.kind === "failed" ? <div className="doan-insp-failed" role="alert"><AlertIcon /><span id={failedId}>{INSPECTOR_FAILED}</span>{retryButton({ running: read.retrying, variant: "panel", describedBy: failedId, onRetry })}</div>
-      : shownRows !== null ? <RowList view={shownRows} busy={panel.kind === "reading"} onNotice={onNotice} onEscape={onEscape} />
+      : rows !== null ? <RowList view={rows} busy={panel.kind === "reading"} onNotice={onNotice} onEscape={onEscape} />
       : <ReadingLine key={read.seq} />}
   </div>;
 }

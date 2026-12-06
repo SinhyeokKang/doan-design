@@ -482,7 +482,7 @@ describe("the element menu leaves no trace", () => {
 // POSTMORTEM 2026-11-17 and 2026-11-13: focus in the inspector never falls to the page. A succeeded Retry hands it to the rows'
 // Tab stop; a row or Retry that goes hands it to the head's trigger, else the board area.
 describe("focus that was in the inspector", () => {
-  const SELECTION = { canvas: { root: "/repo", path: "a.html" }, view: { tag: "button", element: { selector: "#pay", html: "<button>" }, path: [] } as SelectionView };
+  const SELECTION = { canvas: { root: "/repo", path: "a.html" }, views: [{ tag: "button", element: { selector: "#pay", html: "<button>" }, path: [] } as SelectionView] };
   const tree = () => ({ request: vi.fn(() => true), subscribe: vi.fn(() => () => {}), preview: vi.fn(), select: vi.fn() });
   const fake = (inside: string | null = null) => ({ isConnected: true, focus: vi.fn(), closest: (selector: string) => inside !== null && selector.includes(inside) ? {} : null });
   function setup(nodes: { row?: unknown; trigger?: unknown; area?: unknown }) {
@@ -529,7 +529,7 @@ describe("focus that was in the inspector", () => {
     const { doc, aside } = setup({ row, area });
     const multiSelection = {
       canvas: { root: "/repo", path: "a.html" },
-      views: [SELECTION.view, { tag: "div", element: { selector: "#card", html: "<div>" }, path: [] } as SelectionView],
+      views: [SELECTION.views[0]!, { tag: "div", element: { selector: "#card", html: "<div>" }, path: [] } as SelectionView],
     };
     const panel = render(aside, { selection: multiSelection });
     lose(panel, fake(".doan-insp-row"), doc);
