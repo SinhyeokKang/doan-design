@@ -287,7 +287,7 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
       if (!models?.models) { state.signedOut = signedOutError(models?.error ?? ""); state.setupError = `${provider} models could not be listed: ${models?.error ?? "no reply"}`; return; }
       const canvas = scenario.preState.canvas ? canvasRef(ctx.paths.seed, scenario.preState.canvas) : null;
       const seen = new Set<string>();
-      // Tee files of conversations the run's requests started, kept out of the run's own turns.
+      // Started conversations' tee files already taken.
       const foreign = new Set<string>();
       for (const prompt of scenario.prompts) {
         const selectionBefore = selectionKey(await readSelection(runtimeFile, ctx.root));
@@ -301,8 +301,8 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
         // A small margin after the turn's end: the provider's last frames are written as the turn closes.
         await new Promise(r => setTimeout(r, 1_000));
         const all = await teeFiles(join(dir, "tee"), provider);
-        const window = { previousEnd: turns.at(-1)?.endedAt ?? null, startedAt: drive.startedAt, endedAt: drive.endedAt };
-        const text = teeTextBetween(callerTurnFiles(all, provider, foreign, window).map(name => all.get(name)!), drive.startedAt, Date.now());
+        const own = drive.conversationId ? callerTurnFiles(all, provider, drive.conversationId) : [];
+        const text = teeTextBetween(own.map(name => all.get(name)!), drive.startedAt, Date.now());
         const normalized = provider === "claude" ? normalizeClaude(text, { effort: EFFORT }) : normalizeCodex(text);
         turns.push({
           prompt: prompt.text, startedAt: drive.startedAt, endedAt: drive.endedAt, timedOut: drive.timedOut, terminal: drive.terminal, failed: drive.failure, error: drive.error,
@@ -316,7 +316,7 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
           followed.push(...started.followed);
           // One provider process per conversation, so each conversation process begun after this turn is a started one's.
           const later = await teeFiles(join(dir, "tee"), provider);
-          for (const name of startedConversationFiles(later, provider, foreign, drive.endedAt)) {
+          for (const name of startedConversationFiles(later, provider, state.conversationId, foreign)) {
             foreign.add(name);
             const body = later.get(name)!;
             if (scenario.received) received.push({ tee: name, normalized: provider === "claude" ? normalizeClaude(body, { effort: EFFORT }) : normalizeCodex(body) });

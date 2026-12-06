@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,7 @@ import { planRepeat, parseControlArgs } from "./plan.ts";
 import { preflightProblems, type PreflightFacts } from "./preflight.ts";
 import { selectionKey } from "./selection.ts";
 import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
-import { callerTurnFiles, startedConversationFiles, teeFirstTime, teeLine, teeTextBetween } from "./tee.ts";
+import { callerTurnFiles, startedConversationFiles, teeConversation, teeFileName, teeFirstTime, teeLine, teePids, teeTextBetween } from "./tee.ts";
 
 test("models live in one place: Claude haiku and Codex gpt-6-luna at high effort", () => {
   assert.deepEqual(MODELS, { claude: "haiku", codex: "gpt-6-luna" });
@@ -276,33 +276,39 @@ test("teeFirstTime is the time of a tee file's first line, or null", () => {
   assert.equal(teeFirstTime("not json\n"), null);
 });
 
-const claudeInit = (t: number) => JSON.stringify({ t, dir: "out", frame: { type: "system", subtype: "init" } });
-const claudeControl = (t: number) => JSON.stringify({ t, dir: "in", frame: { type: "control_request", request: { subtype: "initialize" } } });
 const codexTurn = (t: number) => JSON.stringify({ t, method: "turn/start", params: {} });
 const codexRead = (t: number) => JSON.stringify({ t, method: "account/rateLimits/read", params: {} });
 
-test("a started conversation is a provider process with a turn start, begun after the run's turn ended", () => {
-  const files = new Map([
-    ["claude-1.jsonl", `${claudeInit(10)}\n`],
-    // A model or skill listing, or a usage read: a provider spawn with no turn of its own.
-    ["claude-2.jsonl", `${claudeControl(110)}\n`],
-    ["claude-3.jsonl", `${claudeInit(120)}\n`],
-  ]);
-  assert.deepEqual(startedConversationFiles(files, "claude", new Set(), 100), ["claude-3.jsonl"]);
-  assert.deepEqual(startedConversationFiles(new Map([["codex-4.jsonl", `${codexRead(110)}\n`], ["codex-5.jsonl", `${codexTurn(130)}\n`]]), "codex", new Set(), 100), ["codex-5.jsonl"]);
+test("a tee file names its conversation, and a spawn outside a conversation names none", () => {
+  assert.equal(teeConversation("claude-12--0adb9a69-f22d-4527-9c11-c33946f81a5e.jsonl"), "0adb9a69-f22d-4527-9c11-c33946f81a5e");
+  assert.equal(teeConversation("codex-7.jsonl"), null);
+  assert.equal(teeFileName("codex", 7, "conv-1"), "codex-7--conv-1.jsonl");
+  assert.equal(teeFileName("claude", 8, undefined), "claude-8.jsonl");
+  // Only id characters reach the file name.
+  assert.equal(teeFileName("claude", 9, "../x y"), "claude-9.jsonl");
+  assert.deepEqual(teePids(["claude-12--abc.jsonl", "codex-7.jsonl"]), [{ kind: "claude", pid: 12 }, { kind: "codex", pid: 7 }]);
 });
 
-test("the run's turn keeps its own process and drops spawns with no turn and processes begun between its turns", () => {
+test("each conversation's tee is its own by id; spawns with no turn or no conversation belong to neither", () => {
   const files = new Map([
-    ["codex-1.jsonl", `${codexTurn(10)}\n${codexTurn(300)}\n`],
+    ["codex-1--caller.jsonl", `${codexTurn(10)}\n${codexTurn(300)}\n`],
     ["codex-2.jsonl", `${codexRead(250)}\n`],
-    // A started conversation that began after the runner's scan of turn 1 and before turn 2.
-    ["codex-3.jsonl", `${codexTurn(240)}\n`],
-    ["codex-4.jsonl", `${codexTurn(150)}\n`],
-    ["codex-5.jsonl", `${codexTurn(500)}\n`],
+    ["codex-3--other.jsonl", `${codexTurn(240)}\n`],
+    ["codex-4--other2.jsonl", `${codexRead(410)}\n`],
+    ["codex-5--seen.jsonl", `${codexTurn(150)}\n`],
   ]);
-  assert.deepEqual(callerTurnFiles(files, "codex", new Set(["codex-4.jsonl"]), { previousEnd: 200, startedAt: 280, endedAt: 400 }), ["codex-1.jsonl"]);
-  // A Claude turn's own process begins after the turn started.
-  const claude = new Map([["claude-1.jsonl", `${claudeInit(10)}\n`], ["claude-6.jsonl", `${claudeInit(290)}\n`]]);
-  assert.deepEqual(callerTurnFiles(claude, "claude", new Set(), { previousEnd: 200, startedAt: 280, endedAt: 400 }), ["claude-1.jsonl", "claude-6.jsonl"]);
+  assert.deepEqual(callerTurnFiles(files, "codex", "caller"), ["codex-1--caller.jsonl"]);
+  assert.deepEqual(startedConversationFiles(files, "codex", "caller", new Set(["codex-5--seen.jsonl"])), ["codex-3--other.jsonl"]);
+});
+
+// control-eval-hsct-261206-2 C15-claude: the receiving conversation's provider started 1.4 s before the runner saw the
+// run's turn end (it polls every 500 ms), so attributing by start time put it in the run's turn and lost the received turn.
+test("the real round's receiving conversation is attributed by its id, whatever its start time", async () => {
+  const dir = join(import.meta.dirname, "fixtures/tee-identity");
+  const files = new Map(await Promise.all((await readdir(dir)).map(async name => [name, await readFile(join(dir, name), "utf8")] as const)));
+  const caller = "0adb9a69-f22d-4527-9c11-c33946f81a5e", turnEnded = 1796515758907;
+  const receiver = "claude-63701--7076d6f5-97c3-472a-a2d1-a747e05a7cd3.jsonl";
+  assert.ok(teeFirstTime(files.get(receiver)!)! < turnEnded);
+  assert.deepEqual(callerTurnFiles(files, "claude", caller), ["claude-63489--0adb9a69-f22d-4527-9c11-c33946f81a5e.jsonl"]);
+  assert.deepEqual(startedConversationFiles(files, "claude", caller, new Set()), [receiver]);
 });
