@@ -1,7 +1,7 @@
 {
   "provider": "claude",
   "kind": "fail",
-  "note": "the tree came back: the no_selection path was not exercised",
+  "note": "the view shows a selected element and the tree came back: the no_selection path was not exercised",
   "source": "modeled",
   "turns": [
     {
