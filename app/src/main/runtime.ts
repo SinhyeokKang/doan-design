@@ -4,9 +4,9 @@ import { chmod, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, SortRequest, SortResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckV13Request, WorkOther, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketErrorCode, SocketRequest, SocketResponse } from "../formats/types";
+import type { OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckV13Request, WorkOther, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketErrorCode, SocketRequest, SocketResponse } from "../formats/types";
 import { checkRefusal, type CheckAnswer } from "./renderCheckRequests";
-import { validateRenderCheckRequest, validateRenderCheckV13Request, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateSortRequest, validateSortV12Request, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
+import { validateRenderCheckRequest, validateRenderCheckV13Request, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
 import { autoRegisterRoot } from "./autoFolders";
 import { canvasKind } from "../formats/canvasPath";
 import type { ConversationUpdate } from "./conversationWork";
@@ -46,9 +46,6 @@ export interface RuntimeState extends ActiveState {
   // `doan remove` once schema, token and registered root passed (cliRemove.ts answerCliRemove). Its write must land
   // inside the 2 s deadline for the CLI to see the answer; a later one still removes.
   remove(request: RemoveRequest): Promise<RemoveResponse>;
-  // `doan sort` (v9 or v12) once schema, token and registered root passed (sortRequests.ts): readiness, the folder, then
-  // the renderer, inside the 2 s deadline.
-  sort(request: SortRequest): Promise<SortResponse>;
   // `doan export --webp` (app-socket v10, renderRequests.ts) once schema and token passed, and for start the registered
   // root. Answers at once: start returns a requestId and the render goes on.
   render(request: RenderRequest): RenderResponse;
@@ -135,10 +132,6 @@ function removeError(code: "bad_request" | "bad_token" | "project_not_open", mes
   return { v: 7, ok: false, error: { code, message } };
 }
 
-function sortError(v: 9 | 12, code: "bad_request" | "bad_token" | "project_not_open", message: string): SortResponse {
-  return { v, ok: false, error: { code, message } };
-}
-
 function renderError(code: "bad_request" | "bad_token" | "project_not_open", message: string): RenderResponse {
   return { v: 10, ok: false, error: { code, message } };
 }
@@ -203,8 +196,8 @@ function workApplied(state: RuntimeState, request: WorkRequest): WorkResponse {
 }
 
 // Unknown versions keep the v1 refusal. No version exposes state before its token matched. conversation: the app
-// conversations' credential, accepted for v1, v3, v4, v6 and v9–v13; onboarding and removal take the full token.
-type Answer = SocketResponse | OnboardingResponse | WorkResponse | OpenResponse | PrototypeResponse | RemoveResponse | SortResponse | RenderResponse | CheckAnswer;
+// conversations' credential, accepted for v1, v3, v4, v6, v10, v11 and v13; onboarding and removal take the full token.
+type Answer = SocketResponse | OnboardingResponse | WorkResponse | OpenResponse | PrototypeResponse | RemoveResponse | RenderResponse | CheckAnswer;
 export async function answerLine(line: string, token: string, state: RuntimeState, conversation?: string): Promise<Answer> {
   let value: unknown;
   try { value = JSON.parse(line); } catch { value = null; }
@@ -225,15 +218,6 @@ export async function answerLine(line: string, token: string, state: RuntimeStat
     if (value.op === "start" && !state.isOpen(value.root)) return renderError("project_not_open", "The project is not open in Doan.");
     try { return state.render(value); }
     catch (error) { console.error("doan: render request failed", error); return renderError("bad_request", "Doan could not handle this request."); }
-  }
-  // No auto-registration here, unlike v3: an unregistered worktree of a listed group is not open.
-  const sortV: unknown = typeof value === "object" && value !== null && !Array.isArray(value) ? Reflect.get(value, "v") : undefined;
-  if (sortV === 9 || sortV === 12) {
-    if (!(validateSortRequest(value) || validateSortV12Request(value))) return sortError(sortV, "bad_request", `The request is not an app-socket v${sortV} request.`);
-    if (!scoped(value.token)) return sortError(sortV, "bad_token", "The token does not match this app.");
-    if (!state.isOpen(value.root)) return sortError(sortV, "project_not_open", "The project is not open in Doan.");
-    try { return await state.sort(value); }
-    catch (error) { console.error("doan: sort request failed", error); return sortError(sortV, "bad_request", "Doan could not handle this request."); }
   }
   if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 7) {
     if (!validateRemoveRequest(value)) return removeError("bad_request", "The request is not an app-socket v7 request.");

@@ -3801,24 +3801,6 @@ describe("background onboarding launch and start", () => {
     expect(window().show).toHaveBeenCalledTimes(shows);
   });
 
-  // `doan sort` reaches the renderer on its own channel and is answered by id; unlike `doan open` it never brings the
-  // window forward (a sort is a view setting the person did not ask to see).
-  test("doan sort asks the renderer on doan-sort:request, takes doan-sort:answer, and leaves the window where it is", async () => {
-    await launch({ background: true, active: false });
-    const inputs = [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/ds/inputs/a.html" }] }];
-    mocks.shell.entries.mockReturnValue(inputs);
-    await invoke("deep-link:ready", window().webContents, null);
-    const state = mocks.startRuntime.mock.calls[0]?.[1];
-    if (typeof state !== "object" || state === null || !("sort" in state) || typeof state.sort !== "function") throw new Error("no sort receiver");
-    const sorting = state.sort({ v: 9, token: "t", root: "/repo", path: ".doan/ds/inputs", order: "name" }) as Promise<unknown>;
-    const asked = window().webContents.send.mock.calls.find(([channel]) => channel === "doan-sort:request")?.[1] as { id: string; root: string; path: string; order?: string } | undefined;
-    if (!asked) throw new Error("no doan-sort request");
-    expect(asked).toMatchObject({ root: "/repo", path: ".doan/ds/inputs", order: "name" });
-    await invoke("doan-sort:answer", window().webContents, null, { id: asked.id, kind: "sorted", order: "name", own: true });
-    expect(await sorting).toEqual({ v: 9, ok: true, order: "name", own: true });
-    expect(window().show).not.toHaveBeenCalled();
-  });
-
   test("activation after quit does not touch the destroyed window", async () => {
     await launch({ background: true, active: false });
     mocks.app.emit("before-quit", { preventDefault: vi.fn() });

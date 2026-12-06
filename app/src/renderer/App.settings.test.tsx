@@ -101,7 +101,7 @@ function reset() {
   doan = {
     onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), onOpenAddProjects: on("openAddProjects"),
     onOpenSettingsPage: on("openSettingsPage"), onNotificationClick: on("notificationClick"),
-    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onControlRequest: on("controlRequest"), onControlCancelled: vi.fn(() => () => {}), controlDecision: vi.fn(async () => {}), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
+    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onControlRequest: on("controlRequest"), onControlCancelled: vi.fn(() => () => {}), controlDecision: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setSidebarState: vi.fn(async () => {}), setMenuState: vi.fn(async () => {}),
     readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null), setAntigravityReuseMcp: vi.fn(),
@@ -679,16 +679,19 @@ test("a doan:// link leaves an unlocked page for its canvas and is dropped on a 
   expect(topBar(workspaceHeader()).projects.props["aria-current"]).toBe("page");
 });
 
-test("a doan sort request on a locked page answers busy with that page and changes nothing, and applies once unlocked", async () => {
+test("a control sort on a locked Project Settings page waits for that page and changes nothing, and applies once unlocked", async () => {
   projectSettingsFromWorkspace();
   readUiState(null); await Promise.resolve(); await Promise.resolve(); render();
+  doan.controlDecision!.mockResolvedValue(true);
   lockPage();
-  listeners.sortRequest!({ id: "1", root: "/w/b", path: ".doan/ds", order: "name", expires: Date.now() + 1000 } as never); render();
+  const sort = async (id: string) => { listeners.controlRequest!({ id, nonce: "n", action: { kind: "sidebar", root: "/w/b", sort: { path: ".doan/ds", order: "name" } } } as never); for (let i = 0; i < 5; i++) await Promise.resolve(); render(); };
+  await sort("1");
   expect(sidebarOf().cards.map(card => (find<{ projects: Record<string, { sort?: unknown }> }>(ShellSidebar)[0]!.props.projects[card.key])?.sort)).toEqual([undefined, undefined]);
   expect(projectPage()).toBeDefined();
   lockPage(false);
-  listeners.sortRequest!({ id: "2", root: "/w/b", path: ".doan/ds", order: "name", expires: Date.now() + 1000 } as never); render();
-  expect(doan.answerSortRequest!.mock.calls).toStrictEqual([[{ id: "1", kind: "busy", reason: "project_settings" }], [{ id: "2", kind: "sorted", order: "name", own: true }]]);
+  await sort("2");
+  expect(doan.controlDecision!.mock.calls.map(call => call[0] as { id: string; phase: string; data?: unknown }).filter(value => value.phase === "complete").map(({ id, data }) => ({ id, data })))
+    .toStrictEqual([{ id: "1", data: { reason: "ui_busy", waitingFor: "project_settings" } }, { id: "2", data: { order: "name", own: true } }]);
   expect(projectPage()).toBeDefined();
 });
 

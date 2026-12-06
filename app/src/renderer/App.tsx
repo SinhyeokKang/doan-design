@@ -32,8 +32,7 @@ import { deleteAvailability, deleteDialogView, deleteRefusalText, quoted } from 
 import { focusFieldEnd } from "./chipField";
 import { draftKey, EMPTY_DRAFT, existingMode, hasDraft, readOnlyDescription, readOnlyNotice } from "./dockedRules";
 import type { OpenAsk, OpenLinkResult, OpenResult } from "../main/deepLinks";
-import type { SortAsk, SortResult } from "../main/sortRequests";
-import { chooseOrder, effectiveOrder } from "./canvasOrder";
+import { chooseOrder } from "./canvasOrder";
 import { sortRequestStep, updateLatest, withSort } from "./shellSort";
 import { sidebarRequestPlan, sidebarSnapshot } from "./sidebarControl";
 import type { SidebarSnapshot } from "../main/sidebarSnapshot";
@@ -430,7 +429,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Counts Quick Open picks of a project conversation that should focus the Overview's composer field.
   const [overviewComposerFocus, setOverviewComposerFocus] = useState(0);
   const [expanded, setExpanded] = useState<Record<string, string[]>>({});
-  // Written through updateShellProjects only, so `doan sort` decides from the latest projects between renders.
+  // Written through updateShellProjects only, so the control sort decides from the latest projects between renders.
   const [shellProjects, setShellProjects] = useState<Record<string, ShellProject>>({});
   const shellLatest = useRef(shellProjects);
   function updateShellProjects(change: (previous: Record<string, ShellProject>) => Record<string, ShellProject>) { return updateLatest(shellLatest, setShellProjects, change); }
@@ -1244,7 +1243,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     touchFolders(key, paths, open);
     updateShellProjects(previous => ({ ...previous, [key]: withOpenFolders({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, folders => withFolders(folders, paths, open)) }));
   };
-  // The Sort by menu's save path; `doan sort` writes the same through sortRequestStep.
+  // The Sort by menu's save path; doan_change_sidebar writes the same through sortRequestStep.
   const setShellSort = (key: string, path: string, order: SortOrder) => {
     const group = cards.find(card => card.key === key); if (!group) return;
     if (!memoryRead.current) shellTouched.current.sort.set(key, new Set(shellTouched.current.sort.get(key)).add(path));
@@ -1287,8 +1286,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // itself is not modal (POSTMORTEM 2026-10-25).
   const toastHeld = modal || (screen === "projectSettings" && projectSettings.locked);
   useLayoutEffect(() => { toast.setModal(toastHeld); }, [toastHeld]);
-  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, collapseAll: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, sortRequest: (_request: SortAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
-  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, collapseAll: () => collapseAllProjects(), playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, sortRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
+  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, collapseAll: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
+  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, collapseAll: () => collapseAllProjects(), playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
   const rememberFocus = () => { beforeModal.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
   const modalClosed = () => { focusAfterModal.current = true; };
   useEffect(() => {
@@ -1545,7 +1544,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   useEffect(() => window.doan.onPrototypeLastUsed(choice => live.current.prototypeLastUsed(choice)), []);
   // `doan open` requests: main sends them only once links are ready, and each is answered by its id.
   useEffect(() => window.doan.onOpenRequest(request => live.current.openCanvasRequest(request)), []);
-  useEffect(() => window.doan.onSortRequest(request => live.current.sortRequest(request)), []);
   useEffect(() => window.doan.onControlRequest(request => live.current.controlRequest(request)), []);
   useEffect(() => window.doan.onControlCancelled(id => {
     if (controlBatchRef.current?.request.id === id && !controlBatchRef.current.pending) { changeControlBatch(null); modalClosed(); }
@@ -2208,9 +2206,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (!opened) { answer({ kind: "canvas_not_found" }); return; }
     answer({ kind: "opened", frame: request.frame === undefined ? "none" : decision.row.frames?.some(frame => frame.id === request.frame) ? "found" : "missing" });
   }
-  // `doan sort` applies the menu's choice to the project of `root`, whichever worktree shows. It moves nothing and closes no
-  // dialog. Before ui-state is read neither a read nor "same as the parent clears it" can be judged, so it is busy then.
-  // Decided, written and answered here from one snapshot at one moment (never in an updater React may rerun or delay).
   // App control never closes an unrelated modal or takes over a protected page.
   function controlRequest(request: ControlUiRequest, admitted = false): void {
     const page = openPage();
@@ -2469,26 +2464,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     void window.doan.controlConfirmBatch({ id: current.request.id, nonce: current.request.nonce }).then(finish).catch(() => {
       finish(null); toast.show("Doan couldn’t finish this request. Check the conversation for its result.");
     });
-  }
-  function sortRequest(request: SortAsk) {
-    const now = Date.now();
-    if (now >= request.expires) return;
-    const answer = (result: SortResult) => void window.doan.answerSortRequest({ id: request.id, ...result }).catch(console.error);
-    if (!memoryRead.current) { answer({ kind: "busy", reason: "starting" }); return; }
-    const page = openPage();
-    if (page.locked) { answer({ kind: "busy", reason: page.locked }); return; }
-    if (page.firstRun) { answer({ kind: "busy", reason: "first_run" }); return; }
-    if (topDialog()) { answer({ kind: "busy", reason: "dialog" }); return; }
-    // Main checked the root against its own list; one this list does not have yet gets no answer, and main's wait ends busy.
-    const card = cards.find(item => item.rows.some(row => row.path === request.root));
-    if (!card) return;
-    if (request.order === undefined) {
-      const saved = shellLatest.current[card.key]?.sort;
-      answer({ kind: "sorted", order: effectiveOrder(request.path, saved), own: saved !== undefined && Object.hasOwn(saved, request.path) }); return;
-    }
-    const step = sortRequestStep(shellLatest.current, card.key, card.rows.map(row => row.path), { path: request.path, order: request.order });
-    updateShellProjects(() => step.projects);
-    answer({ kind: "sorted", ...step.result });
   }
   // A target the list does not name yet waits for that read up to HANDOFF_WAIT_MS; any choice of the person's meanwhile
   // turns the move into the toast (POSTMORTEM 2026-10-25, 2026-10-26). It never closes a dialog: the person did not ask for it.

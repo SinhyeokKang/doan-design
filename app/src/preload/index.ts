@@ -2,7 +2,6 @@ import type { ControlUiRequest, ControlTerminal, ControlReceipt } from "../main/
 import type { WorkItem } from "../main/workState";
 import type { ConversationWork } from "../main/conversationWork";
 import type { OpenAnswer, OpenAsk, OpenLinkResult } from "../main/deepLinks";
-import type { SortAnswer, SortAsk } from "../main/sortRequests";
 import type { SidebarSnapshot } from "../main/sidebarSnapshot";
 import type { AuthCheckReply, AuthPromptEvent, AuthReply, AuthSnapshot, AuthStartReply } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
@@ -127,13 +126,6 @@ const api = {
     return () => ipcRenderer.removeListener("doan-open:request", receive);
   },
   answerOpenRequest: (answer: OpenAnswer): Promise<void> => ipcRenderer.invoke("doan-open:answer", answer),
-  // `doan sort` requests; answer each by its id with answerSortRequest before `expires`, and change nothing after it.
-  onSortRequest(listener: (request: SortAsk) => void): () => void {
-    const receive = (_event: Electron.IpcRendererEvent, request: SortAsk) => listener(request);
-    ipcRenderer.on("doan-sort:request", receive);
-    return () => ipcRenderer.removeListener("doan-sort:request", receive);
-  },
-  answerSortRequest: (answer: SortAnswer): Promise<void> => ipcRenderer.invoke("doan-sort:answer", answer),
   // Only main's renderer receives interactive app-control requests; prototype preload exposes none of these channels.
   onControlRequest(listener: (request: ControlUiRequest) => void): () => void {
     const receive = (_event: Electron.IpcRendererEvent, request: ControlUiRequest) => listener(request);

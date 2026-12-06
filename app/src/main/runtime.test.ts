@@ -102,7 +102,7 @@ const NO_AUTO = { roots: () => [], readRoot: async (): Promise<FolderState> => (
 
 async function start(selection: Selection | null = SELECTION, onboarding: (request: OnboardingRequest) => Promise<OnboardingResponse> = noOnboarding): Promise<Runtime> {
   userData = await mkdtemp(join(tmpdir(), "doan-runtime-test-"));
-  runtime = await startRuntime(userData, { isOpen: (root) => root === ROOT, selection: () => selection, work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), sort: async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
+  runtime = await startRuntime(userData, { isOpen: (root) => root === ROOT, selection: () => selection, work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
   return runtime;
 }
 
@@ -191,7 +191,7 @@ test("startRuntime replaces an older 0644 runtime.json and a stale temp file", a
   // Explicit, so the starting mode does not depend on the umask.
   await chmod(file, 0o644);
   await chmod(temp, 0o644);
-  runtime = await startRuntime(userData, { isOpen: () => true, selection: () => null, work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding: noOnboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), sort: async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
+  runtime = await startRuntime(userData, { isOpen: () => true, selection: () => null, work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding: noOnboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
   expect((await stat(file)).mode & 0o777).toBe(0o600);
   expect(JSON.parse(await readFile(file, "utf8"))).toEqual(runtimeFile(runtime.socket, runtime.token));
   expect((await readdir(userData)).sort()).toEqual([CONVERSATION_RUNTIME, "runtime.json"]);
@@ -382,24 +382,26 @@ test("a v2 answer slower than the socket limit is cut off, not awaited", async (
 
 test("a request whose answer throws is refused at once rather than left to the deadline", async () => {
   userData = await mkdtemp(join(tmpdir(), "doan-runtime-test-"));
-  runtime = await startRuntime(userData, { isOpen: () => { throw new Error("broken"); }, selection: () => null, work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding: noOnboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), sort: async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
+  runtime = await startRuntime(userData, { isOpen: () => { throw new Error("broken"); }, selection: () => null, work: () => {}, conversationWork: () => {}, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding: noOnboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
   const { text, ms } = await exchange(runtime.socket, `${request(runtime.token)}\n`);
   expect(JSON.parse(text)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(ms).toBeLessThan(1000);
 });
 
-// The retired handoff (v5) and send (v8) requests: such a line, however well formed, gets the v1 refusal for an unknown
-// version, and nothing on the app's side runs for it.
-test("a v5 or v8 line is a v1 bad_request that starts no conversation", async () => {
+// The retired handoff (v5), send (v8) and sort (v9, v12) requests, and a version no app has: such a line, however well
+// formed, gets the v1 refusal for an unknown version, and nothing on the app's side runs for it.
+test("a v5, v8, v9, v12 or unknown-version line is a v1 bad_request that changes nothing", async () => {
   const unused = () => { throw new Error("unused"); };
   const state = {
     isOpen: vi.fn(() => true), selection: vi.fn(() => null), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []), onboarding: vi.fn(unused), open: vi.fn(unused),
-    playPrototype: vi.fn(unused), remove: vi.fn(unused), sort: vi.fn(unused), render: vi.fn(unused), renderCheck: vi.fn(unused), roots: vi.fn(() => []), readRoot: vi.fn(unused), adopt: vi.fn(),
+    playPrototype: vi.fn(unused), remove: vi.fn(unused), render: vi.fn(unused), renderCheck: vi.fn(unused), roots: vi.fn(() => []), readRoot: vi.fn(unused), adopt: vi.fn(),
   };
-  const asked = [state.work, state.conversationWork, state.onboarding, state.open, state.playPrototype, state.remove, state.sort, state.render, state.renderCheck, state.readRoot, state.adopt];
-  for (const v of [5, 8]) {
+  const asked = [state.work, state.conversationWork, state.onboarding, state.open, state.playPrototype, state.remove, state.render, state.renderCheck, state.readRoot, state.adopt];
+  const bodies: Record<number, object> = { 5: { handoff: "a".repeat(64), path: ".doan/canvases/new.html", text: "Continue." }, 8: { handoff: "a".repeat(64), path: ".doan/canvases/new.html", text: "Continue." },
+    9: { path: ".doan/ds", order: "name" }, 12: { path: ".doan/ds", order: "name-desc" }, 14: { path: ".doan/ds" } };
+  for (const v of [5, 8, 9, 12, 14]) {
     for (const credential of ["secret", "conversation"]) {
-      const line = JSON.stringify({ v, token: credential, root: ROOT, handoff: "a".repeat(64), path: ".doan/canvases/new.html", text: "Continue." });
+      const line = JSON.stringify({ v, token: credential, root: ROOT, ...bodies[v] });
       const answer = await answerLine(line, "secret", state, "conversation");
       expect(validateSocketResponse(answer), `v${v}`).toBe(true);
       expect(answer).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });

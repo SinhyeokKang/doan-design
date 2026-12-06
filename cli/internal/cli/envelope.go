@@ -35,8 +35,6 @@ func ExitCode(code string) int {
 	case "usage_error", "repo_not_found", "invalid_config", "unsupported_version", "canvas_not_found",
 		"invalid_url", "path_unavailable", "not_candidate", "initialize_required", "request_conflict", "operation_not_found", "inspection_stale", "destination_exists",
 		"export_refused", "export_too_large", "conversation_refused", "git_init_failed",
-		// A sort target the app's sidebar does not show.
-		"folder_not_found",
 		// The static frame judgment of open --prototype and export --prototype, and open --prototype's canvas read.
 		"frame_not_found", "not_prototype", "canvas_unreadable",
 		// export --webp: the element judged in the file, and the app's judgment of the target it loaded.
@@ -52,9 +50,7 @@ func ExitCode(code string) int {
 		// A remove refusal the app's conversations decide.
 		"conversation_running",
 		// An export --webp render that failed or whose image the app dropped; running it again may succeed.
-		"render_failed", "result_expired",
-		// Only sort returns not_ready: open turns its own into busy (stillOpening).
-		"not_ready":
+		"render_failed", "result_expired":
 		return 5
 	default:
 		return 1

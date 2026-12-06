@@ -115,7 +115,6 @@ import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
 import { linkTarget } from "./openLink";
 import { openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
-import { sortRequests } from "./sortRequests";
 import { sidebarSection } from "./sidebarSnapshot";
 import { applyWork, expireWork, nextWorkExpiry, retainWorkRoots, workItems, workItemsChanged, type WorkState } from "./workState";
 import { applyConversationWork, endConversationWork, type ConversationWork } from "./conversationWork";
@@ -261,16 +260,6 @@ const openCanvasRequests = openRequests({
     if (!win || win.isDestroyed()) return;
     if (appHidden) app.show();
     showWindow(win);
-  },
-});
-// `doan sort`: the renderer applies it on the sidebar menu's path; the window does not come forward (sortRequests.ts).
-const sortFolderRequests = sortRequests({
-  ready: openLinksReady,
-  entries: () => shell?.entries() ?? [],
-  ask(request) {
-    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return false;
-    win.webContents.send("doan-sort:request", request);
-    return true;
   },
 });
 // Electron 45 delivers a launch URL before ready; restoring the renderer must finish before it is consumed.
@@ -973,7 +962,6 @@ async function start(): Promise<void> {
     readyOpenLinks();
   });
   handle("doan-open:answer", undefined, (_event, value: unknown) => { openCanvasRequests.answer(value); });
-  handle("doan-sort:answer", undefined, (_event, value: unknown) => { sortFolderRequests.answer(value); });
   handle("control:decision", undefined, (_event, value: unknown) =>
     typeof value === "object" && value !== null && "phase" in value && value.phase === "confirm" && "receipt" in value && value.receipt === true
       ? controlOperations.confirmResult(value) : controlOperations.answer(value));
@@ -1100,7 +1088,6 @@ async function start(): Promise<void> {
     // The shell publishes the list synchronously, so the work state holds the root before the start's work applies.
     adopt(root, view) { ready.adopt(root, view); },
     open: request => openCanvasRequests.open(request),
-    sort: request => sortFolderRequests.sort(request),
     renderCheck: socketChecks.answer,
     render: request => socketRenders.answer(request),
     playPrototype,

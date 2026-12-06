@@ -78,7 +78,7 @@ const ajvFromApp = createRequire(join(import.meta.dirname, "../../app/package.js
 // which do not change what validates.
 const ajv = new ajvFromApp.default({ logger: false });
 // Add every file before the first getSchema: v3's frame $refs v4's frameId by its absolute $id.
-for (const version of ["v2", "v3", "v4", "v6", "v9", "v10", "v11", "v13"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
+for (const version of ["v2", "v3", "v4", "v6", "v10", "v11", "v13"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
 const V2 = "https://doan.design/schema/app-socket.v2.schema.json";
 const requestSchema = ajv.getSchema(`${V2}#/$defs/request`);
 const responseSchema = ajv.getSchema(`${V2}#/$defs/response`);
@@ -102,23 +102,6 @@ const prototypeRequestSchema = ajv.getSchema(`${V6}#/$defs/request`);
 const prototypeResponseSchema = ajv.getSchema(`${V6}#/$defs/response`);
 export const validPrototypeRequest = (v: unknown): boolean => prototypeRequestSchema(v);
 export const validPrototypeResponse = (v: unknown): boolean => prototypeResponseSchema(v);
-
-const V9 = "https://doan.design/schema/app-socket.v9.schema.json";
-const sortRequestSchema = ajv.getSchema(`${V9}#/$defs/request`);
-const sortResponseSchema = ajv.getSchema(`${V9}#/$defs/response`);
-export const validSortRequest = (v: unknown): boolean => sortRequestSchema(v);
-export const validSortResponse = (v: unknown): boolean => sortResponseSchema(v);
-
-const SORT_GROUPS = [".doan/ds", ".doan/canvases"];
-// The app's inheritance (canvasOrder.ts effectiveOrder): own order, else the nearest saved ancestor's up to the group,
-// else last edited.
-function sortOrderOf(path: string, saved: ReadonlyMap<string, string>): string {
-  for (let at = path; ; at = at.slice(0, at.lastIndexOf("/"))) {
-    const own = saved.get(at);
-    if (own !== undefined) return own;
-    if (SORT_GROUPS.includes(at)) return "edited";
-  }
-}
 
 // The fake is deterministic (session `s_eval`, `op_<n>`, `insp_<n>`) so self-test fixtures can name ids ahead;
 // real agents still have to read them from replies.
@@ -429,12 +412,6 @@ function listedFrames(cli: string, root: string, runtime: string, path: string):
   return isObj(item) && Array.isArray(item.frames) ? item.frames.map(frame => isObj(frame) ? frame.id : null) : null;
 }
 
-// As sortRequests.ts shown: a group shows once the list is read, a folder only while a listed row sits below it.
-function sortFolderShown(cli: string, root: string, runtime: string, path: string): boolean {
-  const canvases = listedCanvases(cli, root, runtime);
-  return SORT_GROUPS.includes(path) || canvases.some(entry => isObj(entry) && typeof entry.path === "string" && entry.path.startsWith(`${path}/`));
-}
-
 const V11 = "https://doan.design/schema/app-socket.v11.schema.json";
 const validPlaybackRequest = ajv.getSchema(`${V11}#/$defs/request`);
 const validPlaybackResponse = ajv.getSchema(`${V11}#/$defs/response`);
@@ -505,9 +482,9 @@ function renderApp(o: FakeAppOptions, token: string, runtime: string) {
   };
 }
 
-export interface FakeApp { runtimePath: string; onboardingLog: string; workLog: string; openLog: string; prototypeLog: string; sortLog: string; errorLog: string; close(): Promise<void> }
+export interface FakeApp { runtimePath: string; onboardingLog: string; workLog: string; openLog: string; prototypeLog: string; errorLog: string; close(): Promise<void> }
 // Without workOthers the fake is an older app with no `others`.
-// cli: the doan whose canvas list the fake reads, as the app does; a v4 request with a frame and a v9 request need it.
+// cli: the doan whose canvas list the fake reads, as the app does; a v4 request with a frame needs it.
 interface FakeAppOptions { dir: string; root: string; selection: Obj | null; cli?: string; conversationToken?: string; renderImage?: string; playbackFile?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null }
 
 // The manifest initializeRepo keeps beside the runtime file.
@@ -525,11 +502,8 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
   const workLog = join(o.dir, "work.jsonl");
   const openLog = join(o.dir, "open.jsonl");
   const prototypeLog = join(o.dir, "prototype.jsonl");
-  const sortLog = join(o.dir, "sort.jsonl");
   const errorLog = join(o.dir, "app-errors.jsonl");
   const paths = new Set<string>();
-  // Saved sidebar orders by folder, as the app keeps them for the open project.
-  const sortOrders = new Map<string, string>();
   const contents = (path: string): Buffer | null => {
     try {
       return readRegularFileNoFollowSync(resolveOnDisk(o.root, path), CANVAS_BYTES);
@@ -623,31 +597,6 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
       if (!validRenderResponse(response)) throw new Error("the eval fake app built an invalid v10 reply");
       return response;
     }
-    if (isObj(parsed) && parsed.v === 9) {
-      const fail = (code: string, message: string) => ({ v: 9, ok: false, error: { code, message } });
-      // The app's order: shape, token, project, then the folder. The fake has no loading project, locked page, dialog,
-      // first run or missing window, so it never answers busy or not_ready.
-      const sort = () => {
-        if (!validSortRequest(parsed)) return fail("bad_request", "The request is not an app-socket v9 request.");
-        if (parsed.token !== token) return fail("bad_token", "The token does not match this app.");
-        if (parsed.root !== o.root) return fail("project_not_open", "The project is not open in Doan.");
-        const path = parsed.path as string;
-        if (o.cli === undefined) throw new Error("the eval fake app needs cli to answer a sort");
-        if (!sortFolderShown(o.cli, o.root, runtimePath, path)) return fail("folder_not_found", "The folder is not in the project's sidebar in Doan.");
-        if (typeof parsed.order === "string") {
-          // canvasOrder.ts chooseOrder: a choice equal to what the folder inherits is not stored.
-          const inherited = SORT_GROUPS.includes(path) ? "edited" : sortOrderOf(path.slice(0, path.lastIndexOf("/")), sortOrders);
-          if (parsed.order === inherited) sortOrders.delete(path);
-          else sortOrders.set(path, parsed.order);
-        }
-        return { v: 9, ok: true, order: sortOrderOf(path, sortOrders), own: sortOrders.has(path) };
-      };
-      const response = sort();
-      if (!validSortResponse(response)) throw new Error(`the eval fake app built an invalid v9 reply: ${JSON.stringify(response)}`);
-      const { token: _token, ...request } = parsed;
-      appendFileSync(sortLog, JSON.stringify({ request, response, at: new Date().toISOString() }) + "\n", { mode: 0o600 });
-      return response;
-    }
     if (!onboarding || !isObj(parsed) || parsed.v !== 2) return answer(line, token, o.root, o.selection);
     const response = onboarding.answer(line, token);
     // Checks read this log; the token stays out of it.
@@ -689,7 +638,6 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
     workLog,
     openLog,
     prototypeLog,
-    sortLog,
     errorLog,
     close: () => new Promise(resolve => {
       for (const connection of connections) connection.destroy();
@@ -718,7 +666,6 @@ export async function startFakeApp(o: FakeAppOptions): Promise<FakeApp> {
     workLog: join(o.dir, "work.jsonl"),
     openLog: join(o.dir, "open.jsonl"),
     prototypeLog: join(o.dir, "prototype.jsonl"),
-    sortLog: join(o.dir, "sort.jsonl"),
     errorLog: join(o.dir, "app-errors.jsonl"),
     // Bounded either way, so a stuck child cannot hold up the run's disposal.
     async close() {
