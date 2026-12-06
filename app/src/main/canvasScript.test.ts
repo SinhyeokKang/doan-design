@@ -4701,7 +4701,8 @@ describe("canvasScript find in a real DOM", { timeout: 60_000 }, () => {
 
   test(`stops at ${MAX_FIND_MATCHES} matches and ${MAX_FIND_RECTS} rects a match`, async () => {
     const many = Array.from({ length: MAX_FIND_MATCHES + 1 }, () => "<span>ab </span>").join("");
-    const { frame, document } = await open(`<p>${many}</p><p style="width:10px">${"x ".repeat(100)}</p>`);
+    // Small enough to stay inside this harness's viewport: the app grows the iframe to the document, this harness does not.
+    const { frame, document } = await open(`<p style="font-size:4px;margin:0">${many}</p><p style="font-size:4px;margin:0">${"<span>x</span> ".repeat(100)}</p>`);
     expect((await answer(frame, document, "ab", 1)).matches).toHaveLength(MAX_FIND_MATCHES);
     const long = await answer(frame, document, "x ".repeat(50).trim(), 2);
     expect(long.matches[0]!.rects).toHaveLength(MAX_FIND_RECTS);

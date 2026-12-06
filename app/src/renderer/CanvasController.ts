@@ -1,4 +1,4 @@
-import type { AnchorsMessage, PinGeometry, TargetCandidates, CanvasFrameRect, ContextMessage, PickedMessage, PickStartedMessage, TextRangeMessage, TextHitMessage, ElementTreeAnchor, ElementTreeMessage, SelectionDragStartMessage, SelectionDragMoveMessage, SelectionDragEndMessage } from "./canvasMessage";
+import type { AnchorsMessage, PinGeometry, TargetCandidates, CanvasFrameRect, ContextMessage, PickedMessage, PickStartedMessage, TextRangeMessage, TextHitMessage, ElementTreeAnchor, ElementTreeMessage, FindMatch, FindMessage, SelectionDragStartMessage, SelectionDragMoveMessage, SelectionDragEndMessage } from "./canvasMessage";
 import type { Anchor } from "../main/conversation/types";
 import type { Selection } from "../formats/types";
 import type { ViewCommand } from "../main/index";
@@ -13,8 +13,9 @@ import { sizeBubblePlay } from "./prototypePlay";
 import { focusThroughActivation } from "./activationFocus";
 import { acceptSelectionMessage, anchorRequest, canvasPx, editableTarget, mainSelection, SELECTION_LOST, selectedFromLayout, selectionAfter, shouldGuardEscape, sizeLabel, type AnchorRequest, type SelectionTrigger, type SelectionView } from "./selection";
 import { clampToArea, edgePanStep, edgePanVelocity, stepToFrame, type Edges } from "./edgePan";
-import { boardRectToScreen, boardToScreen, screenToBoard, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, MAX_SCALE, MIN_SCALE, panBy, selectionView, wheelAction, ZOOM_LIMITS, ZOOM_STEP, zoomAt, type Point, type View, type WheelInput } from "./viewport";
+import { boardRectToScreen, boardToScreen, screenToBoard, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, MAX_SCALE, MIN_SCALE, panBy, revealView, selectionView, wheelAction, ZOOM_LIMITS, ZOOM_STEP, zoomAt, type Point, type View, type WheelInput } from "./viewport";
 import { scaleFactor } from "./zoomControl";
+import { canSelectMatch, clampMatch, findQuery, matchBounds, stepMatch } from "./canvasFind";
 import { currentFrame } from "./currentFrame";
 import { pointAnchor, resolveChipTarget, targetAnchor } from "./canvasPicker";
 import { escapeStep, overlayOpen as pageOverlayOpen, toolShortcut, type CanvasTool, type ToolShortcut } from "./canvasTool";
@@ -146,6 +147,10 @@ const isProblemKind = (kind: FolderEntry["kind"] | undefined): boolean =>
   kind === "notFound" || kind === "uninitialized" || kind === "error" || kind === "cliError";
 
 export interface AnchorTarget { id: string; doanId?: string; selector?: string; frame?: string }
+// `current` -1 is no current match; `query` null is no find.
+export interface FindView { query: string | null; matches: readonly FindMatch[]; current: number }
+// The canvas's own layout changes settle this long before find runs again.
+const FIND_SETTLE_MS = 300;
 export type OpenTarget = { frame: string } | { element: string } | { anchor: Anchor };
 
 // React owns the surrounding shell; only this controller owns the board's children.
@@ -203,6 +208,17 @@ export class CanvasController {
   private treeSeq = 0;
   private treeAsked: { document: string; seq: number } | null = null;
   private treeListener: ((message: ElementTreeMessage) => void) | null = null;
+  // The find channel has its own seq too, started again with each document; find never moves the selection's.
+  // `findFresh`: the awaited answer is a new query's, whose first match becomes current and is brought into view.
+  private findText: string | null = null;
+  private findSeq = 0;
+  private findAsked: { document: string; seq: number } | null = null;
+  private findMatches: readonly FindMatch[] = [];
+  private findCurrent = -1;
+  private findFresh = false;
+  private findSafe: CanvasRect = { x: 0, y: 0, width: 0, height: 0 };
+  private findTimer: ReturnType<typeof setTimeout> | undefined;
+  private findListener: ((view: FindView) => void) | null = null;
   private controlSelected: { target: { root: string; path: string; document: string }; seq: number; answer: "select-anchor" | "select-parent"; finish(value: { outcome: string; data: unknown }): void; timer: ReturnType<typeof setTimeout> } | null = null;
   private controlTreeRead: { target: { root: string; path: string; document: string }; seq: number; finish(value: { outcome: string; nodes?: ElementTreeMessage["nodes"]; truncated?: boolean }): void; timer: ReturnType<typeof setTimeout> } | null = null;
   private altHeld = false;
@@ -495,6 +511,8 @@ export class CanvasController {
     this.bubbleActivation();
     clearTimeout(this.workSlideTimer);
     clearTimeout(this.followTimer);
+    clearTimeout(this.findTimer);
+    this.findListener = null;
     this.pickListener = null;
     this.pressListeners.clear();
     this.endLocate();
@@ -1081,6 +1099,7 @@ export class CanvasController {
     this.spaceHeld = false;
     this.endPick({ kind: "cancelled" });
     this.endCaptureWithBoard();
+    this.endFind();
     this.pickDocument = null;
     this.textEpoch = 0;
     this.resetText();
@@ -1141,6 +1160,7 @@ export class CanvasController {
     if (message.type === "text-range") { this.onTextRange(message); return; }
     if (message.type === "text-hit") { this.onTextHit(message); return; }
     if (message.type === "element-tree") { this.receiveElementTree(message); return; }
+    if (message.type === "find") { this.receiveFind(message); return; }
     if (message.type === "selection-drag-start") { this.onSelectionDragStart(message); return; }
     if (message.type === "selection-drag-move") { this.onSelectionDragMove(message); return; }
     if (message.type === "selection-drag-end") { this.onSelectionDragEnd(message); return; }
@@ -1338,6 +1358,97 @@ export class CanvasController {
       this.personActive(true);
       this.sendCommand({ type: "select-anchor", ...anchor });
     });
+  }
+
+  // Finds `query` in the shown canvas, or ends the find for a blank one. Its first answer makes the first match current
+  // and brings it into `safe`, the canvas area's px left clear of the find bar and other chrome.
+  find(query: string, safe: CanvasRect): void {
+    const wanted = findQuery(query);
+    if (wanted === null) { this.endFind(); return; }
+    this.findText = wanted;
+    this.findFresh = true;
+    this.findSafe = safe;
+    clearTimeout(this.findTimer);
+    this.sendFind();
+  }
+
+  // Next (1) or previous (-1) match, wrapping; the view moves only for a match not already whole inside `safe`.
+  findStep(direction: 1 | -1, safe: CanvasRect): void {
+    const next = stepMatch(this.findCurrent, this.findMatches.length, direction);
+    if (next < 0) return;
+    this.findCurrent = next;
+    this.findSafe = safe;
+    this.revealMatch();
+    this.findListener?.(this.findView());
+  }
+
+  // ⌘Return: the current match's element, as a ⌘-click on it would select it. False where that click would not select.
+  selectFindMatch(): boolean {
+    const match = this.findMatches[this.findCurrent];
+    if (match === undefined || !canSelectMatch(this.tool, match) || this.frame === null || this.loading || this.state.unlisted) return false;
+    this.selectElement(match.anchor);
+    return true;
+  }
+
+  clearFind(): void { this.endFind(); }
+
+  findView(): FindView { return { query: this.findText, matches: this.findMatches, current: this.findCurrent }; }
+
+  // Told after every change of the find view: an answer, a step, an end.
+  onFind(listener: (view: FindView) => void): () => void {
+    this.findListener = listener;
+    return () => { if (this.findListener === listener) this.findListener = null; };
+  }
+
+  private endFind(): void {
+    clearTimeout(this.findTimer);
+    const had = this.findText !== null || this.findMatches.length > 0;
+    this.findText = null;
+    this.findAsked = null;
+    this.findMatches = [];
+    this.findCurrent = -1;
+    this.findFresh = false;
+    if (had) this.findListener?.(this.findView());
+  }
+
+  // Not to an iframe still loading or a canvas that never laid out: the next layout sends it.
+  private sendFind(): void {
+    const document = this.pickDocument;
+    if (this.findText === null || document === null || this.frame === null || this.loading || this.state.unlisted) return;
+    this.findSeq += 1;
+    this.findAsked = { document, seq: this.findSeq };
+    this.post({ type: "find", document, seq: this.findSeq, query: this.findText });
+  }
+
+  // A redrawn document is searched at once; the canvas's own layout changes once they settle. Neither moves the view.
+  private findAfterLayout(): void {
+    if (this.findText === null) return;
+    clearTimeout(this.findTimer);
+    if (this.findAsked?.document !== this.pickDocument) { this.sendFind(); return; }
+    this.findTimer = setTimeout(() => this.sendFind(), FIND_SETTLE_MS);
+  }
+
+  private receiveFind(message: FindMessage): void {
+    const asked = this.findAsked;
+    if (this.findText === null || asked === null || message.document !== asked.document || message.seq !== asked.seq || message.document !== this.pickDocument) return;
+    this.findMatches = message.matches;
+    if (this.findFresh) {
+      this.findFresh = false;
+      this.findCurrent = message.matches.length > 0 ? 0 : -1;
+      if (this.findCurrent >= 0) this.revealMatch();
+    } else this.findCurrent = clampMatch(this.findCurrent, message.matches.length);
+    this.findListener?.(this.findView());
+  }
+
+  // The person's move, so following leaves the view alone; the zoom stays.
+  private revealMatch(): void {
+    this.personActive(true);
+    const rects = this.findMatches[this.findCurrent]?.rects;
+    const bounds = rects === undefined ? null : matchBounds(rects);
+    const next = bounds === null ? null : revealView(bounds, this.findSafe, this.view);
+    if (next === null) return;
+    this.view = next;
+    this.applyView("person");
   }
 
   onPicked(listener: (result: PickResult) => void): () => void {
@@ -2053,6 +2164,9 @@ export class CanvasController {
     if (message.document !== undefined && message.document !== this.pickDocument) {
       this.pickDocument = message.document;
       this.resetPickChannel();
+      // Its script counts find requests from 0; the find runs again there below.
+      this.findSeq = 0;
+      this.findAsked = null;
       // The new document counts its clears from 0 and knows no area yet.
       this.textEpoch = 0;
       this.resetText();
@@ -2102,6 +2216,7 @@ export class CanvasController {
       this.resetPickChannel();
       this.endPick({ kind: "cancelled" });
       this.endCaptureWithBoard();
+      this.endFind();
     }
     const first = this.loading;
     if (first) {
@@ -2151,6 +2266,7 @@ export class CanvasController {
       this.jumpTo = null;
     }
     if (first && this.pendingLocate !== null) this.locatePending();
+    this.findAfterLayout();
     // A reload may bring the working frame an update named before it existed.
     if (!this.followWork()) this.drawWork();
     if (selected !== undefined && !newDocument && this.state.selection !== null && this.reanchor === null) {

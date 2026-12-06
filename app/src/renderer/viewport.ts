@@ -176,3 +176,17 @@ export function wheelAction(input: WheelInput): WheelAction {
   const finite = (delta: number): number => (Number.isFinite(delta) ? delta * scale : 0);
   return { pan: { dx: -finite(input.dx), dy: -finite(input.dy) } };
 }
+
+// Find's move: null while the match is already whole inside the safe area (screen px), otherwise the view that
+// centres it there at the same zoom.
+export function revealView(rect: Rect, safe: Rect, current: View): View | null {
+  if (![rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)) return null;
+  const shown = boardRectToScreen(current, rect);
+  const inside = shown.x >= safe.x && shown.y >= safe.y && shown.x + shown.width <= safe.x + safe.width && shown.y + shown.height <= safe.y + safe.height;
+  if (inside) return null;
+  return {
+    x: safe.x + safe.width / 2 - (rect.x + rect.width / 2) * current.scale,
+    y: safe.y + safe.height / 2 - (rect.y + rect.height / 2) * current.scale,
+    scale: current.scale,
+  };
+}

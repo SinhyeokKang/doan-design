@@ -283,6 +283,63 @@ export function elementTree(depths: readonly number[], selected: number, max: nu
   return { keep: [...chosen].sort((a, b) => a - b), truncated: true };
 }
 
+// One text node of a find block; `pre` keeps its spaces as they are (white-space pre, pre-wrap, break-spaces).
+export interface FindPiece { text: string; pre: boolean }
+// `spans` holds, for each UTF-16 unit of `text`, its piece index and the source [start, end) it came from, in threes.
+export interface FindText { text: string; spans: number[] }
+
+// What find compares: lowercased, NFC, a run of whitespace as one space (each kept in pre text), a non-breaking space
+// as a space. Each grapheme is folded alone, so a match mapped back never ends inside one (İ, ZWJ emoji, jamo).
+export function findText(pieces: readonly FindPiece[]): FindText {
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  let text = "";
+  const spans: number[] = [];
+  let space = false;
+  pieces.forEach((piece, at) => {
+    const source = piece.text;
+    // ASCII has no multi-unit grapheme except CRLF, which only whitespace handling sees.
+    const parts = /^[\x00-\x7f]*$/.test(source)
+      ? Array.from(source, (segment, index) => ({ segment, index }))
+      : Array.from(segmenter.segment(source), ({ segment, index }) => ({ segment, index }));
+    for (const { segment, index } of parts) {
+      const end = index + segment.length;
+      if (/^[ \t\n\r\f]+$/.test(segment)) {
+        if (space && !piece.pre) continue;
+        text += " ";
+        spans.push(at, index, end);
+        space = !piece.pre;
+        continue;
+      }
+      const folded = segment === "\u00a0" ? " " : segment.toLowerCase().normalize("NFC");
+      text += folded;
+      for (let i = 0; i < folded.length; i++) spans.push(at, index, end);
+      space = false;
+    }
+  });
+  return { text, spans };
+}
+
+// Non-overlapping matches of a findText-folded query, as [piece, offset] source positions, at most `max`.
+export function findMatches(found: FindText, query: string, max: number): { start: [number, number]; end: [number, number] }[] {
+  const matches: { start: [number, number]; end: [number, number] }[] = [];
+  if (query === "") return matches;
+  const { text, spans } = found;
+  for (let at = text.indexOf(query); at !== -1 && matches.length < max; at = text.indexOf(query, at + query.length)) {
+    const first = at * 3, last = (at + query.length - 1) * 3;
+    matches.push({ start: [spans[first] ?? 0, spans[first + 1] ?? 0], end: [spans[last] ?? 0, spans[last + 2] ?? 0] });
+  }
+  return matches;
+}
+
+// A text rect already cut by its ancestors (visibleRect), cut to the canvas viewport; gone at 1 px² or less, as a
+// screen-reader-only label's is.
+export function findRectShown(rect: { x: number; y: number; width: number; height: number }, width: number, height: number): { x: number; y: number; width: number; height: number } | null {
+  const left = Math.max(rect.x, 0), top = Math.max(rect.y, 0);
+  const right = Math.min(rect.x + rect.width, width), bottom = Math.min(rect.y + rect.height, height);
+  if (right <= left || bottom <= top || (right - left) * (bottom - top) <= 1) return null;
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 interface CanvasLib {
   nextHeight: typeof nextHeight;
   documentHeight: typeof documentHeight;
@@ -303,6 +360,9 @@ interface CanvasLib {
   nodeKind: typeof nodeKind;
   nodeLabel: typeof nodeLabel;
   elementTree: typeof elementTree;
+  findText: typeof findText;
+  findMatches: typeof findMatches;
+  findRectShown: typeof findRectShown;
 }
 
 // Report live canvas geometry and handle board selection, inspection and input in the sandboxed document.
@@ -324,6 +384,10 @@ export function canvasScript(lib: CanvasLib): void {
   const ANCHOR_RETRY_MS = 1000;
   // canvasMessage.ts's MAX_TREE_NODES.
   const MAX_TREE_NODES = 200;
+  // canvasMessage.ts's caps for a find answer and its query.
+  const MAX_FIND_MATCHES = 1000;
+  const MAX_FIND_RECTS = 20;
+  const MAX_FIND_QUERY = 1000;
   // Each navigation is injected once, but a canvas re-running us must not
   // double every listener.
   const mark = Symbol.for("doan.canvas");
@@ -1008,6 +1072,186 @@ export function canvasScript(lib: CanvasLib): void {
     post({ type: "element-tree", href: location.href, document: documentToken, seq: next, viewport: innerHeight, nodes, truncated });
   };
 
+  // Find has its own seq, which no click, selection, hover or tree command moves, and names this document's token. It
+  // reads the document and changes nothing in it.
+  // rectOf's ancestor boxes, from `first` up: a text node's own parent clips it. Kept apart from rectOf, which
+  // viewerInspect.mjs extracts on its own.
+  const clipChain = (first: Element | null): ClipBox[] => {
+    const html = document.documentElement;
+    // body's overflow belongs to the viewport while html's is visible, and then body clips nothing.
+    const rootStyle = getComputedStyle(html);
+    const bodyClips = rootStyle.overflowX !== "visible" || rootStyle.overflowY !== "visible";
+    const links: ClipBox[] = [];
+    for (let node = first; node !== null && node !== html; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      const unclipped = node === document.body && !bodyClips;
+      const overflowX = unclipped ? "visible" : style.overflowX;
+      const overflowY = unclipped ? "visible" : style.overflowY;
+      let box = { x: 0, y: 0, width: 0, height: 0 };
+      if (overflowX !== "visible" || overflowY !== "visible") {
+        // The border box scaled back to layout px gives the transform's scale for the padding box's offsets.
+        const outer = node.getBoundingClientRect();
+        const width = "offsetWidth" in node && typeof node.offsetWidth === "number" ? node.offsetWidth : 0;
+        const height = "offsetHeight" in node && typeof node.offsetHeight === "number" ? node.offsetHeight : 0;
+        const sx = width ? outer.width / width : 1;
+        const sy = height ? outer.height / height : 1;
+        box = { x: outer.left + node.clientLeft * sx, y: outer.top + node.clientTop * sy, width: node.clientWidth * sx, height: node.clientHeight * sy };
+      }
+      links.push({ position: style.position, overflowX, overflowY, display: style.display, box });
+    }
+    return links;
+  };
+  let findSeq = 0;
+  const unsearched = "script, style, template, noscript, textarea, select";
+  const findCommand = (data: Record<string, unknown>) => {
+    const next = data.seq;
+    const query = data.query;
+    if (typeof next !== "number" || !Number.isSafeInteger(next) || data.document !== documentToken || next <= findSeq) return;
+    if (typeof query !== "string" || query.length > MAX_FIND_QUERY) return;
+    findSeq = next;
+    const wanted = lib.findText([{ text: query, pre: false }]).text;
+    const matches: Record<string, unknown>[] = [];
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- document.body is null in a document without one
+    if (wanted.trim() !== "" && document.body) {
+      const styles = new Map<Element, CSSStyleDeclaration>();
+      const styleOf = (el: Element) => {
+        let style = styles.get(el);
+        if (style === undefined) { style = getComputedStyle(el); styles.set(el, style); }
+        return style;
+      };
+      // clip and clip-path hide what checkVisibility still calls visible (a screen-reader-only label).
+      const clipped = new Map<Element, boolean>();
+      // Iterative, so a deeply nested canvas cannot overflow the stack.
+      const isClipped = (el: Element): boolean => {
+        const unknown: Element[] = [];
+        let result = false;
+        for (let node: Element | null = el; node !== null; node = node.parentElement) {
+          const known = clipped.get(node);
+          if (known !== undefined) { result = known; break; }
+          unknown.push(node);
+        }
+        for (const node of unknown.reverse()) {
+          const style = styleOf(node);
+          result ||= style.clipPath !== "none" || (style.clip !== "auto" && style.clip !== "" && (style.position === "absolute" || style.position === "fixed"));
+          clipped.set(node, result);
+        }
+        return result;
+      };
+      const shown = new Map<Element, boolean>();
+      const isShown = (el: Element) => {
+        let result = shown.get(el);
+        if (result === undefined) {
+          result = el.closest(unsearched) === null &&
+            (typeof el.checkVisibility !== "function" || el.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true })) &&
+            !isClipped(el);
+          shown.set(el, result);
+        }
+        return result;
+      };
+      // A match never crosses the nearest box that is not inline: a block, an inline-block, a table cell.
+      const blockOf = (el: Element) => {
+        for (let node: Element | null = el; node !== null; node = node.parentElement) {
+          const display = styleOf(node).display;
+          if (display !== "inline" && display !== "contents") return node;
+        }
+        return document.documentElement;
+      };
+      const chains = new Map<Element, ClipBox[]>();
+      const counts = new Map<string, boolean>();
+      const unique = (attribute: AnchorAttribute, value: string) => {
+        const key = `${attribute}\n${value}`;
+        if (!counts.has(key)) counts.set(key, value.length <= MAX_STRING && byAttribute(attribute, value).length === 1);
+        return counts.get(key) === true;
+      };
+      const anchors = new Map<Element, { anchor: Record<string, string>; frame: string | null }>();
+      // The match's holder as select-anchor finds it; a holder whose selector does not fit gives way to its parent.
+      const anchorOf = (holder: Element) => {
+        let known = anchors.get(holder);
+        if (known !== undefined) return known;
+        let el: Element | null = holder;
+        let selector = "";
+        for (; el !== null; el = el.parentElement) {
+          const chain: ChainLink[] = [];
+          for (let node: Element | null = el; node !== null; node = node.parentElement) {
+            let indexOfType = 1;
+            for (let sibling = node.previousElementSibling; sibling !== null; sibling = sibling.previousElementSibling) {
+              if (sibling.localName === node.localName && sibling.namespaceURI === node.namespaceURI) indexOfType++;
+            }
+            const link: ChainLink = { tag: node.localName, indexOfType };
+            const doanId = node.getAttribute("data-doan-id");
+            if (doanId !== null) link.doanId = doanId;
+            const frameId = node.getAttribute("data-doan-frame");
+            if (frameId !== null) link.frameId = frameId;
+            chain.push(link);
+            if (isRoot(node)) break;
+          }
+          selector = lib.elementSelector(chain, unique);
+          if (selector.length <= MAX_SELECTOR) break;
+        }
+        const target = el ?? holder;
+        const anchor: Record<string, string> = { selector };
+        const doanId = target.getAttribute("data-doan-id");
+        if (doanId !== null && doanId.length <= MAX_STRING) anchor.doanId = doanId;
+        const frameId = target.getAttribute("data-doan-frame");
+        if (frameId !== null) anchor.frame = lib.clipText(frameId, MAX_STRING);
+        const frameEl = holder.closest("[data-doan-frame]");
+        known = { anchor, frame: frameEl === null ? null : lib.clipText(frameEl.getAttribute("data-doan-frame") ?? "", MAX_STRING) };
+        anchors.set(holder, known);
+        return known;
+      };
+      const add = (nodes: Text[], match: { start: [number, number]; end: [number, number] }) => {
+        const rects: Rect[] = [];
+        for (let i = match.start[0]; i <= match.end[0] && rects.length < MAX_FIND_RECTS; i++) {
+          const node = nodes[i];
+          const holder = node?.parentElement;
+          if (node === undefined || holder == null) continue;
+          const part = document.createRange();
+          part.setStart(node, i === match.start[0] ? match.start[1] : 0);
+          part.setEnd(node, i === match.end[0] ? match.end[1] : node.length);
+          let chain = chains.get(holder);
+          if (chain === undefined) { chain = clipChain(holder); chains.set(holder, chain); }
+          for (const r of Array.from(part.getClientRects())) {
+            // Static: a text node is never positioned, and its parent's own overflow clips it.
+            const rect = lib.findRectShown(lib.visibleRect({ x: r.left, y: r.top, width: r.width, height: r.height }, "static", chain), innerWidth, innerHeight);
+            if (rect !== null) rects.push(rect);
+            if (rects.length === MAX_FIND_RECTS) break;
+          }
+        }
+        if (rects.length === 0) return;
+        const first = nodes[match.start[0]], last = nodes[match.end[0]];
+        if (first === undefined || last === undefined) return;
+        const range = document.createRange();
+        range.setStart(first, match.start[1]);
+        range.setEnd(last, match.end[1]);
+        const common = range.commonAncestorContainer;
+        const holder = isElement(common) ? common : common.parentElement;
+        if (holder === null) return;
+        matches.push({ rects, ...anchorOf(holder) });
+      };
+      let block: Element | null = null;
+      let nodes: Text[] = [];
+      let pieces: FindPiece[] = [];
+      const flush = () => {
+        if (nodes.length > 0 && matches.length < MAX_FIND_MATCHES) {
+          for (const match of lib.findMatches(lib.findText(pieces), wanted, MAX_FIND_MATCHES - matches.length)) add(nodes, match);
+        }
+        nodes = [];
+        pieces = [];
+      };
+      const walker = document.createTreeWalker(document.body, 4 /* NodeFilter.SHOW_TEXT */);
+      for (let node = walker.nextNode(); node !== null && matches.length < MAX_FIND_MATCHES; node = walker.nextNode()) {
+        const holder = node.parentElement;
+        if (!isText(node) || holder === null || !isShown(holder)) continue;
+        const own = blockOf(holder);
+        if (own !== block) { flush(); block = own; }
+        nodes.push(node);
+        pieces.push({ text: node.data, pre: /^(pre|pre-wrap|break-spaces)$/.test(styleOf(holder).whiteSpace) });
+      }
+      flush();
+    }
+    post({ type: "find", document: documentToken, seq: next, matches });
+  };
+
   addEventListener("message", (event: MessageEvent) => {
     if (event.source !== parent) return;
     const data: unknown = event.data;
@@ -1017,6 +1261,7 @@ export function canvasScript(lib: CanvasLib): void {
     else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release" || type === "text-area" || type === "text-edge") textCommand(data as Record<string, unknown>);
     else if (type === "selection-drag-cancel" || type === "selection-drag-cursor") selectionDragCommand(data as Record<string, unknown>);
     else if (type === "element-tree") treeCommand(data as Record<string, unknown>);
+    else if (type === "find") findCommand(data as Record<string, unknown>);
     else command(data as Record<string, unknown>);
   });
 
@@ -1723,7 +1968,7 @@ export function canvasScript(lib: CanvasLib): void {
 }
 
 export function canvasScriptSource(): string {
-  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree };
+  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree, findText, findMatches, findRectShown };
   return `(${canvasScript.toString()})({${Object.entries(lib).map(([name, fn]) => `${name}: ${fn.toString()}`).join(", ")}}); void 0;`;
 }
 
