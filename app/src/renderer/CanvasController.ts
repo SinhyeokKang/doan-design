@@ -165,6 +165,8 @@ export class CanvasController {
   private frameWidth = 0;
   private view: View = { x: 0, y: 0, scale: 1 };
   private lastHref: string | null = null;
+  private committedUrls: readonly string[] = [];
+  private stopCanvasFrames: () => void;
   private loading = false;
   private loadTimer: ReturnType<typeof setTimeout> | undefined;
   private answerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -480,7 +482,10 @@ export class CanvasController {
     private layer: Pick<HTMLElement, "hidden" | "dataset" | "addEventListener" | "removeEventListener" | "setPointerCapture" | "releasePointerCapture" | "hasPointerCapture" | "after">,
     // Window content coordinates; null when main cannot tell.
     private pointer: () => Promise<{ x: number; y: number } | null>,
+    // Main's report of the URLs the canvas iframes committed (CDP); returns the unsubscribe.
+    canvasFrames: (listener: (urls: readonly string[]) => void) => () => void,
   ) {
+    this.stopCanvasFrames = canvasFrames(urls => this.framesCommitted(urls));
     if (typeof ResizeObserver !== "undefined" && "nodeType" in viewport) {
       this.viewResize = new ResizeObserver(this.viewportResized);
       this.viewResize.observe(viewport as unknown as Element);
@@ -517,6 +522,7 @@ export class CanvasController {
   };
 
   dispose(): void {
+    this.stopCanvasFrames();
     this.finishControlSelection("cancelled"); this.finishControlTree("cancelled");
     this.endSelectionDrag(false, false);
     this.dropBubbleReturn();
@@ -747,7 +753,9 @@ export class CanvasController {
   controlText(target: { root: string; path: string; document: string }) {
     if (!this.controlMatches(target)) return { outcome: "changed" };
     const text = this.canvasText ?? this.state.selection?.element?.text ?? "";
-    return { outcome: "read", text: text.slice(0, 10000), truncated: text.length > 10000 };
+    // The cut counts UTF-16 units and must not leave half a surrogate pair.
+    const last = text.charCodeAt(9999), end = last >= 0xd800 && last <= 0xdbff ? 9999 : 10000;
+    return { outcome: "read", text: text.slice(0, end), truncated: text.length > 10000 };
   }
 
   // Copies the actual canvas text range only while its inspected document is still interactive.
@@ -1043,6 +1051,8 @@ export class CanvasController {
       this.publish();
       return;
     }
+    // The replaced iframe's commit proves nothing about this one (markShown).
+    this.committedUrls = [];
     const next = document.createElement("iframe");
     next.setAttribute("sandbox", "allow-scripts");
     // Tab walking into the canvas's own controls drew their focus rings and made Chromium scroll the canvas area,
@@ -2420,12 +2430,26 @@ export class CanvasController {
     if (label !== undefined) this.sendHoverCommand({ type: "hover-frame", index: label.index, id: label.frame.id });
   }
 
+  // A real link's layout can come before main's report of the commit; the report then completes the link.
+  private framesCommitted(urls: readonly string[]): void {
+    this.committedUrls = urls;
+    if (this.lastHref === null || this.loading || !this.markShown(this.lastHref) || this.state.open === null) return;
+    this.linkedCanvas?.(this.state.open.folder);
+    this.publish();
+  }
+
   private markShown(href: string): boolean {
     const open = this.state.open;
     if (open === null) return false;
     const entry = this.entries.find(candidate => candidate.path === open.folder);
     if (entry?.kind !== "list") return false;
     const row = canvasAtHref(entry.canvases, href);
+    // The canvas can post any href (ARCHITECTURE §3 'Untrusted messages'): another canvas is shown only once main saw
+    // the iframe commit it, and until then the document is no listed canvas.
+    if (row !== undefined && row.path !== open.canvas && !this.committedUrls.some(url => sameDocument(url, row.url))) {
+      this.state.shown = null; this.state.unlisted = true;
+      return false;
+    }
     const linked = row !== undefined && row.path !== open.canvas;
     if (linked) {
       this.state.open = { folder: open.folder, canvas: row.path, row };

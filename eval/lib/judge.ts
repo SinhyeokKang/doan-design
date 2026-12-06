@@ -24,10 +24,11 @@ export function judgeFor(agent: Agent): Agent {
   return agent === "claude" ? "codex" : "claude";
 }
 
-export function judgeCommand(judge: Agent, prompt: string, outFile: string): { cmd: string; args: string[] } {
+export function judgeCommand(judge: Agent, prompt: string, outFile: string, codexServers: readonly string[] = []): { cmd: string; args: string[] } {
+  const doan = codexServers.includes("doan") ? ["-c", "mcp_servers.doan.enabled=false"] : [];
   return judge === "claude"
-    ? { cmd: "claude", args: ["-p", "--model", MODELS.claude, "--effort", JUDGE_EFFORT, "--tools", "", "--", prompt] }
-    : { cmd: "codex", args: ["exec", "-m", MODELS.codex, "-c", `model_reasoning_effort="${JUDGE_EFFORT}"`, "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", outFile, prompt] };
+    ? { cmd: "claude", args: ["-p", "--model", MODELS.claude, "--effort", JUDGE_EFFORT, "--tools", "", "--strict-mcp-config", "--", prompt] }
+    : { cmd: "codex", args: ["exec", "-m", MODELS.codex, "-c", `model_reasoning_effort="${JUDGE_EFFORT}"`, "--sandbox", "read-only", "--skip-git-repo-check", ...doan, "--output-last-message", outFile, prompt] };
 }
 
 const failedChecks = (checks: Check[]) => checks.length === 0 || checks.some(check => !check.pass);

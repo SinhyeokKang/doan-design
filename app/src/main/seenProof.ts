@@ -13,3 +13,9 @@ export function shownDocument(
   const shown = current(matching[0]!.id, target.url);
   return shown && shown.root === target.root && shown.path === target.path ? shown : null;
 }
+
+// What the main window's canvas iframes have committed, for the renderer to check a layout's `href` against: a canvas can
+// post a layout naming another canvas without navigating (ARCHITECTURE §3 'Untrusted messages').
+export function canvasFrameUrls(frames: readonly { parentId: string; url: string }[], mainFrame: string): string[] {
+  return [...new Set(frames.filter(frame => frame.parentId === mainFrame).map(frame => frame.url))].sort();
+}

@@ -105,6 +105,15 @@ describe("asking before a switch", () => {
     expect(control.finish).toHaveBeenCalledWith("cancelled", { reason: "request_expired" });
   });
 
+  test("a write admission that fails to answer releases the confirmation and the lock, like a refused one", async () => {
+    const buddy = selection(), control = { id: "lost", buddy: "popo" as const, shown: vi.fn(), begin: vi.fn(async () => { throw new Error("reloaded"); }), finish: vi.fn() };
+    render(buddy, snapshot(), control); effects(); render(buddy, snapshot(), control); effects();
+    (button("Switch to Popo").props.onClick as () => void)(); await settle();
+    expect(buddy.select).not.toHaveBeenCalled();
+    expect(control.finish).toHaveBeenCalledWith("cancelled", { reason: "request_expired" });
+    expect(onLock).toHaveBeenLastCalledWith(false);
+  });
+
   test("app control presents the same confirmation and saves only after human confirmation and write admission", async () => {
     const buddy = selection(), control = { id: "request", buddy: "popo" as const, shown: vi.fn(), begin: vi.fn(async () => true), finish: vi.fn() };
     render(buddy, snapshot(), control); effects(); render(buddy, snapshot(), control); effects();
