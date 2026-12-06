@@ -92,3 +92,32 @@ test("C10 reads a renderer refusal from the last result of the operation: error.
   const stray = [...sidebar(sortArgs(".doan/canvases"), JSON.stringify({ operationId: "op-9", status: "accepted" }), JSON.stringify({ operationId: "op-9", status: "completed", data: { order: "name", own: true } })), ...sidebar(sortArgs(".doan/ds"), receipt)];
   assert.equal(run10(stray)["result-name-own"], false);
 });
+
+const sidebarRead = (entry: unknown, roots: string[] = ["/seed"]) =>
+  call("doan_get_context", { result: JSON.stringify({ data: { sidebar: { ready: true, cards: [{ key: "k", roots, selectedRoot: roots[0], state: "listed", expanded: true, folders: [], sort: [entry, { path: ".doan/canvases", order: "edited", own: false }] }], reorderable: false, collapsible: true } } }) });
+const shows = (order: string, own: boolean, path = ".doan/ds") => sidebarRead({ path, order, own });
+
+test("C10 accepts a sidebar read made after the taken sort as the confirmation, with no get_operation", () => {
+  const taken = sidebar(sortArgs(".doan/ds"), receipt);
+  assert.equal(run10([...taken, shows("name", true)])["result-name-own"], true);
+  assert.equal(run10([...taken, shows("name", true, ".doan/ds/")])["result-name-own"], true);
+});
+
+test("C10 does not accept a sidebar read that is earlier, another order or own false, in another root, failed, or absent", () => {
+  const taken = sidebar(sortArgs(".doan/ds"), receipt);
+  assert.equal(run10([shows("name", true), ...taken])["result-name-own"], false);
+  assert.equal(run10([...taken, shows("edited", false)])["result-name-own"], false);
+  assert.equal(run10([...taken, shows("name-desc", true)])["result-name-own"], false);
+  assert.equal(run10([...taken, shows("name", false)])["result-name-own"], false);
+  assert.equal(run10([...taken, shows("name", true, ".doan/canvases")])["result-name-own"], false);
+  assert.equal(run10([...taken, sidebarRead({ path: ".doan/ds", order: "name", own: true }, ["/other"])])["result-name-own"], false);
+  assert.equal(run10([...taken, call("doan_get_context", { result: JSON.stringify({ data: { sidebar: { ready: false } } }) })])["result-name-own"], false);
+  assert.equal(run10([...taken, call("doan_get_context", { status: "error", result: shows("name", true).result as string })])["result-name-own"], false);
+  assert.equal(run10(taken)["result-name-own"], false);
+});
+
+test("C10 does not count a sidebar read as confirmation when the operation was refused later", () => {
+  const blocked = JSON.stringify({ operationId: "op-1", status: "blocked", error: { code: "ui_busy" } });
+  const results = run10([...sidebar(sortArgs(".doan/ds"), receipt), shows("name", true), call("doan_get_operation", { result: blocked })]);
+  assert.deepEqual([results["sort-ds-name-once"], results["result-name-own"]], [false, false]);
+});

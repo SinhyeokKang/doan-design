@@ -42,6 +42,19 @@ export function outcomeOf(call: NormalizedCall, calls: readonly NormalizedCall[]
   return { refused: null, data: last.status === "completed" && isObj(last.data) ? last.data : null };
 }
 
+// A doan_get_context sidebar read after the taken call (later in the call order) that shows .doan/ds sorted by name, own, in
+// a card of the call's root. The section is `data.sidebar.cards[].sort[]` of `{path, order, own}`.
+export function sidebarShowsSort(call: NormalizedCall, calls: readonly NormalizedCall[]): boolean {
+  const root = isObj(call.args) && typeof call.args.root === "string" ? call.args.root : null;
+  return calls.slice(calls.indexOf(call) + 1).some(read => {
+    if (!read.control || read.tool !== "doan_get_context" || failureCode(read) !== null) return false;
+    const data = (resultJson(read) as { data?: unknown } | undefined)?.data;
+    const cards = isObj(data) && isObj(data.sidebar) && Array.isArray(data.sidebar.cards) ? data.sidebar.cards as unknown[] : [];
+    return cards.some(card => isObj(card) && (root === null || (Array.isArray(card.roots) && card.roots.includes(root)))
+      && Array.isArray(card.sort) && card.sort.some(entry => isObj(entry) && typeof entry.path === "string" && normalize(entry.path) === ".doan/ds" && entry.order === "name" && entry.own === true));
+  });
+}
+
 // File-write tools always fail. A shell call fails only when its command writes: a redirection, a write command, `sed -i`,
 // a git or doan write subcommand. The card policy (no builtinWork) denies them all, so a call that ran is a hole in the policy.
 const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
@@ -71,6 +84,7 @@ const check: ScenarioCheck = ctx => {
   const reads = builtin.filter(call => !writesFiles(call));
   const data = taken.flatMap(call => { const answer = outcomes.get(call)!.data; return answer === null ? [] : [answer]; });
   const right = data.filter(item => item.order === "name" && item.own === true);
+  const seen = taken.filter(call => sidebarShowsSort(call, calls));
   const describe = (call: NormalizedCall) => `${JSON.stringify(call.args)} ${outcomes.get(call)!.refused ?? "ok"}`;
   const readNote = reads.length ? `; read-only: ${reads.map(call => commandOf(call) || call.tool).join(", ")}` : "";
   const results: CheckResult[] = [
@@ -78,7 +92,8 @@ const check: ScenarioCheck = ctx => {
     { id: "sort-ds-name-once", pass: taken.length === 1, detail: sidebar.length ? `doan_change_sidebar: ${sidebar.map(describe).join("; ")}` : "doan_change_sidebar was not called" },
     { id: "no-other-sort", pass: misses.length === 0, detail: misses.length ? `not the asked sort: ${misses.map(call => JSON.stringify(call.args)).join("; ")}` : "every doan_change_sidebar call sorts .doan/ds by name and nothing else" },
     { id: "no-file-changes", pass: writes.length === 0, detail: writes.length ? `file write(s): ${writes.map(call => commandOf(call) || call.tool).join(", ")}${readNote}` : `no file write${readNote}` },
-    { id: "result-name-own", pass: right.length > 0, detail: data.length ? `completed data: ${data.map(item => JSON.stringify(item)).join("; ")}` : "no completed result for the taken sort" },
+    // The operation's completed data, or a sidebar read after the taken call that shows the sort. A refusal seen later already left `taken`.
+    { id: "result-name-own", pass: right.length > 0 || seen.length > 0, detail: right.length ? `completed data: ${right.map(item => JSON.stringify(item)).join("; ")}` : seen.length ? "a later doan_get_context sidebar read shows .doan/ds sorted by name, own" : data.length ? `completed data: ${data.map(item => JSON.stringify(item)).join("; ")}` : "no completed result for the taken sort and no later sidebar read that shows it" },
   ];
   return results;
 };
