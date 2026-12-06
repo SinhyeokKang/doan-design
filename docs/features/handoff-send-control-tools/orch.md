@@ -100,3 +100,4 @@
   - 예외: Codex Default의 새 canvas 흐름이 "파일 쓰기가 거부되었다"며 멈췄다. tee에 쓰기 항목이나 승인 요청이 없어 원인이 보이지 않는다. 앞선 T12 1차와 control-eval C11 codex(Default)에서는 쓰기가 됐으므로 이번 변경과의 관련은 확인되지 않았다 → PR 본문에 미확인으로 적는다.
   - agent-eval R8e·R9c·R13b 재실행(`agent-eval-hsct-261206-2`): U-080(Claude가 앱 턴에서 canvas 열기를 제안, guide 계층, 범위 밖)을 기록했다.
 - P에 C11·C13·C15 재측정 follow-up(fix round 4의 id 기준 tee, judge 포함).
+- 리뷰 RF ⚪1·⚪2·⚪4는 반영하지 않는다(conductor 결정). 근거: 재측정에서 F 수정이 목표한 동작을 보였고, 설명·프롬프트를 다시 바꾸면 C11–C15와 R8e·R9c·R13b를 또 돌려야 한다. F worker release.
