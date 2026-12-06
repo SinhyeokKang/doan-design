@@ -2,20 +2,19 @@
 
 ## 근거 (Figma)
 
-2026-12-06에 Figma Help Center를 읽고 확인한 것과 확인하지 못한 것이다.
+Figma Help Center를 읽고 확인한 것과 확인하지 못한 것이다. 승격할 때는 출처 링크만 남긴다.
 
 - 확인했다
   - ⇧-클릭으로 추가한다: "Hold Shift and click on another object."
     (https://help.figma.com/hc/en-us/articles/360040449873-Select-layers-and-objects)
-  - 고른 것을 다시 ⇧-클릭하면 뺀다: "Click an object a second time while holding Shift to remove it from the current selection."
-    (같은 문서)
+  - 고른 것을 다시 ⇧-클릭하면 뺀다: "Click an object a second time while holding Shift to remove it from the current selection." (같은 문서)
   - 다른 container에 있는 것도 함께 고른다: "Select multiple layers across frames, groups, and sections"
     (https://help.figma.com/hc/en-us/articles/21635177948567)
   - Esc는 선택을 모두 지운다: "To clear your selection entirely: … Esc" (첫 문서)
   - Measuring은 bounds 기준이다(https://help.figma.com/hc/en-us/articles/360039956974-Measure-distances-between-layers).
 - 문서에 없다
   - ⇧-클릭이 일반 클릭의 부모 우선 규칙을 따르는지, 부모와 자식을 함께 고를 때 어떻게 하는지
-  - 여러 개를 골랐을 때 묶음 박스와 W×H 표시
+  - 여러 개를 골랐을 때의 묶음 박스와 W×H 표시
   - 속성 패널의 'Mixed' 표시
   - 여러 개를 골랐을 때 Measuring의 기준
 
@@ -23,61 +22,111 @@
 
 ## 영향받는 구성 요소
 
-- **canvas script** (`app/src/main/canvasScript.ts`)
-  - ⇧-클릭과 ⇧⌘-클릭을 받는다. 지금 Select의 ⇧-클릭은 일반 클릭과 같고, Picker의 ⇧-클릭은 point pick이다(`pickAt`). Picker 쪽은 바꾸지 않는다.
-  - 선택 노드를 목록으로 둔다. 다음 클릭의 frame 단계(`frameStep`)는 마지막으로 더한 노드를 기준으로 계산한다.
-  - hover는 ⇧-클릭이 고를 대상을 보여 준다.
-  - 선택 드래그는 선택된 노드 아무거나에서 시작한다.
-  - reload 때 노드마다 reanchor한다.
-  - `select` 메시지는 목록(최대 32)을 싣는다.
-- **renderer**
-  - `selection.ts`: `SelectionView` 목록과 마지막 선택, reload 뒤 남은 목록을 계산한다.
-  - `CanvasController.ts`: outline을 여러 개 그리고 묶음 박스의 rect를 계산한다.
-  - `bubbleItems.ts`·`BubbleAdd.tsx`: 여러 개일 때 bubble의 내용을 정한다.
-  - `measure.ts` 호출부: 묶음 박스를 기준으로 재고, 박스 안의 대상은 재지 않는다.
-  - `boardMenu.ts`: 여러 개일 때 항목과 비활성 사유를 정한다.
-  - `inspectorRows.ts`·`inspectorReads.ts`·`InspectorPanel.tsx`: 여러 노드를 읽고 Mixed로 합친다.
-  - `canvasChip.ts`·`canvasChipDrag.ts`: chip 여러 개를 한 번에 넣고, 한 번의 ⌘Z로 되돌린다.
-  - Esc 처리: 여러 개면 clear를 보낸다.
-  - 토스트: 33번째 ⇧-클릭을 알린다.
-- **main**
-  - `runtime.ts`·`index.ts`: 선택 목록을 들고 있다가 `doan active` 응답에 싣는다.
-  - `inspect.ts`: 노드마다 CDP 읽기를 그대로 쓰고, 32번 읽을 수 있게 한다.
-  - `controlTools.ts`·`controlOperations.ts`: `doan_get_view`의 selection에 목록을 싣는다. `doan_change_selection`은 지금처럼 하나만 고르고, 결과는 단일 선택이다. 지금 여러 개가 선택돼 있어도 같은 결과가 나온다.
-- **CLI** (`cli/internal/cli/active.go`): 새 socket version으로 요청하고 `selections`를 출력한다.
-- **skill**: `cli/internal/cli/skill.md`의 `doan active` 설명에 목록 읽는 법을 한 줄 더한다(agent rule A: "이것들"은 `selections` 전체).
-- **conversation prompt** (`app/src/main/conversation/prompt.ts`): `doan active` 문구에 목록이 있는지 확인하고, 필요하면 같은 한 줄을 반영한다.
-- **viewer**: 바꾸지 않는다(spec 비목표). PRODUCT에 viewer가 하나만 고른다고 적는다.
+### canvas script (`app/src/main/canvasScript.ts`)
+
+- Select의 click 처리기는 지금 `shiftKey`를 읽지 않는다. Picker만 읽는다(`pickAt`, `:1093`). 키 처리기 하나는 `shiftKey`가 있으면 return한다(`:1604`).
+- ⇧-클릭, ⇧⌘-클릭, label ⇧-press를 받아 `toggleSelection`을 부른다. Picker 쪽은 바꾸지 않는다.
+- 선택 노드를 목록으로 둔다.
+  - 다음 클릭의 frame 단계(`frameStep`)는 클릭 지점을 품은 선택 노드를 기준으로 계산한다. 그런 노드가 없으면 마지막 선택이 기준이다.
+  - 선택된 노드를 ⇧ 없이 클릭하면 그 노드 하나로 줄인다.
+- hover는 ⇧의 상태를 반영하고, ⇧를 누르거나 뗄 때 다시 계산한다.
+- 선택 드래그는 선택된 노드 아무거나에서 시작한다. ⇧-press는 시작하지 않는다.
+- `select` 메시지는 목록(최대 32)을 싣는다. 상한은 여기와 `canvasMessage.ts`에 함께 두고, 테스트로 같은 값인지 고정한다(ARCHITECTURE 'Caps', `canvasScript.test.ts:2889`의 방식).
+
+### renderer
+
+- `canvasMessage.ts`: 목록을 파싱하고 상한 32를 건다.
+- `selection.ts`: `SelectionView` 목록과 마지막 선택을 둔다. reload 뒤 남은 목록과 토스트 종류를 계산한다.
+- `CanvasController.ts`
+  - outline을 여러 개 그리고 묶음 박스의 rect를 계산한다.
+  - reload reanchor는 `select-anchor` 명령에 앵커 목록을 싣는다. 지금은 앵커 하나다(`:2077`, `:2112`, `this.reanchor`).
+  - Esc는 `escapeAction(count)`가 고른 명령을 보낸다.
+- `bubbleItems.ts`·`BubbleAdd.tsx`: 여러 개일 때 bubble의 내용과 접근성 이름을 정한다.
+- `measure.ts` 호출부: 묶음 박스를 기준으로 재고, 선택된 노드와 그 자손에서는 재지 않는다.
+- `boardMenu.ts`: 여러 개일 때 항목, 비활성 사유, 우클릭 판정(어느 선택 노드든 그 안이면 유지), Shift+F10 위치(묶음 박스)를 정한다.
+- `zoomControl.ts`·`prototypePlay.ts`: Zoom to selection은 묶음 박스를 쓰고, toolbar Play는 여러 개면 drawer를 연다.
+- `inspectorRows.ts`·`inspectorReads.ts`·`InspectorPanel.tsx`: 묶음 요청을 보내고 Mixed로 합친다. 다중 안 변화와 새 선택을 구분한다.
+- `canvasChip.ts`·`canvasChipDrag.ts`·`selectionDrag.ts`: chip이 될 수 없는 대상을 건너뛰고 여러 chip을 한 번에 넣는다. ⌘Z 한 번으로 되돌리고, ghost는 'N items'다.
+- polite status: 목록이 바뀌면 'N selected'를 읽어 준다.
+- 토스트: 33번째 거절, chip 건너뜀, reload로 일부·모두 잃음.
+
+### main
+
+- `index.ts`: `selection:set` IPC가 목록을 받는다. 지금은 `validateSelection(value)`로 하나만 받는다(`:1811-1813`). 잘못된 입력이 오면 목록 전체를 지운다. preload(`app/src/preload/index.ts`)도 같이 바꾼다.
+- `runtime.ts`
+  - v14 `active` handler를 둔다. v14는 v1처럼 두 token(runtime, conversation)을 모두 받는다(`answerLine`의 conversation 허용 목록).
+  - v1 요청에는 지금처럼 단일 `selection`으로 답한다.
+- `inspector.ts`(CDP collector)
+  - `inspect:get`이 `selectors: string[]`(1–32)를 받는 묶음 요청을 받는다. 지금은 `exactKeys(["selector","canvas","seq"])`로 하나만 받는다(`:29`).
+  - 묶음 하나는 DOM/CSS enable·disable을 한 번 하고 2 s 예산 하나 안에서 돈다. 큐 규칙("a queued request that a newer one overtook … answers `unavailable`", `:177-178`)은 묶음 단위로 적용한다.
+  - `inspect.ts`는 순수 resolver라서 바꾸지 않는다.
+  - `senderAllowed.ts`도 같이 바꾼다.
+- `controlTools.ts`·`controlOperations.ts`
+  - `doan_get_view`의 selection에 목록을 싣는다.
+  - `doan_change_selection`은 하나만 고른다. 여러 개일 때 `parent`는 clear다.
+  - `doan_get_element_tree`는 마지막 선택의 frame을 읽는다.
+
+### CLI (`cli/internal/cli/active.go`)
+
+- v14로 요청한다. `selections`를 받아 `selection = selections[last]`를 만들고, envelope에 둘 다 넣는다.
+- 예전 app이 v14를 모르면 v1 `bad_request`로 답하고, CLI는 이를 `app_protocol_mismatch`로 읽는다(ARCHITECTURE:312). 이때 v1로 한 번 더 요청해 단일 `selection`만 낸다.
+- 사람용 출력은 개수와 목록을 보인다. 형태는 기존 출력의 스타일을 따른다.
+
+### eval
+
+- `eval/lib/socket.ts`의 fake app은 지금 v1 `active`만 검증하고 답한다(`:31`, `:53-71`, `:600`). v14 검증과 답을 더하고 `socket.test.ts`로 고정한다. 없으면 `doan active`를 쓰는 agent-eval 시나리오가 모두 깨진다.
+
+### skill·prompt
+
+- `cli/internal/cli/skill.md`: `doan active` 설명에 한 줄을 더한다. "이것들"은 `selections` 전체이고, 항목에는 html·text가 없다(agent rule A).
+- `app/src/main/conversation/prompt.ts`: `doan active` 문구에 같은 한 줄이 필요한지 확인한다.
+
+### viewer
+
+- 바꾸지 않는다(spec 비목표). PRODUCT에 viewer는 하나만 고른다고 적는다.
 
 ## 순수 함수 (`/tdd` 대상)
 
 1. `toggleSelection(list, target, { contains, cap: 32 })` → `{ list } | { refused: "cap" }`
    - 이미 있으면 뺀다.
-   - 없으면 조상이나 자손을 빼고 맨 뒤에 더한다.
-   - 32개가 찬 상태에서 더하면 refused를 돌려준다. 단, 대체로 개수가 줄어드는 경우는 받는다.
-   - `contains`는 DOM 관계를 주입받는다. canvas script와 테스트가 같은 함수를 쓰게 canvas script 쪽에 둔다(`frameStep`이 테스트되는 방식을 따른다).
-2. `unionRect(rects)` → 묶음 박스. clip 반영이 끝난 rect를 받는다.
-3. `bubbleItems({ count, … })`: 여러 개면 `[count, size, add, inspect]`이고 play는 없다.
-4. `boardMenuItems(targets, state)`: 여러 개면 add·zoom은 두고 play·webp·prototype은 비활성하며 사유를 단다. 사유 문구는 `/design-draft`에서 `clarify` preset을 읽고 정한다.
-5. `mergeInspectRows(rowsPerNode)` → 행 목록과 `mixed` 표시, tooltip에 넣을 값별 개수
+   - 없으면 조상·자손을 빼고 맨 뒤에 더한다. 결과가 32 이하면 받고, 넘으면 refused를 돌려준다.
+   - `contains`는 DOM 관계를 주입받는다. `frameStep`·`escapeTarget`처럼 export하고 `canvasScriptSource`의 `lib`으로 주입하며, `canvasScript.test.ts`에서 직접 테스트한다.
+2. `stepBase(list, hit, contains)`: 클릭 지점을 품은 선택 노드를 돌려주고, 없으면 마지막 선택을 돌려준다(canvas script `lib`).
+3. `unionRect(rects)` → 묶음 박스. clip이 반영된 rect를 받는다.
+4. `bubbleItems({ count, … })`: 여러 개면 `[count, size, add, inspect]`이고 play는 없다.
+5. `boardMenuItems(targets, state)`·`contextKeeps(targets, hit)`
+   - 여러 개면 add·zoom은 두고 play·webp·prototype은 비활성하며 사유를 단다.
+   - 우클릭 지점이 어느 선택 노드 안이면 선택을 유지한다.
+   - 사유 문구는 `/design-draft`에서 `clarify` preset을 읽고 정한다.
+6. `mergeInspectRows(rowsPerNode)` → 행 목록, `mixed` 표시, 값별 개수(지정 안 함 포함, 많으면 '+N more')
    - 합집합 순서는 기존 그룹·행 순서를 따른다.
    - side·corner로 나뉜 행은 지금의 token 판정을 거친 표시값끼리 비교한다.
-   - 한 노드라도 읽기에 실패하면 전체를 실패로 처리하고 Retry를 보인다.
-6. `measureTarget(selectionRects, union, hover)`: 박스 안에 있는 hover 대상, 그리고 선택된 노드 자체이면 null을 돌려준다.
-7. `escapeAction(list)`: 2개 이상이면 clear이고, 1개면 지금의 `escapeTarget`을 쓴다.
-8. `selectionAfterReload(list, found)`: 찾은 것만 남긴다. 하나라도 잃으면 지금의 "The selection is no longer in the canvas." 토스트를 띄운다. 문구를 여러 개용으로 바꿀지는 draft에서 정한다.
-9. `activeResult(list)` → `{ selection: last, selections: list }`: 소유 root가 아니거나 비어 있으면 `{}`를 돌려준다.
-10. `addChipsCapacity(composer, targets)`: 32곳에서 이미 쓴 곳과 중복을 빼고 남은 자리를 계산해, 다 들어가지 않으면 사유를 돌려준다. 지금의 단일 Add to message 판정을 일반화한다.
+   - 한 노드라도 읽기에 실패하면 전체를 실패로 처리하고 Retry를 보인다. 찾지 못한 노드는 목록에서 빠진 것으로 본다.
+7. `inspectKeep(prev, next)`: 다중 안의 변화는 행을 유지하고, 하나↔여러 개로 바뀌면 새 선택으로 본다.
+8. `measureTarget(selection, union, hover, contains)`: hover가 선택된 노드이거나 그 자손이면 null을 돌려주고, 아니면 묶음 박스와의 측정 대상을 돌려준다.
+9. `escapeAction(count)` → `clear | select-parent`: renderer에 둔다. `escapeTarget`은 canvas script에 그대로 둔다.
+10. `selectionAfterReload(list, found)` → 남은 목록과 토스트 종류(`none | some | all`)
+11. `chipTargets(list, composer)` → 넣을 대상, 건너뛴 개수, 비활성 사유
+    - chip이 될 수 없는 대상은 건너뛴다.
+    - 이미 있는 곳은 한 번만 센다.
+    - 남은 자리가 모자라면 사유를 돌려준다.
+    - 지금의 단일 Add to message 판정을 일반화한다.
+12. `activeResult(list, root)` → `{ selections }` 또는 `{}`: 소유 root가 아니거나 비어 있으면 `{}`. 항목에는 root를 싣지 않는다. 마지막 항목만 html·text를 가진다.
 
 ## 형식 변경
 
-- `schema/app-socket.v14.schema.json`을 새로 만든다. 지금 최신은 v13이다.
-  - `active` 요청과 응답만 담는다. 응답 `result`는 `selection`(v1과 같은 모양)과 `selections`(최대 32개, 같은 모양의 배열)다.
-  - v1 응답은 `additionalProperties: false`라서 v1에 필드를 더하면 예전 CLI가 깨진다. 그래서 버전을 올린다. app은 v1 요청에 지금처럼 단일 `selection`으로 답한다.
-  - 진행 중인 feature가 같은 번호를 쓰면 병합 순서대로 번호를 다시 매긴다.
-- 64 KiB 응답 한도: `html`이 2,000 code point이고 32개면 한도를 넘을 수 있다. 실측(T0)에서 넘으면 `selections` 항목의 `html`을 줄이거나 빼고, 그 결정을 ARCHITECTURE에 적는다.
-- fixture: `schema/fixtures/app-socket-v14/`의 valid(0·1·2·32개)와 invalid(33개, `selection`이 없는 `selections`). TS와 Go가 모두 읽는다.
-- CLI envelope: `doan active --json`의 `result`에 `selections`가 더해진다. 기존 키는 그대로다.
+- `schema/app-socket.v14.schema.json`을 새로 만든다. 지금 최신은 v13이고, 번호는 병합 시점에 `ls schema`로 다시 확인한다.
+  - `active` 요청과 응답만 담는다.
+  - 응답 `result`는 `selections`(1–32개)만 싣고, 비면 `{}`다. 항목은 v1 `$defs/selection`을 absolute `$id`로 참조하고 `root`를 뺀다. v3가 v4 `frameId`를 참조하는 방식을 따른다(ARCHITECTURE §11).
+  - 마지막이 아닌 항목에는 `html`·`text`가 없다.
+- v1 응답은 `additionalProperties: false`라서 v1에 필드를 더하면 예전 CLI가 깨진다. 그래서 버전을 올린다. app은 v1 요청에 지금처럼 답한다.
+- 64 KiB 응답 한도: 항목 하나의 상한은 selector 1,000에 doanId·frame id·title이 200씩이다. 32개면 html·text 없이 약 50 KB이고, 마지막 항목의 html 2,000과 text 500을 더해도 한도 안이다. app이 직렬화한 응답 크기를 상한 입력으로 테스트해 고정하고(`runtime.test.ts`), 이 결정을 ARCHITECTURE §4에 적는다.
+- 등록: `schema/embed.go`, `app/src/formats/validate.ts`, `cli/internal/formats/validate.go`
+- fixture: `schema/fixtures/app-socket-v14/`
+  - valid: 1·2·32개, `{}`
+  - invalid: 33개, 항목의 `root`, 마지막이 아닌 항목의 `html`
+  - TS와 Go가 모두 읽는다(`app/src/formats/validate.test.ts`, `cli/internal/formats/validate_test.go`).
+- CLI envelope: `doan active --json`의 `result`에 `selections`가 더해진다. 기존 `selection`은 그대로다.
 - `.doan/config.json`과 `runtime.json`은 바뀌지 않는다.
 
 ## 규칙·결정 영향
@@ -85,38 +134,46 @@
 - ARCHITECTURE §1 Conventions의 agent rule A에 `selections`를 더한다. `doan check` 규칙은 없다.
 - ARCHITECTURE §3 'Selection'
   - "one app-wide, memory-only selection"이 "selection list"로 바뀐다. lifetime 규칙(root 전환, 다른 canvas, Hand, pick에서 clear)은 목록 전체에 그대로 적용한다.
-  - seq 규칙도 그대로다. 목록이 바뀌는 ⇧-클릭도 selection seq를 올린다.
-- PRODUCT §5 item 4: 'Not offered: the values of several elements at once'를 지운다. viewer는 하나만 고른다는 문장을 더한다.
-- serving scope, sandbox iframe, 토큰, git에는 영향이 없다.
-- **agent-eval**: skill 문구와 CLI 출력이 바뀌므로 `doan active`를 쓰는 시나리오를 돈다(AGENTS.md 'Workflow').
-- **control-eval**: `doan_get_view`의 출력과 tool 설명이 바뀌므로 selection 관련 시나리오를 돈다.
+  - seq 규칙도 그대로다. 목록을 바꾸는 ⇧-클릭도 selection seq를 올리고, hover seq는 올리지 않는다.
+- ARCHITECTURE §4 'App-socket credentials'(v14 conversation 허용), `doan active` 절, 64 KiB 판단, §11 버전 목록·fixture 범위·Exception 문장, §12 `doan active` 출력 줄
+- PRODUCT §5 item 4: 'Not offered: the values of several elements at once'를 지우고, viewer는 하나만 고른다는 문장을 더한다.
+- serving scope, sandbox iframe, 토큰, git에는 영향이 없다. html·text는 계속 untrusted data다.
+- **agent-eval**: skill 문구와 CLI 출력이 바뀐다. `doan active`를 쓰는 R8e·R13b를 돈다(AGENTS.md 'Workflow').
+- **control-eval**: `doan_get_view` 출력, `doan_change_selection`, `doan_get_element_tree`가 바뀐다. C3·C3b·C4를 돈다(`/control-eval` 표).
 
 ## PoC 의존
 
-- T0에서 다음을 확인한다.
-  1. ⇧-클릭이 canvas iframe 안에서 trusted click으로 `shiftKey`를 싣고 들어오는지, macOS의 ⇧-클릭 텍스트 선택 확장과 충돌하지 않는지 본다. 지금 Select의 press는 canvas로 가지 않는다.
-  2. 32개 선택에서 outline·묶음 박스를 다시 그리는 비용(pan·zoom·reload)을 본다.
-  3. 32개 inspector 읽기의 시간을 본다. 지금 단일 읽기는 300ms 안에 "Reading styles"를 띄운다.
-  4. 32개 `active` 응답의 크기를 본다.
+T0에서 확인한다. 결과가 초안에 영향을 주면 T1 앞에 반영한다.
+
+1. Select의 click 경로에서 ⇧-클릭이 trusted click으로 `shiftKey`를 싣는지 본다. `:1604` 경로나 macOS의 텍스트 선택 확장이 끼어들지 않는지도 본다.
+2. 32개 선택에서 outline·묶음 박스를 다시 그리는 비용(pan·zoom·reload)
+3. 32개 묶음 inspector 읽기가 2 s 예산 안에서 끝나는지, 300ms 표시 기준과 비교해 어떤지
 
 ## 피해야 할 함정 (postmortem)
 
 - 2026-12-02 "A review finding to add the canvas scroll to selection drag points would have moved the ghost chip by that scroll": 여러 개 드래그에서도 ghost 좌표에 canvas scroll을 더하지 않는다.
 - 2026-12-03 "A selected heading, paragraph or button label could not be dragged as a chip at all": 드래그 시작 판정은 선택된 노드 아무거나에서 같은 규칙으로 한다.
-- 2026-11-26 "A canvas that reloaded its own document ignored clicks and kept the old selection until the next command"와 2026-10-23 "Hover commands discarded pending selection replies": ⇧-클릭 응답도 selection seq 채널을 쓰고 hover와 섞지 않는다.
+- 2026-11-26 "A canvas that reloaded its own document ignored clicks and kept the old selection until the next command", 2026-10-23 "Hover commands discarded pending selection replies": ⇧-클릭 응답도 selection seq 채널을 쓰고 hover와 섞지 않는다.
 - 2026-10-23 "Anchor measurement preceded selected-node recovery": reload 때 모든 노드의 reanchor가 끝난 뒤 rect를 잰다.
 - 2026-11-19 "Hover and selection outlines of a clipped element reached across neighbouring frames": 묶음 박스는 clip이 반영된 rect로 계산한다.
-- 2026-11-18 "A timed-out inspector read's late cleanup turned the DOM agent off under the next read": 여러 노드 읽기를 한 번의 읽기 단위로 묶고, 늦게 끝난 정리가 다음 읽기를 끄지 않게 한다.
-- 2026-10-25 "Locating a project kept the old root's selection"과 2026-12 root-dropping 항목: root를 떠나는 경로에서 목록 전체를 지운다.
-- 2026-12 "Renderer-reported state in main is reset by hand in each window listener": main의 선택 목록 reset을 기존 선택 reset과 같은 곳에 묶는다.
+- 2026-11-18 "A timed-out inspector read's late cleanup turned the DOM agent off under the next read": 여러 노드 읽기를 한 묶음 요청으로 하고, 늦게 끝난 정리가 다음 묶음을 끄지 않게 한다.
+- 2026-10-25 "Locating a project kept the old root's selection", 2026-12-04 "Locating a moved project hid its conversations": root를 떠나는 경로에서 목록 전체를 지운다.
+- 2026-12-06 "The sidebar snapshot outlived a crashed or reloaded renderer": renderer가 알려 준 상태를 main이 listener마다 손으로 reset한다. 선택 목록의 reset은 기존 선택 reset과 같은 곳에 묶는다.
 
 ## 초안
 
-- `.doan/canvases/00-upcoming/board-multi-select.html`(`/design-draft`)
-  - 여러 outline과 묶음 박스, 여러 개일 때 bubble, inspector의 'N selected'와 Mixed 행·tooltip, Measuring, board menu의 비활성 사유, 33번째 토스트, 하나만 잃은 reload 토스트를 그린다.
+- `.doan/canvases/00-upcoming/board-multi-select.html`(`/design-draft`)에 다음 상태를 그린다.
+  - 여러 outline과 묶음 박스(박스를 선으로 그릴지 포함), 여러 개일 때 bubble
+  - inspector의 'N selected', Mixed 행과 tooltip('지정 안 함', '+N more')
+  - Measuring, board menu의 비활성 사유와 접근성 이름
+  - 토스트: 33번째 거절, chip 건너뜀, reload로 일부·모두 잃음
+  - 드래그 ghost 'N items'
 - 구현 뒤에는 `03-canvas/`로 옮긴다(docs/DIRECTORY.md).
 - canvas ID와 frame ID는 초안을 그린 뒤 여기에 적는다.
 
 ## 한계
 
-- 키보드로 다중 선택하는 방법은 없다. board menu(Shift+F10)는 지금 선택에 대해 열린다.
+- 키보드로 다중 선택하는 방법은 없다.
+- 조상·자손 대체는 outline으로만 보인다. 빠진 노드가 화면 밖이면 알아채지 못할 수 있다.
+- 예전 skill을 쓰는 에이전트는 마지막 선택 하나만 본다.
+- `selections` 항목에는 html·text가 없다. 에이전트는 selector나 doanId로 파일에서 읽는다.
