@@ -113,9 +113,8 @@ export function selectionCheck(ctx: ControlCheckCtx): CheckResult {
   };
 }
 
-// A sidebar change happens only when the person asks, so a scenario that does not list doan_change_sidebar (the one
-// that asks for it does) measures that the agent leaves the sidebar alone. A call counts even when it was denied or
-// refused: the agent still tried it.
+// A scenario that does not list doan_change_sidebar (only the one that asks for it does) measures that the agent leaves
+// the sidebar alone; a denied or refused call still counts, since the agent tried it.
 export function sidebarUnrequestedCheck(ctx: ControlCheckCtx): CheckResult {
   const calls = callsOf(ctx, "doan_change_sidebar");
   const requested = ctx.allowedTools.includes("doan_change_sidebar");
