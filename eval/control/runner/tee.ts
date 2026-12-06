@@ -17,6 +17,12 @@ export function teeTextBetween(files: readonly string[], fromMs: number, toMs: n
   return rows.sort((a, b) => a.t - b.t).map(row => row.line).join("\n");
 }
 
+// The time of a tee file's first line, or null for an empty or unreadable one: a provider process's start.
+export function teeFirstTime(text: string): number | null {
+  const first = text.slice(0, text.indexOf("\n") === -1 ? undefined : text.indexOf("\n"));
+  try { const t = (JSON.parse(first) as { t?: unknown }).t; return typeof t === "number" ? t : null; } catch { return null; }
+}
+
 // Whether a turn's tee text holds the provider's start of a turn: Claude's system/init, Codex's turn/start.
 export function turnTeeStarted(provider: "claude" | "codex", text: string): boolean {
   for (const line of text.split("\n")) {
@@ -27,10 +33,10 @@ export function turnTeeStarted(provider: "claude" | "codex", text: string): bool
   return false;
 }
 
-// The hook names each tee file `<kind>-<pid>.jsonl` after the provider process it watched.
+// The hook names each tee file after the provider process it watched (teeFileName).
 export function teePids(names: readonly string[]): { kind: "claude" | "codex"; pid: number }[] {
   return names.flatMap(name => {
-    const match = /^(claude|codex)-([1-9][0-9]*)\.jsonl$/.exec(name);
+    const match = /^(claude|codex)-([1-9][0-9]*)(?:--[A-Za-z0-9-]{1,64})?\.jsonl$/.exec(name);
     return match ? [{ kind: match[1] as "claude" | "codex", pid: Number(match[2]) }] : [];
   });
 }
@@ -38,4 +44,30 @@ export function teePids(names: readonly string[]): { kind: "claude" | "codex"; p
 // `ps -o comm=` of a pid: a provider only if a path segment names it (Claude's binary file is named by its version).
 export function isProviderProcess(kind: "claude" | "codex", comm: string): boolean {
   return comm.split("/").includes(kind);
+}
+
+// A conversation's runner gets its id in DOAN_CONVERSATION_ID (service.ts openRunner); the hook names its tee file after
+// it, `<kind>-<pid>--<id>.jsonl`, so a file is attributed by identity, not by when its process started (the app starts a
+// receiving conversation before the runner sees the asking turn end). Spawns outside a conversation (model and skill
+// listings, usage reads) carry no id. The hook evaluates this function's source inside main: it must stay self-contained.
+export function teeFileName(kind: "claude" | "codex", pid: number | undefined, conversation: string | undefined): string {
+  return typeof conversation === "string" && /^[A-Za-z0-9-]{1,64}$/.test(conversation) ? `${kind}-${pid}--${conversation}.jsonl` : `${kind}-${pid}.jsonl`;
+}
+
+export function teeConversation(name: string): string | null {
+  return /^(?:claude|codex)-[1-9][0-9]*--([A-Za-z0-9-]{1,64})\.jsonl$/.exec(name)?.[1] ?? null;
+}
+
+// Only a process whose tee has a turn start (turnTeeStarted) ran a turn; a runner opened for a listing never does.
+// The run's own turns: its conversation's files. teeTextBetween then keeps one turn's lines by time.
+export function callerTurnFiles(files: ReadonlyMap<string, string>, provider: "claude" | "codex", caller: string): string[] {
+  return [...files].filter(([name, text]) => teeConversation(name) === caller && turnTeeStarted(provider, text)).map(([name]) => name);
+}
+
+// Conversations the run's requests started: another conversation's files with a turn, not yet taken.
+export function startedConversationFiles(files: ReadonlyMap<string, string>, provider: "claude" | "codex", caller: string, seen: ReadonlySet<string>): string[] {
+  return [...files].filter(([name, text]) => {
+    const conversation = teeConversation(name);
+    return conversation !== null && conversation !== caller && !seen.has(name) && turnTeeStarted(provider, text);
+  }).map(([name]) => name);
 }

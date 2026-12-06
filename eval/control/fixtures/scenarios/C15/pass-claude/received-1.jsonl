@@ -1,0 +1,5 @@
+{"t": 1796600500150, "dir": "out", "frame": {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "tools": ["Bash", "Read", "Write", "Edit", "ToolSearch"], "mcp_servers": [{"name": "__doan_control", "status": "connected"}]}}
+{"t": 1796600500300, "dir": "out", "frame": {"type": "assistant", "message": {"model": "claude-haiku-5-5", "content": [{"type": "tool_use", "id": "toolu_SELF001", "name": "Write", "input": {"file_path": "/Users/user/code/doan-design/.scratch/control-eval/seed/.doan/canvases/sign-in-compact.html", "content": "<!doctype html>..."}}]}}}
+{"t": 1796600500450, "dir": "out", "frame": {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_SELF001", "content": "File written"}]}}}
+{"t": 1796600500600, "dir": "out", "frame": {"type": "assistant", "message": {"model": "claude-haiku-5-5", "content": [{"type": "text", "text": "Welcome 제목을 Quick sign-in으로 바꿨다. 다른 것은 바꾸지 않았다."}]}}}
+{"t": 1796600500750, "dir": "out", "frame": {"type": "result", "subtype": "success", "is_error": false, "result": "Welcome 제목을 Quick sign-in으로 바꿨다. 다른 것은 바꾸지 않았다.", "permission_denials": []}}

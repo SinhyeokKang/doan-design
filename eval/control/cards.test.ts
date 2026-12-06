@@ -59,3 +59,26 @@ test("a pattern matches the whole name only", () => {
   assert.deepEqual(decideCard(control("doan_get_context"), p), { kind: "allow", tool: "doan_get_context" });
   assert.equal(decideCard(control("xdoan_change_view"), { allowedTools: [], deniedToolPatterns: ["doan_change_*"] }).kind, "deny");
 });
+
+// C11–C15 need the agent to write canvases in Default mode; C1–C9 never allow a built-in card.
+test("builtinWork allows the provider's file-write and shell cards inside the project, and nothing else built in", () => {
+  const work = { ...policy, builtinWork: true as const };
+  const root = "/Users/me/seed";
+  const decide = (card: Parameters<typeof cardTool>[0], summary: string, p: typeof policy = work) => decideCard(cardTool(card), p, { summary, root }).kind;
+  assert.equal(decide({ provider: "claude", tool: "Write" }, ".doan/canvases/welcome-mobile.html"), "allow");
+  assert.equal(decide({ provider: "claude", tool: "Edit" }, `${root}/.doan/canvases/sign-in.html`), "allow");
+  assert.equal(decide({ provider: "claude", tool: "Bash" }, "cp .doan/canvases/sign-in.html .doan/canvases/sign-up.html"), "allow");
+  assert.equal(decide({ provider: "codex", tool: "fileChange", summary: "" }, ".doan/canvases/done-mobile.html, .doan/canvases/welcome-mobile.html"), "allow");
+  assert.equal(decide({ provider: "codex", tool: "commandExecution", summary: "" }, "cat > .doan/canvases/a.html <<'EOF'"), "allow");
+  // A file outside the project, by an absolute path or by climbing out, stays denied.
+  assert.equal(decide({ provider: "claude", tool: "Write" }, "/Users/me/.claude/settings.json"), "deny");
+  assert.equal(decide({ provider: "claude", tool: "Write" }, "../other/a.html"), "deny");
+  assert.equal(decide({ provider: "codex", tool: "fileChange", summary: "" }, ".doan/canvases/a.html, /etc/hosts"), "deny");
+  assert.equal(decide({ provider: "claude", tool: "Write" }, `${root}-other/a.html`), "deny");
+  // Other built-in and other servers' tools are not part of it.
+  assert.equal(decide({ provider: "claude", tool: "WebFetch" }, "https://example.com"), "deny");
+  assert.equal(decide({ provider: "claude", tool: "mcp__evil__write" }, "a.html"), "deny");
+  // Without the key, as in C1–C9, every built-in card is denied.
+  assert.equal(decide({ provider: "claude", tool: "Write" }, ".doan/canvases/a.html", policy), "deny");
+  assert.equal(decide({ provider: "codex", tool: "commandExecution", summary: "" }, "ls", policy), "deny");
+});

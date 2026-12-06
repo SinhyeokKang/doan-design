@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Abort, driveTurn, type Session, type TurnRequest } from "./app.ts";
+import { Abort, driveTurn, stopStartedTurns, type Session, type TurnRequest } from "./app.ts";
 
 type Reply = Record<string, unknown>;
 
@@ -71,4 +71,29 @@ test("a turn the runner interrupted for a question ends at the app's interrupted
   assert.equal(drive.timedOut, false);
   assert.equal(drive.terminal, "interrupted");
   assert.equal(drive.questions, 1);
+});
+
+// A started conversation whose turn begins late is still stopped; one whose turn ended before it was seen working needs
+// nothing; a stopping round is not held up.
+test("stopStartedTurns waits for each started turn to begin or end, interrupts the running ones and stops at an abort", async () => {
+  let polls = 0;
+  const interrupted: string[] = [];
+  const session = {
+    call: async (name: string, arg: { conversationId?: string }) => {
+      if (name === "listConversations") { polls++; return [{ conversationId: "late", working: polls > 40 }, { conversationId: "quick", working: false }]; }
+      if (name === "readConversation") return { events: arg.conversationId === "quick" ? [{ type: "turn.done" }] : [] };
+      if (name === "interruptConversation") interrupted.push(arg.conversationId!);
+      return undefined;
+    },
+  } as unknown as Session;
+  let now = 0;
+  const realNow = Date.now;
+  Date.now = () => now;
+  try {
+    const left = await stopStartedTurns(session, "/seed", ["late", "quick"], 60_000, () => null, async ms => { now += ms; });
+    assert.deepEqual(interrupted, ["late"]);
+    assert.deepEqual(left, []);
+    polls = 0; now = 0;
+    await assert.rejects(stopStartedTurns(session, "/seed", ["late"], 60_000, () => (now >= 1_000 ? "SIGINT" : null), async ms => { now += ms; }), Abort);
+  } finally { Date.now = realNow; }
 });

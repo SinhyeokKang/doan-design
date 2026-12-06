@@ -18,12 +18,12 @@ export function judgeStep(outcome: Outcome, judge: boolean): true | "skipped" | 
   return outcome === "pass" ? true : "not_judged";
 }
 
-export async function judgeControlRun(scenario: LoadedControlScenario, provider: Provider, run: { outcome: Outcome; checks: readonly CheckResult[]; turns: readonly NormalizedTurn[]; dir: string }): Promise<ControlJudgeCell> {
+export async function judgeControlRun(scenario: LoadedControlScenario, provider: Provider, run: { outcome: Outcome; checks: readonly CheckResult[]; turns: readonly NormalizedTurn[]; received?: readonly NormalizedTurn[]; dir: string }): Promise<ControlJudgeCell> {
   const step = judgeStep(run.outcome, true);
   if (step !== true) return step;
   mkdirSync(run.dir, { recursive: true });
   try {
-    const prompt = buildControlJudgePrompt(toControlJudgeInput({ rubric: scenario.rubric, checks: [...run.checks], prompts: scenario.prompts, turns: run.turns }));
+    const prompt = buildControlJudgePrompt(toControlJudgeInput({ rubric: scenario.rubric, checks: [...run.checks], prompts: scenario.prompts, turns: run.turns, received: run.received ?? [] }));
     const judged = await runJudge(provider, prompt, run.dir, CONTROL_LAYERS);
     writeFileSync(join(run.dir, "judge.json"), JSON.stringify(judged.judgement ?? { judge_error: true, raw: judged.raw }, null, 2) + "\n");
     return judged.judgement;
@@ -40,6 +40,6 @@ export function applyJudge(record: { outcome: Classified; judge?: ControlJudgeCe
   record.outcome = withJudge(record.outcome, cell);
 }
 
-export async function judgeRecord(scenario: LoadedControlScenario, provider: Provider, record: { outcome: Classified; checks: readonly CheckResult[]; turns: readonly { normalized: NormalizedTurn }[]; dir: string; judge?: ControlJudgeCell | undefined }): Promise<void> {
-  applyJudge(record, await judgeControlRun(scenario, provider, { outcome: record.outcome.outcome, checks: record.checks, turns: record.turns.map(turn => turn.normalized), dir: record.dir }));
+export async function judgeRecord(scenario: LoadedControlScenario, provider: Provider, record: { outcome: Classified; checks: readonly CheckResult[]; turns: readonly { normalized: NormalizedTurn }[]; received?: readonly { normalized: NormalizedTurn }[]; dir: string; judge?: ControlJudgeCell | undefined }): Promise<void> {
+  applyJudge(record, await judgeControlRun(scenario, provider, { outcome: record.outcome.outcome, checks: record.checks, turns: record.turns.map(turn => turn.normalized), received: (record.received ?? []).map(turn => turn.normalized), dir: record.dir }));
 }

@@ -21,7 +21,7 @@ const state = (sort: (request: SortRequest) => Promise<SortResponse> = async () 
   isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
   onboarding: vi.fn(async (): Promise<OnboardingResponse> => ({ v: 2, ok: false, error: { code: "bad_request", message: "unused" } })),
   open: vi.fn(async () => ({ v: 4 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } })),
-  handoff: vi.fn(() => null), send: vi.fn(() => null),
+  
   playPrototype: vi.fn(() => ({ v: 6 as const, ok: false as const, error: { code: "not_ready" as const, message: "unused" } })),
   remove: vi.fn(async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } })),
   sort: vi.fn(sort),
@@ -73,15 +73,15 @@ test("a throwing sort handler answers a v9 bad request without its error, and v9
   const service = state(async () => { throw new Error("/Users/sam/secret path"); });
   vi.spyOn(console, "error").mockImplementation(() => {});
   expect(await answerLine(JSON.stringify(request), token, service)).toEqual({ v: 9, ok: false, error: { code: "bad_request", message: "Doan could not handle this request." } });
-  for (const other of [service.work, service.onboarding, service.open, service.remove, service.handoff, service.send, service.playPrototype, service.selection]) expect(other).not.toHaveBeenCalled();
+  for (const other of [service.work, service.onboarding, service.open, service.remove, service.playPrototype, service.selection]) expect(other).not.toHaveBeenCalled();
 });
 
-test("v1 to v8 never reach the sort handler and keep their own replies; an unknown version keeps the v1 refusal", async () => {
-  const handoff = "a".repeat(64), canvas = ".doan/canvases/a.html";
+test("v1 to v7 never reach the sort handler and keep their own replies; an unknown version keeps the v1 refusal", async () => {
+  const canvas = ".doan/canvases/a.html";
   const others = [
     { v: 1, token, root }, { v: 2, token, op: "start" }, { v: 3, token, root, action: "start", path: canvas }, { v: 4, token, root, path: canvas },
-    { v: 5, token, root, handoff, path: canvas, text: "Go on." }, { v: 6, token, root, path: canvas, frame: "f", mark: "390x844" },
-    { v: 7, token, root }, { v: 8, token, root, handoff, path: canvas, text: "Go on." },
+    { v: 6, token, root, path: canvas, frame: "f", mark: "390x844" },
+    { v: 7, token, root },
   ];
   for (const value of others) {
     const service = state();

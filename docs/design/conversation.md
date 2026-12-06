@@ -211,6 +211,27 @@ Not verified: focus and scroll right after a real move, and forced colours (left
 
 Regression pointers: `handoffView.test.ts` (`handoffMetaView`, `handoffNameTip`), `ConversationThread.test.tsx` (bubble markup, group and Open names, the meta name's cut (`metaNameKeep`), CSS rules for the one-line meta, the 275 px container rule and the chip's cap), `ConversationThread.focus.test.tsx`, `ConversationThread.memo.test.tsx`, `forcedColors.test.ts`. Sizes and colours above are `.scratch/design-sync/thread-polish/` probes only.
 
+### Received anchors and attachments
+
+Reference: `.doan/canvases/04-conversation/received-message-attachments.html` (frames `received-anchors`, `received-files`, `received-both`, `received-send`; `received-plain` is the bubble above). Measured at 1238 × 780 in the canvas panel at 347: the draft copied into a fixture repo `acme-web` as `checkout.html` with a listed `drafts.html` source, read in the app's canvas iframe; the receiving conversations came from main's replaced `conversation:list` and `conversation:read` handlers with a `user.message` carrying `origin` (`via: "handoff"`, and `via: "send"` mid-conversation, the record a queued send leaves), `anchors` and `attachments`. Computed styles, boxes and the CDP accessibility tree. No provider signed in.
+
+| Element | Measured contract | Reason |
+|---|---|---|
+| Rows | Under the bubble inside the group, end-aligned, each a wrapping `.msg-files` row with gap 6: first the anchors in the agent's order, then the attachments; 6 between the bubble and the first row and between the rows (the group's gap). A row is drawn only when it has items | The person's own message puts its files in the same row. |
+| Anchor chip | The plain `.anchor-chip` (a `span`, not pressable): padding 0 / 6, radius 6, `--surface-accent-subtle` (rgb(245,240,253) with Doany), `--text-accent-subtle` (rgb(84,56,113)) medium, 14 × 14 kind icon (`frame`, `square-mouse-pointer`, `map-pin`, `panels-top-left`) and gap 4, at most 180 wide with an ellipsis. In a panel body-sm whole (14/20, −0.035 px), so a chip is 20 high (`.doan-conv-panel .msg-files .anchor-chip`). The label comes from the recorded anchor alone: a frame's recorded title, else its id; the full description is the tooltip | Outside the bubble the row would inherit the body's 13/normal and draw 17 px chips beside 14/20 text. |
+| File chip | The person's sent file chip: padding 6 / 16 / 6 / 6, radius 12, `--surface-inset` (rgb(245,245,246)), gap 12, at most 256 wide; 32 × 32 white icon tile (radius 8, `file-text` or `folder`), name 12/16 medium, meta 12/16 `--text-metadata` (size, “Folder”, or “<n> lines” for pasted text); 44 high | |
+| Send | The same rows under a send's meta (provider logo, Open on the sending conversation) | |
+| Names | The group's name and description do not change with references (“Handoff from <name>”, “Message from <name>”); file names are read as text | |
+
+Documented differences from the draft:
+- **Width.** The draft's panel tile has no left border, so its thread is 1 px wider: bubble and rows 289.8 against 288.9, and positions inside the meta shift by under 1 px.
+- **Chip tracking.** The draft's chips inherit its page's normal tracking; the app applies body-sm whole (−0.035 px), as DESIGN 'Tokens first' requires of a type role.
+- **Meta name, group text.** As 'Received handoff bubble' above (middle cut with a hidden whole copy; the group inherits 13/normal).
+
+Not verified: the Overview (no draft frame; by the CSS a send into a project conversation draws its chips at the body's 13/normal), the 280 px panel (frame `received-long` (2) shows a long file chip overflowing the bubble's start, the same as the person's own message; left as it ships), hover tooltips of chips, and forced colours.
+
+Regression pointers: `ConversationThread.test.tsx` ('anchors and attachments under a received handoff or send': row order and markup from the stored record for a handoff and a send, plain chips, the panel's chip rule); the record itself, queued or not, is pinned by `service.handoff.test.ts`, and its stored form (a received `user.message` and a queued agent row with anchors and attachments, read by this build) by `formatExtension.test.ts`. Sizes and colours above are `.scratch/design-sync/received-message-attachments/` probes only.
+
 ## Canvas message
 
 Reference: `.doan/canvases/04-conversation/canvas-message.html` (frames `source-cards`, `received`, `queue`, `toasts`). Measured at 1238 × 780 in an isolated built app: the canvas panel at 347 (and narrowed to 280) and the project Overview (its 666 column). The draft was copied into a fixture repo `acme-web` and read in the app's canvas iframe; the conversations were seeded as real `index.json`, JSONL history and `drafts.json` in the shapes main writes (a send's `handoff.requested` and `handoff.resolved` with `via`, a `sent` target with its kept `title`, chain refusals written while the turn runs, a received message's `origin` with `via: "send"` and `provider`, an agent row with `origin` in the queue). The waiting send came from main sending a live turn's events (`conversation:event`), the toasts from main sending `conversation:handoff` with `kind: "message"`. Computed styles, boxes and the CDP accessibility tree; panel 1,757 rows, Overview 658. No provider signed in. Every compared property matched except the rows under 'Documented differences'.

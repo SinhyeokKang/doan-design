@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { isAbsolute } from "node:path";
+import { resolve } from "node:path";
 import { AttachmentStore, MAX_ATTACHMENTS, attachmentsWithinRoots } from "./attachments";
 import type { StartAttachments } from "./conversation/service";
 
@@ -8,9 +8,10 @@ export class ControlAttachments {
   constructor(private store: AttachmentStore, private roots: (root: string) => readonly string[] | null) {}
 
   // A reference's disposal releases only its temporary store entry; referenced files remain in their original folders.
+  // A relative path is read against the request's root, then passes the same scope checks as an absolute one.
   read(root: string, paths: readonly string[]): { files: StartAttachments; dispose(): void } {
     if (!paths.length || paths.length > MAX_ATTACHMENTS) throw new Error("bad_request");
-    const fixed = [...paths]; this.checkScope(root, fixed);
+    const fixed = paths.map(path => resolve(root, path)); this.checkScope(root, fixed);
     const results = this.store.addPaths({ paths: fixed });
     const ids = (results ?? []).flatMap(result => result.ok ? [result.attachment.id] : []);
     const dispose = (): void => { for (const id of ids) this.store.remove({ id }); };
@@ -31,7 +32,7 @@ export class ControlAttachments {
     const canonical = roots.flatMap(path => { try { return [realpathSync.native(path)]; } catch { return []; } });
     for (const path of paths) {
       let reached: string;
-      try { if (!isAbsolute(path)) throw new Error("invalid"); reached = realpathSync.native(path); } catch { throw new Error("attachment_missing"); }
+      try { reached = realpathSync.native(path); } catch { throw new Error("attachment_missing"); }
       if (!attachmentsWithinRoots(canonical, [reached])) throw new Error("file_outside_project");
     }
   }

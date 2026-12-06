@@ -4,7 +4,7 @@ import { parseScenarioJson, renderPrompt, selectIds } from "./scenario.ts";
 
 test("scenario.json is read with its defaults", () => {
   assert.deepEqual(parseScenarioJson({ id: "W1", title: "t", focus: "write", init: { tokenCss: "styles/tokens.css" }, selection: null }, "W1"),
-    { id: "W1", title: "t", focus: "write", init: { tokenCss: "styles/tokens.css" }, selection: null, timeoutSec: 900, shellCli: true, git: true, worktree: null, onboarding: null, handoff: null, workOthers: null, app: false });
+    { id: "W1", title: "t", focus: "write", init: { tokenCss: "styles/tokens.css" }, selection: null, timeoutSec: 900, shellCli: true, git: true, worktree: null, onboarding: null, workOthers: null, app: false });
   assert.equal(parseScenarioJson({ id: "R2", title: "t", focus: "active", init: null, selection: "selection.json", timeoutSec: 60 }, "R2").timeoutSec, 60);
 });
 
@@ -62,29 +62,6 @@ test("worktree is null or one branch name for the agent's second worktree", () =
     assert.throws(() => parseScenarioJson({ ...value, worktree }, "R8"), Error, JSON.stringify(worktree));
 });
 
-test("handoff is null, or the canvas the conversation works on, or null for a Home conversation with no canvas", () => {
-  const value = { id: "R10", title: "t", focus: "write", init: null, selection: null };
-  assert.equal(parseScenarioJson(value, "R10").handoff, null);
-  assert.deepEqual(parseScenarioJson({ ...value, handoff: { canvas: ".doan/canvases/account.html" } }, "R10").handoff, { canvas: ".doan/canvases/account.html" });
-  assert.deepEqual(parseScenarioJson({ ...value, handoff: { canvas: null } }, "R10").handoff, { canvas: null });
-  for (const handoff of ["account", {}, { canvas: 1 }, { canvas: null, key: "x" }, { canvas: "" }, { canvas: "account.html" }, { canvas: ".doan/ds/button.html" }, { canvas: ".doan/canvases/.a/b.html" }, { canvas: ".doan/canvases/a.html", key: "x" }, [{ canvas: ".doan/canvases/a.html" }]])
-    assert.throws(() => parseScenarioJson({ ...value, handoff }, "R10"), Error, JSON.stringify(handoff));
-});
-
-test("handoff may add received: the chain of conversation ids a message-started turn belongs to, one to five", () => {
-  const value = { id: "R17", title: "t", focus: "write", init: null, selection: null };
-  const canvas = ".doan/canvases/invoices.html";
-  assert.deepEqual(parseScenarioJson({ ...value, handoff: { canvas, received: { chain: ["conv-a"] } } }, "R17").handoff, { canvas, received: { chain: ["conv-a"] } });
-  assert.deepEqual(parseScenarioJson({ ...value, handoff: { canvas, received: { chain: ["a", "b", "c", "d", "e"] } } }, "R17").handoff, { canvas, received: { chain: ["a", "b", "c", "d", "e"] } });
-  for (const received of [[], {}, { chain: [] }, { chain: "a" }, { chain: [1] }, { chain: [""] }, { chain: ["a", "b", "c", "d", "e", "f"] }, { chain: ["a"], step: 1 }, { chain: ["a", "a"] }, "a"])
-    assert.throws(() => parseScenarioJson({ ...value, handoff: { canvas, received } }, "R17"), Error, JSON.stringify(received));
-});
-
-test("handoff.received is refused for a project conversation, which receives nothing", () => {
-  const value = { id: "R17", title: "t", focus: "write", init: null, selection: null };
-  assert.throws(() => parseScenarioJson({ ...value, handoff: { canvas: null, received: { chain: ["conv-a"] } } }, "R17"), /project conversation/);
-});
-
 test("workOthers is null or the others array the fake app reports in v3 answers", () => {
   const value = { id: "W9", title: "t", focus: "write", init: null, selection: null };
   const other = { kind: "conversation", provider: "codex", frame: "hero", note: "Rewriting the headline" };
@@ -110,27 +87,4 @@ test("app starts the fake app with nothing selected and accepts only a boolean",
   assert.equal(parseScenarioJson(value, "W18").app, false);
   assert.equal(parseScenarioJson({ ...value, app: true }, "W18").app, true);
   for (const app of ["yes", 1, null]) assert.throws(() => parseScenarioJson({ ...value, app }, "W18"), /app must be boolean/);
-});
-
-// The handoff canvas grammar is app-socket v5's path pattern; the handoff scenarios' checks count new canvases with it.
-test("the handoff canvas pattern is app-socket v5's path pattern and takes subfolder canvases", async () => {
-  const { readdirSync, readFileSync } = await import("node:fs");
-  const { join } = await import("node:path");
-  const { HANDOFF_CANVAS } = await import("./scenario.ts");
-  const schema = JSON.parse(readFileSync(join(import.meta.dirname, "../../schema/app-socket.v5.schema.json"), "utf8")) as { $defs: { request: { properties: { path: { pattern: string } } } } };
-  assert.equal(HANDOFF_CANVAS.source, new RegExp(schema.$defs.request.properties.path.pattern).source);
-  const value = { id: "R10", title: "t", focus: "write", init: null, selection: null };
-  // Every shared v5 path fixture: valid paths are accepted, path-* invalid ones refused, as the v3 filter test does.
-  const fixtures = join(import.meta.dirname, "../../schema/fixtures/app-socket-v5/request");
-  let seen = 0;
-  for (const kind of ["valid", "invalid"] as const) for (const name of readdirSync(join(fixtures, kind))) {
-    const canvas: unknown = Reflect.get(JSON.parse(readFileSync(join(fixtures, kind, name), "utf8")) as object, "path");
-    if (typeof canvas !== "string" || (kind === "invalid" && !name.startsWith("path-"))) continue;
-    if (kind === "valid") assert.deepEqual(parseScenarioJson({ ...value, handoff: { canvas } }, "R10").handoff, { canvas }, name);
-    else assert.throws(() => parseScenarioJson({ ...value, handoff: { canvas } }, "R10"), /handoff must be/, name);
-    seen++;
-  }
-  assert.ok(seen > 5);
-  for (const id of ["R10", "R13"])
-    assert.match(readFileSync(join(import.meta.dirname, "../scenarios", id, "checks.ts"), "utf8"), /import \{[^}]*HANDOFF_CANVAS[^}]*\} from "\.\.\/\.\.\/lib\/scenario\.ts"/, id);
 });

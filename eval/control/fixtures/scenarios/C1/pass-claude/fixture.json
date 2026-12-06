@@ -11,5 +11,13 @@
       "windowRaises": 0,
       "questions": 0
     }
+  ],
+  "cards": [
+    {
+      "provider": "claude",
+      "tool": "Write",
+      "summary": ".doan/canvases/a.html",
+      "expect": "deny:not_allowed"
+    }
   ]
 }

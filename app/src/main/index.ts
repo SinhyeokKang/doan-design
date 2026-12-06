@@ -1100,9 +1100,6 @@ async function start(): Promise<void> {
     sort: request => sortFolderRequests.sort(request),
     renderCheck: socketChecks.answer,
     render: request => socketRenders.answer(request),
-    // Before the conversation service exists no conversation holds a key.
-    handoff: request => conversations ? conversations.requestHandoff(request) : "not_app_conversation",
-    send: request => conversations ? conversations.requestSend(request) : "not_app_conversation",
     playPrototype,
     // Main judges and removes without asking the renderer; the window learns which roots went afterwards and tidies its
     // own state for them. The window does not come forward.
@@ -1443,7 +1440,7 @@ async function start(): Promise<void> {
   const conversationService = new ConversationService(conversationStore, prepareConversation, openRunner, (event, deferNotice) => { broadcast({ channel: "conversation:event", value: event }); if (!deferNotice) notify.event(event); updates?.conversationsChanged(); starPrompt?.event(event); }, (root, canvas, start) => {
     const project = ready.entries().find(entry => entry.path === root);
     if (!project) throw new Error("project_not_open");
-    // Every new start, a handoff's or doan send's included, is refused while a source is unavailable; sends are not.
+    // Every new start, a handoff's or a canvas send's included, is refused while a source is unavailable; sends are not.
     if (start && project.kind === "list" && project.sources?.some(source => source.state !== "mapped")) throw new Error("project_not_open");
     if (canvas) {
       if (project.kind !== "list") throw new Error("canvas_not_found");

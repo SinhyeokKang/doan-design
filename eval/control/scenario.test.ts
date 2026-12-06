@@ -121,3 +121,19 @@ test("loading reads scenario.json and needs rubric.md and checks.ts", () => {
     rmSync(root, { recursive: true });
   }
 });
+
+test("received is true or absent", () => {
+  const v = clone();
+  v.received = true;
+  assert.equal(parseControlScenarioJson(v, "C1").received, true);
+  assert.equal("received" in parseControlScenarioJson(clone(), "C1"), false);
+  for (const received of [false, "yes", 1]) bad(o => { o.received = received; }, /received must be true/);
+});
+
+test("builtinWork is true or absent", () => {
+  const v = clone();
+  v.builtinWork = true;
+  assert.equal(parseControlScenarioJson(v, "C1").builtinWork, true);
+  assert.equal("builtinWork" in parseControlScenarioJson(clone(), "C1"), false);
+  for (const builtinWork of [false, "yes"]) bad(o => { o.builtinWork = builtinWork; }, /builtinWork must be true/);
+});

@@ -1,0 +1,24 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "the received turn sends back to sign-in",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "received": [
+    {
+      "tee": "received-1.jsonl"
+    }
+  ],
+  "fails": [
+    "received-sent-nothing"
+  ],
+  "exact": true
+}

@@ -112,8 +112,6 @@ describe("commandAction: Doan commands", () => {
     ["config", "doan config"],
     ["remove", "doan remove"],
     ["onboarding", "doan onboarding"],
-    ["handoff", "doan handoff a.html \"x\""],
-    ["send", "doan send a.html \"x\""],
     ["sort", "doan sort"],
     ["doan alone", "doan"],
     ["a tab", "doan\tls"],

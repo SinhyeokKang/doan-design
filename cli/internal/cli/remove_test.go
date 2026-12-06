@@ -256,7 +256,6 @@ func TestRemoveInAnAppConversationIsRefusedBeforeTheApp(t *testing.T) {
 	root := realPath(t, initialized(t))
 	app := startRemoveApp(t)
 	t.Setenv("DOAN_APP_CONVERSATION", "1")
-	t.Setenv("DOAN_HANDOFF", testHandoffKey)
 	failure := removeCode(t, root, "conversation_refused")
 	if _, exit := runRemove(t, root); exit != 2 {
 		t.Fatalf("exit %d", exit)

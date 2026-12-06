@@ -14,6 +14,13 @@ import type { Canvas, ConversationEvent } from "./types";
 import { storedAnswers } from "./transport";
 import { foldConversation } from "./state";
 import { othersOnCanvas } from "../workOthers";
+
+// A canvas-form control request (doan_start_conversation or doan_send_message) from runner `runner`'s conversation's current turn.
+function canvasRequest(h: { service: ConversationService; store: { read(id: string): readonly { type: string; turnId?: string }[] }; open: { mock: { calls: readonly (readonly [{ env: Record<string, string | undefined> }, ...unknown[]])[] } } }, runner: number, via: "handoff" | "send", path: string, text: string) {
+  const id = h.open.mock.calls[runner]![0].env.DOAN_CONVERSATION_ID!;
+  const turnId = h.store.read(id).filter(e => e.type === "turn.started").at(-1)!.turnId!;
+  return h.service.requestCanvas(id, turnId, { root: "/repo", path, text, via });
+}
 const paths: string[] = []; afterEach(() => { vi.restoreAllMocks(); paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 // Creates an isolated conversation store and runner with optional internal-control issuance.
 function fixture(control?: ConversationControl, drafts?: DraftStore) {
@@ -1453,7 +1460,7 @@ describe("cancelled waits and their queues", () => {
   // yet), with a message queued behind it.
   async function judgementWait(h: ReturnType<typeof homeFixture>) {
     const id = (await h.service.start(homeRequest)).conversationId;
-    expect(h.service.requestHandoff({ root: "/repo", handoff: h.open.mock.calls[0]![0].env.DOAN_HANDOFF!, path: ".doan/canvases/b.html", text: "go on" })).toBeNull();
+    expect(canvasRequest(h, 0, "handoff", ".doan/canvases/b.html", "go on")).toBeNull();
     h.service.receive(id, { type: "turn.done" }); h.open.mock.calls[0]![2]();
     const waiting = h.service.send(id, "next", []);
     await new Promise(resolve => setTimeout(resolve, 10));
@@ -2191,7 +2198,7 @@ describe("delete", () => {
     }],
     ["waiting for its handoff's judgement", async (h: ReturnType<typeof homeFixture>) => {
       const id = (await h.service.start(homeRequest)).conversationId;
-      h.service.requestHandoff({ root: "/repo", handoff: h.open.mock.calls[0]![0].env.DOAN_HANDOFF!, path: ".doan/canvases/b.html", text: "go on" });
+      canvasRequest(h, 0, "handoff", ".doan/canvases/b.html", "go on");
       h.service.receive(id, { type: "turn.done" }); h.open.mock.calls[0]![2]();
       return id;
     }],
@@ -2735,11 +2742,11 @@ describe("conversation work", () => {
   it("every runner opened for a conversation carries its id, for a new conversation and a resumed one", async () => {
     const h = fixture(); h.prepare.mockResolvedValue(prepared({ KEEP: "1" }));
     const id = (await h.service.start(request)).conversationId;
-    expect(h.open.mock.calls[0]?.[0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id, DOAN_HANDOFF: expect.any(String) });
+    expect(h.open.mock.calls[0]?.[0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id });
     h.service.receive(id, { type: "turn.done" }); h.exits[0]?.();
     await h.service.send(id, "after exit", []);
     expect(h.open).toHaveBeenCalledTimes(2);
-    expect(h.open.mock.calls[1]?.[0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id, DOAN_HANDOFF: expect.any(String) });
+    expect(h.open.mock.calls[1]?.[0].env).toEqual({ KEEP: "1", DOAN_CONVERSATION_ID: id });
   });
   it("a turn is running from its acceptance to its end, and the next one only once it is accepted", async () => {
     const h = fixture(); const id = (await h.service.start(request)).conversationId;
@@ -3381,7 +3388,7 @@ describe("internal control caller lifetime", () => {
     const caller = authority.authorize(key);
     expect(caller.permissionMode).toBe("acceptEdits");
     expect(h.store.list()[0]?.permissionMode).toBe("bypass");
-    expect(() => h.service.controlStart(id, caller.turnId, { root: request.root, mode: "new", canvas: { path: ".doan/canvases/b.html" }, text: "Draw" })).not.toThrow();
+    expect(() => h.service.controlStart(id, caller.turnId, { root: request.root, mode: "newDesign", text: "Draw" })).not.toThrow();
     await h.service.interrupt(id);
     expect(() => authority.authorize(key)).toThrow("caller_expired");
     expect(() => authority.requireActive(caller)).toThrow("caller_expired");

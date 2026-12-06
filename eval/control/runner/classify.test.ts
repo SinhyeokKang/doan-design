@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runSetupError, runSignedOut, signedOutError, type RunFacts } from "./classify.ts";
+import { runSetupError, runSignedOut, runTimedOut, signedOutError, type RunFacts } from "./classify.ts";
 import { turnTeeStarted } from "./tee.ts";
 
 const claudeInit = JSON.stringify({ t: 1, dir: "out", frame: { type: "system", subtype: "init", model: "claude-haiku-5-5", tools: ["ToolSearch"] } });
@@ -56,4 +56,10 @@ test("a failed turn whose failure is a sign-in error is signed_out", () => {
 
 test("a timed-out turn stays a timeout: the turns it cut short are not missing turns", () => {
   assert.equal(runSetupError(facts({ prompts: 2, turns: [{ error: null, teeStarted: true, timedOut: true }] })), null);
+});
+
+test("a received turn that timed out makes the run a timeout, as the run's own turn does", () => {
+  assert.equal(runTimedOut([{ timedOut: false }], []), false);
+  assert.equal(runTimedOut([{ timedOut: true }], []), true);
+  assert.equal(runTimedOut([{ timedOut: false }], [{ timedOut: true }]), true);
 });

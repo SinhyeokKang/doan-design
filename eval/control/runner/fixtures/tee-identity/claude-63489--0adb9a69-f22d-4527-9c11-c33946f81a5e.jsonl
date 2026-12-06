@@ -1,0 +1,2 @@
+{"t": 1796515741429, "dir": "in", "frame": {"type": "control_request", "request": {"subtype": "initialize"}}}
+{"t": 1796515742640, "dir": "out", "frame": {"type": "system", "subtype": "init", "session_id": "4cccb94a-df28-44e6-ac59-73136202a156"}}

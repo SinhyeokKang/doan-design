@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connect } from "node:net";
 import { after, before, test } from "node:test";
 import { CODEX_RULE, codexRuleText, evalCodexRuleText } from "./codex-rule.ts";
 import { createContext, judgeMaterial, sh } from "./context.ts";
@@ -66,65 +65,6 @@ test("work context and retained evidence read the fake app's v3 exchanges", asyn
     keepOnboardingLog(ws, out);
     assert.equal(readFileSync(join(out, "work.jsonl"), "utf8"), readFileSync(ws.workLog, "utf8"));
     assert.equal(statSync(join(out, "work.jsonl")).mode & 0o077, 0);
-  } finally { await ws.dispose(); }
-});
-
-test("a handoff scenario with no canvas (R13) still gets the conversation key and a fake app that accepts a handoff", async () => {
-  const ws = await prepareWorkspace({ scenario: loadScenario(join(import.meta.dirname, "../scenarios"), "R13"), agent: "fixture", cli, stub: "stub\n" });
-  try {
-    assert.match(ws.env.DOAN_HANDOFF ?? "", /^[0-9a-f]{64}$/);
-    const ctx = createContext({ repo: ws.repo, agent: "fixture", transcript: "", cli, env: ws.env, seedCommit: ws.seedCommit, handoffLog: ws.handoffLog });
-    writeFileSync(join(ws.repo, ".doan/canvases/next.html"), "<p>next</p>\n");
-    const asked = sh(cli, ["handoff", ".doan/canvases/next.html", "--message", "Continue on next.", "--repo", ws.repo, "--json"], ws.repo, ws.env);
-    assert.equal(asked.code, 0, asked.stderr + asked.stdout);
-    assert.equal(ctx.handoff().length, 1);
-  } finally { await ws.dispose(); }
-});
-
-test("a handoff scenario gives the agent the conversation key the fake app accepts, and no other scenario gets one", async () => {
-  const saved = process.env.DOAN_HANDOFF;
-  try {
-    process.env.DOAN_HANDOFF = "f".repeat(64);
-    const plain = await prepareWorkspace({ scenario: seeded(), agent: "claude", cli, stub: "stub\n" });
-    try { assert.equal(plain.env.DOAN_HANDOFF, undefined); } finally { await plain.dispose(); }
-    const ws = await prepareWorkspace({ scenario: loadScenario(join(import.meta.dirname, "../scenarios"), "R10"), agent: "fixture", cli, stub: "stub\n" });
-    try {
-      assert.match(ws.env.DOAN_HANDOFF ?? "", /^[0-9a-f]{64}$/);
-      assert.notEqual(ws.env.DOAN_HANDOFF, "f".repeat(64));
-      const ctx = createContext({ repo: ws.repo, agent: "fixture", transcript: "", cli, env: ws.env, seedCommit: ws.seedCommit, handoffLog: ws.handoffLog });
-      assert.deepEqual(ctx.handoff(), []);
-      writeFileSync(join(ws.repo, ".doan/canvases/next.html"), "<p>next</p>\n");
-      const asked = sh(cli, ["handoff", ".doan/canvases/next.html", "--message", "Continue on next.", "--repo", ws.repo, "--json"], ws.repo, ws.env);
-      assert.equal(asked.code, 0, asked.stderr + asked.stdout);
-      assert.equal(ctx.handoff().length, 1);
-      assert.equal(ctx.handoff()[0]!.request.handoff, ws.env.DOAN_HANDOFF);
-      const out = mkdtempSync(join(root, "run-"));
-      keepOnboardingLog(ws, out);
-      assert.equal(readFileSync(join(out, "handoff.jsonl"), "utf8"), readFileSync(ws.handoffLog, "utf8"));
-    } finally { await ws.dispose(); }
-  } finally {
-    if (saved === undefined) delete process.env.DOAN_HANDOFF;
-    else process.env.DOAN_HANDOFF = saved;
-  }
-});
-
-// The fake app refuses with chain_one at step 1, and answers v8 for the conversation key.
-test("a scenario's handoff.received reaches the fake app: a second request of a message-started turn is refused", async () => {
-  const scenario = { ...seeded(), handoff: { canvas: ".doan/canvases/account.html", received: { chain: ["earlier"] } } };
-  const ws = await prepareWorkspace({ scenario, agent: "fixture", cli, stub: "stub\n" });
-  try {
-    const runtime = JSON.parse(readFileSync(ws.app!.runtimePath, "utf8"));
-    const ask = (v: number, path: string) => new Promise<any>((resolve, reject) => {
-      const socket = connect(runtime.socket);
-      let reply = "";
-      socket.on("error", reject).on("data", bytes => { reply += bytes; }).on("end", () => resolve(JSON.parse(reply)));
-      socket.end(JSON.stringify({ v, token: runtime.token, root: ws.repo, handoff: ws.env.DOAN_HANDOFF, path, text: "x" }) + "\n");
-    });
-    assert.equal((await ask(8, ".doan/canvases/a.html")).ok, true);
-    assert.equal((await ask(8, ".doan/canvases/b.html")).error.code, "chain_one");
-    const ctx = createContext({ repo: ws.repo, agent: "fixture", transcript: "", cli, env: ws.env, seedCommit: ws.seedCommit, handoffLog: ws.handoffLog });
-    assert.deepEqual(ctx.handoff(), []);
-    assert.equal(ctx.send().length, 2);
   } finally { await ws.dispose(); }
 });
 
@@ -426,7 +366,7 @@ test("a Codex run's own sessions are kept in the run directory when its rollout 
 test("the eval's Codex rule is agent setup's rule plus allow rules for every other command", () => {
   assert.ok(evalCodexRuleText().startsWith(codexRuleText()));
   const allowed = [...evalCodexRuleText().matchAll(/^prefix_rule\(pattern=\["doan", "([a-z-]+)"\], decision="allow"\)$/gm)].map(([, command]) => command).sort();
-  assert.deepEqual(allowed, ["active", "check", "config", "design-skill", "export", "handoff", "help", "init", "ls", "onboarding", "open", "play", "remove", "render", "send", "skill", "sort", "work"]);
+  assert.deepEqual(allowed, ["active", "check", "config", "design-skill", "export", "help", "init", "ls", "onboarding", "open", "play", "remove", "render", "skill", "sort", "work"]);
   assert.doesNotMatch(evalCodexRuleText(), /decision="(prompt|forbidden)"/);
   assert.doesNotMatch(evalCodexRuleText(), /^prefix_rule\(pattern=\["doan"\]/m);
 });

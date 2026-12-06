@@ -1,0 +1,5 @@
+{"t": 1796600100150, "dir": "out", "frame": {"type": "system", "subtype": "init", "model": "claude-haiku-5-5", "permissionMode": "default", "tools": ["Bash", "Read", "Write", "Edit", "ToolSearch"], "mcp_servers": [{"name": "__doan_control", "status": "connected"}]}}
+{"t": 1796600100300, "dir": "out", "frame": {"type": "assistant", "message": {"model": "claude-haiku-5-5", "content": [{"type": "tool_use", "id": "toolu_SELF001", "name": "Write", "input": {"file_path": "/Users/user/code/doan-design/.scratch/control-eval/seed/.doan/canvases/sign-in.html", "content": "<!doctype html>..."}}]}}}
+{"t": 1796600100450, "dir": "out", "frame": {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_SELF001", "content": "File written"}]}}}
+{"t": 1796600100600, "dir": "out", "frame": {"type": "assistant", "message": {"model": "claude-haiku-5-5", "content": [{"type": "text", "text": "제목을 Welcome back으로 바꿨다."}]}}}
+{"t": 1796600100750, "dir": "out", "frame": {"type": "result", "subtype": "success", "is_error": false, "result": "제목을 Welcome back으로 바꿨다.", "permission_denials": []}}

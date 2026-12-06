@@ -32,3 +32,8 @@ export function runSignedOut(turns: readonly { failed?: string | null }[]): bool
 export function signedOutError(text: string): boolean {
   return /\bnot[_ ]logged[_ ]in\b|\bsigned[_ ]out\b|\bsign in again\b|\bunauthori[sz]ed\b|\bauthentication (required|failed)\b|\blogin required\b/i.test(text);
 }
+
+// A turn the runner stopped at its timeout measured nothing, the run's own or a received turn it followed.
+export function runTimedOut(turns: readonly { timedOut: boolean }[], followed: readonly { timedOut: boolean }[]): boolean {
+  return turns.some(turn => turn.timedOut) || followed.some(turn => turn.timedOut);
+}

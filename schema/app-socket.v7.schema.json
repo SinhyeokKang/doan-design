@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://doan.design/schema/app-socket.v7.schema.json",
-  "$comment": "Remove-project requests (`doan remove`) on the app's local socket, beside app-socket.v1 (active), v2 (onboarding), v3 (work), v4 (open), v5 (handoff) and v6 (prototype), which are unchanged. A separate v: an older app answers v7 with its v1 bad_request, which the CLI reads as app_protocol_mismatch. The reader dispatches on numeric v before validating. Use the $defs; the root constrains nothing. The reply says what the app decided, not what the CLI prints: the CLI builds its own messages and next steps from the code, except busy, whose app message names what blocks.",
+  "$comment": "Remove-project requests (`doan remove`) on the app's local socket, beside app-socket.v1 (active), v2 (onboarding), v3 (work), v4 (open) and v6 (prototype), which are unchanged. A separate v: an older app answers v7 with its v1 bad_request, which the CLI reads as app_protocol_mismatch. The reader dispatches on numeric v before validating. Use the $defs; the root constrains nothing. The reply says what the app decided, not what the CLI prints: the CLI builds its own messages and next steps from the code, except busy, whose app message names what blocks.",
   "$defs": {
     "token": {
       "type": "string",

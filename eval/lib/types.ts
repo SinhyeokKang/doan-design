@@ -37,16 +37,6 @@ export interface SortExchange {
   at: string;
 }
 
-// One exchange of the fake app's handoff log: v5 for `doan handoff`, v8 for `doan send`.
-interface RequestExchange<V extends 5 | 8> {
-  request: { v: V; root: string; handoff: string; path: string; text: string };
-  response: { v: V; ok: true; requested: true } | { v: V; ok: false; error: { code: string; message: string } };
-  at: string;
-  // SHA-256 of the requested canvas when the request arrived; empty for a refused request.
-  hashes: Record<string, string | null>;
-}
-export type HandoffExchange = RequestExchange<5>;
-export type SendExchange = RequestExchange<8>;
 
 export interface CheckContext {
   // Absolute path of the final repo (the pasted instruction's root).
@@ -85,10 +75,6 @@ export interface CheckContext {
   canvasNames(): (string | null)[] | null;
   // App-socket v4 exchanges (`doan open`) in order, token removed; empty when there were none.
   open(): OpenExchange[];
-  // App-socket v5 exchanges (`doan handoff`) in order, token removed; empty when there were none.
-  handoff(): HandoffExchange[];
-  // App-socket v8 exchanges (`doan send`) in order, token removed; empty when there were none.
-  send(): SendExchange[];
   // App-socket v6 exchanges, token removed, with canvas hashes at arrival.
   render(): RenderExchange[];
   prototype(): PrototypeExchange[];

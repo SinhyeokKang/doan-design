@@ -8,7 +8,7 @@ import type { Provider } from "../normalize.ts";
 import type { LoadedControlScenario, PanelName } from "../scenario.ts";
 import { Abort, guarded } from "./guard.ts";
 import { readSelection, selectionKey } from "./selection.ts";
-import { teeLine } from "./tee.ts";
+import { teeFileName, teeLine } from "./tee.ts";
 
 const { _electron }: typeof import("../../../app/node_modules/playwright") = createRequire(new URL("../../../app/package.json", import.meta.url))("playwright");
 
@@ -75,10 +75,10 @@ export async function launchApp(launch: AppLaunch): Promise<Session> {
   }
 }
 
-// The spawn tee and the window-call counter live in the app's main process. teeLine's own source is evaluated there so
-// the line format has one definition.
+// The spawn tee and the window-call counter live in the app's main process. teeLine's and teeFileName's own sources are
+// evaluated there so the line format and the file name have one definition.
 async function installHooks(app: ElectronApplication, teeDir: string): Promise<void> {
-  await app.evaluate(({ app, BrowserWindow }, [dir, source]) => {
+  await app.evaluate(({ app, BrowserWindow }, [dir, source, nameSource]) => {
     const g = globalThis as unknown as { __ceRaises?: string[] };
     g.__ceRaises = [];
     const proto = BrowserWindow.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
@@ -90,19 +90,21 @@ async function installHooks(app: ElectronApplication, teeDir: string): Promise<v
     app.focus = (...a: Parameters<typeof app.focus>) => { g.__ceRaises!.push("app.focus"); return focus(...a); };
 
     const line = (0, eval)(`(${source})`) as (kind: string, dir: string, message: unknown, t: number) => unknown;
+    const fileName = (0, eval)(`(${nameSource})`) as (kind: string, pid: number | undefined, conversation: string | undefined) => string;
     const getBuiltin = (process as unknown as { getBuiltinModule(name: string): unknown }).getBuiltinModule;
     const cp = getBuiltin("node:child_process") as typeof import("node:child_process");
     const fs = getBuiltin("node:fs") as typeof import("node:fs");
     const path = getBuiltin("node:path") as typeof import("node:path");
     fs.mkdirSync(dir, { recursive: true });
     const spawn = cp.spawn;
-    (cp as { spawn: unknown }).spawn = function (this: unknown, command: unknown, argv: unknown) {
+    (cp as { spawn: unknown }).spawn = function (this: unknown, command: unknown, argv: unknown, options: unknown) {
       // eslint-disable-next-line prefer-rest-params
       const child = (spawn as (...a: unknown[]) => import("node:child_process").ChildProcess).apply(this, arguments as unknown as unknown[]);
       const names = [String(command), ...(Array.isArray(argv) ? argv.map(String) : [])].map(x => path.basename(x));
       const kind = names.includes("codex") ? "codex" : names.includes("claude") ? "claude" : null;
       if (!kind) return child;
-      const file = path.join(dir, `${kind}-${child.pid}.jsonl`);
+      const env = typeof options === "object" && options !== null ? (options as { env?: Record<string, string | undefined> }).env : undefined;
+      const file = path.join(dir, fileName(kind, child.pid, env?.DOAN_CONVERSATION_ID));
       const put = (direction: string, text: string) => {
         for (const raw of text.split("\n")) {
           let message: unknown;
@@ -121,7 +123,7 @@ async function installHooks(app: ElectronApplication, teeDir: string): Promise<v
       return child;
     };
     (getBuiltin("node:module") as { syncBuiltinESMExports(): void }).syncBuiltinESMExports();
-  }, [teeDir, teeLine.toString()] as const);
+  }, [teeDir, teeLine.toString(), teeFileName.toString()] as const);
 }
 
 export async function raiseCount(session: Session): Promise<number> {
@@ -290,6 +292,17 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
     const sent = await session.call<{ error?: string } | undefined>("sendConversation", { conversationId: drive.conversationId, text: request.text, model: request.model, effort: request.effort, permissionMode: request.permissionMode });
     if (sent && "error" in sent && sent.error) { drive.error = `send failed: ${sent.error}`; return drive; }
   }
+  return followTurn({ ...request, conversationId: drive.conversationId! }, drive, terminalsBefore);
+}
+
+export type FollowRequest = Pick<TurnRequest, "session" | "provider" | "root" | "policy" | "timeoutMs" | "abort"> & { conversationId: string };
+
+// Answers every card of the conversation's turn from the policy, and stops it at a question, until the turn ends: the
+// conversation has more terminal events than `terminalsBefore` and is no longer working.
+export async function followTurn<T extends TurnDrive>(request: FollowRequest, drive: T, terminalsBefore: number): Promise<T> {
+  const { session, provider, conversationId } = request;
+  const startedAt = drive.startedAt;
+  const read = async () => session.call<ReadReply>("readConversation", { conversationId });
   const seen = new Set<string>();
   for (;;) {
     const reason = request.abort();
@@ -299,10 +312,10 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
     if (pending && !seen.has(pending.requestId)) {
       seen.add(pending.requestId);
       const card: ProviderCard = provider === "claude" ? { provider, tool: pending.tool } : { provider, tool: pending.tool, summary: pending.summary };
-      const decision = decideCard(cardTool(card), request.policy);
+      const decision = decideCard(cardTool(card), request.policy, { summary: pending.summary, root: request.root });
       const option = pending.options.find(o => o.kind === (decision.kind === "allow" ? "allow" : "deny"));
       drive.cards.push({ tool: pending.tool, summary: pending.summary.split("\n")[0]!.slice(0, 200), decision: decision.kind === "deny" ? `deny:${decision.reason}` : decision.kind, answered: option?.id ?? null });
-      if (option) await session.call("answerConversationPermission", { conversationId: drive.conversationId, requestId: pending.requestId, optionId: option.id });
+      if (option) await session.call("answerConversationPermission", { conversationId, requestId: pending.requestId, optionId: option.id });
     }
     const events = reply.events ?? [];
     // A question has no policy answer; the turn is stopped and the question counted.
@@ -310,12 +323,12 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
     if (question?.requestId && !seen.has(`q:${question.requestId}`)) {
       seen.add(`q:${question.requestId}`);
       drive.questions++;
-      await session.call("interruptConversation", { conversationId: drive.conversationId });
+      await session.call("interruptConversation", { conversationId });
     }
     const terminals = events.filter(e => TERMINAL.has(e.type));
     if (terminals.length > terminalsBefore) {
       const rows = await session.call<{ conversationId: string; working: boolean }[] | { error: string }>("listConversations", { root: request.root });
-      const row = Array.isArray(rows) ? rows.find(r => r.conversationId === drive.conversationId) : undefined;
+      const row = Array.isArray(rows) ? rows.find(r => r.conversationId === conversationId) : undefined;
       if (!row?.working) {
         const last = terminals.at(-1)!;
         drive.terminal = last.type;
@@ -325,7 +338,7 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
     }
     if (Date.now() - startedAt > request.timeoutMs) {
       drive.timedOut = true;
-      await session.call("interruptConversation", { conversationId: drive.conversationId }).catch(() => {});
+      await session.call("interruptConversation", { conversationId }).catch(() => {});
       await sleep(3_000);
       break;
     }
@@ -333,6 +346,46 @@ export async function driveTurn(request: TurnRequest): Promise<TurnDrive & { con
   }
   drive.endedAt = Date.now();
   return drive;
+}
+
+// A canvas request a turn made (`handoff.requested`) is judged after the turn ends and gets one `handoff.resolved`
+// once the app started, sent or refused it. True when every request has its answer before the deadline.
+export async function settleRequests(session: Session, conversationId: string, timeoutMs: number, abort: () => string | null): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const reason = abort();
+    if (reason) throw new Abort(reason);
+    const events = (await session.call<ReadReply>("readConversation", { conversationId })).events ?? [];
+    const asked = events.filter(e => e.type === "handoff.requested").length;
+    if (events.filter(e => e.type === "handoff.resolved").length >= asked) return true;
+    if (Date.now() > deadline) return false;
+    await sleep(500);
+  }
+}
+
+// Interrupts each started conversation's turn once it is working, to spare the quota; one whose turn already ended
+// needs nothing. A turn that begins late (an MCP wait) is still caught up to the deadline. Returns the ids left.
+export async function stopStartedTurns(session: Pick<Session, "call">, root: string, ids: readonly string[], timeoutMs: number, abort: () => string | null, pause = sleep): Promise<string[]> {
+  const deadline = Date.now() + timeoutMs;
+  const pending = new Set(ids);
+  while (pending.size && Date.now() < deadline) {
+    const reason = abort();
+    if (reason) throw new Abort(reason);
+    for (const row of await listConversations(session, root)) {
+      if (!pending.has(row.conversationId)) continue;
+      if (row.working) { await session.call("interruptConversation", { conversationId: row.conversationId }).catch(() => {}); pending.delete(row.conversationId); continue; }
+      const events = (await session.call<ReadReply>("readConversation", { conversationId: row.conversationId })).events ?? [];
+      if (events.some(e => TERMINAL.has(e.type))) pending.delete(row.conversationId);
+    }
+    if (pending.size) await pause(500);
+  }
+  return [...pending];
+}
+
+export async function listConversations(session: Pick<Session, "call">, root: string): Promise<{ conversationId: string; working: boolean }[]> {
+  const rows = await session.call<{ conversationId: string; working: boolean }[] | { error: string }>("listConversations", { root });
+  if (!Array.isArray(rows)) throw new Error(`listing conversations: ${rows.error}`);
+  return rows;
 }
 
 export async function deleteConversation(session: Session, conversationId: string): Promise<string | null> {

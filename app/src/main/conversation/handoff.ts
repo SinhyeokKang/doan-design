@@ -1,17 +1,18 @@
+import { realpathSync } from "node:fs";
 import { posix } from "node:path";
 import { sameCanvas } from "./sessions";
+import { canvasKind } from "../../formats/canvasPath";
 import type { Provider, StoredProvider } from "../agentAuth/types";
 import type { Canvas, HandoffOrigin, HandoffResolution, HandoffVia } from "./types";
 // The renderer imports this module's notice types with `import type` only: its value imports reach Node modules
 // (POSTMORTEM 2026-10-30).
 
-// The v5 schema's text maxLength, in code points (handoff.test.ts reads the schema to keep them equal).
+// The control tools' text max for a canvas request, in code points as zod counts them (controlTools.test.ts).
 export const HANDOFF_TEXT_LIMIT = 10_000;
 // A turn at this step sends nothing: a chain ends at five links.
 export const CHAIN_STEPS = 5;
-// After the socket's own checks (schema, token, registered root) and the key. not_canvas_conversation and handoff_turn
-// stay in the v5 enum for an earlier app; this one refuses with neither.
-export type HandoffRefusal = "root_mismatch" | "not_running" | "not_canvas_conversation" | "plan_mode" | "already_requested" | "same_canvas" | "chain_limit" | "chain_one";
+// After the control call's own checks (arguments, caller turn, registered root).
+export type HandoffRefusal = "root_mismatch" | "not_running" | "plan_mode" | "already_requested" | "same_canvas" | "chain_limit" | "chain_one";
 // Why a judged request did not start or send; a refused start or send adds its own code instead (resolved.reason).
 // Earlier builds also wrote has_conversation and not_new; the renderer still words those lines (handoffView.ts).
 export type HandoffReason = "not_listed" | "same_canvas" | "chain_return";
@@ -29,6 +30,14 @@ export function handoffEligibility(ask: { root: string; path: string }, asker: H
   if (asker.step >= CHAIN_STEPS) return "chain_limit";
   if (asker.step > 0 && asker.requested.length > 0) return "chain_one";
   return null;
+}
+// A message the app reads as blank, as ajv's /\S/u and String.prototype.trim do (U+FEFF is white space; POSTMORTEM 2026-10).
+export function blankMessage(text: string): boolean { return !/\S/u.test(text); }
+// A canvas request's file references, held from the call to its end and released once, whichever end comes first:
+// started, sent, refused, cancelled, or dropped with its turn (a failed history write, a quit).
+export function heldReferences<T>(files: T, dispose: () => void): { files: T; release(): void } {
+  let held = true;
+  return { files, release: () => { if (held) { held = false; dispose(); } } };
 }
 // A conversation a send may go to, as main reads it at the judgement. signedIn: its provider's connection is signed in.
 export interface SendCandidate { conversationId: string; root: string; canvas?: Canvas; owner: "doan" | "legacy-external"; signedIn: boolean; lastActivityAt: string; readError?: true }
@@ -61,11 +70,12 @@ export function handoffDecision(input: HandoffJudgement): HandoffDecision {
   if (conversationId === null) return { kind: "start", canvas };
   return input.chain?.includes(conversationId) ? { kind: "refused", reason: "chain_return" } : { kind: "send", canvas, conversationId };
 }
-// The person's guidance for a step-0 turn, the received turn's for steps 1 to 4, none at step 5, in Plan or for a
-// conversation without the key (a Doan-connected runner gets it, service.ts openRunner).
+// The person's guidance for a step-0 turn, the received turn's for steps 1 to 4, none at step 5, in Plan, for a
+// conversation that is not Doan-connected, or for a runner without the control tools, which name the requests (control:
+// service.ts openRunner issued them). No guidance also means no Missed card: it follows the person's guidance (guided).
 export type HandoffGuidance = "person" | "received";
-export function handoffGuidanceFor(metadata: { owner: { kind: string }; canvas?: Canvas }, turn: { permissionMode?: string; step: number }): HandoffGuidance | null {
-  if (metadata.owner.kind !== "doan" || turn.permissionMode === "plan" || turn.step >= CHAIN_STEPS) return null;
+export function handoffGuidanceFor(metadata: { owner: { kind: string }; canvas?: Canvas }, turn: { permissionMode?: string; step: number; control: boolean }): HandoffGuidance | null {
+  if (!turn.control || metadata.owner.kind !== "doan" || turn.permissionMode === "plan" || turn.step >= CHAIN_STEPS) return null;
   return turn.step === 0 ? "person" : "received";
 }
 // An origin as written, an earlier build's read as a handoff whose chain is its sender alone.
@@ -104,6 +114,27 @@ export function canvasesAt(root: string, paths: readonly string[], rows: readonl
     if (row && !found.some(other => sameCanvas(other, row))) found.push(row);
   }
   return found;
+}
+// A canvas-form control request's path as the judgement compares it: project-relative, under .doan/canvases/ and a canvas file
+// the listing would name; null for any other path. The agent may give it relative to the root or absolute, also through
+// another spelling of the root (a linked folder), found by realpath as the CLI's os.SameFile does. A link inside the
+// project is not resolved: the path names the link, as the listing does.
+export function canvasRequestPath(root: string, path: string): string | null {
+  const relative = inside(root, path) ?? throughRootAlias(root, path);
+  return relative !== null && canvasKind(relative) === "canvases" ? relative : null;
+}
+// The path below the nearest existing ancestor that is the root under another name; the file itself need not exist.
+function throughRootAlias(root: string, path: string): string | null {
+  if (!posix.isAbsolute(path)) return null;
+  let real: string;
+  try { real = realpathSync.native(root); } catch { return null; }
+  const full = posix.resolve(path);
+  for (let dir = posix.dirname(full); dir !== "/"; dir = posix.dirname(dir)) {
+    let same = false;
+    try { same = realpathSync.native(dir) === real; } catch { continue; }
+    if (same) return posix.relative(dir, full);
+  }
+  return null;
 }
 // root is canonical, and on macOS /tmp and /var are links into /private, so an agent may report either spelling.
 function inside(root: string, path: string): string | null {

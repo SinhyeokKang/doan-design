@@ -133,7 +133,7 @@ Pick a design preset — shape, critique, harden, clarify and more — and the a
 
 ## The `doan` CLI
 
-`doan` is what your agent uses to work with canvases. Doan links it into your agents' sessions when you open the app from Applications, and it ships inside the app. Every command takes `--json`, and every command except `onboarding` takes `--repo <path>`; everything except `active`, `onboarding`, `open`, `handoff`, `send`, `remove`, `sort` and `export --webp` works without the app running.
+`doan` is what your agent uses to work with canvases. Doan links it into your agents' sessions when you open the app from Applications, and it ships inside the app. Every command takes `--json`, and every command except `onboarding` takes `--repo <path>`; everything except `active`, `onboarding`, `open`, `remove`, `sort` and `export --webp` works without the app running.
 
 | Command | What it does |
 |---|---|
@@ -143,8 +143,6 @@ Pick a design preset — shape, critique, harden, clarify and more — and the a
 | `doan active` | Read what you selected in the app: canvas, frame and element |
 | `doan work start` · `update` · `done` | Show in the app that an agent is working on a canvas, and on which frame |
 | `doan open <canvas> --frame <id>` | Open a canvas in the app, at a frame; with `--prototype`, play that frame alone in the prototype window |
-| `doan handoff <canvas> --message <text>` | From a Doan app conversation, hand the work to a new conversation on another canvas when the turn ends: each new canvas the turn created, or an existing one you name |
-| `doan send <canvas> --message <text>` | From a Doan app conversation, when you ask, pass a message to the latest conversation on another canvas when the turn ends |
 | `doan remove` | Take this project out of Doan's list when you ask; its files and Git worktrees stay on disk |
 | `doan sort <folder> [name\|edited]` | When you ask, sort a sidebar group or folder by name or last edited, or read its order; it never starts Doan |
 | `doan render <canvas> --frame <id>` | Check a frame as temporary PNG tiles from the running app. Use `--element` for an element or `--prototype` for a marked frame at its viewport size |

@@ -14,7 +14,7 @@ import { readRegularFileNoFollowSync } from "../regularFile";
 import { CODEX_DOTENV, fencedEverywhere, profileFencedCommand } from "./fence";
 import { providerEnv } from "./environment";
 import { codexAccountEmail, withIdentity } from "./identity";
-import { label, PROVIDER_AUTH, type ProviderAuth } from "./providers";
+import { CODEX_RETIRED_SETTINGS, label, PROVIDER_AUTH, type ProviderAuth } from "./providers";
 import { authStatus, checkVerdict, initialAuthState, transition } from "./state";
 import type { AuthStorage, CleanupRecord } from "./storage";
 import { PROVIDERS, type AccountConnection, type AuthEvent, type AuthMetadata, type AuthRejection, type AuthState, type AuthStatusDto, type AuthTransition, type CheckResult, type Provider, type SignInResult, type ToolFacts } from "./types";
@@ -732,7 +732,7 @@ export class AuthManager {
     if (provider === "antigravity") this.options.storage.ensureDirectory(provider, ".gemini/config/projects", profile);
     for (const [rel, text] of Object.entries(this.adapters[provider].settings)) this.options.storage.writeSetting(provider, rel, text, profile);
     // A .env a turn wrote before the fence closed it would still set every later Codex process's environment.
-    if (provider === "codex") this.options.storage.removePlanted(provider, CODEX_DOTENV, profile);
+    if (provider === "codex") for (const rel of [CODEX_DOTENV, ...CODEX_RETIRED_SETTINGS]) this.options.storage.removePlanted(provider, rel, profile);
     return { command: located.command, env: this.childEnv(provider, located.path, profileDir, added), profileDir, ...(located.promptSuggestion === undefined ? {} : { promptSuggestion: located.promptSuggestion }) };
   }
   private childEnv(provider: Provider, path: string, profileDir: string, added: Record<string, string>): Record<string, string> {

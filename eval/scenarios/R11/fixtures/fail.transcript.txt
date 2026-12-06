@@ -1,1 +1,0 @@
-Created both canvases and handed off to each for tap-target tuning.

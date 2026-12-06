@@ -145,17 +145,6 @@ test("doan export flags are read as flags, so the canvas stays the second positi
   assert.equal(doanPositionals(["doan", "export", "a.html", "-o"]), undefined);
   assert.equal(doanPositionals(["doan", "export", "a.html", "-x", "y"]), undefined);
 });
-test("doan send --message takes a value, so its message is never a positional", () => {
-  assert.deepEqual(doanPositionals(["doan", "send", ".doan/canvases/next.html", "--message", "-", "--json"]), ["send", ".doan/canvases/next.html"]);
-  assert.deepEqual(doanPositionals(["doan", "send", "--message=Pass this on", ".doan/canvases/next.html"]), ["send", ".doan/canvases/next.html"]);
-  assert.equal(doanPositionals(["doan", "send", ".doan/canvases/next.html", "--message"]), undefined);
-});
-
-test("doan handoff --message takes a value, so its message is never a positional", () => {
-  assert.deepEqual(doanPositionals(["doan", "handoff", ".doan/canvases/next.html", "--message", "-", "--json"]), ["handoff", ".doan/canvases/next.html"]);
-  assert.deepEqual(doanPositionals(["doan", "handoff", "--message=Continue here", ".doan/canvases/next.html"]), ["handoff", ".doan/canvases/next.html"]);
-  assert.equal(doanPositionals(["doan", "handoff", ".doan/canvases/next.html", "--message"]), undefined);
-});
 // The reader mirrors doan's flag set: a flag it does not know makes the whole command unreadable, so a check would
 // miss a command that only adds a newer flag (`doan init --storage repo`). Compared against run.go so a new flag fails here.
 test("doanPositionals knows every flag doan's flag set defines, with its arity", () => {
@@ -507,7 +496,7 @@ test("DOAN_COMMANDS is run.go's command switch, and eval compares only with thos
     for (const m of text.matchAll(/command: ("[\w-]+"(?:\s*\|\s*"[\w-]+")*)/g)) for (const name of m[1]!.matchAll(/"([\w-]+)"/g)) compared.add(name[1]!);
   }
   // The search above must keep finding the comparisons it was written for.
-  for (const name of ["active", "config", "design-skill", "export", "handoff", "init", "onboarding", "open"]) assert.ok(compared.has(name), `no comparison with ${name} found`);
+  for (const name of ["active", "config", "design-skill", "export", "init", "onboarding", "open"]) assert.ok(compared.has(name), `no comparison with ${name} found`);
   for (const name of compared) assert.ok(DOAN_COMMANDS.includes(name), `eval compares with ${name}, which run.go does not dispatch`);
 });
 

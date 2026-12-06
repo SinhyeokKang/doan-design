@@ -9,6 +9,13 @@ import type { Provider } from "../agentAuth/types";
 import type { UsageWindow } from "../agentAuth/usageTypes";
 import type { AttachmentRecord, Canvas, ConversationEvent, EventPayload } from "./types";
 
+// A canvas-form control request (doan_start_conversation or doan_send_message) from runner `runner`'s conversation's current turn.
+function canvasRequest(h: { service: ConversationService; store: { read(id: string): readonly { type: string; turnId?: string }[] }; open: { mock: { calls: readonly (readonly [{ env: Record<string, string | undefined> }, ...unknown[]])[] } } }, runner: number, via: "handoff" | "send", path: string, text: string) {
+  const id = h.open.mock.calls[runner]![0].env.DOAN_CONVERSATION_ID!;
+  const turnId = h.store.read(id).filter(e => e.type === "turn.started").at(-1)!.turnId!;
+  return h.service.requestCanvas(id, turnId, { root: "/repo", path, text, via });
+}
+
 // A send while a Doan connection's usage limit holds, and a turn the limit stopped before the agent did anything, wait
 // in main and go out a minute after the reset. Every wait runs on a fake clock: no test waits for real time.
 const paths: string[] = [];
@@ -582,8 +589,7 @@ describe("a send to a conversation whose usage limit holds", () => {
     h.limit(RESET);
     await h.limited(target, true);
     expect(h.service.scheduling(target)).toBe(true);
-    const key = h.open.mock.calls[0]![0].env.DOAN_HANDOFF!;
-    expect(h.service.requestSend({ root: "/repo", handoff: key, path: ".doan/canvases/b.html", text: "Use the new price." })).toBeNull();
+    expect(canvasRequest(h, 0, "send", ".doan/canvases/b.html", "Use the new price.")).toBeNull();
     h.service.receive(source, { type: "turn.done" });
     await drain();
     expect(h.store.read(source).filter(e => e.type === "handoff.resolved")).toMatchObject([{ via: "send", outcome: "sent", target: { conversationId: target }, queued: true }]);
@@ -605,8 +611,7 @@ describe("a send to a conversation whose usage limit holds", () => {
     h.limit(RESET);
     await h.limited(target, true);
     h.service.schedule(target, { text: "mine at the reset", anchors: [] });
-    const key = h.open.mock.calls[0]![0].env.DOAN_HANDOFF!;
-    h.service.requestSend({ root: "/repo", handoff: key, path: ".doan/canvases/b.html", text: "Use the new price." });
+    canvasRequest(h, 0, "send", ".doan/canvases/b.html", "Use the new price.");
     h.service.receive(source, { type: "turn.done" });
     await drain();
     expect(h.service.scheduled(target).map(item => item.text)).toEqual(["mine at the reset"]);
@@ -629,8 +634,7 @@ describe("a send's turn the usage limit stops", () => {
       const target = await h.start(".doan/canvases/b.html");
       h.runs[0]!.emit({ type: "turn.done" }); await drain();
       const source = await h.start();
-      const key = h.open.mock.calls[1]![0].env.DOAN_HANDOFF!;
-      h.service.requestSend({ root: "/repo", handoff: key, path: ".doan/canvases/b.html", text: "Use the new price." });
+      canvasRequest(h, 1, "send", ".doan/canvases/b.html", "Use the new price.");
       h.service.receive(source, { type: "turn.done" });
       await drain();
       expect(h.texts(target)).toEqual(["hello", "Use the new price."]);
@@ -654,7 +658,7 @@ describe("an agent row's place while a reset is scheduled", () => {
     h.limit(RESET);
     await h.limited(target, true);
     const { itemId: q1 } = h.service.schedule(target, { text: "q1", anchors: [] });
-    h.service.requestSend({ root: "/repo", handoff: h.open.mock.calls[0]![0].env.DOAN_HANDOFF!, path: ".doan/canvases/b.html", text: "agent" });
+    canvasRequest(h, 0, "send", ".doan/canvases/b.html", "agent");
     h.service.receive(source, { type: "turn.done" });
     await drain();
     expect(h.summary(target).agentQueue?.map(row => row.after)).toEqual([q1]);
@@ -666,7 +670,7 @@ describe("an agent row's place while a reset is scheduled", () => {
     const h = fixture({ listed });
     const source = await h.start();
     const target = await h.start(".doan/canvases/b.html");
-    h.service.requestSend({ root: "/repo", handoff: h.open.mock.calls[0]![0].env.DOAN_HANDOFF!, path: ".doan/canvases/b.html", text: "agent" });
+    canvasRequest(h, 0, "send", ".doan/canvases/b.html", "agent");
     h.service.receive(source, { type: "turn.done" });
     await drain();
     const { itemId: q2 } = h.service.queue(target, { text: "q2", anchors: [] });

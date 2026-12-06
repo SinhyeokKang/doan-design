@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { AppControl, contextView, shownCanvasAfter, type ControlHost } from "./controlTools";
+import { AppControl, canvasRefused, contextView, messageForm, shownCanvasAfter, type ControlHost } from "./controlTools";
+import { HANDOFF_TEXT_LIMIT } from "./conversation/handoff";
 import type { ControlCaller } from "./controlAuthority";
 
 // The tools an in-app agent can discover; a change here is a change to PRODUCT In scope 10.
@@ -232,5 +233,146 @@ describe("registered app control tools", () => {
     const args = name === "doan_change_queue" ? { root: "/repo", conversationId: "target", itemId: "item", expectedState: "a".repeat(64), action: "cancel" } : { root: "/repo", targets: [{ conversationId: "target" }] };
     await call(tools.get(name)!.handler, args);
     expect(operations.run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("messageForm", () => {
+  const path = ".doan/canvases/b.html";
+  it("sends a canvas start to the handoff path and a canvas send to the send path", () => {
+    expect(messageForm("doan_start_conversation", { canvas: { path } })).toEqual({ kind: "canvas", via: "handoff", path });
+    expect(messageForm("doan_send_message", { canvas: { path } })).toEqual({ kind: "canvas", via: "send", path });
+  });
+  it("keeps an explicit send and a project start on the control path", () => {
+    expect(messageForm("doan_send_message", { conversationId: "target" })).toEqual({ kind: "explicit_send", conversationId: "target" });
+    expect(messageForm("doan_start_conversation", { mode: "project" })).toEqual({ kind: "project_start" });
+  });
+  it("refuses both targets or neither as bad_request", () => {
+    expect(messageForm("doan_send_message", { canvas: { path }, conversationId: "target" })).toEqual({ kind: "bad_request" });
+    expect(messageForm("doan_send_message", {})).toEqual({ kind: "bad_request" });
+    expect(messageForm("doan_start_conversation", { mode: "project", canvas: { path } })).toEqual({ kind: "bad_request" });
+    expect(messageForm("doan_start_conversation", {})).toEqual({ kind: "bad_request" });
+  });
+});
+
+describe("canvasRefused", () => {
+  it.each(["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "chain_return", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request"])("returns %s as an ordinary refused result", code => {
+    expect(canvasRefused(code)).toEqual({ refused: code });
+    expect(canvasRefused(new Error(code))).toEqual({ refused: code });
+  });
+  it("never echoes an unknown error's text", () => {
+    expect(canvasRefused(new Error("EACCES /Users/someone/secret"))).toEqual({ refused: "failed" });
+    expect(canvasRefused("not_app_conversation")).toEqual({ refused: "failed" });
+  });
+});
+
+describe("the canvas message tools' text limit", () => {
+  it.each(["doan_start_conversation", "doan_send_message"])("takes up to HANDOFF_TEXT_LIMIT code points in %s, as zod counts them, so a supplementary character counts once", name => {
+    const tool = registered().tools.get(name)!, path = ".doan/canvases/b.html";
+    const parses = (text: string) => tool.config.inputSchema.safeParse({ root: "/repo", canvas: { path }, text }).success;
+    expect(HANDOFF_TEXT_LIMIT).toBe(10_000);
+    expect([parses("a".repeat(HANDOFF_TEXT_LIMIT)), parses("a".repeat(HANDOFF_TEXT_LIMIT + 1))]).toEqual([true, false]);
+    expect([parses("\u{1F600}".repeat(HANDOFF_TEXT_LIMIT)), parses("\u{1F600}".repeat(HANDOFF_TEXT_LIMIT + 1))]).toEqual([true, false]);
+    // A combining mark is a code point of its own.
+    expect(parses("e\u0301".repeat(HANDOFF_TEXT_LIMIT / 2) + "a")).toBe(false);
+  });
+  it("takes no canvas id on the canvas form", () => {
+    const tool = registered().tools.get("doan_send_message")!;
+    expect(tool.config.inputSchema.safeParse({ root: "/repo", canvas: { path: ".doan/canvases/b.html", id: "b" }, text: "Go" }).success).toBe(false);
+  });
+});
+
+describe("the canvas message forms", () => {
+  const path = ".doan/canvases/b.html";
+  const setup = (refusal: string | null = null, mode: NonNullable<ControlCaller["permissionMode"]> = "default") => {
+    const requestCanvas = vi.fn(() => refusal), dispose = vi.fn(), read = vi.fn(() => ({ files: { recheck: () => [], sent: () => {} }, dispose }));
+    const { tools, operations } = registered({ conversations: { list: () => [{ conversationId: "target" }], requestCanvas }, attachments: { read } } as unknown as Partial<ControlHost>, mode);
+    return { tools, operations, requestCanvas, dispose, read };
+  };
+  it.each([["doan_start_conversation", "handoff"], ["doan_send_message", "send"]] as const)("takes %s's canvas form for the caller's turn at once, with no operation", async (name, via) => {
+    const h = setup();
+    const result = await call(h.tools.get(name)!.handler, { root: "/repo", canvas: { path }, text: "Continue the hero.", anchors: [{ frame: { id: "hero" } }], files: ["/repo/brief.txt"] });
+    expect(result.structuredContent).toEqual({ requested: true, canvas: { path } });
+    expect(h.requestCanvas).toHaveBeenCalledWith("source", "turn", { root: "/repo", path, text: "Continue the hero.", via, content: { anchors: [{ frame: { id: "hero" } }], files: expect.objectContaining({ release: expect.any(Function) }) } });
+    expect(h.read).toHaveBeenCalledWith("/repo", ["/repo/brief.txt"]);
+    expect(h.dispose).not.toHaveBeenCalled();
+    for (const fn of [h.operations.afterTurn, h.operations.request, h.operations.run]) expect(fn).not.toHaveBeenCalled();
+  });
+  it("passes an absolute canvas path inside the project as the project-relative one, and refuses a path that is not a canvas", async () => {
+    const h = setup();
+    expect((await call(h.tools.get("doan_start_conversation")!.handler, { root: "/repo", canvas: { path: `/repo/${path}` }, text: "Go" })).structuredContent).toEqual({ requested: true, canvas: { path } });
+    expect(h.requestCanvas).toHaveBeenCalledWith("source", "turn", { root: "/repo", path, text: "Go", via: "handoff" });
+    for (const other of ["/other/.doan/canvases/b.html", ".doan/ds/button.html", "notes.md"])
+      expect((await call(h.tools.get("doan_send_message")!.handler, { root: "/repo", canvas: { path: other }, text: "Go" })).structuredContent).toEqual({ refused: "bad_request" });
+    expect(h.requestCanvas).toHaveBeenCalledOnce();
+  });
+  it("returns the service's refusal as an ordinary result and releases the files it read", async () => {
+    const h = setup("chain_one");
+    const result = await call(h.tools.get("doan_send_message")!.handler, { root: "/repo", canvas: { path }, text: "Go", files: ["/repo/brief.txt"] });
+    expect(result.structuredContent).toEqual({ refused: "chain_one" });
+    expect(h.dispose).toHaveBeenCalledOnce();
+  });
+  it("refuses a Plan turn, blank text, both targets and another root before taking anything or reading files", async () => {
+    const plan = setup(null, "plan");
+    expect((await call(plan.tools.get("doan_start_conversation")!.handler, { root: "/repo", canvas: { path }, text: "Go" })).structuredContent).toEqual({ refused: "plan_mode" });
+    const h = setup("root_mismatch");
+    expect((await call(h.tools.get("doan_send_message")!.handler, { root: "/repo", canvas: { path }, text: "\uFEFF" })).structuredContent).toEqual({ refused: "bad_request" });
+    expect((await call(h.tools.get("doan_send_message")!.handler, { root: "/repo", canvas: { path }, conversationId: "target", text: "Go" })).structuredContent).toEqual({ refused: "bad_request" });
+    expect((await call(h.tools.get("doan_start_conversation")!.handler, { root: "/repo", mode: "project", canvas: { path }, text: "Go" })).structuredContent).toEqual({ refused: "bad_request" });
+    expect(plan.requestCanvas).not.toHaveBeenCalled();
+    expect((await call(h.tools.get("doan_send_message")!.handler, { root: "/other", canvas: { path }, text: "Go", files: ["/other/x.txt"] })).structuredContent).toEqual({ refused: "root_mismatch" });
+    expect(h.read).not.toHaveBeenCalled();
+  });
+  it("answers an expired caller in the canvas form's shape, and the project form as before", async () => {
+    const tools = new Map<string, { handler: Handler }>();
+    const server = { registerTool: (name: string, _config: never, handler: Handler) => { tools.set(name, { handler }); } } as unknown as McpServer;
+    new AppControl({ entries: () => [{ path: "/repo", kind: "ok" }] } as unknown as ControlHost).register(server, () => { throw new Error("caller_expired"); });
+    expect((await call(tools.get("doan_send_message")!.handler, { root: "/repo", canvas: { path }, text: "Go" })).structuredContent).toEqual({ refused: "caller_expired" });
+    expect((await call(tools.get("doan_start_conversation")!.handler, { root: "/repo", mode: "project", text: "Go" })).structuredContent).toEqual({ status: "blocked", error: { code: "caller_expired" } });
+  });
+  it("keeps the project start and the explicit send as operations, and both tools as writes", async () => {
+    const h = setup();
+    h.operations.afterTurn.mockReturnValue({ operationId: "op", status: "accepted" });
+    await call(h.tools.get("doan_start_conversation")!.handler, { root: "/repo", mode: "project", text: "Go" });
+    await call(h.tools.get("doan_send_message")!.handler, { root: "/repo", conversationId: "target", text: "Go" });
+    expect(h.operations.afterTurn).toHaveBeenCalledTimes(2);
+    expect(h.requestCanvas).not.toHaveBeenCalled();
+  });
+  it("tells the agent where a canvas path comes from, not to wait, and what a refusal means", () => {
+    const tools = registered().tools;
+    for (const name of ["doan_start_conversation", "doan_send_message"]) {
+      const description = tools.get(name)!.config.description;
+      expect(description).toContain("doan_list_canvases");
+      expect(description).toContain("finish your turn");
+      expect(description).toContain("fix that and call once more");
+      expect(description).toContain("a path that is not a canvas file under .doan/canvases/");
+      expect(description).toContain("After any other refusal, do not ask again in this turn");
+      // Every code a canvas form can return, its caller's refusal included, is named with its meaning.
+      for (const code of ["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "file_outside_project", "project_not_open", "failed"])
+        expect(description, `${name} ${code}`).toMatch(new RegExp(`\\b${code} \\(`));
+    }
+    expect(tools.get("doan_start_conversation")!.config.description).toContain("a canvas this turn created in .doan/canvases/");
+  });
+  // Agents sent a message where the person asked to hand off to an existing canvas, gave up on relative files and put a
+  // canvas and a frame in one anchor.
+  it("tells handing off from sending, how to give files and what one anchor holds", () => {
+    const tools = registered().tools;
+    const start = tools.get("doan_start_conversation")!.config.description, send = tools.get("doan_send_message")!.config.description;
+    expect(start).toContain("whether the canvas is new or already existed");
+    expect(send).toContain("To hand the work off to a canvas, even one that already exists, use doan_start_conversation");
+    for (const description of [start, send]) {
+      expect(description).toContain("files: paths absolute or relative to the project root");
+      expect(description).toContain("{canvas: {path, id}} alone");
+      expect(description).toContain("mode \"project\" with canvas");
+    }
+  });
+  it("names the anchor shape when an anchor mixes a canvas with a frame", () => {
+    const tools = registered().tools;
+    for (const name of ["doan_start_conversation", "doan_send_message"]) {
+      const schema = tools.get(name)!.config.inputSchema as unknown as { safeParse(value: unknown): { success: boolean; error?: { issues: { message: string }[] } } };
+      const parsed = schema.safeParse({ root: "/repo", canvas: { path: ".doan/canvases/a.html" }, text: "Go", anchors: [{ canvas: { path: ".doan/canvases/b.html", id: "b" }, frame: { id: "f" } }] });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error!.issues[0]!.message).toContain("{canvas: {path, id}} alone");
+      expect(schema.safeParse({ root: "/repo", canvas: { path: ".doan/canvases/a.html" }, text: "Go", anchors: [{ canvas: { path: ".doan/canvases/b.html", id: "b" } }, { frame: { id: "f" } }] }).success).toBe(true);
+    }
   });
 });

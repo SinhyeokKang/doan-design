@@ -19,9 +19,7 @@ func TestCanvasPathPatternsMatchSchemas(t *testing.T) {
 	}{
 		{3, workCanvasPath},
 		{4, workCanvasPath},
-		{5, handoffCanvasPath},
 		{6, workCanvasPath},
-		{8, handoffCanvasPath},
 		{10, workCanvasPath},
 	} {
 		t.Run(fmt.Sprintf("v%d", tt.version), func(t *testing.T) {

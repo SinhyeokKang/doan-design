@@ -1775,6 +1775,25 @@ describe("a planted Codex .env", () => {
   });
 });
 
+// A retired settings file still in a profile would keep acting on Codex, so preparation removes it like a planted .env.
+describe("a retired Codex profile rule", () => {
+  it("is removed whenever the Codex profile is prepared, for a sign-in and a run", async () => {
+    const m = manager(); await m.load();
+    const rule = join(storage.profileDir("codex"), "rules/doan-handoff.rules");
+    mkdirSync(join(storage.profileDir("codex"), "rules"), { recursive: true });
+    writeFileSync(rule, 'prefix_rule(pattern=["doan", "handoff"], decision="prompt")\n');
+    const run = started(await m.signIn("codex", 7));
+    keychain = { status: "connected", account: { id: "acct", workspace: null } };
+    await finish("login", 0, () => expect(existsSync(rule)).toBe(false));
+    await finish("status", 0);
+    expect(await run.done).toMatchObject({ phase: "connected" });
+    writeFileSync(rule, "again\n");
+    const lease = await m.acquire("codex");
+    expect(existsSync(rule)).toBe(false);
+    await lease.release();
+  });
+});
+
 describe("stale sign-in link directories", () => {
   const hour = 60 * 60 * 1000;
   let tmp: string, outside: string;

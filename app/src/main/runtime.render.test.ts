@@ -59,7 +59,6 @@ function harness(host: Partial<RenderRequestsHost> = {}) {
     isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
     onboarding: vi.fn(async (): Promise<OnboardingResponse> => ({ v: 2, ok: false, error: { code: "bad_request", message: "unused" } })),
     open: vi.fn(async () => ({ v: 4 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } })),
-    handoff: vi.fn(() => null), send: vi.fn(() => null),
     playPrototype: vi.fn(() => ({ v: 6 as const, ok: false as const, error: { code: "not_ready" as const, message: "unused" } })),
     remove: vi.fn(async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } })),
     sort: vi.fn(async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } })),
