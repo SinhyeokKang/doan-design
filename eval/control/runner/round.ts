@@ -16,7 +16,7 @@ import { runSetupError, runSignedOut, runTimedOut, runUsageLimited, signedOutErr
 import { preflightProblems } from "./preflight.ts";
 import { readSelection, selectionKey } from "./selection.ts";
 import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
-import { callerTurnFiles, shouldStopProvider, startedConversationFiles, teeFirstTime, teePids, teeTextBetween, turnTeeStarted } from "./tee.ts";
+import { callerTurnFiles, isProviderProcess, shouldStopProvider, startedConversationFiles, teeFirstTime, teePids, teeTextBetween, turnTeeStarted } from "./tee.ts";
 
 const run = promisify(execFile);
 
@@ -79,33 +79,40 @@ export async function resetSeed(seed: string, commit: string): Promise<void> {
 
 // Provider processes run detached from Electron's group, so closing the app may leave one turning on the person's quota.
 // A tee pid still running that provider afterwards is stopped only when its start time matches this session's spawn.
-async function stopLeftoverProviders(teeDir: string, sessionStartedAt: number): Promise<string[]> {
+async function stopLeftoverProviders(teeDir: string, sessionStartedAt: number): Promise<{ stopped: string[]; unverified: string[] }> {
   let names: string[];
-  try { names = await readdir(teeDir); } catch { return []; }
+  try { names = await readdir(teeDir); } catch { return { stopped: [], unverified: [] }; }
   const stopped: string[] = [];
+  const unverified: string[] = [];
   const psEnv = { ...process.env, LC_ALL: "C" };
   for (const name of names) {
     const parsed = teePids([name])[0];
     if (!parsed) continue;
     const { kind, pid } = parsed;
-    let comm: string, lstart: string;
+    let comm: string;
+    try { comm = (await run("ps", ["-o", "comm=", "-p", String(pid)], { timeout: 5_000, env: psEnv })).stdout.trim(); } catch { continue; }
+    if (!isProviderProcess(kind, comm)) continue;
+    let processStartedAtMs: number | undefined;
     try {
-      comm = (await run("ps", ["-o", "comm=", "-p", String(pid)], { timeout: 5_000, env: psEnv })).stdout.trim();
-      lstart = (await run("ps", ["-o", "lstart=", "-p", String(pid)], { timeout: 5_000, env: psEnv })).stdout.trim();
-    } catch { continue; }
-    const processStartedAtMs = Date.parse(lstart);
+      const parsedStart = Date.parse((await run("ps", ["-o", "lstart=", "-p", String(pid)], { timeout: 5_000, env: psEnv })).stdout.trim());
+      if (!Number.isNaN(parsedStart)) processStartedAtMs = parsedStart;
+    } catch { /* reported below if still unreadable */ }
     let recordedAtMs: number | null = null;
     try {
       const file = join(teeDir, name);
       recordedAtMs = teeFirstTime(await readFile(file, "utf8")) ?? (await stat(file)).mtimeMs;
-    } catch { continue; }
-    if (!shouldStopProvider({ kind, comm, processStartedAtMs: Number.isNaN(processStartedAtMs) ? undefined : processStartedAtMs, recordedAtMs, sessionStartedAt })) continue;
+    } catch { /* reported below */ }
+    if (processStartedAtMs === undefined || recordedAtMs === null) {
+      unverified.push(`${kind} ${pid}`);
+      continue;
+    }
+    if (!shouldStopProvider({ kind, comm, processStartedAtMs, recordedAtMs, sessionStartedAt })) continue;
     for (const target of [-pid, pid]) { try { process.kill(target, "SIGTERM"); break; } catch { /* not a group leader, or gone */ } }
     for (let i = 0; i < 10; i++) { try { process.kill(pid, 0); } catch { break; } await new Promise(r => setTimeout(r, 300)); }
     try { process.kill(pid, 0); process.kill(pid, "SIGKILL"); } catch { /* gone */ }
     stopped.push(`${kind} ${pid}`);
   }
-  return stopped;
+  return { stopped, unverified };
 }
 
 export interface RealStateWindow { userAppPid: number | null; compare(): Promise<RealStateVerdict> }
@@ -162,8 +169,12 @@ export async function session<T>(ctx: RoundContext, dir: string, body: (session:
         try { if (open && beforeClose) await beforeClose(open); }
         finally { await closeApp(open); }
         for (let i = 0; i < 30 && (await profileApps(ctx.paths.profile)).length; i++) await new Promise(r => setTimeout(r, 500));
-        const stopped = await stopLeftoverProviders(join(dir, "tee"), startedAt);
-        if (stopped.length) throw new Error(`provider processes outlived the app and were stopped: ${stopped.join(", ")}`);
+        const { stopped, unverified } = await stopLeftoverProviders(join(dir, "tee"), startedAt);
+        const notes = [
+          ...(stopped.length ? [`provider processes outlived the app and were stopped: ${stopped.join(", ")}`] : []),
+          ...(unverified.length ? [`leftover provider start time could not be verified: ${unverified.join(", ")}`] : []),
+        ];
+        if (notes.length) throw new Error(notes.join("; "));
       },
       appAlive: async () => (await profileApps(ctx.paths.profile)).length > 0,
       restore: () => restoreSnapshot(ctx.paths.profile, ctx.paths.snapshot),

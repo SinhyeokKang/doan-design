@@ -8,7 +8,8 @@ import { promisify } from "node:util";
 import { killRunning } from "../lib/agent.ts";
 import { acquireLock, decideLock, observeLock, releaseLock, type LockRecord } from "./lock.ts";
 import type { Provider } from "./normalize.ts";
-import { judgeRecord } from "./judging.ts";
+import { judgeRecord, judgeStep } from "./judging.ts";
+import type { Outcome } from "./outcome.ts";
 import type { RealStateVerdict } from "./real-state.ts";
 import { controlScenarioIds, loadControlScenario } from "./scenario.ts";
 import { runSelfTest } from "./self-test.ts";
@@ -54,9 +55,13 @@ export async function prepareRoundDir(out: string, take: () => Promise<LockRecor
 
 export async function judgeWithRealState(
   runJudgeFn: () => Promise<void>,
-  options: { abort: () => string | null; label: string; startWindow?: () => Promise<RealStateWindow> },
+  options: { abort: () => string | null; label: string; outcome: Outcome; startWindow?: () => Promise<RealStateWindow> },
 ): Promise<{ verdict: RealStateVerdict | null; problems: string[] }> {
   if (options.abort()) return { verdict: null, problems: [] };
+  if (judgeStep(options.outcome, true) !== true) {
+    await runJudgeFn();
+    return { verdict: null, problems: [] };
+  }
   const win = await (options.startWindow ?? beginRealStateWindow)();
   let verdict: RealStateVerdict | null = null;
   try {
@@ -161,7 +166,7 @@ async function main(): Promise<number> {
             : await scenarioRun(ctx, out, scenario, agent, outcomes.length + 1);
           if (usageLimited(record)) limited.add(agent);
           if (options.judge && !record.aborted && !record.skipped) {
-            const judged = await judgeWithRealState(() => judgeRecord(scenario, agent, record), { abort: ctx.abort, label: `${scenario.id}-${agent}` });
+            const judged = await judgeWithRealState(() => judgeRecord(scenario, agent, record), { abort: ctx.abort, label: `${scenario.id}-${agent}`, outcome: record.outcome.outcome });
             problems.push(...judged.problems);
             if (judged.verdict?.verdict === "undetermined") console.log(`control-eval: judge real-state undetermined: ${judged.verdict.reasons.join("; ")}`);
           }

@@ -341,6 +341,8 @@ test("createTeeLineDecoder preserves multibyte Korean characters split across st
   feed.end();
   assert.deepEqual(lines, [payload.trimEnd()]);
   assert.ok(!lines[0]!.includes("\uFFFD"));
+  // Evaluated inside main like teeLine, so it must stay self-contained.
+  assert.doesNotMatch(createTeeLineDecoder.toString(), /\bimport\b|require\(/);
 });
 
 test("real-state window captures userAppPid at start only, never lowering a mid-run Doan.app launch to undetermined", async () => {
@@ -353,11 +355,21 @@ test("real-state window captures userAppPid at start only, never lowering a mid-
     realState: async () => (++reads === 1 ? snap("a") : snap("b")),
     keychainDump: async () => "",
     userApps,
-    observeSubjects: async () => ({ "userData:ui-state.json": [{ path: "/u", mtimeMs: Date.now() }] }),
+    observeSubjects: async (_changed, window) => ({ "userData:ui-state.json": [{ path: "/u", modifiedMs: window.startMs }] }),
   });
   assert.equal(win.userAppPid, null);
   const verdict = await win.compare();
   assert.equal(verdict.verdict, "fail");
+
+  let reads2 = 0;
+  const withUserApp = await beginRealStateWindow({
+    realState: async () => (++reads2 === 1 ? snap("a") : snap("b")),
+    keychainDump: async () => "",
+    userApps: async () => [123],
+    observeSubjects: async (_changed, window) => ({ "userData:ui-state.json": [{ path: "/u", modifiedMs: window.startMs }] }),
+  });
+  assert.equal(withUserApp.userAppPid, 123);
+  assert.equal((await withUserApp.compare()).verdict, "undetermined");
 });
 
 test("prepareRoundDir takes the lock before creating the round directory and releases it if mkdir fails", async () => {
@@ -378,28 +390,41 @@ test("prepareRoundDir takes the lock before creating the round directory and rel
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("judgeWithRealState skips on abort and reports a judge real-state FAIL as a problem", async () => {
+test("judgeWithRealState skips on abort, opens no window when no judge runs, and reports a judge real-state FAIL", async () => {
   const { judgeWithRealState } = await import("../run.ts");
   let called = false;
+  let windows = 0;
+  const startWindow = async () => {
+    windows++;
+    return {
+      userAppPid: null,
+      compare: async () => ({ verdict: "fail" as const, reasons: ["userData:ui-state.json changed"] }),
+    };
+  };
   const skipped = await judgeWithRealState(
     async () => { called = true; },
-    { abort: () => "interrupted by SIGINT", label: "C1-claude" },
+    { abort: () => "interrupted by SIGINT", label: "C1-claude", outcome: "pass", startWindow },
   );
   assert.equal(called, false);
+  assert.equal(windows, 0);
   assert.deepEqual(skipped.problems, []);
 
-  const failed = await judgeWithRealState(
+  // auto_fail / not_judged never spawn a judge process, so they must not take a real-state snapshot.
+  const noProcess = await judgeWithRealState(
     async () => { called = true; },
-    {
-      abort: () => null,
-      label: "C1-claude",
-      startWindow: async () => ({
-        userAppPid: null,
-        compare: async () => ({ verdict: "fail", reasons: ["userData:ui-state.json changed"] }),
-      }),
-    },
+    { abort: () => null, label: "C1-claude", outcome: "fail", startWindow },
   );
   assert.equal(called, true);
+  assert.equal(windows, 0);
+  assert.deepEqual(noProcess.problems, []);
+
+  called = false;
+  const failed = await judgeWithRealState(
+    async () => { called = true; },
+    { abort: () => null, label: "C1-claude", outcome: "pass", startWindow },
+  );
+  assert.equal(called, true);
+  assert.equal(windows, 1);
   assert.match(failed.problems.join("\n"), /C1-claude \(judge\): real-state FAIL/);
 });
 

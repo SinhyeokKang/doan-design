@@ -54,10 +54,13 @@ test("a failed turn whose failure is a sign-in error is signed_out", () => {
   assert.equal(runSignedOut([]), false);
 });
 
-test("a failed turn with a rate_limited error or a normalized limit signal is usage_limit", () => {
+test("a failed turn with the rate_limited code or a normalized limit signal is usage_limit", () => {
   assert.equal(runUsageLimited([{ failed: "rate_limited: You've hit your usage limit" }]), true);
   assert.equal(runUsageLimited([{ failed: "rate_limited" }]), true);
   assert.equal(runUsageLimited([{ failed: "process_exited", normalized: { limit: { kind: "usage_limit", detail: "x" } } }]), true);
+  // Prose mentioning "limit reached" or "429" on another failure code must not mark the provider limited.
+  assert.equal(runUsageLimited([{ failed: "process_exited: limit reached" }]), false);
+  assert.equal(runUsageLimited([{ failed: "process_exited: 429" }]), false);
   assert.equal(runUsageLimited([{ failed: null, normalized: { limit: { kind: "usage_limit", detail: "x" } } }]), false);
   assert.equal(runUsageLimited([{ failed: "process_exited", normalized: { limit: null } }]), false);
 });

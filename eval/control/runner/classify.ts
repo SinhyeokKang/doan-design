@@ -1,4 +1,4 @@
-import { limitFromText, type NormalizedTurn } from "../normalize.ts";
+import type { NormalizedTurn } from "../normalize.ts";
 
 // What a run's facts say about whether it measured anything; null means every turn ran and was recorded.
 export interface RunFacts {
@@ -30,8 +30,9 @@ export function runSignedOut(turns: readonly { failed?: string | null }[]): bool
   return turns.some(turn => !!turn.failed && signedOutError(turn.failed));
 }
 
+// Match only the app's own rate_limited failure code, not arbitrary prose in another failure's detail.
 export function usageLimitError(text: string): boolean {
-  return limitFromText(text) !== null;
+  return /^rate_limited(?::|$)/.test(text);
 }
 
 // A real usage/rate limit completes the provider's error frame and fails the app turn; detect it before setup_error.
