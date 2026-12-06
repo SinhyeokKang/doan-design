@@ -103,5 +103,12 @@ export class DockedSupport {
     this.picks = rest;
     this.changed();
   }
+  // Revokes the thumbnails of chips no draft holds any more.
+  keepThumbnails(live: ReadonlySet<string>): void {
+    const gone = Object.keys(this.thumbnails).filter(key => !live.has(key));
+    if (!gone.length) return;
+    for (const key of gone) URL.revokeObjectURL(this.thumbnails[key]!);
+    this.thumbnails = Object.fromEntries(Object.entries(this.thumbnails).filter(([key]) => live.has(key)));
+  }
   setThumbnail(key: string, url: string): void { this.thumbnails = { ...this.thumbnails, [key]: url }; this.changed(); }
 }

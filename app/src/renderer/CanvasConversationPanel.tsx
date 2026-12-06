@@ -255,6 +255,9 @@ export function CanvasConversation(props: CanvasConversationProps) {
   const live = conversationId ? store.live(root, conversationId) : false;
 
   useEffect(() => { if (!support.presets?.ok) support.readPresets(); }, []);
+  // A chip's image thumbnail lives as long as some draft holds the chip.
+  const { drafts: heldDrafts } = store;
+  useEffect(() => support.keepThumbnails(store.attachmentKeys()), [support, store, heldDrafts]);
   useEffect(() => calls.onAgentAuth(snapshot => support.setAuth(snapshot)), []);
   const ringUsage = useRingUsage(calls);
   // The body's own composer: the panel around it differs by window.
@@ -433,8 +436,10 @@ export function CanvasConversation(props: CanvasConversationProps) {
     return !!result?.ok && [...store.drafts.values()].some(draft => draft.attachments.some(a => a.key === chip && a.status === "ready"));
   };
   const chooseFiles = (report: (text: string) => void) => {
-    const at = key;
+    const at = key, mark = store.dropMark();
     void calls.chooseAttachments().catch(() => []).then(results => {
+      // The sheet was open while this draft was dropped (its conversation deleted, its project removed): the files go back.
+      if (store.droppedSince(mark, at)) { for (const result of results) if (result.ok) void calls.removeAttachment(result.attachment.id); return; }
       const { chosen: chosenFiles, release, notices } = chosenAttachments((store.drafts.get(at) ?? EMPTY_DRAFT).attachments.length, results);
       for (const id of release) void calls.removeAttachment(id);
       const keys = chosenFiles.map(() => crypto.randomUUID());

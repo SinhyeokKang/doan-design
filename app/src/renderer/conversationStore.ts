@@ -56,6 +56,9 @@ export interface ConversationStoreHost {
 }
 
 // Owns conversation histories and editable drafts while preserving target and request provenance.
+// How many drops a waiting answer can still be checked against.
+const DROP_LOG = 64;
+
 export class ConversationStore {
   // A conversation's under its id, a new conversation's under its root or canvas.
   drafts: ReadonlyMap<string, DockedDraft> = new Map();
@@ -302,6 +305,10 @@ export class ConversationStore {
     const events = this.threads.get(conversationId)?.events ?? this.unclaimed;
     return events.some(event => event.conversationId === conversationId && event.type === "question.resolved" && event.requestId === requestId);
   }
+  // The keys of every attachment chip a draft holds.
+  attachmentKeys(): Set<string> {
+    return new Set([...this.drafts.values()].flatMap(draft => draft.attachments.map(a => a.key)));
+  }
   setDrafts(update: (drafts: ReadonlyMap<string, DockedDraft>) => ReadonlyMap<string, DockedDraft>): void {
     this.drafts = update(this.drafts);
     this.host.changed();
@@ -335,7 +342,14 @@ export class ConversationStore {
     this.unclaimed = this.unclaimed.filter(event => event.conversationId !== conversationId);
     this.host.changed();
   }
+  // What an answer that was waited for (a file sheet) checks: the predicates of recent drops, so a key with no draft yet is
+  // covered too.
+  private drops: { mark: number; drop: (key: string) => boolean }[] = [];
+  private dropMarks = 0;
+  dropMark(): number { return this.dropMarks; }
+  droppedSince(mark: number, key: string): boolean { return this.drops.some(item => item.mark > mark && item.drop(key)); }
   dropDrafts(drop: (key: string) => boolean): void {
+    this.drops = [...this.drops, { mark: ++this.dropMarks, drop }].slice(-DROP_LOG);
     for (const key of this.startsAsked.keys()) if (drop(key)) { this.startsAsked.delete(key); this.startsTaking.delete(key); }
     for (const [key, draft] of this.drafts) if (drop(key)) dropAll(this.calls, draft);
     this.drafts = new Map([...this.drafts].filter(([key]) => !drop(key)));
@@ -436,8 +450,9 @@ export class ConversationStore {
       for (const attachment of restored.attachments) if (attachment.id) void this.calls.removeAttachment(attachment.id).catch(() => false);
       return false;
     }
-    // The restored chips are issued afresh, so every file of the replaced draft goes back.
-    dropAll(this.calls, before);
+    // The restored chips are issued afresh, so every file of the replaced draft goes back, except those a send still
+    // being prepared took from it: main takes them when it accepts that send.
+    if (!(this.pendingSends.get(conversationId) ?? []).length) dropAll(this.calls, before);
     this.setDrafts(drafts => new Map(drafts).set(key, restored));
     return true;
   }

@@ -1,5 +1,5 @@
 import { Children, isValidElement, type ReactNode } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import { authStatus } from "../main/agentAuth/state";
 import type { AccountIdentity, AuthState, AuthStatusDto, Provider, ToolFacts } from "../main/agentAuth/types";
@@ -628,6 +628,43 @@ test("Edit on Home's Replace gives back the replaced draft's files and thumbnail
   expect(doan.removeAttachment).toHaveBeenCalledExactlyOnceWith("id-paste");
   expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:paste");
   revoke.mockRestore();
+});
+
+// A request rebuilt from history issued new ids; a decision that leaves it unused gives them back (POSTMORTEM 2026-11-26
+// attachment ownership), while a last request's own ids stay.
+describe("a restored request's reissued files", () => {
+  const root = "/code/doan-design";
+  const file = (name: string) => ({ key: `k-${name}`, id: `id-${name}`, name, kind: "file" as const, pasted: false, status: "ready" as const, size: 1, path: `/u/${name}` });
+  const request = (...names: string[]): LastRequest => ({ root, segments: textSegments("Polish it."), preset: null, attachments: names.map(file), provider: "claude", model: null, effort: null });
+  const keepButton = (tree: Record<string, unknown>[]) => find(tree, props => props["data-ui-variant"] === "subtle" && props.children === "Keep draft");
+  test("Keep draft gives them back, except what a last request holds", () => {
+    const { render } = setup({ segments: textSegments("Another idea"), lastIds: { [root]: ["id-held"] } }, { restore: { request: request("fresh", "held"), seq: 1 } });
+    render(); runEffects();
+    call(keepButton(render()), "onClick", {});
+    expect(doan.removeAttachment).toHaveBeenCalledExactlyOnceWith("id-fresh");
+  });
+  test("a newer restore gives back the earlier request's files", () => {
+    const { render, props } = setup({ segments: textSegments("Another idea") }, { restore: { request: request("first"), seq: 1 } });
+    render(); runEffects();
+    props.restore = { request: request("second"), seq: 2 };
+    render(); runEffects();
+    expect(doan.removeAttachment).toHaveBeenCalledExactlyOnceWith("id-first");
+  });
+  test("leaving Home with the question open gives them back", () => {
+    const { props } = setup({ segments: textSegments("Another idea") }, { restore: { request: request("fresh"), seq: 1 } });
+    mount(props, vi.fn()).unmount();
+    expect(doan.removeAttachment).toHaveBeenCalledExactlyOnceWith("id-fresh");
+  });
+  test("a restore that arrives while a send is out waits for its answer: files go back only by the person's Replace", () => {
+    const sending = { generation: 1, segments: textSegments("Sent idea"), preset: null, keys: ["k-draft"] };
+    const { box, render } = setup({ segments: textSegments("Sent idea"), sending, attachments: [file("draft")] }, { restore: { request: request("fresh"), seq: 1 } });
+    render(); runEffects();
+    expect(hooks.states.some(state => (state as { title?: string } | null)?.title === "Replace your draft?")).toBe(false);
+    expect(doan.removeAttachment).not.toHaveBeenCalled();
+    box.current = { ...box.current, sending: null, attachments: [file("draft")] };
+    render(); runEffects();
+    expect(hooks.states.some(state => (state as { title?: string } | null)?.title === "Replace your draft?")).toBe(true);
+  });
 });
 
 test("a request rebuilt after a reload brings its image thumbnails into the composer's object URLs", () => {

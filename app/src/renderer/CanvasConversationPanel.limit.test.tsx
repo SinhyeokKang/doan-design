@@ -119,6 +119,22 @@ test("a chosen file main refuses is reported to the composer, not as a toast", a
   expect(onNotice).not.toHaveBeenCalled();
 });
 
+// The file sheet is open while the conversation (or its project) is dropped: its answer must not rebuild a draft nothing
+// drops, and the files it carries go back.
+test("a file sheet answered after its draft was dropped gives the files back and builds no draft", async () => {
+  const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
+  let answer!: (value: unknown) => void;
+  doan.chooseAttachments = vi.fn(() => new Promise(resolve => { answer = resolve; }));
+  doan.removeAttachment = vi.fn(async () => true);
+  const { composer, store } = await panel([]);
+  (composer.onAttach as (report: (text: string) => void) => void)(vi.fn());
+  store.dropDrafts(() => true);
+  answer([{ ok: true, attachment: { id: "att-1", name: "a.pdf", size: 1, kind: "file", path: "/u/a.pdf", pasted: false } }]);
+  await flush();
+  expect(doan.removeAttachment).toHaveBeenCalledExactlyOnceWith("att-1");
+  expect(store.drafts.size).toBe(0);
+});
+
 test("files over the limit are reported to the composer, not as a toast", async () => {
   const { composer, onNotice } = await panel([]);
   const report = vi.fn();

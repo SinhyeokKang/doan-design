@@ -938,6 +938,29 @@ describe("restoring a failed request with a draft decision", () => {
       expect(begin).toHaveBeenCalledTimes(accepted ? 1 : 0);
     }
   });
+  // The draft is still the send in preparation's own (the composer keeps it until main answers), so its files are not
+  // given back, or main would refuse the send as attachment_missing.
+  const withFile = async () => {
+    const h = await failed();
+    const attachment = { key: "k1", id: "att-1", name: "a.pdf", kind: "file" as const, pasted: false, status: "ready" as const, size: 1, path: "/u/a.pdf" };
+    h.store.setDrafts(drafts => new Map(drafts).set(`conversation:${A}`, { ...draft("Person's draft"), attachments: [attachment] }));
+    return h;
+  };
+  test("Replace during a send in preparation restores the request but keeps that send's files", async () => {
+    const h = await withFile(), removeAttachment = vi.fn(async () => true);
+    doan.removeAttachment = removeAttachment;
+    const settle = h.store.sendPending(A, { id: "s1", text: "Person's draft", anchors: [], attachments: [] });
+    expect(await h.store.restoreFailedRequest(ROOT, A, { replace: async () => true, begin: async () => true, current: () => true })).toBe("restored");
+    expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual(draft("Original request").segments);
+    expect(removeAttachment).not.toHaveBeenCalled();
+    settle();
+  });
+  test("Replace without a send in preparation gives the replaced draft's files back", async () => {
+    const h = await withFile(), removeAttachment = vi.fn(async () => true);
+    doan.removeAttachment = removeAttachment;
+    expect(await h.store.restoreFailedRequest(ROOT, A, { replace: async () => true, begin: async () => true, current: () => true })).toBe("restored");
+    expect(removeAttachment).toHaveBeenCalledExactlyOnceWith("att-1");
+  });
   test("an agent-origin request cannot be restored as a person's request", async () => {
     const h = await failed(true), replace = vi.fn(async () => true);
     expect(await h.store.restoreFailedRequest(ROOT, A, { replace, begin: async () => true, current: () => true })).toBe("unavailable");
@@ -967,4 +990,19 @@ test("explicit returned-draft recovery waits for files and preserves typing duri
   issued.resolve([{ ok: true, attachment: { id: "restored-file", name: "brief.txt", kind: "file", size: 1, path: "/code/doan/brief.txt", pasted: false } }]);
   expect(await recovery).toBe("restored");
   expect(h.store.drafts.get(`conversation:${A}`)?.segments).toEqual([{ kind: "text", text: "Person typing\n\nRecovered" }]);
+});
+
+// A file sheet is open while main deletes the conversation or the project goes: the answer must not make a draft nobody drops.
+describe("drops since a mark", () => {
+  test("a key dropped after the mark, even one with no draft, is reported; others and earlier drops are not", () => {
+    const h = harness();
+    h.store.dropDrafts(key => key === "root:/gone");
+    const mark = h.store.dropMark();
+    expect(h.store.droppedSince(mark, "root:/gone")).toBe(false);
+    h.store.dropDrafts(key => key === "root:/other");
+    expect(h.store.droppedSince(mark, "root:/other")).toBe(true);
+    expect(h.store.droppedSince(mark, "root:/gone")).toBe(false);
+    h.store.deleted(A);
+    expect(h.store.droppedSince(mark, `conversation:${A}`)).toBe(true);
+  });
 });
