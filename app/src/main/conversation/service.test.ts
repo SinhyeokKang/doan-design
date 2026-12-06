@@ -12,6 +12,7 @@ import { DraftStore } from "./drafts";
 import { SkillCatalog } from "./skills";
 import type { Canvas, ConversationEvent } from "./types";
 import { storedAnswers } from "./transport";
+import { LIMITS } from "./messageText";
 import { foldConversation } from "./state";
 import { othersOnCanvas } from "../workOthers";
 
@@ -2421,6 +2422,20 @@ describe("agent questions", () => {
       const { h, id } = await ended({ ...reply, questions: [...reply.questions, sides] });
       await h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [0] }, "1": { selected: [0, 1], other: "Soup" } } });
       expect(h.store.read(id).filter(e => e.type === "user.message").at(-1)).toMatchObject({ text: "Which color?\nRed\n\nWhich sides?\nFries, Salad, Soup" });
+    });
+    // Each answer is within its bounds, but four long questions with their answers pass the message bound: the questions
+    // are shortened so the answers go whole.
+    it("sends long answers to several long questions within the message bound", async () => {
+      const long = (n: number) => ({ id: String(n), header: "", question: `Q${n} ` + "q".repeat(4_093), options: Array.from({ length: 8 }, (_, i) => ({ label: `L${n}${i}`.padEnd(512, "l") })), multiSelect: true, other: true });
+      const { h, id } = await ended({ ...reply, questions: [0, 1, 2, 3].map(long) });
+      const answers = Object.fromEntries([0, 1, 2, 3].map(n => [String(n), { selected: [0, 1, 2, 3, 4], other: `O${n}`.padEnd(3_000, "o") }]));
+      await h.service.answerQuestion(id, "q1", { outcome: "answered", answers });
+      const text = (h.store.read(id).filter(e => e.type === "user.message").at(-1) as { text: string }).text;
+      expect(text.length).toBeLessThanOrEqual(LIMITS.text);
+      for (const n of [0, 1, 2, 3]) {
+        expect(text).toContain(`Q${n} q`);
+        expect(text).toContain([0, 1, 2, 3, 4].map(i => `L${n}${i}`.padEnd(512, "l")).join(", ") + ", " + `O${n}`.padEnd(3_000, "o"));
+      }
     });
     it("sends nothing for Skip and refuses an answer that does not fit or comes again", async () => {
       const { h, id } = await ended();
