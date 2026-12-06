@@ -58,8 +58,8 @@
 
 | 링크 | 세션·워크트리 | 시작 | PR·병합 | 상태 |
 |---|---|---|---|---|
-| 1. handoff-send-control-tools | term_e2246932 · `handoff-send-control-tools-orch` (`feat/handoff-send-control-tools`) | 2026-12-06 | | 진행 중 |
-| 2. sort-to-change-sidebar | | | | 대기 |
+| 1. handoff-send-control-tools | term_e2246932 · `handoff-send-control-tools-orch` (`feat/handoff-send-control-tools`) | 2026-12-06 | PR #537 · `64e469263` | 병합 |
+| 2. sort-to-change-sidebar | term_8b6e14a8 · `sort-to-change-sidebar-orch` (`feat/sort-to-change-sidebar`) | 2026-12-06 | | 진행 중 |
 
 ## 인계 기록
 
@@ -67,3 +67,4 @@
 - 2026-12-06 사용자: control-eval이 병합되면 lead가 체인을 바로 시작한다(사용자 지시). 시작 점검의 나머지 항목은 위 기본값대로 승인한 것으로 본다: 초안 확인 시점, `/agent-eval` 범위, 링크 2 T0. 예외로, 프로필 로그인이 만료되었으면 그때 사용자에게 다시 로그인을 요청한다.
 - 2026-12-06 사용자: 자는 동안 웬만하면 멈추지 않고 진행한다. 링크 conductor는 routine 결정을 스스로 하고 orch.md에 적는다. 사용자가 꼭 필요한 것은 나머지를 모두 끝낸 뒤 PR 본문이나 lead 메일로 남긴다. 링크 1의 초안 확인(T7)처럼 사용자 확인이 필요한 단계는 conductor 리뷰까지 마치고, 그에 의존하지 않는 batch를 먼저 진행한다. 꼭 필요한 것은 만료된 로그인, Keychain 프롬프트, 새 제품·범위 결정이다.
 - 2026-12-06 lead: control-eval PR #535를 병합했다(`3dfd3b300`). 링크 1을 시작했다. 브리프로 넘긴 것: control-eval 형식으로 handoff·send C 시나리오를 옮긴다, `design.md`의 §14 인용 문장을 고친다, U-077~079는 범위 밖이다, preset-read-activity가 병렬로 진행 중이다(`types.ts`, `ConversationThread.tsx`가 겹칠 수 있다).
+- 2026-12-06 lead: 링크 1 PR #537을 병합했다(`64e469263`). 사용자가 T7 초안을 확정했고, 받은 chip은 누를 수 없는 그대로 두기로 했다. 미검증으로 남은 것: Codex Default에서 새 canvas 쓰기가 한 번 거부된 원인(조사하지 않음), connector가 여러 개인 Codex, Grok·Antigravity·Copilot. README는 `/publish` 대상이다. 링크 2를 시작했고, 링크 1 PR 본문의 'For link 2'를 메일로 넘겼다.
