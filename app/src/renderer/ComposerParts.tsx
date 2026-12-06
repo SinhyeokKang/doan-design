@@ -349,7 +349,7 @@ export function presetBody(view: PresetView, slash: boolean, options: PresetBody
   </>;
 }
 function SearchField({ value, slash, listId, onChange, label = "Search presets" }: { label?: string; value: string; slash: boolean; listId: string; onChange?(value: string): void }) {
-  return <label className="popover-search"><Search aria-hidden="true" /><input className="doan-input" data-ui-size={slash ? "sm" : undefined} placeholder={label} aria-label={label} value={value}
+  return <label className="popover-search"><Search aria-hidden="true" /><input className="doan-input" placeholder={label} aria-label={label} value={value}
     readOnly={slash} tabIndex={slash ? -1 : undefined} aria-hidden={slash || undefined}
     onChange={slash ? undefined : event => onChange?.(event.target.value)}
     onKeyDown={slash ? undefined : event => { if (event.key === "ArrowDown") { event.preventDefault(); document.getElementById(`${listId}-p-0`)?.focus(); } }} /></label>;
