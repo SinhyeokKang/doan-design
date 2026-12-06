@@ -650,6 +650,105 @@ describe("board exports", () => {
   });
 });
 
+describe("multi-target WebP export", () => {
+  const FRAME_A = { tag: "section", frame: { id: "sign-in", title: "Sign in" }, frameIndex: 0, path: [{ label: "sign-in", selector: '[data-doan-frame="sign-in"]' }] };
+  const FRAME_B = { tag: "section", frame: { id: "sign-up", title: "Sign up" }, frameIndex: 1, path: [{ label: "sign-up", selector: '[data-doan-frame="sign-up"]' }] };
+  const DIVIDER = { tag: "hr", frame: { id: "sign-up", title: "Sign up" }, frameIndex: 1, element: { doanId: "divider", selector: "#divider", html: "<hr>" }, path: [] };
+  const pending = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; };
+  const reasons = () => Object.fromEntries(boardMenu()!.items.flat().map(item => [item.id, item.reason]));
+  const lastToast = () => harness.toast.show.mock.lastCall as unknown[] | undefined;
+
+  async function setupMulti(selections = [FRAME_A, FRAME_B, DIVIDER]) {
+    await bubbleWithComposer();
+    doan.revealExport = vi.fn(async () => {});
+    canvas({ selection: selections.at(-1), selections });
+    boardMenuHook().open({ x: 300, y: 200 }); render();
+  }
+
+  test("sends batch targets in chosen order, shows N-of-M progress after 1 s updating in place, and reveals on success", async () => {
+    vi.useFakeTimers();
+    try {
+      await setupMulti();
+      const reply = pending<unknown>();
+      doan.exportWebp = vi.fn(() => reply.promise);
+      expect(boardMenu()!.choose("webp")).toBeUndefined();
+      expect(doan.exportWebp).toHaveBeenCalledExactlyOnceWith({
+        root: "/w/a",
+        path: rowA.path,
+        targets: [
+          { anchor: { frame: "sign-in", selector: '[data-doan-frame="sign-in"]' }, tag: "section" },
+          { anchor: { frame: "sign-up", selector: '[data-doan-frame="sign-up"]' }, tag: "section" },
+          { anchor: { doanId: "divider", selector: "#divider" }, tag: "hr" },
+        ],
+      });
+      // Selection moves on before running starts: snapshots of names at the ask are kept.
+      canvas({ selection: FRAME_A, selections: [FRAME_A] });
+      listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp", progress: { index: 1, total: 3 } } as never); render();
+      expect(reasons().webp).toBe("Exporting");
+      vi.advanceTimersByTime(500);
+      listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp", progress: { index: 2, total: 3 } } as never); render();
+      expect(harness.toast.show).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(500);
+      expect(lastToast()).toEqual(["Exporting 2 of 3"]);
+      listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp", progress: { index: 3, total: 3 } } as never); render();
+      expect(lastToast()).toEqual(["Exporting 3 of 3"]);
+
+      reply.resolve({ kind: "done", items: [{ kind: "exported" }, { kind: "exported" }, { kind: "exported" }], reveal: "r-batch" });
+      await vi.advanceTimersByTimeAsync(0); render();
+      expect(reasons().webp).toBeNull();
+      expect(lastToast()?.slice(0, 2)).toEqual(["Exported 3 as WebP.", "Show in Finder"]);
+      (lastToast()![2] as () => void)();
+      expect(doan.revealExport).toHaveBeenCalledExactlyOnceWith("r-batch");
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("toasts partial failures with Show in Finder, all-same failure without a button, cancelled with nothing, and broken IPC as failed", async () => {
+    await setupMulti();
+    doan.exportWebp = vi.fn(async () => ({
+      kind: "done",
+      items: [{ kind: "exported" }, { kind: "failed", reason: "tooLarge" }, { kind: "failed", reason: "empty" }],
+      reveal: "r-part",
+    }));
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(lastToast()?.slice(0, 2)).toEqual([
+      "Exported 1 of 3. Couldn’t export “Sign up”. It’s wider or taller than 8,191 px, the most a WebP image can hold at 2×. Couldn’t export “divider”. It has no size when the canvas file first opens. Export the frame that holds it instead.",
+      "Show in Finder",
+    ]);
+
+    doan.exportWebp = vi.fn(async () => ({
+      kind: "done",
+      items: [{ kind: "failed", reason: "renderFailed" }, { kind: "failed", reason: "renderFailed" }, { kind: "failed", reason: "renderFailed" }],
+    }));
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(lastToast()).toEqual(["Couldn’t export 3 as WebP. Doan couldn’t draw the canvas. Try again."]);
+
+    harness.toast.show.mockClear();
+    doan.exportWebp = vi.fn(async () => ({ kind: "cancelled" }));
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(harness.toast.show).not.toHaveBeenCalled();
+
+    doan.exportWebp = vi.fn(async () => { throw new Error("ipc"); });
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(lastToast()).toEqual(["Couldn’t export 3 as WebP. Try again."]);
+  });
+
+  test("a refused batch while another export runs preserves the running item state", async () => {
+    await setupMulti();
+    doan.exportWebp = vi.fn(() => new Promise(() => {}));
+    boardMenu()!.choose("webp");
+    listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp", progress: { index: 1, total: 3 } } as never); render();
+    doan.exportWebp = vi.fn(async () => ({ kind: "refused", reason: "exporting" }));
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(reasons().webp).toBe("Exporting");
+    expect(lastToast()).toEqual(["Couldn’t export 3 as WebP. Another export is running. Try again when it ends."]);
+  });
+});
+
 describe("multi-select Add to message and polite status", () => {
   const FRAME_A = { tag: "section", frame: { id: "sign-in", title: "Sign in" }, frameIndex: 0, path: [{ label: "sign-in", selector: '[data-doan-frame="sign-in"]' }] };
   const FRAME_B = { tag: "section", frame: { id: "sign-up", title: "Sign up" }, frameIndex: 1, path: [{ label: "sign-up", selector: '[data-doan-frame="sign-up"]' }] };

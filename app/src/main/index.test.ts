@@ -2327,6 +2327,22 @@ describe("board exports", () => {
     expect(window().webContents.send.mock.calls.filter(([channel]) => channel === "board:exportRunning")).toEqual([]);
   });
 
+  test("Export as WebP… with multiple targets opens a single folder sheet on the main window", async () => {
+    const batch = { root: "/repo", path: row.path, targets: [{ anchor: { frame: "a", selector: "#a" }, tag: "section" }, { anchor: { frame: "b", selector: "#b" }, tag: "section" }] };
+    expect(await invoke("board:exportWebp", window().webContents, {}, batch)).toEqual({ kind: "refused", reason: "notListed" });
+    expect(mocks.dialog.showOpenDialog).not.toHaveBeenCalled();
+
+    mocks.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    expect(await invoke("board:exportWebp", window().webContents, null, batch)).toEqual({ kind: "cancelled" });
+    expect(mocks.dialog.showOpenDialog).toHaveBeenCalledExactlyOnceWith(window(), {
+      message: "Choose a folder for 2 WebP images.",
+      buttonLabel: "Export",
+      properties: ["openDirectory", "createDirectory"],
+    });
+    expect(mocks.dialog.showSaveDialog).not.toHaveBeenCalled();
+    expect(window().webContents.send.mock.calls.filter(([channel]) => channel === "board:exportRunning")).toEqual([]);
+  });
+
   test("Export prototype… runs the bundled CLI on the frame, tells the main window it runs, and reveals through canvas:revealExport", async () => {
     mocks.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: "/Users/me/Desktop/a-home.html" });
     mocks.runExport.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout: JSON.stringify({ v: 1, ok: true, result: { external: [], prototype: true, linkedFrames: 0 } }), stderr: "" });

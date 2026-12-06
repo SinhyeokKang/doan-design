@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { beforeEach, expect, expectTypeOf, test, vi } from "vitest";
 import { ADD_PAGE_CHANNELS } from "../main/addPage";
 import { AUTH_CHANNELS } from "../main/agentAuth/ipc";
-import { BOARD_EXPORT_CHANNELS, type ExportReply, type WebpExportReply } from "../main/canvasExport";
+import { BOARD_EXPORT_CHANNELS, type ExportReply, type WebpBatchExportReply, type WebpBatchExportRequest, type WebpExportReply } from "../main/canvasExport";
 import { USAGE_CHANNELS } from "../main/agentAuth/usageIpc";
 import { conversationMethods, type ConversationMethod } from "../main/conversation/ipc";
 import type { ConversationBroadcast } from "../main/prototype/conversationScope";
@@ -726,12 +726,16 @@ test("the board exports use fixed channels and pass the request as given", async
   expect(mocks.invoke).toHaveBeenLastCalledWith(BOARD_EXPORT_CHANNELS.prototype, { root: ROOT, path: ".doan/canvases/a.html", frame: "home" });
   expectTypeOf(api.exportWebp).returns.resolves.toEqualTypeOf<WebpExportReply>();
   expectTypeOf(api.exportBoardPrototype).returns.resolves.toEqualTypeOf<ExportReply>();
+  const batch: WebpBatchExportRequest = { root: ROOT, path: ".doan/canvases/a.html", targets: [{ anchor: { frame: "a" } }, { anchor: { frame: "b" } }] };
+  const batchReply: Promise<WebpBatchExportReply> = api.exportWebp(batch);
+  await batchReply;
+  expect(mocks.invoke).toHaveBeenLastCalledWith(BOARD_EXPORT_CHANNELS.webp, batch);
 });
 
-test("onBoardExportRunning passes the running export and unsubscribes", () => {
+test("onBoardExportRunning passes the running export (including batch progress) and unsubscribes", () => {
   const listener = vi.fn();
   const stop = api.onBoardExportRunning(listener);
-  const running = { root: ROOT, path: ".doan/canvases/a.html", kind: "webp" };
+  const running = { root: ROOT, path: ".doan/canvases/a.html", kind: "webp", progress: { index: 2, total: 5 } };
   emitter.emit(BOARD_EXPORT_CHANNELS.running, {}, running);
   expect(listener).toHaveBeenCalledExactlyOnceWith(running);
   stop();

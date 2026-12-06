@@ -82,6 +82,22 @@ describe("boardMenuItems", () => {
       ["Export as WebP…", "Export prototype… (Select one prototype frame to export its prototype.)"],
     ]);
   });
+
+  test("several selected keep Export as WebP… subject to canvas export state (exporting, unlisted, unreadable)", () => {
+    const targets = [frameTarget(1), frameTarget(0), elementTarget(0)];
+    expect(boardMenuItems(targets, state({ exporting: { webp: true, prototype: false } }))[2]).toEqual([
+      { id: "webp", label: "Export as WebP…", reason: "Exporting" },
+      { id: "prototype", label: "Export prototype…", reason: "Select one prototype frame to export its prototype." },
+    ]);
+    expect(boardMenuItems(targets, state({ unlisted: true }))[2]).toEqual([
+      { id: "webp", label: "Export as WebP…", reason: "This page is not a listed canvas." },
+      { id: "prototype", label: "Export prototype…", reason: "This page is not a listed canvas." },
+    ]);
+    const broken = { folder: "/repo", canvas: row.path, row: { ...row, error: { code: "parse", message: "bad" } } } as CanvasState["open"];
+    expect(boardMenuItems([frameTarget(1), elementTarget(0)], state({ open: broken }))[1]).toEqual([
+      { id: "webp", label: "Export as WebP…", reason: "Can’t read this canvas." },
+    ]);
+  });
 });
 
 describe("boardMenuLabel", () => {

@@ -374,11 +374,12 @@ describe("createBoardExport", () => {
     const out = join(dir, "login-submit.webp");
     const entries = vi.fn((): FolderEntry[] => [{ path: ROOT, kind: "list", servedRev: 1, canvases: [row(PATH)] }]);
     const choose = vi.fn(async (_name: string, _kind: "webp" | "prototype"): Promise<string | null> => out);
+    const chooseFolder = vi.fn(async (_count: number): Promise<string | null> => dir);
     const running = vi.fn();
     const render = vi.fn(async (_root: string, _path: string, _target: RenderTarget): Promise<RenderResult> => ({ ok: true, webp: bytes, width: 2, height: 2 }));
     const run = vi.fn(async (_root: string, _path: string, _frame: string, _output: string): Promise<CliRun> => ok(result({ prototype: true, linkedFrames: 2 })));
     const reveal = vi.fn();
-    return { dir, out, entries, choose, running, render, run, reveal, exporter: createBoardExport({ entries, choose, running, render, run, reveal }) };
+    return { dir, out, entries, choose, chooseFolder, running, render, run, reveal, exporter: createBoardExport({ entries, choose, chooseFolder, running, render, run, reveal }) };
   }
   const leftovers = (dir: string) => readdirSync(dir).filter(name => name.includes(".doan-"));
 
@@ -544,5 +545,137 @@ describe("createBoardExport", () => {
     finish({ ok: true, webp: bytes, width: 2, height: 2 });
     expect(await first).toMatchObject({ kind: "exported" });
     expect(await h.exporter.webp(webp)).toMatchObject({ kind: "exported" });
+  });
+
+  test("multi-target WebP chooses one folder, renders and writes sequentially with -2/-3 collision names, replaces existing files, and reveals the first written file", async () => {
+    const h = harness();
+    const existing = join(h.dir, "login-signin.webp");
+    writeFileSync(existing, "older file");
+    const batch = {
+      root: ROOT,
+      path: PATH,
+      targets: [
+        { anchor: { frame: "signin", selector: '[data-doan-frame="signin"]' }, tag: "section" },
+        { anchor: { doanId: "cta", selector: "#cta" }, tag: "button" },
+        { anchor: { selector: "main > button:nth-of-type(1)" }, tag: "button" },
+        { anchor: { selector: "main > button:nth-of-type(2)" }, tag: "button" },
+      ],
+    };
+    const img = (n: number) => Buffer.from(`RIFF\u0004\u0000\u0000\u0000WEBP${n}`);
+    h.render
+      .mockResolvedValueOnce({ ok: true, webp: img(1), width: 2, height: 2 })
+      .mockResolvedValueOnce({ ok: true, webp: img(2), width: 2, height: 2 })
+      .mockResolvedValueOnce({ ok: true, webp: img(3), width: 2, height: 2 })
+      .mockResolvedValueOnce({ ok: true, webp: img(4), width: 2, height: 2 });
+    const reply = await h.exporter.webp(batch);
+    expect(h.choose).not.toHaveBeenCalled();
+    expect(h.chooseFolder).toHaveBeenCalledExactlyOnceWith(4);
+    expect(h.running.mock.calls).toEqual([
+      [{ root: ROOT, path: PATH, kind: "webp", progress: { index: 1, total: 4 } }],
+      [{ root: ROOT, path: PATH, kind: "webp", progress: { index: 2, total: 4 } }],
+      [{ root: ROOT, path: PATH, kind: "webp", progress: { index: 3, total: 4 } }],
+      [{ root: ROOT, path: PATH, kind: "webp", progress: { index: 4, total: 4 } }],
+    ]);
+    expect(h.render.mock.calls).toEqual([
+      [ROOT, PATH, { anchor: batch.targets[0]!.anchor }],
+      [ROOT, PATH, { anchor: batch.targets[1]!.anchor }],
+      [ROOT, PATH, { anchor: batch.targets[2]!.anchor }],
+      [ROOT, PATH, { anchor: batch.targets[3]!.anchor }],
+    ]);
+    expect(readFileSync(join(h.dir, "login-signin.webp"))).toEqual(img(1));
+    expect(readFileSync(join(h.dir, "login-cta.webp"))).toEqual(img(2));
+    expect(readFileSync(join(h.dir, "login-button.webp"))).toEqual(img(3));
+    expect(readFileSync(join(h.dir, "login-button-2.webp"))).toEqual(img(4));
+    expect(leftovers(h.dir)).toEqual([]);
+    expect(reply).toEqual({
+      kind: "done",
+      items: [{ kind: "exported" }, { kind: "exported" }, { kind: "exported" }, { kind: "exported" }],
+      reveal: expect.any(String),
+    });
+    h.exporter.reveal((reply as { reveal: string }).reveal);
+    expect(h.reveal).toHaveBeenCalledExactlyOnceWith(join(h.dir, "login-signin.webp"));
+  });
+
+  test("multi-target WebP keeps writing remaining targets on render or file-write failures, and reveals the first file that succeeded", async () => {
+    const h = harness();
+    // Pre-create a directory at the 2nd file name so writing that file fails while 1st and 3rd still succeed/fail cleanly.
+    mkdirSync(join(h.dir, "login-second.webp"));
+    const batch = {
+      root: ROOT,
+      path: PATH,
+      targets: [
+        { anchor: { frame: "first", selector: "#first" }, tag: "section" },
+        { anchor: { frame: "second", selector: "#second" }, tag: "section" },
+        { anchor: { frame: "third", selector: "#third" }, tag: "section" },
+      ],
+    };
+    h.render
+      .mockResolvedValueOnce({ ok: false, code: "target_empty" })
+      .mockResolvedValueOnce({ ok: true, webp: bytes, width: 2, height: 2 })
+      .mockResolvedValueOnce({ ok: true, webp: bytes, width: 2, height: 2 });
+    const reply = await h.exporter.webp(batch);
+    expect(reply).toEqual({
+      kind: "done",
+      items: [{ kind: "failed", reason: "empty" }, { kind: "failed", reason: "failed" }, { kind: "exported" }],
+      reveal: expect.any(String),
+    });
+    expect(readFileSync(join(h.dir, "login-third.webp"))).toEqual(bytes);
+    h.exporter.reveal((reply as { reveal: string }).reveal);
+    expect(h.reveal).toHaveBeenCalledExactlyOnceWith(join(h.dir, "login-third.webp"));
+  });
+
+  test("multi-target WebP keeps a single reveal id for the batch even when more than 16 files succeed", async () => {
+    const h = harness();
+    const targets = Array.from({ length: 20 }, (_, i) => ({ anchor: { frame: `f${i}`, selector: `#f${i}` }, tag: "section" }));
+    const reply = await h.exporter.webp({ root: ROOT, path: PATH, targets });
+    expect(reply).toMatchObject({ kind: "done", reveal: expect.any(String) });
+    h.exporter.reveal((reply as { reveal: string }).reveal);
+    expect(h.reveal).toHaveBeenCalledExactlyOnceWith(join(h.dir, "login-f0.webp"));
+  });
+
+  test("multi-target WebP refuses a folder inside .doan (or linked into .doan) before running or rendering, and handles cancelled folder sheet", async () => {
+    const h = harness();
+    h.chooseFolder.mockResolvedValueOnce("/repo/.doan");
+    expect(await h.exporter.webp({ root: ROOT, path: PATH, targets: [webp, webp] })).toEqual({ kind: "failed", reason: "insideDoan" });
+    expect(h.running).not.toHaveBeenCalled();
+    expect(h.render).not.toHaveBeenCalled();
+
+    const doanDir = join(h.dir, ".doan/out");
+    mkdirSync(doanDir, { recursive: true });
+    const link = join(h.dir, "outside-link");
+    symlinkSync(doanDir, link);
+    h.chooseFolder.mockResolvedValueOnce(link);
+    expect(await h.exporter.webp({ root: ROOT, path: PATH, targets: [webp, webp] })).toEqual({ kind: "failed", reason: "insideDoan" });
+
+    h.chooseFolder.mockResolvedValueOnce(null);
+    expect(await h.exporter.webp({ root: ROOT, path: PATH, targets: [webp, webp] })).toEqual({ kind: "cancelled" });
+    expect(h.running).not.toHaveBeenCalled();
+    expect(h.render).not.toHaveBeenCalled();
+  });
+
+  test("multi-target WebP refuses malformed batches before any folder dialog and holds the per-canvas export lock across the whole batch", async () => {
+    const h = harness();
+    for (const bad of [
+      { root: ROOT, path: PATH, targets: [] },
+      { root: ROOT, path: PATH, targets: Array.from({ length: 33 }, () => ({ anchor: { frame: "f", selector: "#f" } })) },
+      { root: ROOT, path: PATH, targets: [{ anchor: {} }] },
+      { root: ROOT, path: PATH, targets: [{ anchor: { frame: "f" }, tag: "../bad" }] },
+    ]) {
+      expect(await h.exporter.webp(bad)).toEqual({ kind: "refused", reason: "notListed" });
+    }
+    expect(h.chooseFolder).not.toHaveBeenCalled();
+
+    let finishFirst!: (result: RenderResult) => void;
+    h.render.mockImplementationOnce(() => new Promise<RenderResult>(resolve => { finishFirst = resolve; }));
+    const batch = h.exporter.webp({
+      root: ROOT,
+      path: PATH,
+      targets: [{ anchor: { frame: "a", selector: "#a" } }, { anchor: { frame: "b", selector: "#b" } }],
+    });
+    await vi.waitFor(() => expect(finishFirst).toBeDefined());
+    expect(await h.exporter.webp(webp)).toEqual({ kind: "refused", reason: "exporting" });
+    expect(await h.exporter.prototype({ root: ROOT, path: PATH, frame: "home" })).toEqual({ kind: "refused", reason: "exporting" });
+    finishFirst({ ok: true, webp: bytes, width: 2, height: 2 });
+    expect(await batch).toMatchObject({ kind: "done" });
   });
 });
