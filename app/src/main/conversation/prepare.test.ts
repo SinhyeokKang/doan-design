@@ -11,7 +11,7 @@ import type { Lease } from "../agentAuth/manager";
 import type { AccountConnection, AuthState, ConnectionJudgment, ConversationOwner } from "../agentAuth/types";
 import { judgeConnection } from "../agentAuth/connection";
 import { CLAUDE_REGISTRY_FLOOR, CODEX_ROLLOUT_FLOOR, MINIMUM_VERSIONS, storedVersionAtLeast } from "./sessions";
-import { codexSessionExists, processStart } from "./io";
+import { CODEX_HEADER_BYTES, codexSessionExists, processStart } from "./io";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
 const paths: string[] = []; afterEach(() => { vi.clearAllMocks(); paths.splice(0).forEach(p => rmSync(p, { recursive: true, force: true })); });
 function temp() { const root = realpathSync(mkdtempSync(join(tmpdir(), "doan-prepare-"))); paths.push(root); return root; }
@@ -34,7 +34,7 @@ it("lets a Doan Claude send reuse its own open process, whose live registry reco
   await expect(prepare({ root, mode: "send", text: "x", anchors: [] }, stored, "run", true)).resolves.toMatchObject({ sessionId });
 });
 
-it.each(["valid", "valid-0.158.0", "valid-0.170.0", "wrong-id", "wrong-cwd", "wrong-version", "version-prefixed", "version-trailing", "version-number", "version-null", "version-missing", "malformed", "linked", "linked-directory", "oversized-header", "duplicate"])("checks Codex stored session evidence: %s", kind => {
+it.each(["valid", "valid-0.158.0", "valid-0.170.0", "valid-large-header", "wrong-id", "wrong-cwd", "wrong-version", "version-prefixed", "version-trailing", "version-number", "version-null", "version-missing", "malformed", "linked", "linked-directory", "oversized-header", "duplicate"])("checks Codex stored session evidence: %s", kind => {
   const root = temp();
   const sessionId = "01a178ba-f9dc-7161-9544-f20f656064a1";
   const directory = join(root, "sessions", "2026", "10", "27"); mkdirSync(directory, { recursive: true });
@@ -43,8 +43,10 @@ it.each(["valid", "valid-0.158.0", "valid-0.170.0", "wrong-id", "wrong-cwd", "wr
   const cliVersion = kind in versions ? versions[kind] : "0.164.0";
   const payload: Record<string, unknown> = { id: kind === "wrong-id" ? "other" : sessionId, cwd: kind === "wrong-cwd" ? temp() : root, cli_version: cliVersion };
   if (kind === "version-missing") delete payload.cli_version;
+  // A real 0.173.0 header is about 28.5 KiB, nearly all base_instructions; one that grows several times still reads.
+  if (kind === "valid-large-header") payload.base_instructions = { text: "x".repeat(256 * 1024) };
   const header = JSON.stringify({ type: "session_meta", payload }) + "\n";
-  writeFileSync(path, kind === "malformed" ? "broken\n" : kind === "oversized-header" ? " ".repeat(65536) + header : header);
+  writeFileSync(path, kind === "malformed" ? "broken\n" : kind === "oversized-header" ? " ".repeat(CODEX_HEADER_BYTES) + header : header);
   if (kind === "linked-directory") { const target = temp(); writeFileSync(join(target, path.split("/").at(-1)!), header); rmSync(directory, { recursive: true }); symlinkSync(target, directory); }
   if (kind === "linked") { rmSync(path); const target = join(temp(), "header"); writeFileSync(target, header); symlinkSync(target, path); }
   if (kind === "duplicate") writeFileSync(join(directory, `rollout-duplicate-${sessionId}.jsonl`), header);

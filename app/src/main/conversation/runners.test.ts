@@ -241,7 +241,8 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
  const r = JSON.parse(line);
  if(r.method==='initialize') { if(mode==='silent') return; if(mode==='exit') process.exit(7); if(mode.startsWith('init-error:')) send({id:r.id,error:{code:-32600,message:mode.slice(11)}}); else send({id:r.id,result:mode==='init-null'?null:{}}); }
  if(r.method==='thread/start') send({id:r.id,result:mode==='no-thread'?{thread:{}}:{thread:{id:'session'},approvalPolicy:'on-request',sandbox:{type:'readOnly'}}});
- if(r.method==='thread/resume') send({id:r.id,result:{thread:{id:r.params.threadId}}});
+ // A whole history past the stdout line bound unless the turns are left out, as Codex hydrates them on thread/resume.
+ if(r.method==='thread/resume') send({id:r.id,result:{thread:{id:r.params.threadId,...(mode==='long-history'&&!r.params.excludeTurns?{turns:[{id:'t',items:[{type:'agentMessage',text:'x'.repeat(5*1024*1024)}]}]}:{})}}});
  if(r.method==='config/read') send({id:r.id,result:{config:{}}});
 });
 `, { mode: 0o700 });
@@ -278,6 +279,11 @@ it("does not record a Codex server that exits during initialize", async () => {
 });
 it("clears a Codex record once a new session's thread/start passes", async () => {
   expect((await codexHandshake("")).order).toEqual(["cleared"]);
+});
+// thread/resume hydrates the whole history in one line unless asked not to; a long conversation must still reopen.
+it("resumes a Codex session whose history is longer than the stdout line bound", async () => {
+  const h = await codexHandshake("long-history", "session");
+  expect(h.opened).not.toBeInstanceOf(Error);
 });
 it("records a new Codex session's non-object initialize result, then refuses it with the generic code", async () => {
   const odd = await codexHandshake("init-null");
@@ -582,7 +588,7 @@ it("probes after a Codex resume too, whose thread still carries the last overrid
   try {
     await runner.send("x", "t1"); await vi.waitFor(() => expect(events).toContainEqual({ type: "turn.done" }));
     const lines = seenLines(root);
-    expect(lines.filter(r => r.method === "thread/resume" || r.method === "thread/start").map(r => r.params)).toEqual([{ threadId: "session" }, { cwd: root, ephemeral: true, config: PROBE_CONFIG }]);
+    expect(lines.filter(r => r.method === "thread/resume" || r.method === "thread/start").map(r => r.params)).toEqual([{ threadId: "session", excludeTurns: true }, { cwd: root, ephemeral: true, config: PROBE_CONFIG }]);
     expect(lines.find(r => r.method === "turn/start")!.params).toMatchObject({ approvalPolicy: "on-request", sandboxPolicy: { type: "workspaceWrite", writableRoots: [], networkAccess: false } });
   } finally { await runner.close(); rmSync(root, { recursive: true, force: true }); }
 });
