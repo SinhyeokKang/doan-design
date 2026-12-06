@@ -27,7 +27,7 @@
 | M | T5 | `app/src/main/index.ts`, `app/src/main/menuState.ts`, 그 테스트, 필요하면 preload 타입 | 없음 | Sonnet medium(기존 메뉴 패턴을 따르는 기계적 작업) | `npm --prefix app test`, `typecheck` | 통합 `c4c30bcf1`(1회, 작업자와 worktree 정리됨). renderer 연결은 B가 `App.tsx` `menuCommand`에서 한다. 실제 메뉴는 T6에서 확인한다 |
 | B | T4, 메뉴 명령 renderer 연결 | 막대 컴포넌트, `App.tsx`, `styles.css`, `ds/controls.css`, `canvasTool.ts`, capture 제외, `forcedColors.test.ts` | A, M 통합 | Opus medium(Esc·IME·포커스·Following 등 상호작용 규칙이 많다) | `npm --prefix app test`, `lint`, `typecheck` | 통합 `2eb3968ed`·`854e08a9f`(1회). 통합 HEAD에서 conductor가 test 628 files·20,224건과 typecheck 통과를 확인 |
 | B' | T6 | B와 같다(맞춤 수정) | B 통합 | Opus medium(B 작업자 후속) | runtime-test 기대값, design-sync | 진행 |
-| R | T7 리뷰 | 없음(보고만) | B' 통합 | Opus medium(여러 층에 걸친 diff) | 🔴 0 | 대기 |
+| R | T7 리뷰 | 없음(보고만) | B' 통합 | Opus medium(여러 층에 걸친 diff) | 🔴 0 | 진행(`ctx_da243f1c18d9`, T6와 병렬. T6 변경분은 나중에 따로 본다) |
 | — | T8, T9 | 문서, `.doan/` | R | conductor | `verify.mjs` PASS, `doan check` | 대기 |
 
 ## 겹침과 순서
