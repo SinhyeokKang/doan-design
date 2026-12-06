@@ -305,7 +305,7 @@ describe("messageForm", () => {
 });
 
 describe("canvasRefused", () => {
-  it.each(["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "chain_return", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request"])("returns %s as an ordinary refused result", code => {
+  it.each(["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "chain_return", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project"])("returns %s as an ordinary refused result", code => {
     expect(canvasRefused(code)).toEqual({ refused: code });
     expect(canvasRefused(new Error(code))).toEqual({ refused: code });
   });
@@ -379,6 +379,26 @@ describe("the canvas message forms", () => {
     expect((await call(tools.get("doan_send_message")!.handler, { root: "/repo", canvas: { path }, text: "Go" })).structuredContent).toEqual({ refused: "caller_expired" });
     expect((await call(tools.get("doan_start_conversation")!.handler, { root: "/repo", mode: "project", text: "Go" })).structuredContent).toEqual({ status: "blocked", error: { code: "caller_expired" } });
   });
+  // A file that cannot go must refuse the call, not turn an accepted operation into blocked after the turn.
+  it.each([
+    ["doan_start_conversation", { mode: "project" }],
+    ["doan_send_message", { conversationId: "target" }],
+  ] as const)("checks %s's operation-form files when the call is made and refuses at once", async (name, form) => {
+    for (const code of ["attachment_missing", "attachment_unreadable", "file_outside_project"]) {
+      const h = setup();
+      h.read.mockImplementation(() => { throw new Error(code); });
+      const result = await call(h.tools.get(name)!.handler, { root: "/repo", ...form, text: "Go", files: ["brief.txt"] });
+      expect(result.structuredContent).toEqual({ status: "blocked", error: { code } });
+      expect(h.operations.afterTurn).not.toHaveBeenCalled();
+    }
+    const h = setup();
+    h.operations.afterTurn.mockReturnValue({ operationId: "op", status: "accepted" });
+    await call(h.tools.get(name)!.handler, { root: "/repo", ...form, text: "Go", files: ["brief.txt"] });
+    expect(h.read).toHaveBeenCalledWith("/repo", ["brief.txt"]);
+    // The check holds nothing past the call; the files are read again after the turn.
+    expect(h.dispose).toHaveBeenCalledOnce();
+    expect(h.operations.afterTurn).toHaveBeenCalledOnce();
+  });
   it("keeps the project start and the explicit send as operations, and both tools as writes", async () => {
     const h = setup();
     h.operations.afterTurn.mockReturnValue({ operationId: "op", status: "accepted" });
@@ -397,7 +417,7 @@ describe("the canvas message forms", () => {
       expect(description).toContain("a path that is not a canvas file under .doan/canvases/");
       expect(description).toContain("After any other refusal, do not ask again in this turn");
       // Every code a canvas form can return, its caller's refusal included, is named with its meaning.
-      for (const code of ["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "file_outside_project", "project_not_open", "failed"])
+      for (const code of ["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project", "project_not_open", "failed"])
         expect(description, `${name} ${code}`).toMatch(new RegExp(`\\b${code} \\(`));
     }
     expect(tools.get("doan_start_conversation")!.config.description).toContain("a canvas this turn created in .doan/canvases/");
@@ -424,6 +444,43 @@ describe("the canvas message forms", () => {
       expect(parsed.error!.issues[0]!.message).toContain("{canvas: {path, id}} alone");
       expect(schema.safeParse({ root: "/repo", canvas: { path: ".doan/canvases/a.html" }, text: "Go", anchors: [{ canvas: { path: ".doan/canvases/b.html", id: "b" } }, { frame: { id: "f" } }] }).success).toBe(true);
     }
+  });
+});
+
+// POSTMORTEM 2026-12-06: a path argument takes the forms its siblings take (relative to the project or absolute).
+describe("the canvas path arguments of the document, export and Trash tools", () => {
+  const path = ".doan/canvases/b.html";
+  const setup = () => {
+    const document = vi.fn(async (_root: string, at: string) => at === path ? { generation: "ABCDEF0123456789", fingerprint: "f" } : null);
+    const inspect = vi.fn(async () => ({ ok: true })), trashInspect = vi.fn(async () => ({ kind: "ready", expectedState: "a".repeat(64) }));
+    const h = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [{ path }] }], document, inspect, trash: { inspect: trashInspect } } as unknown as Partial<ControlHost>);
+    h.operations.request.mockReturnValue({ operationId: "op", status: "accepted" });
+    return { ...h, document, inspect, trashInspect };
+  };
+  it.each([path, `/repo/${path}`, `/repo/./.doan/canvases/x/../b.html`])("reads, inspects, exports and inspects for Trash %s as the listed canvas", async given => {
+    const h = setup();
+    expect((await call(h.tools.get("doan_get_document")!.handler, { root: "/repo", path: given })).structuredContent).toEqual({ data: { root: "/repo", path, generation: "ABCDEF0123456789", fingerprint: "f" } });
+    expect((await call(h.tools.get("doan_inspect")!.handler, { root: "/repo", path: given, generation: "ABCDEF0123456789", selector: "h1" })).structuredContent).toEqual({ data: { ok: true } });
+    expect(h.inspect).toHaveBeenCalledWith("/repo", path, "h1");
+    await call(h.tools.get("doan_export")!.handler, { root: "/repo", path: given, format: "html" });
+    expect(h.operations.request).toHaveBeenLastCalledWith(expect.anything(), { kind: "export", root: "/repo", path, format: "html" });
+    expect((await call(h.tools.get("doan_inspect_trash")!.handler, { root: "/repo", paths: [given] })).structuredContent).toEqual({ items: [{ path, kind: "ready", expectedState: "a".repeat(64) }] });
+    expect(h.trashInspect).toHaveBeenCalledWith({ root: "/repo", path });
+    await call(h.tools.get("doan_trash_canvases")!.handler, { root: "/repo", targets: [{ path: given, expectedState: "a".repeat(64) }] });
+    expect(h.operations.request).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ kind: "confirm_batch", resource: "canvas", targets: [expect.objectContaining({ id: path })] }), expect.any(Function));
+  });
+  it("names nothing for a path outside the project, and counts two spellings of one canvas as one", async () => {
+    const h = setup();
+    for (const given of ["/other/.doan/canvases/b.html", "../other/.doan/canvases/b.html"]) {
+      expect((await call(h.tools.get("doan_get_document")!.handler, { root: "/repo", path: given })).structuredContent).toEqual({ status: "blocked", error: { code: "document_not_shown" } });
+      expect((await call(h.tools.get("doan_export")!.handler, { root: "/repo", path: given, format: "html" })).structuredContent).toEqual({ status: "blocked", error: { code: "not_found" } });
+    }
+    expect((await call(h.tools.get("doan_trash_canvases")!.handler, { root: "/repo", targets: [{ path, expectedState: "a".repeat(64) }, { path: `/repo/${path}`, expectedState: "a".repeat(64) }] })).structuredContent).toEqual({ status: "blocked", error: { code: "state_changed" } });
+  });
+  it("says each of them takes a path relative to the project or absolute", () => {
+    const tools = registered().tools;
+    for (const name of ["doan_get_document", "doan_inspect", "doan_export", "doan_inspect_trash", "doan_trash_canvases"])
+      expect(tools.get(name)!.config.description, name).toContain("relative to the project or absolute");
   });
 });
 
