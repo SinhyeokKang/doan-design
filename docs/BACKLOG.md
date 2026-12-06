@@ -230,6 +230,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Known defects
 
+- Canvas link confirmation (ARCHITECTURE §3 'Untrusted messages'): without CDP (the window debugger detached or failing) a real link to a sibling canvas never moves the open canvas, so the linked document stays unlisted under the source canvas's header and sidebar row, and a click there is sent as `selection:set` with the source canvas's path; the same holds for the moment between a link's first layout and main's `canvas:frames` report.
 - Board multi-selection limits (PRODUCT §5 item 4 'Selection', ARCHITECTURE §3 'Selection'):
   - The renderer does not match a layout's `selectedRects` length against its selection list, so a forged layout misplaces the outlines, union box, size bubble, Zoom to selection and the rects `doan_get_view` reports (the list itself is unaffected); a forged `refused: "cap"` only repeats the toast. This is the same trust level as the single selected rect.
   - A long frame id can make a batch WebP name `<stem>-<id>.webp` exceed 255 bytes; that target fails with ENAMETOOLONG, reported with the generic reason.
