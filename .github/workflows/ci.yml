@@ -14,9 +14,11 @@ concurrency:
   # Under workflow_call, github.workflow is the caller's name, so a caller's
   # gate does not share (and get cancelled from) the push-triggered CI run's
   # group; the `-ci-` part keeps it apart from the caller's own group.
-  group: ${{ github.workflow }}-ci-${{ github.ref }}
-  # Cancelling on develop/main pushes would leave a merged commit's result as
-  # "cancelled" when several PRs merge back to back.
+  # Only a pull request shares a group per ref and cancels its older run. A
+  # push gets its own group: in a shared one GitHub also cancels a run still
+  # pending when a newer one queues, which leaves a merged commit with no
+  # result when several PRs merge back to back.
+  group: ${{ github.workflow }}-ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
