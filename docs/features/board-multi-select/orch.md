@@ -45,9 +45,9 @@
 | A | T2, T3 #12, T5 | `schema/**`, `cli/**`(skill.md 포함), `eval/lib/**`, `app/src/formats/**`, `app/src/main/{runtime,inspector,senderAllowed,controlTools,controlOperations}.ts`, `app/src/main/index.ts`의 `selection:set`·`inspect:get` 부분, `app/src/main/conversation/prompt.ts`, `app/src/preload/index.ts` | — | Neon medium: 프로토콜 버전·credential·CLI 하위 호환이 걸린 cross-component | `go test ./...`, `go vet ./...`, `npm --prefix app test`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test` | 통합 완료 (fix 1회) |
 | B1 | T3 #1·2·10, T4 | `app/src/main/canvasScript.ts`(+test), `app/src/renderer/canvasMessage.ts`(+test), `app/src/renderer/selection.ts`(+test) | P0 | Neon medium: canvas script 이벤트·seq 경쟁, postmortem 함정이 많다 | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
 | B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
-| C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 리뷰 🔴0 🟠1 🟡4 ⚪5 (Sonnet) → 커밋 통합, `App.tsx` 연결과 fix 1회차는 Claude Sonnet high (`ctx_2acb6c7323e5`, worktree `bms-c2`) |
+| C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 리뷰 🔴0 🟠1 🟡4 ⚪5 (Sonnet) → fix 1회(Claude Sonnet high, `App.tsx` 연결 포함) → 통합 완료 |
 | D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 통합 완료 (fix 1회, Claude Sonnet) |
-| S | T9 | 고친 코드(design-sync 범위), `docs/design/canvas.md` | A–D 통합 | Neon medium: 실제 앱 확인과 실측 맞추기 | spec 완료 조건 1–18 표·스크린샷, 단일 선택 회귀 없음 | 대기 |
+| S | T9 | 고친 코드(design-sync 범위), `docs/design/canvas.md` | A–D 통합 | Gemini 한도로 Claude Opus medium: 실제 앱 확인과 실측 맞추기 | spec 완료 조건 1–18 표·스크린샷, 단일 선택 회귀 없음 | 진행 중 (`ctx_829087ad2cea`, worktree `bms-s`) |
 
 리뷰: A·B1·B2·S → Claude Opus medium, C·D → Claude Sonnet high. 🔴/🟠 0까지 owner에게 fix를 보낸다.
 
@@ -89,5 +89,5 @@
 | A | df4c7da85, 0b1570a3d, 007a1e44e | cherry-pick 충돌 없음. A+B1 HEAD(bba34876c)에서 go test·vet, typecheck, lint, vitest 628 files·20,645 tests, eval 테스트, eval self-test PASS(55)를 conductor가 확인했다. worker terminal 해제, worktree `bms-a`는 C가 끝날 때까지 남긴다. |
 | B1 | 8683f3c97, 95f8351b0, f0bcaa054 | cherry-pick 충돌 없음. worktree `bms-b1`과 branch는 B2 통합 뒤 지웠다. |
 | D | 948615bc5, 02d07e674, 0130ad73e | cherry-pick 충돌 없음, typecheck 통과. fix 1회차는 Gemini 한도로 Claude Sonnet high가 했다(vitest 20,700 tests, lint 통과 보고). |
-| C | 02f4c46f6, 2c238ccd8, a98f8381a | cherry-pick 충돌 없음. C worktree에서 conductor가 typecheck, lint, `viewerInspect --check`, vitest 628 files·20,689 tests를 확인했다. 다중 경로는 `App.tsx` 연결 전이라 아직 닿지 않는다. |
+| C | 02f4c46f6, 2c238ccd8, a98f8381a | cherry-pick 충돌 없음. C worktree에서 conductor가 typecheck, lint, `viewerInspect --check`, vitest 628 files·20,689 tests를 확인했다. fix 1회차 38800a0df(`App.tsx` 연결, 과도기 타입 제거, preload `inspect` 묶음만)를 더했다. |
 | B2 | d4ecdc791, f2970fc9b, ffef3ed83, ef1bda757, 8495958ba | cherry-pick 충돌 없음. typecheck, `viewerInspect --check`, lint, vitest 628 files·20,676 tests를 conductor가 확인했다. worktree `bms-b2`는 S가 끝날 때까지 남긴다. |
