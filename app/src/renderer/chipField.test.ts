@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
-import { ChipField } from "./chipField";
+import { ChipField, multiChipGhostNode } from "./chipField";
 
 // Electron's context-menu selectionText, which names the Look Up item, takes the selected DOM text, and the chip's
 // screen-reader kind prefix is text; only user-select keeps it out.
@@ -71,4 +71,22 @@ test("insertChips inserts anchors in selection order with spaces in a single und
   // Past 32-place limit: refused with "limit"
   const thirtyOne = Array.from({ length: 31 }, (_, i) => ({ kind: "chip" as const, anchor: { frame: { id: `f${i}` } } }));
   expect(make({ segments: thirtyOne }).insertChips([a, b])).toBe("limit");
+});
+
+// A drag of several selected nodes carries one chip that counts them, with the layers icon, not one ghost per node.
+test("the ghost of a several-node drag is one chip reading the count", () => {
+  type Fake = { tag: string; className: string; textContent: string; attrs: Record<string, string>; children: Fake[] };
+  const make = (tag: string): Fake & { setAttribute(n: string, v: string): void; append(...c: Fake[]): void } => {
+    const node = { tag, className: "", textContent: "", attrs: {} as Record<string, string>, children: [] as Fake[],
+      setAttribute(n: string, v: string) { node.attrs[n] = v; }, append(...c: Fake[]) { node.children.push(...c); } };
+    return node;
+  };
+  const doc = { createElement: make, createElementNS: (_ns: string, tag: string) => make(tag) } as unknown as Document;
+  const ghost = multiChipGhostNode(3, doc) as unknown as Fake;
+  expect(ghost.className).toBe("anchor-chip");
+  const [icon, label] = ghost.children;
+  expect(icon!.tag).toBe("svg");
+  expect(icon!.attrs["aria-hidden"]).toBe("true");
+  expect(icon!.children.length).toBe(3);
+  expect(label!.textContent).toBe("3 items");
 });
