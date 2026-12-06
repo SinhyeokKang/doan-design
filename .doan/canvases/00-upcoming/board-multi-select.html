@@ -99,8 +99,18 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
 .doan-insp-failed > span { flex: 1; min-width: 0; }
 .doan-insp-failed .doan-alert-icon { margin: 0; width: var(--size-icon); height: var(--size-icon); }
 .doan-insp-tip > span { display: block; }
-/* Draft only: the open row tooltip, placed as Radix places it (below the row, start-aligned). */
-.row-tip { position: absolute; z-index: 3; top: calc(100% + var(--space-1)); left: var(--space-2); width: max-content; max-width: 256px; }
+/* Draft only: the open row tooltip as Radix will place it. Changed from shipped (side bottom, align start,
+   InspectorPanel.tsx:292): it opens below the row aligned to the row's end, the value side, for one or several. */
+.row-tip { position: absolute; z-index: 3; top: calc(100% + var(--space-1)); right: 0; width: max-content; max-width: 256px; }
+/* Element menu trigger in the head (single selection), restated as a plain trigger button. */
+.insp-trigger { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; padding: var(--space-1) var(--space-2); margin-left: calc(-1 * var(--space-2)); border-radius: var(--radius-control); font: var(--type-weight-medium) var(--type-label-sm-size) / var(--type-label-sm-line-height) var(--type-family); }
+.insp-trigger svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-subtle); }
+/* A folder sheet stand-in (static HTML cannot draw macOS chrome), as board-context-menu.html shows its save panel. */
+.sheet { display: grid; gap: var(--space-3); width: 420px; padding: var(--space-4); border-radius: var(--radius-container); background: var(--surface-panel); box-shadow: var(--shadow-panel); }
+.sheet-msg { font-weight: var(--type-weight-medium); }
+.sheet-files { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-3); border-radius: var(--radius-row); background: var(--surface-inset); font-family: var(--type-family-mono); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); }
+.sheet-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.toast-col { display: grid; gap: var(--space-3); justify-items: start; }
 /* New, not in code: the Mixed value reads in the subtle ink, as a value the canvas does not settle. */
 .doan-insp-text.mixed { color: var(--text-subtle); }
 
@@ -155,6 +165,7 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
   <symbol id="ic-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
   <symbol id="ic-hide" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/></symbol>
   <symbol id="ic-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+  <symbol id="ic-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="ic-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
 </svg>
 
@@ -164,7 +175,7 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
   <ul>
     <li><b>Frames /design-sync compares (all new):</b> <code>multi-selection</code>, <code>shift-hover</code>, <code>bubble-states</code>, <code>inspector-mixed</code>, <code>measuring-union</code>, <code>board-menu-multi</code>, <code>drag-ghost</code>, <code>toasts</code>. The single-selection tiles inside them are copies for comparison and do not change.</li>
     <li><b>Copied from shipped screens:</b> selection and hover marks, the size bubble and its buttons, measuring lines and labels (<code>.mark</code>, <code>.dims</code>, <code>.bubble-button</code>, <code>.measure-*</code> in <code>app/src/renderer/styles.css</code>); the inspector column (<code>InspectorPanel.tsx</code> and its <code>styles.css</code> rules, head and body stacked here without the fade head); the board menu (<code>BoardContextMenu.tsx</code>, <code>board-context-menu.html</code>); composer chips and the drag ghost (<code>select-drag-chip.html</code>); toasts (<code>Toast.tsx</code>); shipped copy “Reading styles”, “Couldn’t read the styles.”, “The selection is no longer in the canvas.”, “No room for the inspector. …”.</li>
-    <li><b>New, not in code:</b> the union box, the multi bubble (“N selected” · W×H, no Play), the inspector’s “N selected” head and Mixed rows, the union-box measuring line, the multi board menu reasons, the “N items” ghost, four toasts and the “N selected” status.</li>
+    <li><b>New, not in code:</b> the union box; the multi bubble (“N selected” · W×H, no Play) and its Add to message unavailable reasons; the inspector’s “N selected” head and Mixed rows; row tooltips opening at the row’s end (changed from shipped, also for one selected); the union-box measuring line; the multi board menu reasons; Export as WebP… for several, its folder sheet and its progress and result toasts; the “N items” ghost and the drop toast; the cap, left-out and reload toasts; and the “N selected” status.</li>
     <li><b>References:</b> Figma Help Center, checked: Shift-click adds and Shift-click again removes (help.figma.com/hc/en-us/articles/360040449873), several containers at once (…/21635177948567), Esc clears all, measuring by bounds (…/360039956974). Not in Figma’s docs, so drawn from the user’s decisions in the feature spec: the union box, “Mixed”, measuring from the union, parent/child replacement.</li>
     <li><b>Confirmed by the person:</b> as in Figma (the person’s screenshot of a Figma multi-selection), the box around all selected nodes takes the shipped selection outline, with no handles, while each node keeps its own outline and the size bubble keeps its shipped look; in the board menu Play prototype and Export prototype… show, unavailable with their reasons, only when a marked prototype frame is among the selection.</li>
   </ul>
@@ -348,7 +359,7 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
   <div class="caption">
     <span>04</span>
     <h2>Inspector: “N selected”, shared values, Mixed <span class="draft-pill">New</span></h2>
-    <p>The head reads “3 selected” as plain title text: no element menu with several. Rows are every row any selected node sets, in the shipped groups and order. A row with one value for all shows it (token chip or value, as today); a row whose values differ, or that some nodes leave unset, reads “Mixed” in the subtle ink. Mixed rows stay in the Tab order but do not copy; their tooltip says why and counts each value, most common first, “+N more” past five, “Not set” last. Adding or removing a node while several stay selected keeps the rows and scroll until new values arrive; going between one and several is a new selection.</p>
+    <p>Row tooltips now open below the row aligned to its end, the value side, for one or several (changed from shipped, which aligns to the start). The head reads “3 selected” as plain title text: no element menu with several. Rows are every row any selected node sets, in the shipped groups and order. A row with one value for all shows it (token chip or value, as today); a row whose values differ, or that some nodes leave unset, reads “Mixed” in the subtle ink. Mixed rows stay in the Tab order but do not copy; their tooltip says why and counts each value, most common first, “+N more” past five, “Not set” last. Adding or removing a node while several stay selected keeps the rows and scroll until new values arrive; going between one and several is a new selection.</p>
   </div>
   <div class="tiles">
     <div class="tile">
@@ -387,6 +398,21 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
             <section class="doan-insp-group" aria-label="Typography"><h3 class="doan-insp-group-title">Typography</h3>
               <button type="button" class="doan-insp-row is-hover" aria-label="Size, mixed"><span class="doan-insp-label">Size</span><span class="doan-insp-value"><span class="doan-insp-text mixed">Mixed</span></span>
                 <div class="row-tip"><div class="doan-tooltip doan-insp-tip" role="tooltip" data-doan-id="insp-more-tip"><span>Mixed across 12 selected</span><span>14px ×3</span><span>16px ×2</span><span>12px ×2</span><span>20px ×1</span><span>24px ×1</span><span>+2 more</span><span>Not set ×1</span><span>Select one to copy its value.</span></div></div></button>
+            </section>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label">One selected · a token row’s tooltip at the new end alignment <span class="draft-pill">Changed from shipped</span></div>
+      <aside class="insp-tile short" role="region" aria-label="Inspector" data-doan-id="insp-single-tip">
+        <div class="doan-conv-head doan-insp-head"><span class="doan-insp-title"><button type="button" class="insp-trigger" aria-label="Sign in, frame. Elements in this frame">Sign in<svg aria-hidden="true"><use href="#ic-chev"/></svg></button></span><button type="button" class="doan-icon-button doan-panel-hide" aria-label="Hide inspector"><svg><use href="#ic-hide"/></svg></button></div>
+        <div class="doan-insp-body">
+          <div class="doan-insp-groups" role="group" aria-label="Styles">
+            <section class="doan-insp-group" aria-label="Box"><h3 class="doan-insp-group-title">Box</h3>
+              <button type="button" class="doan-insp-row is-hover" aria-label="Gap, --space-3" data-doan-id="insp-single-row"><span class="doan-insp-label">Gap</span><span class="doan-insp-value"><code class="doan-code"><span>--space-3</span></code></span>
+                <div class="row-tip"><div class="doan-tooltip doan-insp-tip" role="tooltip" data-doan-id="insp-single-tooltip"><span>12px</span></div></div></button>
             </section>
           </div>
         </div>
@@ -462,8 +488,8 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
 <section class="specimen" data-doan-frame="board-menu-multi" data-doan-title="06 Board menu for several" data-doan-implements="app/src/renderer/boardMenu.ts">
   <div class="caption">
     <span>06</span>
-    <h2>Right-click inside any selected node: the menu acts on all of them <span class="draft-pill">New</span></h2>
-    <p>Inside a selected node the selection stays and the menu opens at the pointer; outside every selected node a right-click selects one, as a left click would, and opens that node’s menu. Shift+F10 opens it at the union box’s start edge, 4px under the bubble. Add to message and Zoom to selection act on all; Play prototype and Export prototype… show only when a marked prototype frame is among the selection, as here with frame 3, and then are unavailable with their reasons under the label; without one they are not in the menu. Export as WebP… keeps its place, unavailable. The menu is named after the inspector head: “3 selected menu”.</p>
+    <h2>Right-click inside any selected node: the menu acts on all of them; Export as WebP… writes one file each <span class="draft-pill">New</span></h2>
+    <p>Inside a selected node the selection stays and the menu opens at the pointer; outside every selected node a right-click selects one, as a left click would, and opens that node’s menu. Shift+F10 opens it at the union box’s start edge, 4px under the bubble. Add to message and Zoom to selection act on all; Play prototype and Export prototype… show only when a marked prototype frame is among the selection, as here with frame 3, and then are unavailable with their reasons under the label; without one they are not in the menu. Export as WebP… stays available and keeps its label: for several it asks for a folder once and writes one file per selected node. The menu is named after the inspector head: “3 selected menu”.</p>
   </div>
   <div class="tiles">
     <div class="tile">
@@ -487,12 +513,33 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
               <div class="doan-menu-sep" role="separator"></div>
               <div class="doan-menu-item shell-menu-reasoned" role="menuitem" tabindex="-1" aria-disabled="true" aria-label="Play prototype" aria-describedby="menu-play-reason"><svg aria-hidden="true"><use href="#ic-play"/></svg><span class="shell-menu-text"><span>Play prototype</span><small id="menu-play-reason" class="shell-menu-reason" data-doan-id="menu-play-reason">Select one prototype frame to play it.</small></span></div>
               <div class="doan-menu-sep" role="separator"></div>
-              <div class="doan-menu-item shell-menu-reasoned" role="menuitem" tabindex="-1" aria-disabled="true" aria-label="Export as WebP…" aria-describedby="menu-webp-reason"><svg aria-hidden="true"><use href="#ic-webp"/></svg><span class="shell-menu-text"><span>Export as WebP…</span><small id="menu-webp-reason" class="shell-menu-reason" data-doan-id="menu-webp-reason">Select one frame or element to export it.</small></span></div>
+              <div class="doan-menu-item" role="menuitem" tabindex="-1" data-doan-id="menu-webp"><svg aria-hidden="true"><use href="#ic-webp"/></svg><span>Export as WebP…</span></div>
               <div class="doan-menu-item shell-menu-reasoned" role="menuitem" tabindex="-1" aria-disabled="true" aria-label="Export prototype…" aria-describedby="menu-proto-reason"><svg aria-hidden="true"><use href="#ic-download"/></svg><span class="shell-menu-text"><span>Export prototype…</span><small id="menu-proto-reason" class="shell-menu-reason" data-doan-id="menu-proto-reason">Select one prototype frame to export its prototype.</small></span></div>
             </div>
           </div>
           <div class="cursor-tag" style="left: 726px; top: 74px;">right-click here</div>
         </div>
+      </div>
+    </div>
+    <div class="tile">
+      <div class="tile-label">Export as WebP… with 5 selected (two buttons without an id share a tag) · one macOS folder sheet of the main window (stand-in, as board-context-menu.html shows its save panel)</div>
+      <div class="sheet" data-doan-id="webp-folder-sheet">
+        <span class="sheet-msg">Choose a folder for 5 WebP images.</span>
+        <div class="sheet-actions"><button type="button" class="doan-button" data-ui-size="sm">Cancel</button><button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm">Export</button></div>
+      </div>
+      <div class="tile-label" style="max-width: 420px;">Annotation, not in the panel · the files it writes into the chosen folder:</div>
+      <div class="sheet-files" data-doan-id="webp-file-names"><span>auth-sign-in.webp</span><span>auth-sign-up.webp</span><span>auth-send-link.webp</span><span>auth-button.webp</span><span>auth-button-2.webp</span></div>
+      <div class="tile-label" style="max-width: 420px;">One file per selected node, each with the single export’s default name (canvas file stem, then frame id, else <code>data-doan-id</code>, else tag); a repeated name takes <code>-2</code>, <code>-3</code>. Same rules as one: 2×, transparent, the canvas as it first opens; a folder inside <code>.doan</code> is refused; a file already there is replaced.</div>
+    </div>
+
+    <div class="tile">
+      <div class="tile-label">Its toasts, written one file at a time: progress, all written, some failed, two failed for different reasons, all failed for one reason; failed names and reasons follow in selection order; when every item fails for the same reason, one sentence; no extra button</div>
+      <div class="toast-col">
+        <div class="toast doan-floating doan-toast" role="status" data-doan-id="webp-toast-progress"><span class="msg">Exporting 2 of 5</span></div>
+        <div class="toast doan-floating doan-toast" role="status" data-doan-id="webp-toast-done"><span class="msg">Exported 5 as WebP.</span><button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm">Show in Finder</button></div>
+        <div class="toast doan-floating doan-toast" role="status" data-doan-id="webp-toast-partial"><span class="msg">Exported 4 of 5. Couldn’t export “divider”. It has no size when the canvas file first opens. Export the frame that holds it instead.</span><button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm">Show in Finder</button></div>
+        <div class="toast doan-floating doan-toast" role="status" data-doan-id="webp-toast-two"><span class="msg">Exported 3 of 5. Couldn’t export “divider”. It has no size when the canvas file first opens. Export the frame that holds it instead. Couldn’t export “Sign up”. It’s wider or taller than 8,191 px, the most a WebP image can hold at 2×.</span><button type="button" class="doan-button" data-ui-variant="prominent" data-ui-size="sm">Show in Finder</button></div>
+        <div class="toast doan-floating doan-toast" role="status" data-doan-id="webp-toast-none"><span class="msg">Couldn’t export 5 as WebP. Doan couldn’t draw the canvas. Try again.</span></div>
       </div>
     </div>
   </div>
