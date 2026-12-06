@@ -2,6 +2,7 @@
 
 - 원본: [spec.md](./spec.md), [design.md](./design.md), [tasks.md](./tasks.md)
 - 시작 hash: `58d5655a1`(feat/canvas-find). 통합 branch: `feat/canvas-find`(lead가 develop에서 만들었다). PR 대상: develop
+- lead handle: `term_9e1bc14e-24c5-4a5e-96b2-1ea9aba9c049`(바뀐 lead). Run: `run_35f579d7bfb8`
 - T0 PoC와 T1 초안(`.doan/canvases/00-upcoming/canvas-find.html`)은 끝났다. T2부터 한다.
 
 ## 결정 기록
@@ -17,8 +18,8 @@
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort(이유) | 검증 | 상태 |
 |---|---|---|---|---|---|---|
-| A | T2, T3 | 새 순수 함수 모듈과 테스트, `app/src/renderer/viewport.ts`, `app/src/main/canvasScript.ts`, `app/src/renderer/canvasMessage.ts`, `app/src/renderer/CanvasController.ts`(각 테스트 포함) | 없음 | Opus medium(신뢰 경계, seq, 좌표 공간, Unicode offset 매핑) | `npm --prefix app test`, `typecheck` | 대기 |
-| M | T5 | `app/src/main/index.ts`, `app/src/main/menuState.ts`, 그 테스트, 필요하면 preload 타입 | 없음 | Sonnet medium(기존 메뉴 패턴을 따르는 기계적 작업) | `npm --prefix app test`, `typecheck` | 대기 |
+| A | T2, T3 | 새 순수 함수 모듈과 테스트, `app/src/renderer/viewport.ts`, `app/src/main/canvasScript.ts`, `app/src/renderer/canvasMessage.ts`, `app/src/renderer/CanvasController.ts`(각 테스트 포함) | 없음 | Opus medium(신뢰 경계, seq, 좌표 공간, Unicode offset 매핑) | `npm --prefix app test`, `typecheck` | 진행(`ctx_6011683138ce`, canvas-find-a) |
+| M | T5 | `app/src/main/index.ts`, `app/src/main/menuState.ts`, 그 테스트, 필요하면 preload 타입 | 없음 | Sonnet medium(기존 메뉴 패턴을 따르는 기계적 작업) | `npm --prefix app test`, `typecheck` | 진행(`ctx_193ce6ebc940`, canvas-find-m) |
 | B | T4, 메뉴 명령 renderer 연결 | 막대 컴포넌트, `App.tsx`, `styles.css`, `ds/controls.css`, `canvasTool.ts`, capture 제외, `forcedColors.test.ts` | A, M 통합 | Opus medium(Esc·IME·포커스·Following 등 상호작용 규칙이 많다) | `npm --prefix app test`, `lint`, `typecheck` | 대기 |
 | B' | T6 | B와 같다(맞춤 수정) | B 통합 | Opus medium(B 작업자 후속) | runtime-test 기대값, design-sync | 대기 |
 | R | T7 리뷰 | 없음(보고만) | B' 통합 | Opus medium(여러 층에 걸친 diff) | 🔴 0 | 대기 |
