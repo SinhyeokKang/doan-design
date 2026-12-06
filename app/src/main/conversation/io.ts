@@ -88,8 +88,8 @@ async function claudeRecordVerdict(directory: string, listed: Stats, name: strin
   } catch { return "unknown"; }
 }
 
-// The rollout's first line must end within this. A 0.173.0 header is about 28.5 KiB, nearly all base_instructions,
-// so instructions that grow several times over still read.
+// The rollout's first line must end within this. Codex writes its whole base instructions into that line (tens of
+// KiB), so the bound leaves room for them to grow many times over.
 export const CODEX_HEADER_BYTES = 1024 * 1024;
 // The rollout header's cli_version is the version that created the session and a resume never rewrites it, so it is
 // checked against a fixed floor, never against the installed version.
