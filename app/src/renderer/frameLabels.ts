@@ -75,7 +75,7 @@ export function labelPress(label: FrameLabel, mode: "select" | "pick"): { kind: 
 }
 
 export interface LabelInputs {
-  selection: SelectionView | readonly SelectionView[] | null;
+  selection: readonly SelectionView[];
   // The frame the pointer is on, from its label or from inside it.
   hovered: number | null;
   // Frames carrying the working-frame marker or a jump highlight.
@@ -83,10 +83,8 @@ export interface LabelInputs {
 }
 
 export function labelState(label: FrameLabel, input: LabelInputs): { selected: boolean; hover: boolean; marked: boolean } {
-  const { selection } = input;
-  const list = selection === null ? [] : Array.isArray(selection) ? selection : [selection];
   return {
-    selected: list.some(item => item.element === undefined && item.frameIndex === label.index && item.frame?.id === label.frame.id),
+    selected: input.selection.some(item => item.element === undefined && item.frameIndex === label.index && item.frame?.id === label.frame.id),
     hover: input.hovered === label.index,
     marked: input.marked.includes(label.index),
   };

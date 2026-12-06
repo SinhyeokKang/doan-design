@@ -10,7 +10,7 @@ import type { SelectionView } from "./selection";
 export type BoardMenuItemId = "add" | "zoom" | "play" | "webp" | "prototype";
 export interface BoardMenuItem { id: BoardMenuItemId; label: string; reason: string | null }
 
-export interface BoardMenuState extends Omit<PlayState, "selection"> {
+export interface BoardMenuState extends Omit<PlayState, "selection" | "selections"> {
   unlisted: boolean;
   // The size bubble's Add to message (bubbleAddAvailability).
   add: { enabled: boolean; reason: string | null };
@@ -29,8 +29,7 @@ function isMarkedFrame(target: SelectionView, layout: BoardMenuState["layout"]):
 
 // Groups in menu order, separated in the menu. Each unavailable item keeps its place with the reason its own action
 // gives elsewhere: the bubble's Add to message and Play, the canvas row's Export…, the prototype window's Export.
-export function boardMenuItems(targets: SelectionView | readonly SelectionView[], state: BoardMenuState): BoardMenuItem[][] {
-  const list = Array.isArray(targets) ? targets : [targets];
+export function boardMenuItems(list: readonly SelectionView[], state: BoardMenuState): BoardMenuItem[][] {
   if (list.length === 0) return [];
   const row = state.open?.row ?? null;
   if (list.length > 1) {

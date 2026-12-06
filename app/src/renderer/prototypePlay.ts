@@ -10,7 +10,7 @@ import type { SelectionView } from "./selection";
 // Main still validates the request and judges the frame in the run's own document. Hand judges as Select does, so the
 // tool is not an input.
 
-export type PlayState = Pick<CanvasState, "open" | "status" | "picking" | "capturing" | "selection" | "layout"> & { selections?: readonly SelectionView[] };
+export type PlayState = Pick<CanvasState, "open" | "status" | "picking" | "capturing" | "selection" | "layout"> & { selections: readonly SelectionView[] };
 
 const CHOOSE = "Choose a prototype to play";
 
@@ -23,7 +23,7 @@ export function playSelection(selection: SelectionView | null): PlaySelection {
 
 export function canvasPlayability(state: PlayState): Playability {
   const shown = state.open !== null && state.status === null && state.layout !== null;
-  const multi = (state.selections?.length ?? 0) > 1;
+  const multi = state.selections.length > 1;
   return playability({ shown, picking: state.picking, capturing: state.capturing, selection: multi ? { kind: "none" } : playSelection(state.selection), frames: state.layout?.frames ?? [] });
 }
 
@@ -44,7 +44,7 @@ export function playTooltip(state: PlayState): string {
 
 // Never for an element, a frame around the selection, or several selected items.
 export function sizeBubblePlay(state: PlayState): boolean {
-  if ((state.selections?.length ?? 0) > 1) return false;
+  if (state.selections.length > 1) return false;
   const play = canvasPlayability(state);
   const selection = playSelection(state.selection);
   return play.kind === "play" && selection.kind === "frame" && selection.index === play.frame;

@@ -842,13 +842,16 @@ const CANVAS_PATH = meta.name + ".html";
 
 function playState() {
   const target = selection.target;
+  const view = target === null || target.id === undefined ? null
+    : { frame: { id: target.id }, ...(target.kind === "element" ? { element: {} } : {}), ...(target.index === undefined ? {} : { frameIndex: target.index }) };
   return {
     open: { folder: "", row: { path: CANVAS_PATH } },
     status: null,
     picking: false,
     capturing: false,
-    selection: target === null || target.id === undefined ? null
-      : { frame: { id: target.id }, ...(target.kind === "element" ? { element: {} } : {}), ...(target.index === undefined ? {} : { frameIndex: target.index }) },
+    selection: view,
+    // The viewer selects one item.
+    selections: view === null ? [] : [view],
     layout: viewer.phase === "ready" && viewer.frames !== null ? { frames: viewer.frames, gotos: viewer.gotos } : null,
   };
 }
@@ -1116,7 +1119,7 @@ function drawSelection() {
     Object.assign(selectionBox.style, { left: screen.x + "px", top: screen.y + "px", width: screen.width + "px", height: screen.height + "px" });
     const state = playState();
     const play = viewerApp.sizeBubblePlay(state);
-    const items = viewerApp.bubbleItems({ play, ...inspector.panelState() }).filter((item) => item.kind !== "add");
+    const items = viewerApp.bubbleItems({ count: 1, play, ...inspector.panelState() }).filter((item) => item.kind !== "add");
     const children = [];
     for (const item of items) {
       if (item.kind === "play") children.push(bubblePlay);
@@ -1284,7 +1287,7 @@ function hoverLabel(index, again = false) {
 function labelInputs() {
   const over = selection.hoverFrame;
   const fromCanvas = over && viewer.frames?.[over.index]?.id === over.id ? over.index : null;
-  return { selection: playState().selection, hovered: labelHovered === null ? fromCanvas : labels[labelHovered].label.index, marked: [] };
+  return { selection: playState().selections, hovered: labelHovered === null ? fromCanvas : labels[labelHovered].label.index, marked: [] };
 }
 
 // Refresh nearby frame labels and their selection and hover state at the current view.

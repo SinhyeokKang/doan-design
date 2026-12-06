@@ -164,17 +164,17 @@ describe("labelState", () => {
   const [page, other] = topFrames(frames);
   const select = (index: number, id: string, element?: SelectionView["element"]): SelectionView =>
     ({ tag: "div", path: [], frame: { id }, frameIndex: index, ...(element ? { element } : {}) });
-  const none = { selection: null, hovered: null, marked: [] };
+  const none = { selection: [] as SelectionView[], hovered: null, marked: [] };
 
   it("is selected only when the frame itself is", () => {
-    expect(labelState(page!, { ...none, selection: select(0, "page") }).selected).toBe(true);
-    expect(labelState(page!, { ...none, selection: select(0, "page", { selector: "#b", html: "<b></b>" }) }).selected).toBe(false);
-    expect(labelState(page!, { ...none, selection: select(1, "card") }).selected).toBe(false);
-    expect(labelState(other!, { ...none, selection: select(0, "page") }).selected).toBe(false);
+    expect(labelState(page!, { ...none, selection: [select(0, "page")] }).selected).toBe(true);
+    expect(labelState(page!, { ...none, selection: [select(0, "page", { selector: "#b", html: "<b></b>" })] }).selected).toBe(false);
+    expect(labelState(page!, { ...none, selection: [select(1, "card")] }).selected).toBe(false);
+    expect(labelState(other!, { ...none, selection: [select(0, "page")] }).selected).toBe(false);
   });
 
   it("is not selected by a stale index naming another frame", () => {
-    expect(labelState(other!, { ...none, selection: select(2, "page") }).selected).toBe(false);
+    expect(labelState(other!, { ...none, selection: [select(2, "page")] }).selected).toBe(false);
   });
 
   it("marks every selected top-level frame when given a selection list", () => {
@@ -193,7 +193,7 @@ describe("labelState", () => {
   it("is marked while the working-frame marker or a jump highlight is on its frame, alongside a selection", () => {
     expect(labelState(page!, { ...none, marked: [0] }).marked).toBe(true);
     expect(labelState(page!, { ...none, marked: [1] }).marked).toBe(false);
-    expect(labelState(other!, { selection: select(2, "other"), hovered: 2, marked: [0, 2] })).toEqual({ selected: true, hover: true, marked: true });
+    expect(labelState(other!, { selection: [select(2, "other")], hovered: 2, marked: [0, 2] })).toEqual({ selected: true, hover: true, marked: true });
     expect(labelState(page!, none)).toEqual({ selected: false, hover: false, marked: false });
   });
 });

@@ -12,9 +12,10 @@ const frameSelection = (index: number): SelectionView => ({ tag: "section", fram
 const elementSelection = (index: number): SelectionView => ({ tag: "button", frame: { id: frames[index]!.id }, frameIndex: index, element: { selector: "button", html: "<button>" }, path: [] });
 const layout = (list: CanvasFrameRect[]): CanvasState["layout"] => ({ type: "layout", href: "http://127.0.0.1/a.html", height: 100, viewport: 100, frames: list, truncated: false, gotos: [] });
 const open = { folder: "/repo", canvas: ".doan/canvases/a.html", row: { path: ".doan/canvases/a.html", id: "a", url: "http://127.0.0.1/a.html" } } as CanvasState["open"];
-const state = (over: Partial<PlayState> = {}): PlayState => ({
-  open, status: null, picking: false, capturing: false, selection: frameSelection(0), layout: layout(frames), ...over,
-});
+const state = (over: Partial<PlayState> = {}): PlayState => {
+  const selection = "selection" in over ? over.selection ?? null : frameSelection(0);
+  return { open, status: null, picking: false, capturing: false, selection, selections: selection === null ? [] : [selection], layout: layout(frames), ...over };
+};
 
 describe("playSelection", () => {
   test("names the selection's nearest frame by its id and layout index; an element is never the frame itself", () => {

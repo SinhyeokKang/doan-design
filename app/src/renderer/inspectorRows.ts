@@ -1,5 +1,4 @@
 import type { InspectFailure, InspectGroup, InspectResult, InspectRow, InspectSide } from "../main/inspect";
-export type { InspectFailure };
 
 // Pure: the panel and the canvas page hold the state and pass it in.
 

@@ -3,9 +3,9 @@ import { inspectorShowButton } from "./headerShowButtons";
 export type BubbleAction = "play" | "add" | "inspect";
 export type BubbleItem = { kind: "play" | "size" | "add" } | { kind: "inspect"; disabled?: string };
 
-export function bubbleItems(state: { count?: number; play: boolean; inspectorOpen: boolean; inspectorFits: boolean }): BubbleItem[] {
+export function bubbleItems(state: { count: number; play: boolean; inspectorOpen: boolean; inspectorFits: boolean }): BubbleItem[] {
   const items: BubbleItem[] = [];
-  if ((state.count ?? 1) <= 1 && state.play) items.push({ kind: "play" });
+  if (state.count <= 1 && state.play) items.push({ kind: "play" });
   items.push({ kind: "size" }, { kind: "add" });
   const show = inspectorShowButton(state);
   if (show) items.push({ kind: "inspect", ...(show.disabled && { disabled: show.disabled }) });

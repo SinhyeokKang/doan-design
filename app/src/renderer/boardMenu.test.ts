@@ -18,17 +18,17 @@ const state = (over: Partial<BoardMenuState> = {}): BoardMenuState => ({
   add: { enabled: true, reason: null }, exporting: { webp: false, prototype: false }, ...over,
 });
 // Each group's ids with their reasons, as the menu lists them.
-const listed = (target: SelectionView, over: Partial<BoardMenuState> = {}) => boardMenuItems(target, state(over)).map(group => group.map(item => item.reason === null ? item.label : `${item.label} (${item.reason})`));
+const listed = (target: SelectionView, over: Partial<BoardMenuState> = {}) => boardMenuItems([target], state(over)).map(group => group.map(item => item.reason === null ? item.label : `${item.label} (${item.reason})`));
 
 describe("boardMenuItems", () => {
   test("an element has Add to message, Zoom to selection | Export as WebP…", () => {
     expect(listed(elementTarget(0))).toEqual([["Add to message", "Zoom to selection"], ["Export as WebP…"]]);
-    expect(boardMenuItems(elementTarget(0), state()).flat().map(item => item.id)).toEqual(["add", "zoom", "webp"]);
+    expect(boardMenuItems([elementTarget(0)], state()).flat().map(item => item.id)).toEqual(["add", "zoom", "webp"]);
   });
 
   test("a frame marked for prototyping adds Play prototype in its own group and Export prototype… after Export as WebP…", () => {
     expect(listed(frameTarget(0))).toEqual([["Add to message", "Zoom to selection"], ["Play prototype"], ["Export as WebP…", "Export prototype…"]]);
-    expect(boardMenuItems(frameTarget(0), state()).flat().map(item => item.id)).toEqual(["add", "zoom", "play", "webp", "prototype"]);
+    expect(boardMenuItems([frameTarget(0)], state()).flat().map(item => item.id)).toEqual(["add", "zoom", "play", "webp", "prototype"]);
   });
 
   test("an unmarked frame, or a frame whose index is not listed, has no prototype items", () => {
@@ -62,7 +62,7 @@ describe("boardMenuItems", () => {
 
   test("Zoom to selection is always available: the menu opens only with a selection", () => {
     for (const over of [{ capturing: true }, { add: { enabled: false, reason: "x" } }, { exporting: { webp: true, prototype: true } }]) {
-      expect(boardMenuItems(elementTarget(0), state(over))[0]![1]).toEqual({ id: "zoom", label: "Zoom to selection", reason: null });
+      expect(boardMenuItems([elementTarget(0)], state(over))[0]![1]).toEqual({ id: "zoom", label: "Zoom to selection", reason: null });
     }
   });
 

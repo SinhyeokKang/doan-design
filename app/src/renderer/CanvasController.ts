@@ -3320,7 +3320,6 @@ export class CanvasController {
     const open = this.state.open;
     const allowed = open !== null && this.onCanvasPage() && !this.covered && !this.overlayOpen() && canStartSelectionDrag({
       tool: this.tool,
-      selection: this.state.selection,
       selections: this.state.selections,
       picking: this.state.picking,
       capturing: this.state.capturing,
