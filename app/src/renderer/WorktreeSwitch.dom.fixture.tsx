@@ -35,7 +35,7 @@ export function mountCanvas(root: Root) {
       navigation={{ card: { key: common, name: "demo", rows }, root: folder, homeDirectory: "/code",
         worktree: to => controller.openCanvas(to, canvas, undefined, { keepView: true }) }}
       fallbackFocus={() => viewport.focus()} command={noop} zoomTo={noop} selectFrame={noop} /></TooltipProvider>);
-  }, noop, layer, async () => null);
+  }, noop, layer, async () => null, () => () => {});
   controller.updateEntries(rows);
   controller.setCanvasPage(true);
   controller.openCanvas(main, canvas);

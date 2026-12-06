@@ -1,3 +1,5 @@
+import type { NormalizedTurn } from "../normalize.ts";
+
 // What a run's facts say about whether it measured anything; null means every turn ran and was recorded.
 export interface RunFacts {
   setupError: string | null;
@@ -26,6 +28,16 @@ export function runSetupError(facts: RunFacts): string | null {
 
 export function runSignedOut(turns: readonly { failed?: string | null }[]): boolean {
   return turns.some(turn => !!turn.failed && signedOutError(turn.failed));
+}
+
+// Match only the app's own rate_limited failure code, not arbitrary prose in another failure's detail.
+export function usageLimitError(text: string): boolean {
+  return /^rate_limited(?::|$)/.test(text);
+}
+
+// A real usage/rate limit completes the provider's error frame and fails the app turn; detect it before setup_error.
+export function runUsageLimited(turns: readonly { failed?: string | null; normalized?: Pick<NormalizedTurn, "limit"> }[]): boolean {
+  return turns.some(turn => !!turn.failed && (usageLimitError(turn.failed) || turn.normalized?.limit != null));
 }
 
 // Only the provider's own sign-in errors; a word such as "catalog" or "logs" is not one.

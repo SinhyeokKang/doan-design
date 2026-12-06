@@ -241,7 +241,7 @@ export function SettingsMcpConnectors({ control, watch, signIn, onLock, openAgen
     const active = controlActive.current;
     if (active) {
       controlStarted.current = true;
-      const accepted = await active.begin();
+      const accepted = await active.begin().catch(() => false);
       if (!accepted || current.current !== submission || controlActive.current !== active) { setDialog(null); finishControl({ status: "cancelled" }, active); return; }
     }
     const reply = await window.doan.addMcpServer(open.value).catch(() => ({ ok: false as const, reason: "write_failed" as const }));
