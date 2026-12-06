@@ -1093,7 +1093,7 @@ describe("renderer requests", () => {
   });
 
   it("name channels in the onboarding namespace without reusing the old wizard's", () => {
-    expect(Object.values(ONBOARDING_CHANNELS)).toEqual(["onboarding:start", "onboarding:status", "onboarding:check", "onboarding:cancel", "onboarding:inspect", "onboarding:select", "onboarding:clone", "onboarding:complete", "onboarding:changed"]);
+    expect(Object.values(ONBOARDING_CHANNELS)).toEqual(["onboarding:start", "onboarding:status", "onboarding:cancel", "onboarding:inspect", "onboarding:select", "onboarding:clone", "onboarding:complete", "onboarding:changed"]);
   });
 });
 

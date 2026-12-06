@@ -85,6 +85,8 @@ const mocks = await vi.hoisted(async () => {
     // The callback main gave the service for a running turn's stage.
     stageConversation: undefined as ((signal: unknown) => void) | undefined,
     tasksConversation: undefined as ((signal: unknown) => void) | undefined,
+    // What main gave the prototype window, so a test can drive its close callback.
+    prototypeDeps: undefined as undefined | { closed(contents: number, replaced: boolean): void },
     // The conversation service main created, so a test can pin what main asks it.
     conversationService: undefined as { list(root: string): unknown[] } | undefined,
     preferences: { read: vi.fn(), current: vi.fn(), update: vi.fn(), buddyKey: vi.fn() },
@@ -199,10 +201,10 @@ vi.mock("./uiState", () => ({ createUiStateStore: mocks.createUiStateStore }));
 const launchCa = vi.hoisted(() => ({ restore: vi.fn(), trust: vi.fn() }));
 vi.mock("./launchEnv", async (importOriginal) => ({ ...await importOriginal<typeof import("./launchEnv")>(), restoreLaunchdCaCerts: launchCa.restore, trustExtraCaCerts: launchCa.trust }));
 // The first tool-facts probe and the usage service's triggers, observed where index.ts wires them.
-const usageProbe = vi.hoisted(() => ({ read: undefined as undefined | (() => Promise<unknown>), triggers: [] as unknown[] }));
+const usageProbe = vi.hoisted(() => ({ read: undefined as undefined | (() => Promise<unknown>), triggers: [] as unknown[], authIpc: undefined as undefined | { changed(): void } }));
 vi.mock("./agentAuth/ipc", async (importOriginal) => {
   const original = await importOriginal<typeof import("./agentAuth/ipc")>();
-  return { ...original, AuthIpc: class extends original.AuthIpc { override read() { return usageProbe.read ? usageProbe.read() as ReturnType<InstanceType<typeof original.AuthIpc>["read"]> : super.read(); } } };
+  return { ...original, AuthIpc: class extends original.AuthIpc { constructor(...args: ConstructorParameters<typeof original.AuthIpc>) { super(...args); usageProbe.authIpc = this; } override read() { return usageProbe.read ? usageProbe.read() as ReturnType<InstanceType<typeof original.AuthIpc>["read"]> : super.read(); } } };
 });
 vi.mock("./agentAuth/usageService", async (importOriginal) => {
   const original = await importOriginal<typeof import("./agentAuth/usageService")>();
@@ -227,6 +229,7 @@ vi.mock("./renderWindow", async (original) => ({ ...await original<typeof import
 vi.mock("./prototypeWindow", async (importOriginal) => {
   const original = await importOriginal<typeof import("./prototypeWindow")>();
   return { ...original, createPrototypeWindow: (deps: Parameters<typeof original.createPrototypeWindow>[0]) => {
+    mocks.prototypeDeps = deps;
     const prototype = original.createPrototypeWindow(deps);
     const controller = { ...prototype.controller, rootsRemoved: (roots: readonly string[]) => { mocks.prototypeRootsRemoved(roots); prototype.controller.rootsRemoved(roots); } };
     return { ...prototype, controller, destroyForQuit: () => { mocks.prototypeDestroyForQuit(); prototype.destroyForQuit(); } };
@@ -722,6 +725,66 @@ test.each(["render-process-gone", "did-navigate", "closed"])("the sidebar sectio
   expect(await sidebarSection()).toEqual({ ready: false });
 });
 
+// A replaced renderer has not applied the launch restore again; v6, v10 and v11 never ask it, so they keep answering.
+const LISTED = [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }];
+function socketState() {
+  return mocks.startRuntime.mock.calls[0]?.[1] as {
+    open(request: unknown): Promise<{ ok: boolean; error?: { code: string } }>;
+    playPrototype(request: unknown): { ok: boolean; error?: { code: string } };
+    renderCheck(request: unknown): { ok: boolean; error?: { code: string } };
+  };
+}
+const lostRenderer = (event: string) => { if (event === "closed") window().emit(event); else window().webContents.emit(event); };
+test.each(["render-process-gone", "did-navigate", "closed"])("doan open waits for the renderer's next ready after %s", async (event) => {
+  mocks.shell.entries.mockReturnValue(LISTED);
+  await invoke("deep-link:ready", window().webContents, null);
+  lostRenderer(event);
+  expect((await socketState().open({ v: 4, token: "t", root: "/repo", path: ".doan/canvases/gone.html" })).error?.code).toBe("not_ready");
+});
+test.each(["render-process-gone", "did-navigate"])("a link waits for the renderer's next ready after %s", async (event) => {
+  mocks.shell.entries.mockReturnValue(LISTED);
+  const contents = window().webContents;
+  await invoke("deep-link:ready", contents, null);
+  contents.emit(event);
+  mocks.app.emit("open-url", { preventDefault: vi.fn() }, "doan://open?root=%2Frepo&canvas=.doan%2Fcanvases%2Fa.html");
+  expect(contents.send.mock.calls.some(([channel]) => channel === "deep-link:open")).toBe(false);
+  await invoke("deep-link:ready", contents, null);
+  expect(contents.send).toHaveBeenCalledWith("deep-link:open", { kind: "navigate", root: "/repo", canvas: ".doan/canvases/a.html" });
+});
+describe("a completed launch", () => {
+  beforeAll(() => { launchCompletion = COMPLETE; });
+  afterAll(() => { launchCompletion = { kind: "missing" }; });
+  test.each(["render-process-gone", "did-navigate"])("v6 and v11 still answer after %s, since neither asks the renderer", async (event) => {
+    mocks.shell.entries.mockReturnValue(LISTED);
+    expect(socketState().playPrototype({ v: 6, token: "t", root: "/repo", path: ".doan/canvases/gone.html", frame: "home", mark: "390x844" }).error?.code).toBe("not_ready");
+    await invoke("deep-link:ready", window().webContents, null);
+    window().webContents.emit(event);
+    expect(socketState().playPrototype({ v: 6, token: "t", root: "/repo", path: ".doan/canvases/gone.html", frame: "home", mark: "390x844" }).error?.code).toBe("canvas_not_found");
+    expect(socketState().renderCheck({ v: 11, token: "t", op: "play-open", root: "/repo", path: ".doan/canvases/gone.html", frame: "home", width: 390, height: 844 }).error?.code).toBe("canvas_not_found");
+  });
+});
+test.each(["render-process-gone", "did-navigate", "closed"])("the main window's thumbnail visibility goes with its renderer on %s", (event) => {
+  lostRenderer(event);
+  expect(mocks.thumbnails.viewerClosed).toHaveBeenCalledWith("main");
+});
+
+test("an auth change tells the conversation service every provider's connection", async () => {
+  const { ConversationService } = await import("./conversation/service");
+  const { PROVIDERS } = await import("./agentAuth/types");
+  const changed = vi.spyOn(ConversationService.prototype, "connectionChanged");
+  onTestFinished(() => changed.mockRestore());
+  if (!usageProbe.authIpc) throw new Error("no auth IPC");
+  usageProbe.authIpc.changed();
+  expect(new Set(changed.mock.calls.map(([provider]) => provider))).toEqual(new Set(PROVIDERS));
+});
+
+// Old and new prototype windows report visibility apart, so closing a replaced one leaves the new one's marks.
+test.each([false, true])("closing a prototype window drops only its own thumbnail visibility (replaced: %s)", (replaced) => {
+  if (!mocks.prototypeDeps) throw new Error("no prototype window deps");
+  mocks.prototypeDeps.closed(7, replaced);
+  expect(mocks.thumbnails.viewerClosed.mock.calls).toEqual([["prototype:7"]]);
+});
+
 test("cancels every download in the session", () => {
   const handler = mocks.sessionOn.mock.calls.find(([name]) => name === "will-download")?.[1] as ((event: { preventDefault(): void }) => void) | undefined;
   if (!handler) throw new Error("no will-download handler");
@@ -1124,7 +1187,7 @@ test.each([false, true])("hiding and showing the window keeps the first-run sess
 // Built from the operation names so a search for the channel literals finds only live code.
 const REMOVED_SETUP_CHANNELS = ["read", "run", "answer", "check-again", "status"].map(op => `setup:${op}`);
 test("the old wizard and Connections channels are gone; folder choice and install pages stay", () => {
-  for (const channel of ["onboarding:get-open", "onboarding:read", "onboarding:run", "onboarding:answer", "onboarding:close", "onboarding:open-project",
+  for (const channel of ["onboarding:check", "onboarding:get-open", "onboarding:read", "onboarding:run", "onboarding:answer", "onboarding:close", "onboarding:open-project",
     ...REMOVED_SETUP_CHANNELS]) expect(mocks.ipc.has(channel)).toBe(false);
   expect(mocks.ipc.has("setup:open-external")).toBe(true);
   expect(mocks.ipc.has("setup:open-install")).toBe(true);
