@@ -125,7 +125,9 @@ func (l *lexer) next() (token, bool) {
 					i++
 				}
 				var v string
+				unquoted := true
 				if i < len(s) && (s[i] == '\'' || s[i] == '"') {
+					unquoted = false
 					v, i, _ = quoted(s, i)
 					for i < len(s) && s[i] != ')' {
 						i++
@@ -144,6 +146,10 @@ func (l *lexer) next() (token, bool) {
 					i++
 				}
 				l.i = i
+				if unquoted {
+					// The same decoding CSSRefs gives export, so check and export read one path.
+					v = refValue(s[start:i])
+				}
 				return token{'u', v, start, i}, true
 			}
 			if n := lower(name); n == "image-set" || n == "-webkit-image-set" {

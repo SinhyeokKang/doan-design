@@ -130,7 +130,7 @@ func TestPlayCompoundCommandHasOneWaitBudget(t *testing.T) {
 				}
 				return ""
 			})
-			ctx := Context{Start: t.TempDir(), Now: func() time.Time { return now }, Sleep: func(d time.Duration) { now = now.Add(d) }, Dial: func(path string, deadline time.Time) (net.Conn, error) { return net.Dial("unix", path) }}
+			ctx := Context{Start: t.TempDir(), Now: func() time.Time { return now }, Sleep: func(d time.Duration) { now = now.Add(d) }, Dial: func(path string, deadline time.Time) (net.Conn, error) { return net.Dial("unix", path) }, TempDir: os.TempDir(), RuntimePath: os.Getenv("DOAN_RUNTIME")}
 			_, e := runRenderCheck(ctx, "play", Flags{Render: true, Given: map[string]bool{"render": true}}, []string{"s", "click", "button"})
 			if e == nil || e.Code != tc.code || now.Sub(start) != tc.elapsed || !strings.Contains(e.Message, "action succeeded") || !strings.Contains(fmt.Sprint(e.NextSteps), "doan play s render") {
 				t.Fatalf("elapsed=%v failure=%v", now.Sub(start), e)
