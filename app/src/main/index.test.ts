@@ -821,13 +821,13 @@ test("creates one inspector on the window's debugger and window debugger, findin
   expect(canvasUrl({ root: "/unlisted", path: ".doan/canvases/a.html" })).toBeNull();
 });
 
-const INSPECT = { selector: "#a", canvas: { root: "/repo", path: ".doan/canvases/a.html" }, seq: 4 };
+const INSPECT = { selectors: ["#a"], canvas: { root: "/repo", path: ".doan/canvases/a.html" }, seq: 4 };
 
 test("inspect:get answers the window with the inspector's result for the parsed request", async () => {
   const rows = [{ group: "box", label: "Width", value: "10px", state: "hardcoded" }];
-  mocks.inspector.inspect.mockResolvedValueOnce({ ok: true, rows });
+  mocks.inspector.inspect.mockResolvedValueOnce({ ok: true, results: [{ ok: true, rows }] });
   // The reply echoes the request it answers.
-  expect(await invoke("inspect:get", window().webContents, null, INSPECT)).toEqual({ ...INSPECT, ok: true, rows });
+  expect(await invoke("inspect:get", window().webContents, null, INSPECT)).toEqual({ ...INSPECT, ok: true, results: [{ ok: true, rows }] });
   expect(mocks.inspector.inspect).toHaveBeenCalledExactlyOnceWith(INSPECT);
   mocks.inspector.inspect.mockResolvedValueOnce({ ok: false, reason: "not-shown" });
   expect(await invoke("inspect:get", window().webContents, null, INSPECT)).toEqual({ ...INSPECT, ok: false, reason: "not-shown" });
@@ -841,7 +841,7 @@ test("inspect:get refuses other senders and bad requests without inspecting", as
   // A canvas iframe (a frame with a parent) and a sender that is not a registered window.
   expect(await invoke("inspect:get", contents, {}, INSPECT)).toEqual({ ok: false, reason: "unavailable" });
   expect(await invoke("inspect:get", {}, null, INSPECT)).toEqual({ ok: false, reason: "unavailable" });
-  for (const bad of [undefined, "#a", { selector: "#a" }, { ...INSPECT, selector: "" }, { ...INSPECT, selector: "a".repeat(1001) }, { ...INSPECT, more: 1 }, { ...INSPECT, canvas: { root: "/repo" } }, { ...INSPECT, seq: -1 }]) {
+  for (const bad of [undefined, "#a", { selector: "#a" }, { selector: "#a", canvas: INSPECT.canvas, seq: 4 }, { ...INSPECT, selectors: [""] }, { ...INSPECT, selectors: ["a".repeat(1001)] }, { ...INSPECT, more: 1 }, { ...INSPECT, canvas: { root: "/repo" } }, { ...INSPECT, seq: -1 }]) {
     expect(await invoke("inspect:get", contents, null, bad)).toEqual({ ok: false, reason: "unavailable" });
   }
   expect(mocks.inspector.inspect).not.toHaveBeenCalled();

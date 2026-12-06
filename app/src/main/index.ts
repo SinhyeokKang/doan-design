@@ -88,7 +88,7 @@ import { DESIGN_SKILL_CHANNELS, DESIGN_SKILL_REFUSED, designSkillGetRequest, fil
 import { initOutcome, folderState, realHome } from "./folderState";
 import { revealTarget, type FolderEntry } from "./view";
 import { createWindowDebugger, type WindowDebugger } from "./windowDebugger";
-import { createInspector, parseInspectRequest, type InspectBatchReply, type InspectRefused, type InspectReply, type Inspector } from "./inspector";
+import { createInspector, parseInspectRequest, type InspectBatchReply, type InspectRefused, type Inspector } from "./inspector";
 import { CONVERSATION_RUNTIME, startRuntime, type Runtime } from "./runtime";
 import { menuState, SCREENS, updateMenu, type Screen } from "./menuState";
 import { electronUpdater, hasFeedConfig, releaseNotesUrl, UpdateService } from "./update/service";
@@ -1838,11 +1838,11 @@ async function start(): Promise<void> {
   });
   // Main reads the shown canvas with CDP; values and token names are canvas text. A request refused for its sender or
   // shape has nothing to echo and gets a bare unavailable.
-  handle("inspect:get", { ok: false, reason: "unavailable" }, async (event, value: unknown): Promise<InspectReply | InspectBatchReply | InspectRefused> => {
+  handle("inspect:get", { ok: false, reason: "unavailable" }, async (event, value: unknown): Promise<InspectBatchReply | InspectRefused> => {
     const request = parseInspectRequest(value);
     if (!fromWindow(event) || request === null) return { ok: false, reason: "unavailable" };
     const result = inspector ? await inspector.inspect(request) : { ok: false as const, reason: "unavailable" as const };
-    return { ...request, ...result } as InspectReply | InspectBatchReply;
+    return { ...request, ...result } as InspectBatchReply;
   });
 
   const command = cliCommand(process.env, app.isPackaged, process.resourcesPath);

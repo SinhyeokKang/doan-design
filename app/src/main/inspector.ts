@@ -32,23 +32,14 @@ function exactKeys(value: unknown, keys: readonly string[]): value is Record<str
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const validSelector = (value: unknown): value is string => typeof value === "string" && value.length >= 1 && value.length <= MAX_SELECTOR;
 
-// IPC `inspect:get` takes `{selector, canvas: {root, path}, seq}` or `{selectors: string[], canvas: {root, path}, seq}`.
-export function parseInspectRequest(value: unknown): InspectRequest | InspectBatchRequest | null {
-  if (exactKeys(value, ["selector", "canvas", "seq"])) {
-    const { selector, canvas, seq } = value;
-    if (!validSelector(selector)) return null;
-    if (!exactKeys(canvas, ["root", "path"]) || !text(canvas.root) || !text(canvas.path)) return null;
-    if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) return null;
-    return { selector, canvas: { root: canvas.root, path: canvas.path }, seq };
-  }
-  if (exactKeys(value, ["selectors", "canvas", "seq"])) {
-    const { selectors, canvas, seq } = value;
-    if (!Array.isArray(selectors) || selectors.length < 1 || selectors.length > MAX_SELECTIONS || !selectors.every(validSelector)) return null;
-    if (!exactKeys(canvas, ["root", "path"]) || !text(canvas.root) || !text(canvas.path)) return null;
-    if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) return null;
-    return { selectors: [...selectors], canvas: { root: canvas.root, path: canvas.path }, seq };
-  }
-  return null;
+// IPC `inspect:get` takes `{selectors: string[], canvas: {root, path}, seq}`.
+export function parseInspectRequest(value: unknown): InspectBatchRequest | null {
+  if (!exactKeys(value, ["selectors", "canvas", "seq"])) return null;
+  const { selectors, canvas, seq } = value;
+  if (!Array.isArray(selectors) || selectors.length < 1 || selectors.length > MAX_SELECTIONS || !selectors.every(validSelector)) return null;
+  if (!exactKeys(canvas, ["root", "path"]) || !text(canvas.root) || !text(canvas.path)) return null;
+  if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) return null;
+  return { selectors: [...selectors], canvas: { root: canvas.root, path: canvas.path }, seq };
 }
 
 export interface InspectorDeps {
@@ -65,7 +56,6 @@ export type InspectBatchResult =
   | { ok: false; reason: "not-shown" | "unavailable" };
 
 // The reply carries the request it answers, so the renderer can drop one that a newer request or selection overtook.
-export type InspectReply = InspectRequest & InspectResult;
 export type InspectBatchReply = InspectBatchRequest & InspectBatchResult;
 // What a request main refuses (another sender, a bad shape) gets: there is no parsed request to echo.
 export type InspectRefused = { ok: false; reason: "unavailable" };
