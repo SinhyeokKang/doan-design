@@ -14,6 +14,8 @@
 
 ## 결정 로그
 
+- 사용자 지시 적용 — 2026-12-06 Gemini 5시간 한도(`Individual quota reached`, 약 2시간 뒤 초기화)로 C·D 워커가 함께 멈췄다. 두 dispatch를 `worker-stop`으로 닫았다. D fix 1회차는 Gemini가 남긴 미커밋 테스트 수정부터 Claude Sonnet high가 이어 간다. C는 커밋 세 개까지 끝내고 마지막 gate 중에 멈췄으므로 구현은 Gemini 몫으로 기록하고, gate는 conductor가 돌리며 리뷰는 Sonnet high가 한다. 이후 남은 구현·fix(C fix, `App.tsx` 연결, S)는 Claude 워커가 한다.
+
 - 사용자 지시 — Gemini의 5시간 사용 한도가 차면 남은 구현·fix를 Claude 워커(Opus medium 또는 Sonnet high)로 넘긴다. 워커가 한도 오류로 멈추면 그 batch를 같은 worktree에서 Claude 워커로 이어 가고, 기록 표에 전환 시점을 적는다.
 
 - conductor 판단 — C는 `App.tsx`를 고치지 않고 `InspectorColumn`이 단일·묶음 요청을 모두 받게 둔다. `App.tsx`(inspectCall 타입, `state.selections` 전달)와 preload `inspect` 좁히기는 D 통합 뒤 conductor가 C에게 다시 보낸다. 초안의 `.doan-insp-text.mixed` 한 줄은 C가 `styles.css`에 더한다.
@@ -43,8 +45,8 @@
 | A | T2, T3 #12, T5 | `schema/**`, `cli/**`(skill.md 포함), `eval/lib/**`, `app/src/formats/**`, `app/src/main/{runtime,inspector,senderAllowed,controlTools,controlOperations}.ts`, `app/src/main/index.ts`의 `selection:set`·`inspect:get` 부분, `app/src/main/conversation/prompt.ts`, `app/src/preload/index.ts` | — | Neon medium: 프로토콜 버전·credential·CLI 하위 호환이 걸린 cross-component | `go test ./...`, `go vet ./...`, `npm --prefix app test`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test` | 통합 완료 (fix 1회) |
 | B1 | T3 #1·2·10, T4 | `app/src/main/canvasScript.ts`(+test), `app/src/renderer/canvasMessage.ts`(+test), `app/src/renderer/selection.ts`(+test) | P0 | Neon medium: canvas script 이벤트·seq 경쟁, postmortem 함정이 많다 | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
 | B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
-| C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 진행 중 (`ctx_9b2294d71063`, worktree `bms-c`) |
-| D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 리뷰 🔴0 🟠0 🟡5 ⚪6 → fix 1회차 중 |
+| C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 구현 완료(b26d65075, 1073d38ab, 87428d139), Gemini 한도로 handoff 없음 → Sonnet 리뷰 중 (`ctx_9bccff33df5b`), gate는 conductor |
+| D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 리뷰 🔴0 🟠0 🟡5 ⚪6 → fix 1회차를 Gemini 한도로 Claude Sonnet high가 이어 받음 (`ctx_e4e79a119694`) |
 | S | T9 | 고친 코드(design-sync 범위), `docs/design/canvas.md` | A–D 통합 | Neon medium: 실제 앱 확인과 실측 맞추기 | spec 완료 조건 1–18 표·스크린샷, 단일 선택 회귀 없음 | 대기 |
 
 리뷰: A·B1·B2·S → Claude Opus medium, C·D → Claude Sonnet high. 🔴/🟠 0까지 owner에게 fix를 보낸다.
