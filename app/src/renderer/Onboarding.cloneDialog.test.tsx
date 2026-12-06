@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vitest";
-import { cloneDialogKey, ProjectScreen, projectFocusNode, type ProjectScreenProps } from "./Onboarding";
+import { cloneDialogKey, dialogKeys, ProjectScreen, projectFocusNode, type ProjectScreenProps } from "./Onboarding";
 import type { ProjectStepState } from "./projectStep";
 
 const noop = () => {};
@@ -143,4 +143,20 @@ test("focus: a closed dialog returns to Find repository; a cancelled folder pane
   // The dialog gone, focus fell to <body>: a cancel's status takes none, so Find repository does; a failure's notice does.
   expect(projectFocusNode({ ...input, state: st({ phase: { kind: "cloneCancelled", ...clone } }) })).toBe(find);
   expect(projectFocusNode({ ...input, state: st({ phase: { kind: "clone", ...clone, inspectionId: null }, error: { code: "clone_failed" } }) })).toBe(alert);
+});
+
+// POSTMORTEM 2026-12-06: macOS sends the Esc that cancelled a composition again as an ordinary keydown.
+test("the Esc echoed after an IME composition leaves a child dialog open; the next Esc closes it", () => {
+  const close = vi.fn(), keys = dialogKeys(close);
+  const escape = (isComposing: boolean, keyCode: number) => {
+    const event = { key: "Escape", nativeEvent: { key: "Escape", isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    keys(event);
+    return event;
+  };
+  escape(true, 229);
+  const echo = escape(false, 27);
+  expect(close).not.toHaveBeenCalled();
+  expect(echo.preventDefault).toHaveBeenCalled();
+  escape(false, 27);
+  expect(close).toHaveBeenCalledOnce();
 });

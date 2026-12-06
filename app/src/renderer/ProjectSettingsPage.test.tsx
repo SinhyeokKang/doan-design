@@ -1607,3 +1607,31 @@ test("control configuration admits a confirmed write once while the operation an
   expect(doan.writeConfig).toHaveBeenCalledTimes(1);
   expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: "completed" }));
 });
+
+// POSTMORTEM 2026-12-05: a request the page never picked up still gets one terminal result when the page goes, or App
+// refuses every later control request as busy.
+test("leaving before the read answers, or from the problem view, cancels a control request the page never took", async () => {
+  const STATE = JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null]);
+  const request = (id: string) => ({ id, root: ROOT, expectedState: STATE, change: { kind: "token_clear" as const }, begin: vi.fn(async () => true), finish: vi.fn(), waiting: vi.fn() });
+  doan.readConfig!.mockImplementation(() => new Promise(() => {}));
+  const reading = request("reading");
+  render({ control: reading }); await flush(); render();
+  expect(reading.finish).not.toHaveBeenCalled();
+  unmount();
+  expect(reading.finish).toHaveBeenCalledExactlyOnceWith({ status: "cancelled" });
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+
+  resetHooks();
+  const problem = request("problem");
+  render({ entries: [missing()], control: problem }); await flush(); render();
+  unmount();
+  expect(problem.finish).toHaveBeenCalledExactlyOnceWith({ status: "cancelled" });
+});
+
+test("a control request the page already answered is not answered again when the page goes", async () => {
+  const finish = vi.fn();
+  await open({ control: { id: "stale", root: ROOT, expectedState: "stale", change: { kind: "token_clear" }, begin: vi.fn(async () => true), finish, waiting: vi.fn() } });
+  expect(finish).toHaveBeenCalledTimes(1);
+  unmount();
+  expect(finish).toHaveBeenCalledTimes(1);
+});

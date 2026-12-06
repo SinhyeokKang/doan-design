@@ -20,7 +20,7 @@ it("updates the board synchronously without notifying React during pan", () => {
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => ({ x: 0, y: 0, left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, toJSON: () => ({}) }) });
   const board = { style: { transform: "", visibility: "" }, hidden: false, prepend: vi.fn() };
   const changed = vi.fn();
-  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null);
+  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null, () => () => {});
   controller.wheel({ dx: 10, dy: 20, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
   expect(board.style.transform).toBe("translate(-10px, -20px) scale(1)");
   expect(changed).not.toHaveBeenCalled();
@@ -32,7 +32,7 @@ it("notifies React only when the rounded zoom percentage changes", () => {
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => ({ x: 0, y: 0, left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, toJSON: () => ({}) }) });
   const board = { style: { transform: "", visibility: "" }, hidden: false, prepend: vi.fn() };
   const changed = vi.fn();
-  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null);
+  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null, () => () => {});
   const zoom = (dy: number) => controller.wheel({ dx: 0, dy, ctrl: true, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
   zoom(-0.1);
   expect(changed).not.toHaveBeenCalled();
@@ -65,7 +65,7 @@ describe("zoom to a scale", () => {
     vi.stubGlobal("window", new EventTarget());
     const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
     const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
-    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null);
+    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null, () => () => {});
     try {
       controller.zoomTo(2);
       expect(controller.currentView().scale).toBe(1);
@@ -104,7 +104,7 @@ function loadedController() {
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
   const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
   const changed = vi.fn();
-  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null);
+  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null, () => () => {});
   const row = { path: ".doan/canvases/a.html", url: "http://localhost/a.html", width: 600 };
   controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [row] }]);
   controller.openCanvas("/repo", row);
@@ -237,14 +237,16 @@ function selectionHarness() {
   // Where main says the OS cursor is, in the window's content coordinates; the viewport spans 0,0 to 800,600.
   const cursor = { at: { x: 400, y: 300 } as { x: number; y: number } | null };
   const pointer = vi.fn(async () => cursor.at);
-  const controller = new CanvasController(viewport, board, overlay, changed, send, layer, pointer);
+  // Main's report of the canvas iframes' committed URLs; `layout` below reports its href first, as a real navigation does.
+  let reportFrames: (urls: readonly string[]) => void = () => {};
+  const controller = new CanvasController(viewport, board, overlay, changed, send, layer, pointer, listener => { reportFrames = listener; return () => { reportFrames = () => {}; }; });
   const row = { path: ".doan/canvases/a.html", id: "a", url: "http://localhost/t/k/f/.doan/canvases/a.html", width: 600 };
   const other = { ...row, path: ".doan/canvases/b.html", id: "b", url: "http://localhost/t/k/f/.doan/canvases/b.html" };
   controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [row, other] }]);
   controller.openCanvas("/repo", row);
   const current = () => frames.at(-1)!;
   const receive = (data: Record<string, unknown>, frame = current()) => host.dispatchEvent(Object.assign(new Event("message"), { data: { href: row.url, viewport: 150, ...data }, origin: "null", source: frame.contentWindow }));
-  const layout = (over: Record<string, unknown> = {}) => receive({ type: "layout", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }], truncated: false, ...over });
+  const layout = (over: Record<string, unknown> = {}) => { reportFrames([String(over.href ?? row.url)]); receive({ type: "layout", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }], truncated: false, ...over }); };
   const target = { rect: { x: 10, y: 20, width: 60, height: 18 }, tag: "span", frame: { id: "hero" }, frameIndex: 1, element: { doanId: "cta", selector: '[data-doan-id="cta"]', html: "<span>x</span>" }, path: [{ label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" }] };
   // `target` stands for the one-item `targets` list; null for the empty one.
   const select = (seq: number, { target: one = target, ...rest }: Record<string, unknown> = {}) => receive({ type: "select", seq, targets: one === null ? [] : [one], ...rest });
@@ -253,7 +255,7 @@ function selectionHarness() {
   const markOf = (kind: string) => marks.find((mark) => mark.className.split(" ").includes(kind) && !mark.className.startsWith("frame-label"));
   const state = () => changed.mock.lastCall?.[0];
   layout();
-  return { controller, changed, send, frames, current, receive, layout, select, key, markOf, state, row, other, target, overlay, host, viewport, board, layer, doc, cursor, pointer, marks, nextFrame };
+  return { controller, changed, send, frames, current, receive, layout, select, key, markOf, state, row, other, target, overlay, host, viewport, board, layer, doc, cursor, pointer, marks, nextFrame, reportFrames: (urls: readonly string[]) => reportFrames(urls) };
 }
 
 // The canvas's answer to Esc's step past the outermost frame: a clear at the step's seq.
@@ -274,6 +276,18 @@ it("binds app-control view writes to the shown canvas document and omits selecte
   h.layout({ document: "two" });
   expect(h.controller.controlView({ root: "/repo", path: h.row.path, document: "one" }, { kind: "tool", tool: "hand" })).toBe(false);
   h.controller.dispose();
+});
+
+it("cuts app-control selected text at 10,000 units without splitting a surrogate pair", async () => {
+  const h = selectionHarness(); h.layout({ document: "doc" });
+  try {
+    h.receive({ type: "text-range", document: "doc", epoch: 0, dragging: false, rects: [{ x: 10, y: 20, width: 50, height: 18 }], text: `${"a".repeat(9_999)}😀b` });
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    const read = h.controller.controlText({ root: "/repo", path: h.row.path, document: "doc" }) as { outcome: string; text: string; truncated: boolean };
+    expect(read.outcome).toBe("read");
+    expect(read.text).toBe("a".repeat(9_999));
+    expect(read.truncated).toBe(true);
+  } finally { h.controller.dispose(); }
 });
 
 it("reports app-control selection only after the matching answer and rejects a replaced document", async () => {
@@ -2732,6 +2746,35 @@ it("reports a completed listed iframe link once, excluding reloads and unlisted 
   } finally { h.controller.dispose(); }
 });
 
+// ARCHITECTURE §3 'Untrusted messages': a canvas can post a layout naming a sibling canvas without navigating; only
+// main's committed frame URL makes another canvas the open one.
+it("a layout naming another listed canvas moves the open canvas only once main reports the iframe shows it", () => {
+  const h = selectionHarness();
+  const visited = vi.fn();
+  h.controller.linkedCanvas = visited;
+  try {
+    h.layout({ document: "a1" });
+    h.receive({ type: "layout", href: h.other.url, document: "forged", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }], truncated: false });
+    expect(h.state().open.canvas).toBe(h.row.path);
+    expect(h.state().shown).toBe(h.row.path);
+    expect(visited).not.toHaveBeenCalled();
+    h.select(1);
+    expect(JSON.stringify(h.send.mock.lastCall)).toContain(h.row.path);
+    expect(JSON.stringify(h.send.mock.lastCall)).not.toContain(h.other.path);
+    // Main still sees canvas A in the iframe.
+    h.reportFrames([h.row.url]);
+    expect(h.state().open.canvas).toBe(h.row.path);
+    expect(visited).not.toHaveBeenCalled();
+    // A real link: main's commit can come after the new document's first layout.
+    h.reportFrames([h.other.url]);
+    expect(h.state().open.canvas).toBe(h.other.path);
+    expect(h.state().shown).toBe(h.other.path);
+    expect(visited).toHaveBeenCalledExactlyOnceWith("/repo");
+    h.reportFrames([h.other.url]);
+    expect(visited).toHaveBeenCalledTimes(1);
+  } finally { h.controller.dispose(); }
+});
+
 it("opens another canvas of the open root at once, and only tells `opened` for the open canvas itself", () => {
   const h = selectionHarness();
   try {
@@ -2756,7 +2799,7 @@ describe("first Fit", () => {
     vi.stubGlobal("document", { createElement: () => frame });
     const viewport = Object.assign(new EventTarget(), { clientWidth: width, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
     const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
-    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null);
+    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null, () => () => {});
     const row = { path: ".doan/canvases/a.html", url: "http://localhost/a.html", width: 1200 };
     const other = { ...row, path: ".doan/canvases/b.html", url: "http://localhost/b.html" };
     controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [row, other] }, { path: "/other", kind: "list", servedRev: 0, canvases: [other] }]);
@@ -7033,7 +7076,7 @@ describe("canvas area's left edge moves", () => {
     // Object.assign would copy a getter's value once.
     Object.defineProperty(viewport, "clientWidth", { get: () => edge.width });
     const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
-    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null);
+    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null, () => () => {});
     // A ResizeObserver reports every observed element once after observe().
     (resized as (() => void) | null)?.();
     const row = { path: ".doan/canvases/a.html", url: "http://localhost/a.html", width: 1200 };

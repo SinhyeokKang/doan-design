@@ -122,6 +122,18 @@ describe("keys", () => {
     }
   });
 
+  // POSTMORTEM 2026-12-06: macOS sends the Esc that cancelled a composition again as an ordinary keydown.
+  test("the ordinary Esc echoed after an IME composition does not collapse; the next Esc does", () => {
+    const onEscape = vi.fn(), region = root({ onEscape }).props;
+    (region.onKeyDown as (e: unknown) => void)(key({ key: "Escape", nativeEvent: { isComposing: true, keyCode: 229 } }));
+    const echo = key({ key: "Escape", nativeEvent: { isComposing: false, keyCode: 27 } });
+    (region.onKeyDown as (e: unknown) => void)(echo);
+    expect(onEscape).not.toHaveBeenCalled();
+    expect(echo.stopPropagation).toHaveBeenCalled();
+    (region.onKeyDown as (e: unknown) => void)(key({ key: "Escape", nativeEvent: { isComposing: false, keyCode: 27 } }));
+    expect(onEscape).toHaveBeenCalledOnce();
+  });
+
   test("Esc on the bar does nothing, and does not reach the canvas tools either", () => {
     const onEscape = vi.fn(), event = key({ key: "Escape" });
     (root({ collapsed: true, onEscape }).props.onKeyDown as (e: unknown) => void)(event);
@@ -344,6 +356,20 @@ describe("several questions", () => {
     const last = questionDraft(step(2, ...first), { type: "text", questionId: "n", text: "Header" });
     press(last, { isComposing: false });
     expect(onSend).toHaveBeenCalledOnce();
+  });
+
+  test("the ordinary Return echoed after an IME commit does not press Next; the next Return does", () => {
+    const onNext = vi.fn();
+    const press = (nativeEvent: Record<string, unknown>) => {
+      const typed = draftOf({ type: "other", question: layout }, { type: "text", questionId: "0", text: "결제" });
+      const field = inputs(tree({ item: asked(three), draft: typed, onNext })).find(el => el.props.type === "text")!;
+      (field.props.onKeyDown as (e: unknown) => void)({ key: "Enter", nativeEvent, preventDefault: noop });
+    };
+    press({ isComposing: true, keyCode: 229 });
+    press({ isComposing: false, keyCode: 13 });
+    expect(onNext).not.toHaveBeenCalled();
+    press({ isComposing: false, keyCode: 13 });
+    expect(onNext).toHaveBeenCalledOnce();
   });
 
   test("a secret answer stays masked after Back and forward again", () => {
