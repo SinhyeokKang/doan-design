@@ -1505,8 +1505,8 @@ body:has(.shell-top){background:var(--surface-inset)}
 .lights i{flex:none;width:var(--space-3);height:var(--space-3);border-radius:50%;box-shadow:inset 0 0 0 .5px var(--mock-light-rim)}
 .lights i:nth-child(1){background:var(--mock-light-close)}.lights i:nth-child(2){background:var(--mock-light-minimize)}.lights i:nth-child(3){background:var(--mock-light-zoom)}
 /* The sidebar slice: the window's 8px gutter and the sidebar column's lower part, on the window material. */
-/* At least the 264 card plus 16 on each side, so a card wider than a narrow sidebar is not clipped; the placement frame shows it over the real content. */
-.slice{position:relative;width:max(calc(var(--space-2) + var(--doan-sidebar-width)), calc(264px + var(--space-8)));height:380px;overflow:hidden;border-radius:var(--radius-chip);background:var(--bg-app);box-shadow:var(--shadow-panel)}
+/* At least the 240 card plus 16 on each side, so a card wider than a narrow sidebar is not clipped; the placement frame shows it over the real content. */
+.slice{position:relative;width:max(calc(var(--space-2) + var(--doan-sidebar-width)), calc(240px + var(--space-8)));height:380px;overflow:hidden;border-radius:var(--radius-chip);background:var(--bg-app);box-shadow:var(--shadow-panel)}
 .slice>.shell-side{position:absolute;left:var(--space-2);top:0;bottom:0;width:var(--doan-sidebar-width);margin:0}
 /* Example canvas on the board (colours from mock.css). */
 .mock-board{position:absolute;inset:0;transform:none}
@@ -1533,9 +1533,9 @@ body:has(.shell-top){background:var(--surface-inset)}
    A fixed element at the end of the app document, beside the toast. Floating material (ds/surfaces.css .doan-floating)
    with the toast's 12px inset; over the sidebar column a backdrop-filter cannot blur the native vibrancy, so it takes the
    opaque popover fill with no blur, as the sidebar's menus do (.shell-side-menu), in every place it shows.
-   Left and bottom 16 from the window, as the toast is from the right; a fixed 264px wide (a component constant),
+   Left and bottom 16 from the window, as the toast is from the right; a fixed 240px wide (a component constant, decided 2026-11-13),
    whatever the sidebar's width and whether it is shown. */
-.star-prompt{position:absolute;left:var(--space-4);bottom:var(--space-4);z-index:6;display:grid;gap:var(--space-3);width:264px;padding:var(--space-3);background:var(--surface-popover);-webkit-backdrop-filter:none;backdrop-filter:none;overflow-wrap:anywhere}
+.star-prompt{position:absolute;left:var(--space-4);bottom:var(--space-4);z-index:6;display:grid;gap:var(--space-3);width:240px;padding:var(--space-3);background:var(--surface-popover);-webkit-backdrop-filter:none;backdrop-filter:none;overflow-wrap:anywhere}
 .star-prompt-text{font-size:var(--type-body-sm-size);line-height:var(--type-body-sm-line-height);letter-spacing:var(--type-body-sm-letter-spacing)}
 /* Two sm buttons do not fit side by side in the 180px content box (204 − 2 × 12), so they stack, the action first. */
 .star-prompt-actions{display:grid;gap:var(--space-2)}

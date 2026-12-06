@@ -401,6 +401,7 @@ Reference: `.doan/canvases/01-shell/github-star-prompt.html` (frames `card`, `pl
 
 ### Documented differences from the draft
 
+- **Card width.** The card is 264 wide on the user's request; the draft still draws 240 (words 214 × 40, failure line 100 high, card 262 high with it).
 - **Visible words hidden from the accessibility tree.** `.star-prompt-text` and the failure line are `aria-hidden` (the address stays selectable with the pointer) and the same words sit in the card's own `sr-only` live region, so the card's text content holds them twice; the draft draws only the visible paragraphs.
 - **The toast measured is a different toast.** The draft's toast is Export's (“Exported “tasks”.” with Show in Finder, 58 high); the measured one is a malformed-link toast without an action (46 high). Width, position, shadow and transitions match; height and message width follow the content.
 
