@@ -229,6 +229,11 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Known defects
 
+- Board multi-selection limits (PRODUCT §5 item 4 'Selection', ARCHITECTURE §3 'Selection'):
+  - The renderer does not match a layout's `selectedRects` length against its selection list, so a forged layout misplaces the outlines, union box, size bubble, Zoom to selection and the rects `doan_get_view` reports (the list itself is unaffected); a forged `refused: "cap"` only repeats the toast. This is the same trust level as the single selected rect.
+  - A long frame id can make a batch WebP name `<stem>-<id>.webp` exceed 255 bytes; that target fails with ENAMETOOLONG, reported with the generic reason.
+  - `doan_get_view` `selections` carries each item's `path` (up to 32 levels, selectors up to 1,000 characters) and text, so a forged canvas can grow the reply to megabytes.
+  - The agent-eval fake app can answer v14 with several selections (`eval/lib/socket.ts` `FakeAppOptions.selections`), but `eval/lib/scenario.ts` has no `selections` key, so no agent-eval scenario injects a multi-selection yet.
 - Canvas find limits (PRODUCT §5 item 4 'Find', ARCHITECTURE §3 'Find'):
   - Clip paths other than `inset()` (`circle()`, `ellipse()`, `polygon()`, `path()`, `url()`), and `inset()` with `calc()`, em or other units, cut nothing, so text they hide is found and highlighted; a transformed ancestor's `inset()` box is approximate.
   - `<br>` is no space or boundary: "Pay<br>now", two lines on screen, matches "paynow" and not "pay now".
