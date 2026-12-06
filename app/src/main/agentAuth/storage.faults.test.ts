@@ -89,6 +89,17 @@ describe("a folder planted at a Doan-written path", () => {
     for (const tree of hooks.removedTrees) expect(tree.startsWith(`${profile}/`)).toBe(false);
     expect(readdirSync(root).filter(name => name.startsWith("."))).toEqual([]);
   });
+  // A retired profile is the agent's whole writable tree, and a process that outlived the drain could still swap links in.
+  it("is moved out of the profiles directory before a removed profile's tree is removed", () => {
+    const storage = new AuthStorage(root, fakeCipher());
+    const profile = storage.profileDir("codex");
+    mkdirSync(join(profile, "sessions/nested"), { recursive: true }); writeFileSync(join(profile, "sessions/nested/x"), "x");
+    storage.removeProfile("codex", "codex");
+    expect(existsSync(profile)).toBe(false);
+    expect(hooks.removedTrees).toHaveLength(1);
+    expect(hooks.removedTrees[0]!.startsWith(join(root, "profiles"))).toBe(false);
+    expect(readdirSync(root).filter(name => name.startsWith("."))).toEqual([]);
+  });
   it("is moved out of the profile at a keychain provider's plaintext path too, and a file there is reported", () => {
     const storage = new AuthStorage(root, fakeCipher());
     const profile = storage.profileDir("claude"), plaintext = join(profile, ".credentials.json");

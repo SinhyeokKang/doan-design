@@ -612,6 +612,21 @@ it("ends an agy run as not_logged_in as soon as agy hands its sign-in to open, a
   expect(Date.now() - started).toBeLessThan(10_000);
   expect(signInLost).toHaveBeenCalledOnce();
 });
+// A fenced run's link file is in Doan's temporary directory under agent-auth, which the fence closes to every other
+// agent; the run's own fence reopens that one file so the open shim can still record agy's sign-in there.
+it("records agy's sign-in in a link file only the run's own fence opens", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "doan-acp-link-")));
+  try {
+    const exec = join(root, "sandbox-exec");
+    writeFileSync(exec, `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(join(root, "exec-args"))}\nwhile [ "$1" = "-p" ] || [ "$1" = "-D" ]; do shift 2; done\nexec "$@"\n`, { mode: 0o700 });
+    const fence = { paths: { userData: root, profile: join(root, "agent-auth/profiles/antigravity"), attachments: [] }, exec };
+    const signInLost = vi.fn();
+    await expect(openAcp(agy({ signInLost, fence }, { FAKE_ACP: "hang-auth", FAKE_ACP_LINK: GOOGLE }), () => {}, () => {}, () => {})).rejects.toThrow(/^not_logged_in$/);
+    expect(signInLost).toHaveBeenCalledOnce();
+    const link = readFileSync(join(root, "exec-args"), "utf8").split("\n").find(arg => arg.startsWith("AUTH_LINK="));
+    expect(link?.startsWith(`AUTH_LINK=${root}/agent-auth/tmp/`) && link.endsWith("/links")).toBe(true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 // The shim records only Google OAuth links; main does not judge them again, so a changed shape still ends the run at once.
 it("ends an agy run for any link the shim recorded, whatever its shape", async () => {
   const signInLost = vi.fn(), started = Date.now();

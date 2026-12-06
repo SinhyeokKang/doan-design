@@ -138,10 +138,10 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     const { userData, profile } = world("antigravity");
     const shim = join(userData, "agent-auth", AGY_OPEN.name), bin = join(userData, "agent-auth/agy-bin");
     mkdirSync(bin); writeFileSync(shim, AGY_OPEN.script, { mode: 0o700 });
-    // The record goes where hookLinks puts it, a temporary folder outside userData, as a conversation's does.
-    const links = join(mkdtempSync(join(tmpdir(), "doan-seatbelt-links-")), "links"); roots.push(dirname(links));
+    // The record goes where hookLinks puts it, Doan's temporary directory under agent-auth, opened for this process only.
+    const links = join(userData, "agent-auth/tmp/doan-auth-link-1/links"); mkdirSync(dirname(links), { recursive: true }); writeFileSync(links, "");
     const link = "https://accounts.google.com/o/oauth2/auth?response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A4321%2Fauth%2Fcallback&state=s";
-    const run = (arg: string) => spawnSync(SANDBOX_EXEC, [...fenceArgs("antigravity", { userData, profile, attachments: [] }), "/bin/sh", "-c", 'open "$1"', "sh", arg], {
+    const run = (arg: string) => spawnSync(SANDBOX_EXEC, [...fenceArgs("antigravity", { userData, profile, attachments: [], authLink: links }), "/bin/sh", "-c", 'open "$1"', "sh", arg], {
       env: { PATH: `${bin}:/usr/bin:/bin`, [AUTH_LINK_FILE]: links }, encoding: "utf8",
     });
     const recorded = run(link);
@@ -150,6 +150,17 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     // Another argument reaches the system open inside the fence; a missing file opens nothing.
     const passed = run("/nonexistent/doan-agy-open-check");
     expect(passed.stderr).toContain("does not exist");
+  });
+  // Another conversation's agent runs fenced too: it must not append its own sign-in link to a sign-in's link file.
+  it("lets only the process a link file is for write it, and only that file", () => {
+    const { userData, profile } = world("claude");
+    const tmp = join(userData, "agent-auth/tmp"), mine = join(tmp, "doan-auth-link-1/links"), other = join(tmp, "doan-auth-link-2/links");
+    for (const file of [mine, other]) { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, ""); }
+    const append = (authLink?: string) => spawnSync(SANDBOX_EXEC, [...fenceArgs("claude", { userData, profile, attachments: [], ...authLink ? { authLink } : {} }), "/bin/sh", "-c",
+      'for f in "$@"; do printf x >> "$f" 2>/dev/null && echo "$f"; done; mkdir "$0/new" 2>/dev/null && echo dir', tmp, mine, other], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+    expect(append()).toEqual([]);
+    expect(append(mine)).toEqual([mine]);
+    expect(readFileSync(other, "utf8")).toBe("");
   });
   it("denies removing or replacing the agy state directory itself", () => {
     const { userData, profile } = world("antigravity");

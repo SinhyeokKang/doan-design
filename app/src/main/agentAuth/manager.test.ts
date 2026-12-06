@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { createServer } from "node:http";
 import { FIFO_RESCUE_MS, PROMPT_MS, withFifo } from "../fifo.fixture";
 import { AGY_OPEN, AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
-import { AuthManager, hookLinks, removeStaleLinkDirs, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
+import { AuthManager, authTempDir, hookLinks, removeStaleTempDirs, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
 import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
 import { createPreferencesStore } from "../preferences";
 import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL } from "../mcpConnectors/antigravityConfig";
@@ -163,6 +163,10 @@ describe("sign-in", () => {
     expect(readFileSync(join(profile, ".gemini/config/config.json"), "utf8")).toBe('{"plugins":{"swarm":{"enabled":true}}}');
     for (const file of ["mcp_config.json", ".migrated"]) expect(readFileSync(join(profile, ".gemini/config", file), "utf8")).toBe("");
     expect(spawn.mock.calls[0]![1].slice(-2)).toEqual(["/bin/fake-cli", "acp"]);
+    // Its link file is in Doan's temporary directory, which the fence closes, and the fence reopens that file alone.
+    const link = spawn.mock.calls[0]![2].env.DOAN_AUTH_LINK!;
+    expect(link.startsWith(`${join(userData, "agent-auth", "tmp")}/`)).toBe(true);
+    expect(spawn.mock.calls[0]![1]).toContain(`AUTH_LINK=${realpathSync.native(link)}`);
     await m.cancel("antigravity", run.attemptId, 7); await run.done;
   });
   it("starts no ACP process without a usable profile fence", async () => {
@@ -1794,7 +1798,7 @@ describe("a retired Codex profile rule", () => {
   });
 });
 
-describe("stale sign-in link directories", () => {
+describe("stale directories in Doan's temporary directory", () => {
   const hour = 60 * 60 * 1000;
   let tmp: string, outside: string;
   const dir = (name: string, ageMs = 2 * hour) => {
@@ -1804,30 +1808,31 @@ describe("stale sign-in link directories", () => {
   beforeEach(() => { tmp = mkdtempSync(join(tmpdir(), "doan-auth-tmp-")); outside = mkdtempSync(join(tmpdir(), "doan-auth-outside-")); writeFileSync(join(outside, "keep"), "x"); });
   afterEach(() => { rmSync(tmp, { recursive: true, force: true }); rmSync(outside, { recursive: true, force: true }); });
 
-  it("removes only doan's own old directories left by a crash", () => {
-    const stale = dir("doan-auth-link-abc"), other = dir("not-doan-auth-link-abc"), file = join(tmp, "doan-auth-link-file");
+  // A crash skips a link file's close(), a pending Codex logout's CODEX_HOME removal and a clone cleanup's removal.
+  it("removes the old directories a crash left, whatever made them", () => {
+    const link = dir("doan-auth-link-abc"), logout = dir("doan-mcp-logout-abc"), clone = dir("clone-abc"), file = join(tmp, "doan-auth-link-file");
     writeFileSync(file, "x");
-    removeStaleLinkDirs(tmp);
-    expect(existsSync(stale)).toBe(false);
-    expect(existsSync(other)).toBe(true); expect(existsSync(file)).toBe(true);
+    removeStaleTempDirs(tmp);
+    for (const path of [link, logout, clone]) expect(existsSync(path)).toBe(false);
+    expect(existsSync(file)).toBe(true);
   });
   it("keeps a recent directory, which another running doan may still be using", () => {
     const live = dir("doan-auth-link-live", 60_000);
-    removeStaleLinkDirs(tmp);
+    removeStaleTempDirs(tmp);
     expect(existsSync(live)).toBe(true);
   });
   it("does not follow a symlink with doan's prefix", () => {
     symlinkSync(outside, join(tmp, "doan-auth-link-link"));
-    removeStaleLinkDirs(tmp);
+    removeStaleTempDirs(tmp);
     expect(readFileSync(join(outside, "keep"), "utf8")).toBe("x");
   });
   it("leaves a directory owned by someone else", () => {
     const foreign = dir("doan-auth-link-foreign");
-    removeStaleLinkDirs(tmp, (process.getuid?.() ?? 0) + 1);
+    removeStaleTempDirs(tmp, (process.getuid?.() ?? 0) + 1);
     expect(existsSync(foreign)).toBe(true);
   });
   it("does not throw when the temporary directory cannot be read", () => {
-    expect(() => removeStaleLinkDirs(join(tmp, "missing"))).not.toThrow();
+    expect(() => removeStaleTempDirs(join(tmp, "missing"))).not.toThrow();
   });
 });
 
@@ -2443,17 +2448,27 @@ describe("MCP connector steps", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
   it("exports the link-file hook the MCP sign-in reuses", () => {
-    const hooked = hookLinks(() => {});
+    const hooked = hookLinks(join(root, "tmp"), () => {});
     expect(hooked.env.DOAN_AUTH_LINK).toMatch(/doan-auth-link-.*\/links$/);
     hooked.close();
   });
 });
 
-// The link file sits in a temporary directory any process of the same user can write, and main polls it.
+// The link file sits in Doan's temporary directory under agent-auth, which the fence closes; the fence reopens the file
+// alone to the process it is for, and main polls it.
 describe("the sign-in link file", () => {
   const settle = () => new Promise(resolve => setTimeout(resolve, 350));
+  it("is made empty in the given directory, so a fence can name it before the hook writes, and goes on close", () => {
+    const tmp = authTempDir(join(root, "ud"));
+    expect(tmp).toBe(join(root, "ud", "agent-auth", "tmp"));
+    const hooked = hookLinks(tmp, () => {}), file = hooked.env.DOAN_AUTH_LINK!;
+    expect(dirname(dirname(file))).toBe(tmp);
+    expect(readFileSync(file, "utf8")).toBe("");
+    hooked.close();
+    expect(existsSync(dirname(file))).toBe(false);
+  });
   it("delivers each complete line once", async () => {
-    const links: string[] = [], hooked = hookLinks(raw => links.push(raw));
+    const links: string[] = [], hooked = hookLinks(join(root, "tmp"), raw => links.push(raw));
     try {
       writeFileSync(hooked.env.DOAN_AUTH_LINK!, "https://a.example/1\nhttps://a.example/2\nhttps://a.exa");
       await settle();
@@ -2461,7 +2476,7 @@ describe("the sign-in link file", () => {
     } finally { hooked.close(); }
   });
   it("skips a FIFO there without blocking main, and still reads a file that replaces it", async () => {
-    const links: string[] = [], hooked = hookLinks(raw => links.push(raw)), file = hooked.env.DOAN_AUTH_LINK!;
+    const links: string[] = [], hooked = hookLinks(join(root, "tmp"), raw => links.push(raw)), file = hooked.env.DOAN_AUTH_LINK!;
     // A blocking poll reopens the FIFO on its next tick, after withFifo's one rescue, so this keeps releasing it from
     // then on and a regression fails the timing check instead of hanging the worker.
     const releaser = spawnChild("/bin/sh", ["-c", `sleep ${FIFO_RESCUE_MS / 1000}; while [ -p "$1" ]; do : > "$1"; done`, "sh", file], { stdio: "ignore" });
