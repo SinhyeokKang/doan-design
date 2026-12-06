@@ -41,7 +41,7 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   let child: ChildProcessWithoutNullStreams;
   try { child = spawn(launch.command, launch.args, { cwd: input.cwd, env: { ...input.env, ...hooked?.env }, detached: true, stdio: ["pipe", "pipe", "pipe"] }); }
   catch (error) { hooked?.close(); throw error; }
-  let dead = false, failure = "", prompting = false, finished = false;
+  let dead = false, failure = "", prompting = false, promptSent = false, finished = false;
   let state: AcpTransport = initialAcp(randomUUID());
   const permissions = new Map<string, { rpc: string | number; choices: AcpChoice[] }>();
   let settle: (() => void) | undefined;
@@ -159,7 +159,7 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   const stopTurn = async (reason: "user" | "appQuit") => {
     state = { ...state, stop: state.stop ?? reason }; expire();
     if (!prompting || finished) { await group?.stop(); return; }
-    try { acp.notify("session/cancel", { sessionId }); } catch { /* gone */ }
+    if (promptSent) try { acp.notify("session/cancel", { sessionId }); } catch { /* gone */ }
     // The prompt answers "cancelled" once the agent stopped; a server that ignores cancel is stopped with its group.
     await Promise.race([new Promise<void>(resolve => { if (state.terminal) resolve(); else settle = resolve; }), new Promise(resolve => setTimeout(resolve, CANCEL_WAIT_MS).unref())]);
     await group?.stop();
@@ -175,7 +175,10 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
         const blocks = input.runtime === "antigravity" && images ? (await Promise.all(attachments.map(imageBlock))).flat() : [];
         const root = input.fence ? join(input.fence.paths.userData, "attachments") : undefined;
         const textBlocks = input.runtime === "antigravity" && root ? (await Promise.all(pastedTextAttachments(attachments, root).map(attachment => pastedTextBlock(attachment, root)))).flat() : [];
+        // A Stop, sign-out or quit during the reads above ends the turn here: no prompt follows a cancel sent before it.
+        if (state.stop || ending()) throw new Error("process_exited");
         // ACP names no turn start of its own: the prompt going out is it.
+        promptSent = true;
         const prompted = acp.request("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }, ...blocks, ...textBlocks] }, null);
         input.turnStarted?.();
         const result = await prompted;
