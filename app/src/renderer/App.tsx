@@ -91,7 +91,7 @@ import { bubbleItems } from "./bubbleItems";
 import { BubbleAdd } from "./BubbleAdd";
 import { BoardContextMenu, boardMenuLabel } from "./BoardContextMenu";
 import { boardMenuItems, type BoardMenuItemId } from "./boardMenu";
-import { boardExportKey, boardPrototypeRequest, boardPrototypeToast, boardTargetName, webpExportToast, webpRequest, type BoardExportKind } from "./boardExport";
+import { boardExportKey, boardPrototypeRequest, boardPrototypeToast, boardTargetName, webpBatchProgress, webpBatchRequest, webpBatchToast, webpExportToast, webpRequest, type BoardExportKind } from "./boardExport";
 import type { MenuPoint } from "./contextMenu";
 import type { DockedFieldLink } from "./DockedComposer";
 import type { LocateOutcome } from "./ConversationThread";
@@ -351,6 +351,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Each name belongs to the request that registered it, so a refused request removes only its own.
   const boardExportNames = useRef(new Map<string, { name: string; owner: symbol }>());
   const boardExportTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const boardExportProgress = useRef(new Map<string, { text: string; shown: boolean }>());
   // `chooseSeq` is raised by File > Add Projects… to run Choose folder; the page mounts anew (`seq`) on each
   // opening.
   const [page, setPage] = useState<{ origin: AddPageOrigin; seq: number; chooseSeq: number } & AddPageReport>({ origin: { screen: "home" }, seq: 0, chooseSeq: 0, locked: false, choose: true });
@@ -1961,17 +1962,22 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The board menu's Export as WebP… and Export prototype…, as the canvas Export: main's panel and run, one reply, the
   // item unavailable from main's running event to the reply. A refusal because one already runs leaves that one's state.
   function exportBoard(kind: BoardExportKind) {
-    const open = state.open, target = state.selection;
+    const open = state.open;
+    const targets = state.selections.length > 0 ? state.selections : state.selection ? [state.selection] : [];
+    const target = targets.at(-1) ?? null;
     if (!open || !target || locked()) return;
     const root = open.folder, path = open.row.path, key = boardExportKey(root, path, kind), name = boardTargetName(target);
     const prototype = kind === "prototype" ? boardPrototypeRequest(root, path, target) : null;
     if (kind === "prototype" && !prototype) return;
+    const batch = kind === "webp" && targets.length > 1 ? targets : null;
+    const batchNames = batch?.map(boardTargetName);
     const owner = Symbol(key);
-    if (!boardExportNames.current.has(key)) boardExportNames.current.set(key, { name, owner });
+    if (!batch && !boardExportNames.current.has(key)) boardExportNames.current.set(key, { name, owner });
     const done = (result: { text: string; reveal?: string } | null, stillRunning: boolean) => {
       if (boardExportNames.current.get(key)?.owner === owner) boardExportNames.current.delete(key);
       if (!stillRunning) {
         clearTimeout(boardExportTimers.current.get(key)); boardExportTimers.current.delete(key);
+        boardExportProgress.current.delete(key);
         setBoardExporting(previous => { if (!previous.has(key)) return previous; const next = new Set(previous); next.delete(key); return next; });
       }
       if (!result) return;
@@ -1982,6 +1988,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (prototype) {
       window.doan.exportBoardPrototype(prototype).then(reply => done(boardPrototypeToast(name, reply), reply.kind === "refused" && reply.reason === "exporting"),
         () => done(boardPrototypeToast(name, { kind: "failed", reason: "failed" }), false));
+    } else if (batch && batchNames) {
+      window.doan.exportWebp(webpBatchRequest(root, path, batch)).then(reply => done(webpBatchToast(batchNames, reply), reply.kind === "refused" && reply.reason === "exporting"),
+        () => done(webpBatchToast(batchNames, { kind: "failed", reason: "failed" }), false));
     } else {
       window.doan.exportWebp(webpRequest(root, path, target)).then(reply => done(webpExportToast(name, reply), reply.kind === "refused" && reply.reason === "exporting"),
         () => done(webpExportToast(name, { kind: "failed", reason: "failed" }), false));
@@ -1989,13 +1998,28 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }
   useEffect(() => {
     const timers = boardExportTimers.current;
-    const stop = window.doan.onBoardExportRunning(({ root, path, kind }) => {
+    const progressState = boardExportProgress.current;
+    const stop = window.doan.onBoardExportRunning(({ root, path, kind, progress }) => {
       const key = boardExportKey(root, path, kind);
       setBoardExporting(previous => new Set(previous).add(key));
+      if (progress) {
+        const text = webpBatchProgress(progress.index, progress.total);
+        const existing = progressState.get(key);
+        if (existing) {
+          existing.text = text;
+          if (existing.shown) live.current.toast.show(text);
+          return;
+        }
+        const entry = { text, shown: false };
+        progressState.set(key, entry);
+        clearTimeout(timers.get(key));
+        timers.set(key, setTimeout(() => { timers.delete(key); entry.shown = true; live.current.toast.show(entry.text); }, 1000));
+        return;
+      }
       clearTimeout(timers.get(key));
       timers.set(key, setTimeout(() => { timers.delete(key); live.current.toast.show(exportProgress(boardExportNames.current.get(key)?.name ?? canvasStem(path))); }, 1000));
     });
-    return () => { stop(); for (const timer of timers.values()) clearTimeout(timer); timers.clear(); };
+    return () => { stop(); for (const timer of timers.values()) clearTimeout(timer); timers.clear(); progressState.clear(); };
   }, []);
   // Focus that fell to the page while the save panel was open goes back to the button once, when main reports the run
   // or answers (POSTMORTEM 2026-11-03). Reads refs only, so the running listener may call it.

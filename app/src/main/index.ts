@@ -1067,6 +1067,16 @@ async function start(): Promise<void> {
       const picked = await dialog.showSaveDialog(win, { defaultPath: name, filters });
       return picked.canceled || !picked.filePath ? null : picked.filePath;
     },
+    async chooseFolder(count) {
+      if (!win || win.isDestroyed()) return null;
+      const picked = await dialog.showOpenDialog(win, {
+        message: `Choose a folder for ${count} WebP images.`,
+        buttonLabel: "Export",
+        properties: ["openDirectory", "createDirectory"],
+      });
+      const path = picked.filePaths[0];
+      return picked.canceled || path === undefined ? null : path;
+    },
     running: running => send(BOARD_EXPORT_CHANNELS.running, running),
     render: renderTarget,
     run: (root, path, frame, output) => runExport(cli, root, path, output, { frame }),

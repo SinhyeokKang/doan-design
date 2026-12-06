@@ -724,11 +724,11 @@ test("the board exports use fixed channels and pass the request as given", async
   expect(mocks.invoke).toHaveBeenLastCalledWith(BOARD_EXPORT_CHANNELS.webp, webp);
   await api.exportBoardPrototype({ root: ROOT, path: ".doan/canvases/a.html", frame: "home" });
   expect(mocks.invoke).toHaveBeenLastCalledWith(BOARD_EXPORT_CHANNELS.prototype, { root: ROOT, path: ".doan/canvases/a.html", frame: "home" });
-  expectTypeOf(api.exportWebp).returns.resolves.toEqualTypeOf<WebpExportReply>();
+  expectTypeOf(api.exportWebp(webp)).resolves.toEqualTypeOf<WebpExportReply>();
   expectTypeOf(api.exportBoardPrototype).returns.resolves.toEqualTypeOf<ExportReply>();
   const batch: WebpBatchExportRequest = { root: ROOT, path: ".doan/canvases/a.html", targets: [{ anchor: { frame: "a" } }, { anchor: { frame: "b" } }] };
-  const batchReply: Promise<WebpBatchExportReply> = api.exportWebp(batch);
-  await batchReply;
+  expectTypeOf(api.exportWebp(batch)).resolves.toEqualTypeOf<WebpBatchExportReply>();
+  await api.exportWebp(batch);
   expect(mocks.invoke).toHaveBeenLastCalledWith(BOARD_EXPORT_CHANNELS.webp, batch);
 });
 

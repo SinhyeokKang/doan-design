@@ -1,8 +1,8 @@
-import type { BoardExportRunning, BoardPrototypeRequest, ExportReply, WebpExportReply, WebpExportRequest } from "../main/canvasExport";
+import type { BoardExportRunning, BoardPrototypeRequest, ExportReply, WebpBatchExportReply, WebpBatchExportRequest, WebpBatchTarget, WebpExportReply, WebpExportRequest } from "../main/canvasExport";
 import { nodeLabel } from "../main/canvasScript";
 import { WEBP_SIDE_LIMIT } from "../main/renderRect";
 import { exportToast } from "./canvasRowMessages";
-import { anchorRequest, type SelectionView } from "./selection";
+import { anchorRequest, type AnchorRequest, type SelectionView } from "./selection";
 
 // The board menu's Export as WebP… and Export prototype…: main opens the save panel and runs them (ARCHITECTURE §7
 // 'Canvas row menu IPC' for the canvas Export they follow). These are the requests and the toasts.
@@ -57,4 +57,113 @@ export function webpExportToast(name: string, reply: WebpExportReply): { text: s
   if (reply.kind === "cancelled") return null;
   if (reply.kind === "exported") return { text: `Exported “${name}”.`, reveal: reply.reveal };
   return { text: `Couldn’t export “${name}”. ${FAILED[reply.reason]}` };
+}
+
+export type WebpBatchNameTarget =
+  | SelectionView
+  | { anchor: AnchorRequest; tag?: string | undefined }
+  | { frame?: string | undefined; doanId?: string | undefined; tag?: string | undefined };
+
+const SAFE_FILENAME_CHARS = /[/:\u0000-\u001f\u007f]/g;
+
+function targetNameParts(target: WebpBatchNameTarget): { frame?: string | undefined; doanId?: string | undefined; tag?: string | undefined } {
+  if ("anchor" in target) return { frame: target.anchor.frame, doanId: target.anchor.doanId, tag: target.tag };
+  if ("path" in target) {
+    return {
+      // Only a frame selection uses its frame id as the file name; an element falls back to data-doan-id else tag.
+      frame: target.element === undefined ? target.frame?.id : undefined,
+      doanId: target.element?.doanId,
+      tag: FILE_TAG.test(target.tag) ? target.tag : undefined,
+    };
+  }
+  return target;
+}
+
+export function webpBatchNames(targets: readonly WebpBatchNameTarget[], stem: string): string[] {
+  const used = new Set<string>();
+  const omitStem = stem === "" || stem.toLowerCase() === ".html";
+  return targets.map(target => {
+    const parts = targetNameParts(target);
+    const id = [parts.frame, parts.doanId, parts.tag].find(name => name !== undefined && name !== "");
+    const raw = id === undefined ? (stem || ".html") : omitStem ? id : `${stem}-${id}`;
+    const base = raw.replace(SAFE_FILENAME_CHARS, "-");
+    let candidate = `${base}.webp`;
+    if (used.has(candidate.toLowerCase())) {
+      let suffix = 2;
+      while (used.has(`${base}-${suffix}.webp`.toLowerCase())) suffix += 1;
+      candidate = `${base}-${suffix}.webp`;
+    }
+    used.add(candidate.toLowerCase());
+    return candidate;
+  });
+}
+
+export type WebpBatchFailureReason = Extract<WebpExportReply, { kind: "failed" | "refused" }>["reason"];
+export type WebpBatchItemResult =
+  | { name: string; kind: "exported"; reveal?: string }
+  | { name: string; kind: "failed" | "refused"; reason: WebpBatchFailureReason };
+
+export interface WebpBatchFailure {
+  name: string;
+  reason: WebpBatchFailureReason;
+  message: string;
+}
+
+export interface WebpBatchSummary {
+  progress: string;
+  text: string;
+  reveal?: string;
+  exported: number;
+  total: number;
+  failures: WebpBatchFailure[];
+}
+
+export function webpBatchProgress(index: number, total: number): string {
+  return `Exporting ${index} of ${total}`;
+}
+
+export function webpBatchSummary(results: readonly WebpBatchItemResult[], total = results.length): WebpBatchSummary {
+  const progress = total > 0 ? webpBatchProgress(Math.min(results.length + 1, total), total) : "";
+  const exported = results.filter(item => item.kind === "exported").length;
+  const reveal = results.find((item): item is Extract<WebpBatchItemResult, { kind: "exported" }> => item.kind === "exported" && item.reveal !== undefined)?.reveal;
+  const failures: WebpBatchFailure[] = results
+    .filter((item): item is Extract<WebpBatchItemResult, { kind: "failed" | "refused" }> => item.kind !== "exported")
+    .map(item => ({ name: item.name, reason: item.reason, message: FAILED[item.reason] }));
+  let text = "";
+  if (total > 0 && results.length === total) {
+    if (failures.length === 0) {
+      text = `Exported ${total} as WebP.`;
+    } else if (exported > 0) {
+      const detail = failures.map(failure => `Couldn’t export “${failure.name}”. ${failure.message}`).join(" ");
+      text = `Exported ${exported} of ${total}. ${detail}`;
+    } else {
+      const first = failures[0]!.reason;
+      text = failures.every(failure => failure.reason === first)
+        ? `Couldn’t export ${total} as WebP. ${FAILED[first]}`
+        : failures.map(failure => `Couldn’t export “${failure.name}”. ${failure.message}`).join(" ");
+    }
+  }
+  return { progress, text, ...(reveal !== undefined ? { reveal } : {}), exported, total, failures };
+}
+
+export function webpBatchRequest(root: string, path: string, targets: readonly SelectionView[]): WebpBatchExportRequest {
+  return {
+    root,
+    path,
+    targets: targets.map((target): WebpBatchTarget => ({
+      anchor: anchorRequest(target),
+      ...(FILE_TAG.test(target.tag) ? { tag: target.tag } : {}),
+    })),
+  };
+}
+
+export function webpBatchToast(names: readonly string[], reply: WebpBatchExportReply): { text: string; reveal?: string } | null {
+  if (reply.kind === "cancelled") return null;
+  const results: WebpBatchItemResult[] = reply.kind === "done"
+    ? reply.items.map((item, index) => item.kind === "exported"
+      ? { name: names[index]!, kind: "exported", ...(reply.reveal !== undefined ? { reveal: reply.reveal } : {}) }
+      : { name: names[index]!, kind: "failed", reason: item.reason })
+    : names.map(name => ({ name, kind: reply.kind, reason: reply.reason }));
+  const summary = webpBatchSummary(results);
+  return summary.reveal !== undefined ? { text: summary.text, reveal: summary.reveal } : { text: summary.text };
 }

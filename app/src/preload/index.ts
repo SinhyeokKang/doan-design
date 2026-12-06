@@ -40,7 +40,7 @@ import type { InspectBatchReply, InspectBatchRequest, InspectRefused, InspectRep
 import type { FolderEntry, ReadStateProblem } from "../main/view";
 import type { EndingTarget, MarkReadRequest, ReadTarget } from "../main/readState";
 import type { TrashPlanReply, TrashReply } from "../main/canvasTrash";
-import type { BoardExportRunning, BoardPrototypeRequest, ExportReply, WebpExportReply, WebpExportRequest } from "../main/canvasExport";
+import type { BoardExportRunning, BoardPrototypeRequest, ExportReply, WebpBatchExportReply, WebpBatchExportRequest, WebpExportReply, WebpExportRequest } from "../main/canvasExport";
 import type { ThumbnailReply, ThumbnailTarget } from "../main/thumbnails";
 import type { UiState } from "../restore/uiState";
 import type { AddPageResponse, AddPageState } from "../main/addPage";
@@ -48,7 +48,7 @@ import type { PlayRequest, PrototypePlaying, PrototypeReveal } from "../main/pro
 import type { ComposerChoice } from "../renderer/rememberChoice";
 
 export type { AddPageResponse, AddPageState, WorkItem, OpenLinkResult, TrashPlanReply, TrashReply, ExportReply };
-export type { BoardExportRunning, BoardPrototypeRequest, WebpExportReply, WebpExportRequest };
+export type { BoardExportRunning, BoardPrototypeRequest, WebpBatchExportReply, WebpBatchExportRequest, WebpExportReply, WebpExportRequest };
 export type { McpAddReply, McpAntigravityReuseReply, McpReply, McpSnapshot };
 export type { InstallGate, UpdateSnapshot };
 export type {
@@ -439,9 +439,13 @@ const api = {
   },
   // Show in Finder for an `exported` reply's `reveal` id, the board's exports' included.
   revealExport: (reveal: string): Promise<void> => ipcRenderer.invoke("canvas:revealExport", reveal),
-  // The board context menu's Export as WebP… and Export prototype…: main opens the save panel and resolves once the file
-  // is written or the export failed or was cancelled. The request names a listed canvas; main checks it against its list.
-  exportWebp: (request: WebpExportRequest): Promise<WebpExportReply> => ipcRenderer.invoke("board:exportWebp", request),
+  // The board context menu's Export as WebP… and Export prototype…: main opens the save or folder panel and resolves
+  // once written, failed or cancelled. The request names a listed canvas; main checks it against its list.
+  exportWebp: ((request: WebpExportRequest | WebpBatchExportRequest): Promise<WebpExportReply | WebpBatchExportReply> =>
+    ipcRenderer.invoke("board:exportWebp", request)) as {
+      (request: WebpBatchExportRequest): Promise<WebpBatchExportReply>;
+      (request: WebpExportRequest): Promise<WebpExportReply>;
+    },
   exportBoardPrototype: (request: BoardPrototypeRequest): Promise<ExportReply> => ipcRenderer.invoke("board:exportPrototype", request),
   // A board export passed the save panel and its render or CLI run starts now; the reply follows when it ends.
   onBoardExportRunning(listener: (running: BoardExportRunning) => void): () => void {
