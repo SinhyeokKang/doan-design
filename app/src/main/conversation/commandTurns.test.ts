@@ -34,6 +34,12 @@ describe("commandTurns from the record", () => {
     const events = history(["t1", { ...say("/compact the layout into one column"), origin } as EventPayload, started, done], ["t2", say("/clear"), started, done]);
     expect(commandTurns("claude", events)).toEqual({ boundaries: [{ turnId: "t2", kind: "cleared" }] });
   });
+  it("never reads an answer to a reply question as a command, while a later /compact still draws a boundary", () => {
+    const asked: EventPayload = { type: "question.request", requestId: "q1", reply: true, questions: [{ id: "0", header: "", question: "Which?", options: [{ label: "/compact" }], multiSelect: false, other: true }] };
+    const answered: EventPayload = { type: "question.resolved", requestId: "q1", outcome: "answered", answers: { "0": { selected: ["/compact"] } } };
+    const events = history(["t1", say("hello"), started, asked, done, answered], ["t2", say("/compact"), started, done], ["t3", say("/compact"), started, done]);
+    expect(commandTurns("antigravity", events)).toEqual({ boundaries: [{ turnId: "t3", kind: "compacted" }] });
+  });
   it("answers an empty record with nothing", () => {
     expect(commandTurns("claude", [])).toEqual({ boundaries: [] });
   });
