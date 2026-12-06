@@ -12,7 +12,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { _electron, type Frame, type Locator } from "playwright";
 import { parseSync } from "rolldown/utils";
 import { closeElectron, launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
-import { bounded } from "../../runtime/harness";
+import { bounded, rememberApp } from "../../runtime/harness";
 import { MAX_FRAMES, MAX_HREF, MAX_STRING, parseCanvasMessage } from "../renderer/canvasMessage";
 import { INITIAL_HEIGHT, layoutHeight as appLayoutHeight, MAX_HEIGHT } from "../renderer/canvasView";
 import { frameLabel } from "../renderer/canvasTree";
@@ -1451,7 +1451,7 @@ describe("tool wiring", () => {
 
   test("Space is let go when the window loses focus to another window, and when the canvas loads another document", () => {
     expect(shellJs).toMatch(/window\.addEventListener\("blur", \(\) => \{\s*if \(!document\.hasFocus\(\)\) releaseInput\(\);\s*\}\);/);
-    expect(shellJs).toContain('canvas.addEventListener("load", releaseInput);');
+    expect(shellJs).toMatch(/canvas\.addEventListener\("load", \(\) => \{[\s\S]*?releaseInput\(\);/);
     // The popups' own blur handlers (the frame drawer and zoom menu's, the play drawer's) stay as they were; the fourth
     // tells whether a Play brought the player window forward.
     expect(shellJs.match(/window\.addEventListener\("blur"/g)).toHaveLength(4);
@@ -1463,10 +1463,10 @@ describe("tool wiring", () => {
     const sync = /function syncSurface\(\) \{[\s\S]*?\n\}/.exec(code(shellJs))?.[0] ?? "";
     expect(sync).toMatch(/const pan = board\.toggleAttribute\("data-pan", layerShown\(tool, spaceHeld, drag !== null, boardDrawn\(\)\)\);/);
     expect(sync).toMatch(/if \(pan !== panTold && canvas\.contentWindow\) \{\s*panTold = pan;\s*canvas\.contentWindow\.postMessage\(\{ type: "pan", pan \}, "\*"\);/);
-    // The reset runs before releaseInput's own load listener redraws the surface.
-    const reset = code(shellJs).indexOf('canvas.addEventListener("load", () => {\n  panTold = false;\n});');
-    expect(reset).toBeGreaterThan(-1);
-    expect(reset).toBeLessThan(code(shellJs).indexOf('canvas.addEventListener("load", releaseInput);'));
+    // The reset runs before releaseInput redraws the surface.
+    const load = /canvas\.addEventListener\("load", \(\) => \{[\s\S]*?\n\}\);/.exec(code(shellJs))?.[0] ?? "";
+    expect(load.indexOf("panTold = false;")).toBeGreaterThan(-1);
+    expect(load.indexOf("panTold = false;")).toBeLessThan(load.indexOf("releaseInput();"));
   });
 
   test("the canvas adopts a grab sheet while the board pans and removes only its own", () => {
@@ -1546,6 +1546,7 @@ describe("tool wiring", () => {
       addEventListener: (type: string, listener: (event: unknown) => void) => { if (type === "keydown") keydowns.push(listener); },
     };
     runInNewContext(`(function () {\n${lib}\n${canvasInspectScripts}\n${measure}\n})();`, context);
+    posted.length = 0;
     const keydown = (over: Record<string, boolean>) => {
       const event = { type: "keydown", code: "Space", key: " ", repeat: false, isComposing: false, keyCode: 32, defaultPrevented: false, metaKey: false, ctrlKey: false, altKey: false, shiftKey: true, target: null, ...over, preventDefault() { event.defaultPrevented = true; } };
       for (const listener of keydowns) listener(event);
@@ -1710,9 +1711,10 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     const box = (await handle.boundingBox())!;
     const mouse = frame.page().mouse;
     await frame.evaluate(() => {
-      type Menus = Window & { resizeMenus?: boolean[] };
+      type Menus = Window & { resizeMenus?: boolean[]; resizePointer?: number };
       (window as Menus).resizeMenus = [];
       addEventListener("contextmenu", event => { (window as Menus).resizeMenus!.push(event.defaultPrevented); });
+      document.getElementById("inspector-resize")!.addEventListener("pointerdown", event => { (window as Menus).resizePointer = event.pointerId; }, true);
     });
     await mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await mouse.down();
@@ -1728,23 +1730,37 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     }
     const afterRight = await frame.locator("#inspector").evaluate(panel => panel.getBoundingClientRect().width);
     // Mixed-button release: primary button released while another stays held arrives as pointermove with buttons: 2.
-    await handle.dispatchEvent("pointerdown", { button: 0, buttons: 1, pointerId: 7, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 });
-    await handle.dispatchEvent("pointermove", { buttons: 1, pointerId: 7, clientX: box.x + box.width / 2 - 30, clientY: box.y + box.height / 2 });
-    expect(await frame.locator("#resize-cover").isVisible()).toBe(true);
-    await handle.dispatchEvent("pointermove", { buttons: 2, pointerId: 7, clientX: box.x + box.width / 2 - 60, clientY: box.y + box.height / 2 });
-    expect(await frame.locator("#resize-cover").isHidden()).toBe(true);
-    expect(await handle.getAttribute("data-drag")).toBeNull();
-    const widthAfterRelease = await frame.locator("#inspector").evaluate(panel => panel.getBoundingClientRect().width);
-    expect(widthAfterRelease).toBe(afterRight + 30);
-    await handle.dispatchEvent("pointermove", { buttons: 2, pointerId: 7, clientX: box.x + box.width / 2 - 90, clientY: box.y + box.height / 2 });
-    expect(await frame.locator("#inspector").evaluate(panel => panel.getBoundingClientRect().width)).toBe(widthAfterRelease);
+    const box2 = (await handle.boundingBox())!;
+    await mouse.move(box2.x + box2.width / 2, box2.y + box2.height / 2);
+    await mouse.down();
+    try {
+      await mouse.move(box2.x + box2.width / 2 - 30, box2.y + box2.height / 2);
+      expect(await frame.locator("#resize-cover").isVisible()).toBe(true);
+      const pointerId = await frame.evaluate(() => (window as Window & { resizePointer?: number }).resizePointer!);
+      await handle.dispatchEvent("pointermove", { buttons: 2, pointerId, clientX: box2.x + box2.width / 2 - 60, clientY: box2.y + box2.height / 2 });
+      expect(await frame.locator("#resize-cover").isHidden()).toBe(true);
+      expect(await handle.getAttribute("data-drag")).toBeNull();
+      const widthAfterRelease = await frame.locator("#inspector").evaluate(panel => panel.getBoundingClientRect().width);
+      expect(widthAfterRelease).toBe(afterRight + 30);
+      await handle.dispatchEvent("pointermove", { buttons: 2, pointerId, clientX: box2.x + box2.width / 2 - 90, clientY: box2.y + box2.height / 2 });
+      expect(await frame.locator("#inspector").evaluate(panel => panel.getBoundingClientRect().width)).toBe(widthAfterRelease);
+    } finally {
+      await mouse.up();
+    }
     // Missed release: a new press for the same pointer ends the previous drag.
-    await handle.dispatchEvent("pointerdown", { button: 0, buttons: 1, pointerId: 8, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 });
-    expect(await frame.locator("#resize-cover").isVisible()).toBe(true);
-    await frame.evaluate(() => {
-      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1, pointerId: 8 }));
-    });
-    expect(await frame.locator("#resize-cover").isHidden()).toBe(true);
+    const box3 = (await handle.boundingBox())!;
+    await mouse.move(box3.x + box3.width / 2, box3.y + box3.height / 2);
+    await mouse.down();
+    try {
+      expect(await frame.locator("#resize-cover").isVisible()).toBe(true);
+      await frame.evaluate(() => {
+        const pointerId = (window as Window & { resizePointer?: number }).resizePointer!;
+        document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, buttons: 1, pointerId }));
+      });
+      expect(await frame.locator("#resize-cover").isHidden()).toBe(true);
+    } finally {
+      await mouse.up();
+    }
   });
 
   const compactCart = '<section data-doan-frame="cart" data-doan-title="Cart" style="height:180px">Cart</section>';
@@ -6389,7 +6405,7 @@ describe("the export player and the prototype file never size or move the browse
 describe("slow-loading canvas before iframe load", { timeout: 60_000 }, () => {
   test("a Select click selects and a Hand drag pans before a slow remote image finishes loading, and load keeps the selection", async () => {
     const dir = await mkdtemp(join(tmpdir(), "doan-slow-viewer-"));
-    let slowRes: ServerResponse | null = null;
+    const slowResponses: ServerResponse[] = [];
     let slowRequested = false;
     let viewerHtml = "";
     const server = createServer((req, res) => {
@@ -6401,7 +6417,7 @@ describe("slow-loading canvas before iframe load", { timeout: 60_000 }, () => {
       }
       if (path === "/slow.png") {
         slowRequested = true;
-        slowRes = res;
+        slowResponses.push(res);
         return;
       }
       res.writeHead(404);
@@ -6429,8 +6445,9 @@ app.whenReady().then(() => {
 });
 `);
     const executablePath = createRequire(import.meta.url)("electron") as unknown as string;
-    const app = await _electron.launch({ executablePath, args: [main, `--user-data-dir=${join(dir, "user-data")}`], timeout: 15_000 });
+    let app: ReturnType<typeof rememberApp<Awaited<ReturnType<typeof _electron.launch>>>> | undefined;
     try {
+      app = rememberApp(await _electron.launch({ executablePath, args: [main, `--user-data-dir=${join(dir, "user-data")}`, "--use-mock-keychain"], timeout: 15_000 }));
       const page = await app.firstWindow({ timeout: 15_000 });
       await page.waitForFunction(() => document.documentElement.classList.contains("ready"), undefined, { timeout: 15_000 });
       await expect.poll(() => slowRequested, { timeout: 15_000 }).toBe(true);
@@ -6474,15 +6491,16 @@ app.whenReady().then(() => {
 
       // 1x1 transparent PNG so the slow image finishes cleanly.
       const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
-      slowRes!.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
-      slowRes!.end(png);
+      slowResponses[0]!.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+      slowResponses[0]!.end(png);
       await expect.poll(() => page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads), { timeout: 5000 }).toBe(1);
       expect(await page.locator("#selection-box").isVisible()).toBe(true);
       expect(await page.locator("#selected-mark").isVisible()).toBe(true);
     } finally {
-      if (slowRes && !slowRes.writableEnded) slowRes.end();
+      for (const res of slowResponses) if (!res.writableEnded) res.destroy();
+      server.closeAllConnections?.();
       server.close();
-      await closeElectron(app, dir);
+      await closeElectron(app ?? null, dir, 25_000);
     }
   });
 });

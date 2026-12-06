@@ -307,6 +307,7 @@ html:not(.js) :is(.ov-sep:not(.doan-canvas-sep-root), .ov-title-wrap, .doan-canv
   .doan-floating { border-color: CanvasText; }
   /* ds/surfaces.css: an SVG keeps an authored colour under forced colours. */
   .doan-menu-item svg { color: inherit !important; }
+  .doan-menu-item:is([data-disabled], [aria-disabled="true"]) { color: GrayText !important; }
 }
 .doan-menu {
   overflow-y: auto;
@@ -337,6 +338,7 @@ html:not(.js) :is(.ov-sep:not(.doan-canvas-sep-root), .ov-title-wrap, .doan-canv
 .doan-menu-item[data-highlighted] { background: var(--affordance-floating-hover); }
 .doan-menu-item[role="option"][tabindex]:focus,
 [role="listbox"]:not(:has(:focus)) > .doan-menu-item[role="option"][tabindex]:hover { background: var(--affordance-floating-hover); }
+.doan-menu-item[aria-disabled="true"], .doan-menu-item[aria-disabled="true"] .sub { color: var(--text-disabled); }
 .doan-menu-item:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .doan-menu::-webkit-scrollbar { width: var(--space-2); }
 .doan-menu::-webkit-scrollbar-thumb { border-radius: var(--radius-pill); background: var(--scrollbar-thumb-quiet); }

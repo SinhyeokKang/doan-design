@@ -122,15 +122,18 @@ const commands = {
 
 const createPopup = ({ button, panel, items, onOpen, onPick }) => {
   let popup = { open: false, active: -1, focus: "none", pick: -1, prevent: false };
+  const itemDisabled = (node) => node.getAttribute("aria-disabled") === "true";
+  const disabledList = () => items().map(itemDisabled);
   const focusActive = () => {
     const nodes = items();
     nodes.forEach((node, index) => {
-      node.tabIndex = index === popup.active ? 0 : -1;
-      if (index === popup.active) node.setAttribute("data-highlighted", "");
+      if (itemDisabled(node)) node.removeAttribute("tabindex");
+      else node.tabIndex = index === popup.active ? 0 : -1;
+      if (index === popup.active && !itemDisabled(node)) node.setAttribute("data-highlighted", "");
       else node.removeAttribute("data-highlighted");
     });
     const node = nodes[popup.active];
-    if (node) {
+    if (node && !itemDisabled(node)) {
       node.focus({ preventScroll: true });
       node.scrollIntoView({ block: "nearest" });
     }
@@ -150,14 +153,14 @@ const createPopup = ({ button, panel, items, onOpen, onPick }) => {
     const { count, start } = onOpen();
     panel.hidden = false;
     button.setAttribute("aria-expanded", "true");
-    popup = popupOpen(count, start);
+    popup = popupOpen(count, start, disabledList());
     inspector.syncOverlay();
     focusActive();
   };
   button.addEventListener("click", () => (popup.open ? hide("trigger") : open()));
   panel.addEventListener("keydown", (event) => {
     if (!popup.open) return;
-    const next = popupKey(popup, event.key, items().length, event.metaKey || event.ctrlKey || event.altKey ? "" : event.code);
+    const next = popupKey(popup, event.key, items().length, event.metaKey || event.ctrlKey || event.altKey ? "" : event.code, disabledList());
     if (next.prevent) event.preventDefault();
     if (!next.open) {
       hide(next.focus);
@@ -168,8 +171,9 @@ const createPopup = ({ button, panel, items, onOpen, onPick }) => {
     if (next.focus === "list") focusActive();
   });
   panel.addEventListener("focusin", (event) => {
-    const index = items().indexOf(event.target);
-    if (popup.open && index >= 0) popup = { ...popup, active: index };
+    const nodes = items();
+    const index = nodes.indexOf(event.target);
+    if (popup.open && index >= 0 && !itemDisabled(nodes[index])) popup = { ...popup, active: index };
   });
   // A press elsewhere closes it and leaves focus where the press put it.
   document.addEventListener("pointerdown", (event) => {
@@ -182,7 +186,7 @@ const createPopup = ({ button, panel, items, onOpen, onPick }) => {
 };
 
 const hover = (node) => node.addEventListener("pointermove", () => {
-  if (document.activeElement !== node) node.focus({ preventScroll: true });
+  if (node.getAttribute("aria-disabled") !== "true" && document.activeElement !== node) node.focus({ preventScroll: true });
 });
 
 const jumpTo = (index) => {
@@ -269,7 +273,9 @@ ZOOM_ITEMS.forEach((item, index) => {
     node.append(key);
   }
   hover(node);
-  node.addEventListener("click", () => zoomPopup.pick(index));
+  node.addEventListener("click", () => {
+    if (node.getAttribute("aria-disabled") !== "true") zoomPopup.pick(index);
+  });
   zoomMenu.append(node);
 });
 const zoomPopup = createPopup({
@@ -278,7 +284,9 @@ const zoomPopup = createPopup({
   items: () => Array.from(zoomMenu.querySelectorAll('[role="menuitem"]')),
   onOpen: () => {
     // Zoom to selection is unavailable without a selection, as the app's item.
-    zoomMenu.querySelectorAll('[role="menuitem"]')[zoomSelectionItem].setAttribute("aria-disabled", String(selectedRect() === null));
+    const item = zoomMenu.querySelectorAll('[role="menuitem"]')[zoomSelectionItem];
+    if (selectedRect() === null) item.setAttribute("aria-disabled", "true");
+    else item.removeAttribute("aria-disabled");
     return { count: ZOOM_ITEMS.length, start: 0 };
   },
   onPick: (index) => {
@@ -659,7 +667,7 @@ board.addEventListener("lostpointercapture", endDrag);
 // Chrome's context menu would take every later pointer event, the primary release among them, and the drag would go
 // on with both buttons up. The canvas does the same for its own Select drag (inspectSelection.js).
 document.addEventListener("contextmenu", (event) => {
-  if (drag !== null || inspector.textDrag() !== null) event.preventDefault();
+  if (drag !== null || inspector.textDrag() !== null || inspector.resizing()) event.preventDefault();
 });
 
 // Select's text drag lives in the canvas, which can keep its capture through ⌘Tab.
@@ -669,14 +677,20 @@ const releaseInput = () => {
   finishDrag();
 };
 // The window's blur also fires when focus moves into the canvas iframe; only the page losing focus
-// lets Space go. A canvas that loads another document ends a held Space and a drag too.
+// lets Space go. A canvas that loads another document ends a held Space and a drag too; the initial
+// document finishing slow subresources does not.
 window.addEventListener("blur", () => {
   if (!document.hasFocus()) releaseInput();
 });
+let canvasLoaded = false;
 canvas.addEventListener("load", () => {
+  const first = !canvasLoaded;
+  canvasLoaded = true;
+  if (first && inspector.initialReady()) return;
   panTold = false;
+  releaseInput();
+  inspector.reload();
 });
-canvas.addEventListener("load", releaseInput);
 
 // ── Text drag edge pan (the app's CanvasController edge pan) ──────────────────
 // While a text drag rests on or past the board's edge, the board moves at a fixed speed and the range's end follows the
@@ -1316,6 +1330,8 @@ function drawLabels(left, top) {
 const inspector = mountViewerInspector(canvas, board, () => drawerPopup.isOpen() || zoomPopup.isOpen() || playPopup.isOpen(), (state) => {
   selection = state;
   drawSelection();
+}, () => {
+  if (panTold && canvas.contentWindow) canvas.contentWindow.postMessage({ type: "pan", pan: true }, "*");
 });
 mounted = true;
 refresh();
