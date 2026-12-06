@@ -622,20 +622,24 @@ describe("parseCanvasMessage: clear and key", () => {
 });
 
 describe("parseCanvasMessage: layout selection", () => {
-  test("keeps seq and the selected rect or null", () => {
-    expect(parseCanvasMessage(layout({ seq: 2, selected: rect }))).toMatchObject({ seq: 2, selected: rect });
-    expect(parseCanvasMessage(layout({ seq: 2, selected: null }))).toMatchObject({ seq: 2, selected: null });
+  test("keeps seq and the selected rects, an empty list once all are lost", () => {
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: [rect] }))).toMatchObject({ seq: 2, selectedRects: [rect] });
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: [] }))).toMatchObject({ seq: 2, selectedRects: [] });
   });
 
-  test("rejects a selected rect without a seq, a bad rect or a bad seq", () => {
-    expect(parseCanvasMessage(layout({ selected: rect }))).toBeNull();
-    expect(parseCanvasMessage(layout({ seq: 1, selected: { ...rect, width: -1 } }))).toBeNull();
-    expect(parseCanvasMessage(layout({ seq: -1, selected: rect }))).toBeNull();
+  test("rejects selected rects without a seq, a bad rect or a bad seq", () => {
+    expect(parseCanvasMessage(layout({ selectedRects: [rect] }))).toBeNull();
+    expect(parseCanvasMessage(layout({ seq: 1, selectedRects: [{ ...rect, width: -1 }] }))).toBeNull();
+    expect(parseCanvasMessage(layout({ seq: -1, selectedRects: [rect] }))).toBeNull();
+  });
+
+  test("the layout's single `selected` form is gone", () => {
+    expect(parseCanvasMessage(layout({ seq: 2, selected: rect }))).not.toHaveProperty("selected");
   });
 
   test("leaves both out when the script has no selection", () => {
     const parsed = parseCanvasMessage(layout({ seq: 1 }));
-    expect(parsed).not.toHaveProperty("selected");
+    expect(parsed).not.toHaveProperty("selectedRects");
     expect(parsed).not.toHaveProperty("seq");
   });
 });
@@ -956,8 +960,8 @@ describe("parseCanvasMessage: multi-select", () => {
 
   test("accepts layout selectedRects up to MAX_SELECTIONS and rejects over cap or without seq", () => {
     const rects = [rect, { x: 20, y: 30, width: 40, height: 50 }];
-    expect(parseCanvasMessage(layout({ seq: 2, selected: rects[1], selectedRects: rects }))).toMatchObject({ seq: 2, selected: rects[1], selectedRects: rects });
-    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: Array(MAX_SELECTIONS).fill(rect) }))).toMatchObject({ seq: 2, selected: rect });
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: rects }))).toMatchObject({ seq: 2, selectedRects: rects });
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: Array(MAX_SELECTIONS).fill(rect) }))).toMatchObject({ seq: 2 });
     expect(parseCanvasMessage(layout({ seq: 2, selectedRects: Array(MAX_SELECTIONS + 1).fill(rect) }))).toBeNull();
     expect(parseCanvasMessage(layout({ selectedRects: rects }))).toBeNull();
   });

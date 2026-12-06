@@ -954,7 +954,6 @@ export function canvasScript(lib: CanvasLib): void {
       }
       const rects = selectedList.map((entry) => rectOf(entry.el));
       message.seq = seq;
-      message.selected = rects.at(-1) ?? null;
       message.selectedRects = rects;
     }
     post(message);

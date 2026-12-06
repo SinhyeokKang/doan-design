@@ -83,9 +83,8 @@ export interface LayoutMessage {
   frames: CanvasFrameRect[];
   truncated: boolean;
   gotos: CanvasGoto[];
-  // null once the script lost all selected elements.
   seq?: number;
-  selected?: CanvasRect | null;
+  // One rect per selected node, index-aligned with the select list; empty once the script lost them all.
   selectedRects?: CanvasRect[];
 }
 
@@ -584,13 +583,6 @@ function parseLayout(data: Record<string, unknown>): LayoutMessage | null {
     }
     parsed.seq = data.seq;
     parsed.selectedRects = rects;
-    parsed.selected = rects.at(-1) ?? null;
-  }
-  if (data.selected !== undefined) {
-    const selected = data.selected === null ? null : parseRect(data.selected);
-    if ((data.selected !== null && selected === null) || !seqValue(data.seq)) return null;
-    parsed.seq = data.seq;
-    parsed.selected = selected;
   }
   return parsed;
 }

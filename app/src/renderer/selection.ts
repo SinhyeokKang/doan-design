@@ -80,13 +80,6 @@ export function acceptSelectionMessage(expected: Expectation, message: Selection
   return message.targets.length === 0 ? "apply" : "applyWithoutRect";
 }
 
-// undefined: nothing to apply. null: the script lost the element.
-export function selectedFromLayout(expected: Expectation, layout: LayoutMessage): CanvasRect | null | undefined {
-  if (layout.selected === undefined || layout.seq === undefined || layout.seq < expected.seq) return undefined;
-  if (layout.selected === null) return null;
-  return viewportCurrent(expected, layout.viewport) ? layout.selected : undefined;
-}
-
 // undefined: nothing to apply. null: all selected elements were lost.
 export function selectedRectsFromLayout(expected: Expectation, layout: LayoutMessage): CanvasRect[] | null | undefined {
   if (layout.selectedRects === undefined || layout.seq === undefined || layout.seq < expected.seq) return undefined;

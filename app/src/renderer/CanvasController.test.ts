@@ -744,8 +744,8 @@ describe("selection", () => {
     const h = selectionHarness();
     try {
       h.select(1);
-      h.layout({ seq: 1, selected: { x: 0, y: 0, width: 5, height: 5 } });
-      h.layout({ seq: 1, selected: { x: 0, y: 3, width: 5, height: 5 } });
+      h.layout({ seq: 1, selectedRects: [{ x: 0, y: 0, width: 5, height: 5 }] });
+      h.layout({ seq: 1, selectedRects: [{ x: 0, y: 3, width: 5, height: 5 }] });
       expect(h.send).toHaveBeenCalledTimes(1);
       expect(h.markOf("selected")?.style).toMatchObject({ top: "83px", width: "5px" });
     } finally { h.controller.dispose(); }
@@ -761,7 +761,7 @@ describe("selection", () => {
       expect(h.state().selection).toBeNull();
       expect(h.send).toHaveBeenLastCalledWith([]);
       h.select(1);
-      h.layout({ seq: 1, selected: h.target.rect });
+      h.layout({ seq: 1, selectedRects: [h.target.rect] });
       expect(h.state().selection).toBeNull();
       expect(h.markOf("selected")?.hidden).toBe(true);
     } finally { h.controller.dispose(); }
@@ -795,7 +795,7 @@ describe("selection", () => {
       expect(h.state()).toMatchObject({ selection: null, notice: SELECTION_LOST });
       h.select(2);
       expect(h.state().notice).toBe("");
-      h.layout({ seq: 2, selected: null });
+      h.layout({ seq: 2, selectedRects: [] });
       expect(h.state()).toMatchObject({ selection: null, notice: SELECTION_LOST });
     } finally { h.controller.dispose(); }
   });
@@ -1001,7 +1001,7 @@ describe("selection", () => {
       h.receive({ type: "hover", seq: 1, rect: { x: 0, y: 0, width: 4, height: 4 } });
       expect(h.markOf("hover")?.hidden).toBe(false);
       expect(measuring()).toBe(false);
-      h.layout({ seq: 1, selected: { x: 20, y: 30, width: 60, height: 18 } });
+      h.layout({ seq: 1, selectedRects: [{ x: 20, y: 30, width: 60, height: 18 }] });
       expect(h.markOf("selected")?.style.left).toBe("120px");
       expect(h.send).toHaveBeenCalledTimes(1);
       expect(h.changed).not.toHaveBeenCalled();
@@ -1559,7 +1559,7 @@ describe("selection wiring", () => {
       h.select(1, { viewport: 900 });
       expect(h.state().selection).toMatchObject({ tag: "span" });
       expect(h.markOf("selected")?.hidden ?? true).toBe(true);
-      h.layout({ seq: 1, selected: h.target.rect });
+      h.layout({ seq: 1, selectedRects: [h.target.rect] });
       expect(h.markOf("selected")?.hidden).toBe(false);
     } finally { h.controller.dispose(); }
   });
@@ -1610,7 +1610,7 @@ describe("independent pending selection and hover commands", () => {
       h.host.dispatchEvent(Object.assign(new Event("keyup"), { key: "Alt" }));
       expect(h.current().contentWindow.postMessage).toHaveBeenLastCalledWith({ type: "hover-alt", alt: false, seq: 3 }, "*");
       h.select(selectionSeq, { target: { ...h.target, tag: "button" } });
-      h.layout({ seq: selectionSeq, selected: h.target.rect });
+      h.layout({ seq: selectionSeq, selectedRects: [h.target.rect] });
       expect(h.state().selection?.tag).toBe("button");
       expect(h.markOf("selected")?.hidden).toBe(false);
     } finally { h.controller.dispose(); }
@@ -2991,7 +2991,7 @@ describe("picking", () => {
       expect(h.send).toHaveBeenCalledExactlyOnceWith([]);
       expect(h.markOf("selected")?.hidden).toBe(true);
       h.select(1);
-      h.layout({ seq: 1, document: "doc", selected: h.target.rect });
+      h.layout({ seq: 1, document: "doc", selectedRects: [h.target.rect] });
       expect(h.state().selection).toBeNull();
     } finally { h.controller.dispose(); }
   });
@@ -3909,7 +3909,7 @@ describe("hand tool", () => {
       h.select(1);
       press(h, "KeyH");
       h.select(1, { target: { ...h.target, tag: "em" } });
-      h.layout({ seq: 1, selected: h.target.rect });
+      h.layout({ seq: 1, selectedRects: [h.target.rect] });
       cleared(h);
     } finally { h.controller.dispose(); }
   });
@@ -5979,7 +5979,7 @@ describe("following the working frame", () => {
       vi.advanceTimersByTime(5000);
       h.controller.setWork({ root: "/repo", path: h.row.path, work: null, keys: [] });
       setWork(h, "intro");
-      h.layout({ seq: 1, selected: null, frames: FRAMES });
+      h.layout({ seq: 1, selectedRects: [], frames: FRAMES });
       expect(h.state().selection).toBeNull();
       expect(followsNext(h, "far")).toBe(true);
     } finally { h.controller.dispose(); }

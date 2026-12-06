@@ -1511,7 +1511,7 @@ describe("canvasScript hover", () => {
     expect(ofType(canvas, "key").at(-1)).toMatchObject({ key: "Alt", alt: false, seq: 2 });
     expect(ofType(canvas, "hover").at(-1)).toMatchObject({ seq: 2, rect: { x: 10, y: 20, width: 60.5, height: 18 } });
     canvas.fromParent({ type: "measure" });
-    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selected: { x: 1, y: 2, width: 30, height: 40 } });
+    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selectedRects: [{ x: 1, y: 2, width: 30, height: 40 }] });
   });
 
   test("hides when the pointer leaves, the wheel turns or over body, and not while ⌥ is held", () => {
@@ -1691,13 +1691,13 @@ describe("canvasScript selected rect in layout", () => {
     const { canvas, span } = heroCanvas();
     canvas.trigger("resize");
     canvas.runFrame();
-    expect(ofType(canvas, "layout")[0]).not.toHaveProperty("selected");
+    expect(ofType(canvas, "layout")[0]).not.toHaveProperty("selectedRects");
     expect(ofType(canvas, "layout")[0]).not.toHaveProperty("seq");
     click(canvas, span, { metaKey: true });
     span.rect = { left: 10, top: -30, width: 60.5, height: 18 };
     canvas.trigger("resize");
     canvas.runFrame();
-    expect(ofType(canvas, "layout")[1]).toMatchObject({ seq: 1, selected: { x: 10, y: -30, width: 60.5, height: 18 } });
+    expect(ofType(canvas, "layout")[1]).toMatchObject({ seq: 1, selectedRects: [{ x: 10, y: -30, width: 60.5, height: 18 }] });
   });
 
   test("sends a layout after any scroll in the canvas, caught in the capture phase", () => {
@@ -1717,10 +1717,10 @@ describe("canvasScript selected rect in layout", () => {
     again.parentElement = form;
     canvas.trigger("MutationObserver");
     canvas.runFrame();
-    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selected: { x: 5, y: 6, width: 7, height: 8 } });
+    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selectedRects: [{ x: 5, y: 6, width: 7, height: 8 }] });
   });
 
-  test("reports null once when the element is gone, then stops sending selected", () => {
+  test("reports an empty list once when the element is gone, then stops sending selectedRects", () => {
     const { canvas, span } = heroCanvas();
     click(canvas, span, { metaKey: true });
     span.isConnected = false;
@@ -1729,8 +1729,8 @@ describe("canvasScript selected rect in layout", () => {
     canvas.trigger("MutationObserver");
     canvas.runFrame();
     const layouts = ofType(canvas, "layout");
-    expect(layouts[0]).toMatchObject({ seq: 1, selected: null });
-    expect(layouts[1]).not.toHaveProperty("selected");
+    expect(layouts[0]).toMatchObject({ seq: 1, selectedRects: [] });
+    expect(layouts[1]).not.toHaveProperty("selectedRects");
   });
 });
 
@@ -1863,7 +1863,7 @@ describe("canvasScript messages from the renderer", () => {
     canvas.fromParent({ type: "clear", seq: 2 });
     canvas.trigger("resize");
     canvas.runFrame();
-    expect(ofType(canvas, "layout").at(-1)).not.toHaveProperty("selected");
+    expect(ofType(canvas, "layout").at(-1)).not.toHaveProperty("selectedRects");
     expect(ofType(canvas, "select")).toHaveLength(1);
   });
 });
@@ -2004,7 +2004,7 @@ describe("canvasScript picking", () => {
     expect(messages(canvas)).toEqual([{ type: "picked", href: HREF, document: expect.any(String), pick: 1, target: expect.objectContaining({ tag: "span", element: expect.objectContaining({ selector: '[data-doan-id="cta"] > span:nth-of-type(1)' }) }) }]);
     // The selection is still the button: the next layout reports its rect at the click's selection seq.
     canvas.fromParent({ type: "measure" });
-    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selected: { x: 1, y: 2, width: 30, height: 40 } });
+    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selectedRects: [{ x: 1, y: 2, width: 30, height: 40 }] });
     canvas.fromParent({ type: "anchors-query", document: ofType(canvas, "layout")[0]?.document, generation: 1, request: 1, targets: [{ id: "a", doanId: "cta", selector: "x" }] });
     const reply = ofType(canvas, "anchors").at(-1) as { selected: string; results: { candidates: { doanId: string[] } }[]; selectionSeq: number };
     expect(reply.selected).toBe(reply.results[0]?.candidates.doanId[0]);
@@ -2540,7 +2540,7 @@ describe("canvasScript frame-first selection", () => {
     button.parentElement = c;
     canvas.trigger("MutationObserver");
     canvas.runFrame();
-    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selected: { x: 30, y: 30, width: 20, height: 10 } });
+    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selectedRects: [{ x: 30, y: 30, width: 20, height: 10 }] });
     canvas.fromParent({ type: "select-parent", seq: 2 });
     expect(lastSelection(canvas)).toBe("c");
   });
@@ -3933,8 +3933,8 @@ describe("overlay marks of a clipped element in a real DOM", { timeout: 60_000 }
     const messages = await dom.flush(frame);
     const selects = ofType(messages, "select") as { targets: { rect: Rect }[] }[];
     expect(selects.at(-1)?.targets.at(-1)?.rect).toEqual(windowBox);
-    const layouts = ofType(messages, "layout") as { selected?: Rect | null }[];
-    expect(layouts.at(-1)?.selected).toEqual(windowBox);
+    const layouts = ofType(messages, "layout") as { selectedRects?: Rect[] }[];
+    expect(layouts.at(-1)?.selectedRects).toEqual([windowBox]);
   });
 });
 
@@ -5113,13 +5113,12 @@ describe("canvasScript multi-selection", () => {
     // Not a click: the renderer reads an answer as a command's reply, not the person's.
     expect(selects[0]!.answer).toBe("kept");
 
-    const layout = ofType(canvas, "layout").at(-1) as { seq: number; selected: unknown; selectedRects: unknown[] };
+    const layout = ofType(canvas, "layout").at(-1) as { seq: number; selectedRects: unknown[] };
     expect(layout.seq).toBe(seqBefore);
     expect(layout.selectedRects).toEqual([
       { x: frameA.rect.left, y: frameA.rect.top, width: frameA.rect.width, height: frameA.rect.height },
       { x: note.rect.left, y: note.rect.top, width: note.rect.width, height: note.rect.height },
     ]);
-    expect(layout.selected).toEqual(layout.selectedRects[1]);
   });
 
   test("right-click inside a non-last selected node keeps the entire multi-selection", () => {

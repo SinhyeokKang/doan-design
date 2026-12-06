@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { HoverMessage, LayoutMessage, SelectMessage, SelectTarget } from "./canvasMessage";
-import { acceptSelectionMessage, anchorRequest, anchorRequests, canvasPx, editableTarget, escapeAction, lastSelection, mainSelection, noticeToast, SELECTION_CAP_TEXT, SELECTION_LOST, selectionLostSomeText, skippedChipsToast, selectedFromLayout, selectedRectsFromLayout, selectionAfter, selectionAfterReload, shouldGuardEscape, sizeLabel, unionRect, type SelectionView } from "./selection";
+import { acceptSelectionMessage, anchorRequest, anchorRequests, canvasPx, editableTarget, escapeAction, lastSelection, mainSelection, noticeToast, SELECTION_CAP_TEXT, SELECTION_LOST, selectionLostSomeText, skippedChipsToast, selectedRectsFromLayout, selectionAfter, selectionAfterReload, shouldGuardEscape, sizeLabel, unionRect, type SelectionView } from "./selection";
 
 const HREF = "http://127.0.0.1:4000/t/tok/key/.doan/canvases/a.html";
 const rect = { x: 1, y: 2, width: 3, height: 4 };
@@ -16,7 +16,7 @@ const view: SelectionView = {
 };
 const selectTarget: SelectTarget = { rect, ...view };
 const select = (over: Partial<SelectMessage> = {}): SelectMessage => ({ type: "select", href: HREF, seq: 5, viewport: 150, targets: [selectTarget], ...over });
-const layout = (over: Partial<LayoutMessage> = {}): LayoutMessage => ({ type: "layout", href: HREF, height: 900, viewport: 150, frames: [], truncated: false, gotos: [], seq: 5, selected: rect, ...over });
+const layout = (over: Partial<LayoutMessage> = {}): LayoutMessage => ({ type: "layout", href: HREF, height: 900, viewport: 150, frames: [], truncated: false, gotos: [], seq: 5, selectedRects: [rect], ...over });
 
 describe("acceptSelectionMessage", () => {
   test("drops anything from another document or before the first layout", () => {
@@ -53,24 +53,24 @@ describe("acceptSelectionMessage", () => {
   });
 });
 
-describe("selectedFromLayout", () => {
+describe("selectedRectsFromLayout", () => {
   test("ignores a layout without a selection", () => {
-    const { seq: _seq, selected: _selected, ...plain } = layout();
-    expect(selectedFromLayout(expected, plain)).toBeUndefined();
+    const { seq: _seq, selectedRects: _selectedRects, ...plain } = layout();
+    expect(selectedRectsFromLayout(expected, plain)).toBeUndefined();
   });
 
-  test("ignores a selected rect sent before the renderer's last command (Esc then a late layout)", () => {
-    expect(selectedFromLayout(expected, layout({ seq: 4 }))).toBeUndefined();
-    expect(selectedFromLayout(expected, layout({ seq: 4, selected: null }))).toBeUndefined();
+  test("ignores rects sent before the renderer's last command (Esc then a late layout)", () => {
+    expect(selectedRectsFromLayout(expected, layout({ seq: 4 }))).toBeUndefined();
+    expect(selectedRectsFromLayout(expected, layout({ seq: 4, selectedRects: [] }))).toBeUndefined();
   });
 
-  test("reports a lost element as null whatever the viewport", () => {
-    expect(selectedFromLayout(expected, layout({ selected: null, viewport: 900 }))).toBeNull();
+  test("reports a lost selection as null whatever the viewport", () => {
+    expect(selectedRectsFromLayout(expected, layout({ selectedRects: [], viewport: 900 }))).toBeNull();
   });
 
-  test("returns the rect only when measured at the current iframe height", () => {
-    expect(selectedFromLayout(expected, layout())).toEqual(rect);
-    expect(selectedFromLayout(expected, layout({ viewport: 152 }))).toBeUndefined();
+  test("returns the rects only when measured at the current iframe height", () => {
+    expect(selectedRectsFromLayout(expected, layout())).toEqual([rect]);
+    expect(selectedRectsFromLayout(expected, layout({ viewport: 152 }))).toBeUndefined();
   });
 });
 

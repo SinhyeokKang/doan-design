@@ -11,7 +11,7 @@ import { emptyViewMemory, forgetPath, initialView, movedViewMemory, prunedViewMe
 import { bubbleAction, type BubbleAction } from "./bubbleItems";
 import { sizeBubblePlay } from "./prototypePlay";
 import { focusThroughActivation } from "./activationFocus";
-import { acceptSelectionMessage, anchorRequests, canvasPx, editableTarget, escapeAction, lastSelection, mainSelection, SELECTION_CAP_TEXT, SELECTION_LOST, selectionAfter, selectionAfterReload, selectionLostSomeText, selectedFromLayout, selectedRectsFromLayout, shouldGuardEscape, sizeLabel, skippedChipsToast, unionRect, type AnchorRequest, type SelectionTrigger, type SelectionView } from "./selection";
+import { acceptSelectionMessage, anchorRequests, canvasPx, editableTarget, escapeAction, lastSelection, mainSelection, SELECTION_CAP_TEXT, SELECTION_LOST, selectionAfter, selectionAfterReload, selectionLostSomeText, selectedRectsFromLayout, shouldGuardEscape, sizeLabel, skippedChipsToast, unionRect, type AnchorRequest, type SelectionTrigger, type SelectionView } from "./selection";
 import { clampToArea, edgePanStep, edgePanVelocity, stepToFrame, type Edges } from "./edgePan";
 import { boardRectToScreen, boardToScreen, screenToBoard, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, MAX_SCALE, MIN_SCALE, panBy, revealView, selectionView, wheelAction, ZOOM_LIMITS, ZOOM_STEP, zoomAt, type Point, type View, type WheelInput } from "./viewport";
 import { scaleFactor } from "./zoomControl";
@@ -2309,7 +2309,6 @@ export class CanvasController {
     // Against the height before this layout resizes the iframe, as layoutHeight does.
     const layoutExpect = { ...this.expectation(), href: message.href };
     const selectedRects = selectedRectsFromLayout(layoutExpect, message);
-    const selected = selectedRects === undefined ? selectedFromLayout(layoutExpect, message) : undefined;
     this.setFrameHeight(layoutHeight(this.lastHref, this.frameHeight, message));
     // A layout that does not confirm the current height needs another, which the canvas sends on an animation frame an
     // off-screen iframe never gets. `measure` is answered without one.
@@ -2391,9 +2390,6 @@ export class CanvasController {
       if (selectedRects !== undefined) {
         if (selectedRects === null) this.applySelectionEffect({ kind: "anchorLost" });
         else { this.selectedRects = selectedRects; this.selectedRect = unionRect(selectedRects); this.drawMarks(); }
-      } else if (selected !== undefined) {
-        if (selected === null) this.applySelectionEffect({ kind: "anchorLost" });
-        else { this.selectedRects = [selected]; this.selectedRect = selected; this.drawMarks(); }
       }
     }
     this.state.currentFrame = this.state.unlisted ? null : currentFrame(message.frames, this.view, this.viewportSize());
