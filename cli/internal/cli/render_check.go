@@ -52,18 +52,15 @@ func runRenderCheck(ctx Context, command string, f Flags, args []string) (Outcom
 	} else if spec.action != nil {
 		req["action"] = spec.action
 	}
-	ctx.RuntimePath, e = runtimePath()
-	if e != nil {
-		return Outcome{}, e
-	}
-	base, err := renderBase()
+	base, err := renderBase(ctx.TempDir)
 	if err != nil {
 		return Outcome{}, internal(err)
 	}
 	if err = pruneRenderDirs(base, ctx.Now()); err != nil {
 		return Outcome{}, internal(err)
 	}
-	client := checkClient{ctx: ctx, command: command, end: ctx.Now().Add(busyWait + renderWait), v: v}
+	root, _ := req["root"].(string)
+	client := checkClient{ctx: ctx, command: command, root: root, end: ctx.Now().Add(busyWait + renderWait), v: v}
 	if spec.op == "play-close" {
 		_, e := busyRetry(ctx, client.end, func(deadline time.Time) (map[string]any, *Error) { return client.ask(req, spec.op, deadline) })
 		if e != nil {
