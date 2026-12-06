@@ -569,6 +569,7 @@ Reference: `.doan/canvases/03-canvas/board-multi-select.html` (frames `multi-sel
 - The macOS folder sheet of a multi-target Export as WebP… (replaced by the probe; the writing, names, failures and toasts after it were read in the app).
 - A drop of the drag on the composer through OS input: CDP mouse events do not follow the canvas iframe's pointer capture, so the drop came from the canvas script's own end message posted at the composer; the ghost, the Shift-press rule, the inserted chips and the one-step undo were read in the app.
 - Focus rings, the yielding Show inspector and the 32-selected long bubble of `bubble-states` (the shipped bubble rules, unchanged).
+- Single selection side by side with an app built before multi-selection: clicks, ⌘-click, Esc, the bubble, the inspector, Measuring and labels with one selected were checked in this build against the PRODUCT rules only.
 
 ### Regression pointers
 
