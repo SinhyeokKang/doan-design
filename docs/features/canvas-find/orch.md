@@ -19,6 +19,7 @@
 - B 리뷰(conductor 판단): 닫힌 막대에서 ⇧⌘G는 마지막 일치로 가고, 아직 찾지 않은 입력에서 Return은 먼저 찾는다. 다시 연 막대가 검색어를 선택하면 기존 규칙대로 canvas text range가 지워진다. 셋 다 spec과 어긋나지 않아 받아들인다.
 - T9 문서는 conductor 대신 작업자 D가 한다(conductor 판단, 근거: 문서 범위가 크고 B의 코드 수정과 파일이 겹치지 않는다). feature 디렉터리 삭제와 BACKLOG의 IME 결과는 conductor가 한다.
 - 사용자가 한국어 IME를 지금 foreground로 실측하라고 정했다. B(`ctx_46a2835426b7`)가 `orca computer press-key --restore-window`로 한다.
+- IME 실측 결과(B4): 조합 중 Esc가 막대를 닫고(tooltip 유무 모두), 조합을 확정한 Return이 한 번 더 Return으로 동작했다. Chromium이 조합을 끝낸 키를 compositionend 뒤 일반 keydown으로 한 번 더 보내기 때문이다(실제 키 이벤트 기록). 조합 중에 찾지 않는 것은 통과했다. 수정은 composer의 `chipField.ts` 방식을 따라 B 2차 수정(`ctx_c32649d6b17f`)에 넣고, 고친 뒤 foreground로 다시 잰다.
 - 한국어 IME 실측은 B 수정(🟡3이 IME 타이머) 뒤에 foreground computer-use로 한다. 사용자에게 먼저 알린다.
 - 한국어 IME 조합처럼 foreground 입력이 필요한 확인은 사용자에게 넘기거나 BACKLOG에 적는다(lead 지시).
 
