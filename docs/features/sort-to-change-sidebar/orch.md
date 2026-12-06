@@ -1,0 +1,36 @@
+# sort-to-change-sidebar — orch
+
+- 원본: [spec.md](./spec.md) · [design.md](./design.md) · [tasks.md](./tasks.md)
+- 체인: [chain-261206-1](../chain-261206-1/chain.md) 링크 2(마지막 링크)
+- 시작 hash: `64e469263` (develop, 링크 1 병합 뒤)
+- 통합 브랜치: `feat/sort-to-change-sidebar` (lead가 만들었다). worker child worktree는 `--base-branch feat/sort-to-change-sidebar`로 만든다.
+- PR: develop 대상. 병합은 lead가 한다.
+
+## 결정 기록
+
+| # | 결정 | 근거 |
+|---|---|---|
+| D1 | feature 문서의 인용(파일, 심볼, 테스트 이름, fixture)을 develop `64e469263`에서 다시 확인했다. 모두 있다. `earlierAppRefusal`은 `sort_rules.go`에 있고 `render_protocol.go`가 쓴다. v13 `v1-bad-request.json` fixture가 있다. `doan_get_view` 설명에 "sidebar folders"가 있다 | conductor 확인 |
+| D2 | 링크 1에서 넘어온 것: C10은 비어 있다(C11–C15 사용 중). control-eval `scenario.json`에 `received`·`builtinWork` 키가 생겼다. `--scenarios`는 최대 12개다. 실행 뒤 seed root의 대화를 모두 지운다. `controlStart`는 `mode: "newDesign"`만 받는다 | lead 메일(PR #537 본문) |
+| D3 | T0(Settings 화면의 사이드바)은 B0 worker가 먼저 확인한다. B1은 design.md의 기본 규칙(Settings·Project Settings에서는 모든 필드 `ui_busy`)으로 진행하고, T0 결과가 다르면 conductor가 B1에 고칠 것을 보낸다 | conductor 판단 — worker를 기다리게 하지 않는다(/orchestrate §0.4) |
+| D4 | T6의 앱 쪽 제거(runtime.ts, preload, App.tsx, formats)는 T3·T4와 같은 파일을 고치므로 B1이 이어서 한다. 한 commit 규칙(eval lib 정리와 schema 삭제)도 B1 안에서 지킨다 | conductor 판단 — 파일 겹침 |
+| D5 | T7(`/agent-eval`)과 T8(실제 확인, C10 실행)은 통합 뒤 한 worker(B3)가 한다. 둘 다 package와 실제 앱이 필요하고, 동시에 돌리면 GUI 확인이 겹친다 | conductor 판단 |
+| D6 | T9(`verify --eval`)와 T10(문서 승격, feature 삭제)은 conductor가 한다 | /orchestrate §4·§5 |
+| D7 | 새 제품·범위 결정은 없다. 체인 시작 점검에서 열린 '확인 필요' 항목이 없다고 승인되었다 | chain.md 인계 기록 |
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 gate | 상태 |
+|---|---|---|---|---|---|---|
+| B0 | T0, T5 | `.scratch/runtime-test/sort-to-change-sidebar/`, `eval/control/**`(C10, 공통 체크, fixture) | — | Sonnet high (런타임 관찰과 시나리오 작성, 단계가 많고 판단은 적음) | T0 스크린샷·DOM 기록, `node eval/control/run.ts --self-test` PASS, `node --test 'eval/**/*.test.ts'` | 대기 |
+| B1 | T1, T2, T3, T4, T6 | `app/src/**`, `cli/**`, `schema/**`, `eval/lib/**`, `eval/run.ts`, `eval/scenarios/S1`·`S2` | — | Opus medium (renderer 게이트·스냅숏 경쟁·IPC 경계, 틀리면 사람의 사이드바 상태가 어긋난다) | 각 task 검증 + T6 grep 0건 | 대기 |
+| R1 | B1 리뷰 | 없음(보고만) | B1 | Opus medium (diff가 크고 경계 판단이 많음) | `/code-review` 🔴 0 | 대기 |
+| R0 | B0 리뷰 | 없음(보고만) | B0 | Sonnet high (eval 체크 정합) | `/code-review` 🔴 0 | 대기 |
+| B3 | T7, T8 | `.scratch/`, `docs/usability-eval/rounds-2026-12.md`, `docs/USABILITY-EVAL.md`(U-068) | B0·B1 통합 | Sonnet high (실행·기록, 단계가 많음) | rounds 기록, 흐름별 기대값 일치, real-state PASS | 대기 |
+| — | T9, T10 | PRODUCT, ARCHITECTURE, BACKLOG, README, DIRECTORY, feature 디렉터리 삭제 | B3 | conductor | `verify.mjs --eval` PASS, T10 grep | 대기 |
+
+## 파일 겹침과 순서
+
+- 병렬: B0 ∥ B1. B0은 `eval/control/**`만, B1은 `eval/lib`·`eval/run.ts`·S1·S2만 고친다.
+- C10 체크는 도구 결과 `{order, own}`과 인자 형태(design.md '도구 형태')를 기준으로 쓴다. B1이 형태를 바꾸면 conductor가 B0에 알린다.
+- B3은 통합 뒤에 시작한다.
