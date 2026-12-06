@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FIND_EMPTY_REASON, FIND_NONE_REASON, findAllowed, findKey, findMenuAction, findSafeArea, findStepReason } from "./findBar";
+import { FIND_EMPTY_REASON, FIND_NONE_REASON, findAllowed, findKey, findMenuAction, findSafeArea, findStepReason } from "./findRules";
 
 const allowed = { canvasPage: true, covered: false, modal: false, overlay: false, picking: false, capturing: false };
 

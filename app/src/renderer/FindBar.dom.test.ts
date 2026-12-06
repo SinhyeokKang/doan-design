@@ -78,7 +78,7 @@ async function probe(): Promise<Frame> {
   await frame.locator("#area").waitFor();
   return frame;
 }
-const calls = (frame: Frame) => frame.evaluate(() => (window as unknown as { calls: Call[] }).calls.map(call => call.slice(0, 2)));
+const calls = (frame: Frame) => frame.evaluate(() => (window as unknown as { calls: Call[] }).calls.map(([kind, ...rest]): Call => [kind, ...rest.slice(0, 1)]));
 const kinds = async (frame: Frame, kind: string) => (await calls(frame)).filter(call => call[0] === kind);
 const open = async (frame: Frame, initial = "", step = 0) => {
   await frame.evaluate(([text, by]) => (window as unknown as { openBar(initial: string, step: number): void }).openBar(text as string, by as number), [initial, step]);

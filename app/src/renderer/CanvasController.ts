@@ -18,7 +18,7 @@ import { scaleFactor } from "./zoomControl";
 import { canSelectMatch, clampMatch, findQuery, matchBounds, stepMatch } from "./canvasFind";
 import { currentFrame } from "./currentFrame";
 import { pointAnchor, resolveChipTarget, targetAnchor } from "./canvasPicker";
-import { escapeStep, overlayOpen as pageOverlayOpen, toolShortcut, type CanvasTool, type ToolShortcut } from "./canvasTool";
+import { escapeStep, inFindBar, overlayOpen as pageOverlayOpen, toolShortcut, type CanvasTool, type ToolShortcut } from "./canvasTool";
 import { copyText } from "./copyText";
 import { textCopy } from "./canvasTextCopy";
 import { captureRect } from "./canvasCapture";
@@ -149,6 +149,8 @@ const isProblemKind = (kind: FolderEntry["kind"] | undefined): boolean =>
 export interface AnchorTarget { id: string; doanId?: string; selector?: string; frame?: string }
 // `current` -1 is no current match; `query` null is no find.
 export interface FindView { query: string | null; matches: readonly FindMatch[]; current: number }
+// A find highlight's smallest side, in screen px.
+const MIN_FIND_HIT = 6;
 // The canvas's own layout changes settle this long before find runs again.
 const FIND_SETTLE_MS = 300;
 export type OpenTarget = { frame: string } | { element: string } | { anchor: Anchor };
@@ -219,6 +221,8 @@ export class CanvasController {
   private findSafe: CanvasRect = { x: 0, y: 0, width: 0, height: 0 };
   private findTimer: ReturnType<typeof setTimeout> | undefined;
   private findListener: ((view: FindView) => void) | null = null;
+  // Screen px boxes over the board, pooled; only those on the area are shown.
+  private findLayer: { layer: HTMLElement; hits: HTMLElement[] } | null = null;
   private controlSelected: { target: { root: string; path: string; document: string }; seq: number; answer: "select-anchor" | "select-parent"; finish(value: { outcome: string; data: unknown }): void; timer: ReturnType<typeof setTimeout> } | null = null;
   private controlTreeRead: { target: { root: string; path: string; document: string }; seq: number; finish(value: { outcome: string; nodes?: ElementTreeMessage["nodes"]; truncated?: boolean }): void; timer: ReturnType<typeof setTimeout> } | null = null;
   private altHeld = false;
@@ -1379,7 +1383,7 @@ export class CanvasController {
     this.findCurrent = next;
     this.findSafe = safe;
     this.revealMatch();
-    this.findListener?.(this.findView());
+    this.findChanged();
   }
 
   // ⌘Return: the current match's element, as a ⌘-click on it would select it. False where that click would not select.
@@ -1408,7 +1412,47 @@ export class CanvasController {
     this.findMatches = [];
     this.findCurrent = -1;
     this.findFresh = false;
-    if (had) this.findListener?.(this.findView());
+    if (had) this.findChanged();
+  }
+
+  private findChanged(): void {
+    this.drawFind();
+    this.findListener?.(this.findView());
+  }
+
+  // Screen px, outside the board transform, so a box keeps its 6 px floor at any zoom; the current match goes last, on top.
+  private drawFind(): void {
+    const matches = this.findMatches;
+    if (this.findLayer === null) {
+      if (matches.length === 0) return;
+      const layer = document.createElement("div");
+      layer.className = "find-hits";
+      layer.setAttribute("aria-hidden", "true");
+      this.overlay.append(layer);
+      this.findLayer = { layer, hits: [] };
+    }
+    const { layer, hits } = this.findLayer;
+    const size = this.viewportSize();
+    let shown = 0;
+    const draw = (rect: CanvasRect, current: boolean) => {
+      const screen = boardRectToScreen(this.view, rect);
+      const width = Math.max(screen.width, MIN_FIND_HIT), height = Math.max(screen.height, MIN_FIND_HIT);
+      const left = screen.x + (screen.width - width) / 2, top = screen.y + (screen.height - height) / 2;
+      if (left + width <= 0 || top + height <= 0 || left >= size.width || top >= size.height) return;
+      let hit = hits[shown];
+      if (hit === undefined) {
+        hit = document.createElement("div");
+        layer.append(hit);
+        hits.push(hit);
+      }
+      shown += 1;
+      hit.className = current ? "find-hit current" : "find-hit";
+      hit.hidden = false;
+      Object.assign(hit.style, { left: `${left}px`, top: `${top}px`, width: `${width}px`, height: `${height}px` });
+    };
+    matches.forEach((match, index) => { if (index !== this.findCurrent) for (const rect of match.rects) draw(rect, false); });
+    for (const rect of matches[this.findCurrent]?.rects ?? []) draw(rect, true);
+    for (const hit of hits.slice(shown)) hit.hidden = true;
   }
 
   // Not to an iframe still loading or a canvas that never laid out: the next layout sends it.
@@ -1437,7 +1481,7 @@ export class CanvasController {
       this.findCurrent = message.matches.length > 0 ? 0 : -1;
       if (this.findCurrent >= 0) this.revealMatch();
     } else this.findCurrent = clampMatch(this.findCurrent, message.matches.length);
-    this.findListener?.(this.findView());
+    this.findChanged();
   }
 
   // The person's move, so following leaves the view alone; the zoom stays.
@@ -2476,6 +2520,7 @@ export class CanvasController {
     this.drawMarks();
     this.placeLabels();
     this.placeText();
+    this.drawFind();
     this.drawJump();
     this.drawWork();
     this.sendTextArea();
@@ -2539,7 +2584,7 @@ export class CanvasController {
   }
 
   private followBusy(): boolean {
-    return this.state.picking || this.state.capturing || this.drag !== null || this.captureDrag !== null || this.spaceHeld || this.textDragging || this.selectionDragging() || !this.onCanvasPage() || this.overlayOpen();
+    return this.state.picking || this.state.capturing || this.drag !== null || this.captureDrag !== null || this.spaceHeld || this.textDragging || this.selectionDragging() || !this.onCanvasPage() || this.overlayOpen() || inFindBar(document.activeElement);
   }
 
   // A view or selection change also stops every work turn on the open canvas (`stop`); a pointer move or typing does

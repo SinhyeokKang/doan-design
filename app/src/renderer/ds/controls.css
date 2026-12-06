@@ -156,6 +156,14 @@
 :is(.doan-input, .doan-textarea):focus { border-color: var(--border-prominent); outline: none; }
 :is(.doan-input, .doan-textarea)[aria-invalid="true"] { border-color: var(--border-danger); }
 :is(.doan-input, .doan-textarea):disabled { background: var(--affordance-disabled); color: var(--text-disabled); cursor: default; }
+/* Trailing label option: the field wraps a bare text control and a label, so the label takes its own width and typed text
+   never runs under it. No label element, no space reserved. */
+.doan-input[data-ui-trailing] { display: flex; align-items: center; padding-block: 0; }
+.doan-input[data-ui-trailing]:focus-within { border-color: var(--border-prominent); }
+.doan-input-control { flex: 1; min-width: 0; height: calc(var(--size-control) - 2px); padding: 0; border: 0; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; outline: none; text-overflow: ellipsis; }
+.doan-input-control::placeholder { color: var(--text-metadata); }
+.doan-input-control::-webkit-search-cancel-button { appearance: none; }
+.doan-input-label { flex: none; margin-inline-start: var(--space-2); color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* The checkbox is drawn with borders only: the renderer's content security policy blocks images and data: URLs. */
 .doan-checkbox {

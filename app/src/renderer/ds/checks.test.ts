@@ -76,6 +76,8 @@ const violetAllowed = [
   ".frame-label:is(.hover, .selected)",
   ".frame-label.marked",
   ".text-range > .text-rect",
+  ".find-hit",
+  ".find-hit.current",
   ".mark",
   ".dims",
   ".bubble-button",
