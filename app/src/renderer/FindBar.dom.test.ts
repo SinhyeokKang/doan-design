@@ -424,3 +424,17 @@ test("with a step's tooltip open, the echoed Escape leaves the bar open; a later
   await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
 });
 
+
+// A search field's Esc clears it by default, and the IME's own Esc reaches the page as that keydown (keyCode 229): with
+// its default left, Esc while composing wiped the query in the app.
+test("an Esc while composing keeps the field's text: its default (a search field's clear) is prevented", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame, "order");
+  const prevented = await frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate(node => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, isComposing: true, keyCode: 229 });
+    node.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+});

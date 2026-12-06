@@ -118,7 +118,12 @@ export function FindBar({ host, initial, ask, frames, remember, close, ended, bo
   // Esc anywhere in the bar closes it and never reaches the canvas's Esc steps (POSTMORTEM 2026-10-25).
   const onKeyDown = (event: ReactKeyboardEvent) => {
     const own = state.current, native = event.nativeEvent;
-    if (native.isComposing || native.keyCode === 229) { if (native.key === "Enter" || native.key === "Escape") own.echo = native.key; return; }
+    if (native.isComposing || native.keyCode === 229) {
+      if (native.key === "Enter" || native.key === "Escape") own.echo = native.key;
+      // A search field's Esc would clear the query under the composition; the IME has already taken the key.
+      if (native.key === "Escape") event.preventDefault();
+      return;
+    }
     if (own.dropped === native || (own.echo !== null && native.key === own.echo)) {
       own.echo = null; own.dropped = null;
       event.preventDefault(); event.stopPropagation();
