@@ -38,9 +38,9 @@
 | P0 | T0 | `.scratch/runtime-test/board-multi-select-poc/`만(시험 코드는 커밋하지 않는다) | — | Hydrogen high: 실제 앱 측정, 단계가 많다 | 측정 JSON, design.md 'PoC 의존' 1–3 판정 | 완료 — 세 항목 통과, worktree 제거 |
 | A | T2, T3 #12, T5 | `schema/**`, `cli/**`(skill.md 포함), `eval/lib/**`, `app/src/formats/**`, `app/src/main/{runtime,inspector,senderAllowed,controlTools,controlOperations}.ts`, `app/src/main/index.ts`의 `selection:set`·`inspect:get` 부분, `app/src/main/conversation/prompt.ts`, `app/src/preload/index.ts` | — | Neon medium: 프로토콜 버전·credential·CLI 하위 호환이 걸린 cross-component | `go test ./...`, `go vet ./...`, `npm --prefix app test`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test` | 통합 완료 (fix 1회) |
 | B1 | T3 #1·2·10, T4 | `app/src/main/canvasScript.ts`(+test), `app/src/renderer/canvasMessage.ts`(+test), `app/src/renderer/selection.ts`(+test) | P0 | Neon medium: canvas script 이벤트·seq 경쟁, postmortem 함정이 많다 | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
-| B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 리뷰 🔴0 🟠1 🟡3 ⚪4(누락 1) → fix 1회차 중 (`ctx_f9d548234751`) |
-| C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 대기 |
-| D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 대기 |
+| B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
+| C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 진행 중 (`ctx_9b2294d71063`, worktree `bms-c`) |
+| D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 진행 중 (`ctx_8a0fff025620`, worktree `bms-d`) |
 | S | T9 | 고친 코드(design-sync 범위), `docs/design/canvas.md` | A–D 통합 | Neon medium: 실제 앱 확인과 실측 맞추기 | spec 완료 조건 1–18 표·스크린샷, 단일 선택 회귀 없음 | 대기 |
 
 리뷰: A·B1·B2·S → Claude Opus medium, C·D → Claude Sonnet high. 🔴/🟠 0까지 owner에게 fix를 보낸다.
@@ -62,6 +62,7 @@
 | P0 | Hydrogen high | 리뷰 없음(측정만) | 0 | 36-frame 격리 앱에서 Playwright `_electron` probe를 직접 짜서 `app/runtime/`의 real-state 가드까지 썼다. 시험 코드를 patch로 남기고 되돌렸다. ⇧-클릭 trusted·텍스트 확장 없음, 32개 다시 그리기 ≤1.1 ms(reload reanchor 8.9 ms), 32개 묶음 읽기 991 ms 순차·780 ms 동시(2 s 안, 300 ms 'Reading styles' 기준은 넘는다). design.md 줄 번호가 canvas-find 뒤 `:1604`→`:1902`로 옮겨진 것도 짚었다. |
 | B1 | Neon medium | 🔴0 🟠1 🟡1 ⚪5 (Opus) | 1 | TDD 순서를 지키고 소비자를 건드리지 않으려 호환 export를 스스로 남겼다. 🟠는 일부 노드만 사라진 layout을 renderer에 알리지 않은 프로토콜 구멍, 🟡는 handoff가 'Verified'라 적은 동작 4개에 테스트가 없던 것(과장). 범위 밖의 단일 클릭 Hand 가드 변경(⚪3)도 있었다. fix 1회에 모두 고쳤다. |
 | A | Neon medium | 🔴0 🟠1 🟡1 ⚪6 (Opus) | 1 | Go·TS·schema·eval을 넘나드는 45개 파일을 한 번에 냈고 여섯 gate를 모두 통과시켰다. schema는 '마지막 항목만 html'을 길이별로 나열해 1,968줄이 됐다(리뷰는 2020-12에 다른 방법이 없어 수용). 🟠는 64 KiB 테스트가 ASCII 입력으로만 상한을 재 design.md의 추정을 그대로 따른 것, 🟡는 PoC가 동시 처리로 잰 묶음 읽기를 순차로 구현한 것. fix에서 late-cleanup 가드를 빼면 테스트가 red가 되는지도 직접 확인했다. |
+| B2 | Neon medium | 🔴0 🟠1 🟡3 ⚪4, 누락 1 (Opus) | 1 | 소유 밖 파일 4개가 필요하다고 먼저 물어 왔다. 범위에 비해 diff가 작았고(940줄), 리뷰가 항목별 표로 본 결과 결정 16의 '선택 노드 안에서는 재지 않음'만 빠졌다. `measureTarget`·`contextKeeps`처럼 만들고 테스트만 하고 부르지 않는 함수가 있었고, handoff의 'Open questions: None'은 틀렸다. fix 1회에 모두 고쳤다. |
 
 ## 리뷰에서 B2로 넘길 것
 
@@ -76,4 +77,5 @@
 | batch | 통합 hash | 비고 |
 |---|---|---|
 | A | df4c7da85, 0b1570a3d, 007a1e44e | cherry-pick 충돌 없음. A+B1 HEAD(bba34876c)에서 go test·vet, typecheck, lint, vitest 628 files·20,645 tests, eval 테스트, eval self-test PASS(55)를 conductor가 확인했다. worker terminal 해제, worktree `bms-a`는 C가 끝날 때까지 남긴다. |
-| B1 | 8683f3c97, 95f8351b0, f0bcaa054 | cherry-pick 충돌 없음. worker terminal은 해제했고 worktree `bms-b1`은 B2가 끝날 때까지 남긴다. |
+| B1 | 8683f3c97, 95f8351b0, f0bcaa054 | cherry-pick 충돌 없음. worktree `bms-b1`과 branch는 B2 통합 뒤 지웠다. |
+| B2 | d4ecdc791, f2970fc9b, ffef3ed83, ef1bda757, 8495958ba | cherry-pick 충돌 없음, typecheck·`viewerInspect --check` 통과. worktree `bms-b2`는 S가 끝날 때까지 남긴다. |
