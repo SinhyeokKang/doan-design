@@ -14,6 +14,8 @@
 
 ## 결정 로그
 
+- conductor 판단 — polite status는 지금 코드가 맞다고 본다. 여러 개가 남거나 여러 개에서 하나가 남는 목록 변화에서 'N selected'를 읽고, 모두 지울 때는 읽지 않는다('0 selected'는 의미가 없다). PRODUCT 문장과 초안 캡션을 이 동작에 맞춘다(T13 리뷰 🟡).
+
 - 사용자 승인 — T11 eval 전에 실행 중이던 /Applications/Doan.app을 conductor가 `osascript`로 종료했다(real-state 확인 보호). T11은 Claude Sonnet high가 별도 worktree `bms-eval`에서 돌린다(`ctx_e774e450fce0`). 계정은 개인 계정으로 확인했다.
 
 - conductor 판단 — 통합 HEAD(bbdbb34c6)에서 `go test ./...`가 `cli/internal/export`의 내보낸 page sha256 고정 테스트 두 개로 실패했다. B2·C가 viewer 번들을 다시 생성했지만 Go 테스트를 gate에 넣지 않아 놓쳤다. 번들 변경은 리뷰에서 viewer 동작에 영향이 없다고 확인했으므로, S가 design-sync를 마친 뒤 hash를 갱신한다(번들이 다시 바뀔 수 있어서).
@@ -92,6 +94,8 @@
 - T10: 통합 리뷰 🔴0 🟠0 🟡3 ⚪5. 🟡1(일부 유실 `select`를 사람 클릭으로 읽음)·🟡2(쓰이지 않는 과도기 호환 표면)와 ⚪1·2·3·5는 Claude Sonnet high refactor(`ctx_824d9a56478f`, worktree `bms-r10`), 🟡3(`docs/design/canvas.md` 세 줄)은 T13에서 conductor가 고친다.
 
 - T11: agent-eval R8e·R13b는 두 에이전트 모두 직전과 같은 partial(나빠지지 않음). control-eval C3b·C3c는 pass/pass로 같다. C4는 claude가 직전 pass에서 fail이 됐지만, `doan_get_view`의 `selection: null, selections: []`만 보고 바르게 선택을 요청했는데 check가 `frame`/`element` null이나 `no_selection` 결과만 알아보는 scenario 결함이다(새 scenario id가 필요하다, 이 feature 범위 밖). codex C4는 직전과 같은 fail(U-077 재발). C3는 C3c가 대체해 돌리지 않았다. 다중 선택을 다루는 scenario는 없다.
+
+- T13: 문서 승격 리뷰(Sonnet) 🔴0 🟠0 🟡5 ⚪6 → 문서 worker(Claude Opus medium)가 fix 1회차 중.
 
 ## 통합 기록
 
