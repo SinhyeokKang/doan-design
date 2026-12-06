@@ -102,7 +102,8 @@ body { padding: var(--space-8); background: var(--surface-inset); color: var(--t
 .doan-find-input.is-focus { border-color: var(--border-prominent); }
 .doan-find-input.composing { display: flex; align-items: center; white-space: nowrap; }
 .doan-find-input.composing u { text-decoration-thickness: 1px; text-underline-offset: 3px; }
-.doan-find-count { flex: none; padding-inline: var(--space-2); color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* No end padding: the bar's --space-half gap (2 px) alone separates the count from the buttons. */
+.doan-find-count { flex: none; padding-inline: var(--space-2) 0; color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .doan-find-count:empty { display: none; }
 .doan-find .doan-icon-button { color: var(--text-standard); }
 /* The three 32 px buttons sit edge to edge; the bar's 2 px gap stays between the field, the count and this group. */
@@ -235,7 +236,7 @@ body { padding: var(--space-8); background: var(--surface-inset); color: var(--t
 <ul>
 <li>Bar: an md field (40) and 32 px icon buttons as in the canvas header, edge to edge, 400 × 50, 16 px from the board's top and end; on a board under 432 px it is the board less 32 and the field gives way first. Order: field with a search glyph, count, Previous match, Next match, Close find; no divider and no Select button.</li>
 <li>⌘Return selects the current match's element (the ⌘-click direct rule); in Hand or for a match outside every frame it does nothing, with no reason shown. No tooltip names it.</li>
-<li>Count “current/total” in caption type (12/16): “3/12”, “0/0”, “3/99+” over 99 (find keeps up to 1,000). The status region reads a sentence: “3 of 12, in Checkout”, “No results”, “3 of more than 99, in Cart”.</li>
+<li>Count “current/total” in body-sm type (14/20): “3/12”, “0/0”, “3/99+” over 99 (find keeps up to 1,000). The status region reads a sentence: “3 of 12, in Checkout”, “No results”, “3 of more than 99, in Cart”.</li>
 <li>Notices: the top column keeps its shipped place (28); where the bar meets a notice the bar is drawn above it and covers it. Limit: a covered notice's Open cannot be clicked while the bar is open (Tab still reaches it). An exception to DESIGN 'No overlap'.</li>
 <li>Highlights: fills in the text range's accent hue, intensity only (no corner, no line): other matches 20 %, the current match 55 % (a text range is 30 %). A new Accent place.</li>
 <li>Forced colours: the current match adds a 3 px <code>Highlight</code> outline (the one exception to no outline: the overlay cannot recolour canvas text); the focused field's edge is <code>Highlight</code>.</li>
