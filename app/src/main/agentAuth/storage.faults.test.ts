@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // shortWrite: the next writeSync writes only half its buffer and says so, as a full disk or quota can. lstatAs: an lstat
 // of `from` describes `to` instead, so a file can be swapped for something else between Doan's lstat and its read.
 // removedTrees: every recursive rmSync target, to see where a planted folder's tree is removed.
-const hooks = vi.hoisted(() => ({ shortWrite: false, lstatAs: null as { from: string; to: string } | null, removedTrees: [] as string[] }));
+const hooks = vi.hoisted(() => ({ shortWrite: false, lstatAs: null as { from: string; to: string } | null, removedTrees: [] as string[], removeFails: false }));
 vi.mock("node:fs", async importOriginal => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return {
@@ -18,6 +18,7 @@ vi.mock("node:fs", async importOriginal => {
     },
     rmSync: (path: import("node:fs").PathLike, options?: import("node:fs").RmOptions) => {
       if (options?.recursive) hooks.removedTrees.push(String(path));
+      if (options?.recursive && hooks.removeFails) throw Object.assign(new Error("EACCES"), { code: "EACCES" });
       actual.rmSync(path, options);
     },
     lstatSync: (path: import("node:fs").PathLike, options?: import("node:fs").StatSyncOptions) =>
@@ -30,7 +31,7 @@ import { AuthStorage, StorageError } from "./storage";
 
 let root: string;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), "doan-auth-faults-")); });
-afterEach(() => { hooks.shortWrite = false; hooks.lstatAs = null; rmSync(root, { recursive: true, force: true }); hooks.removedTrees = []; });
+afterEach(() => { hooks.shortWrite = false; hooks.lstatAs = null; hooks.removeFails = false; rmSync(root, { recursive: true, force: true }); hooks.removedTrees = []; });
 const strays = (dir: string) => readdirSync(dir).filter(name => name.startsWith(".doan-") || name.endsWith(".tmp") || name.endsWith(".aside") || name.endsWith(".probe"));
 
 describe("a short write", () => {
@@ -97,8 +98,20 @@ describe("a folder planted at a Doan-written path", () => {
     storage.removeProfile("codex", "codex");
     expect(existsSync(profile)).toBe(false);
     expect(hooks.removedTrees).toHaveLength(1);
-    expect(hooks.removedTrees[0]!.startsWith(join(root, "profiles"))).toBe(false);
+    expect(hooks.removedTrees[0]!.startsWith(`${join(root, "tmp")}/`)).toBe(true);
     expect(readdirSync(root).filter(name => name.startsWith("."))).toEqual([]);
+  });
+  // Once out of the profiles directory the profile is gone; a tree left in Doan's temporary directory is cleared at a
+  // later start, so the cleanup is not retried for it.
+  it("removes a profile even when its moved tree cannot be removed", () => {
+    const storage = new AuthStorage(root, fakeCipher());
+    const profile = storage.profileDir("codex");
+    writeFileSync(join(profile, "x"), "x");
+    hooks.removeFails = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(() => storage.removeProfile("codex", "codex")).not.toThrow();
+    expect(existsSync(profile)).toBe(false);
+    expect(readdirSync(join(root, "tmp"))).toHaveLength(1);
   });
   it("is moved out of the profile at a keychain provider's plaintext path too, and a file there is reported", () => {
     const storage = new AuthStorage(root, fakeCipher());

@@ -89,8 +89,9 @@ export class ConnectorStore {
   }
 
   // false: the record is still on disk, so it keeps blocking for this run; a later Connect retries the logout again.
-  clear(provider: McpProvider, name: string): boolean {
-    this.cleared.add(key(provider, name));
+  // loggedOut false: a record withdrawn without a logout, which leaves a server a lost pending file blocks blocked.
+  clear(provider: McpProvider, name: string, loggedOut = true): boolean {
+    if (loggedOut) this.cleared.add(key(provider, name));
     const held = this.memory.get(key(provider, name));
     this.memory.delete(key(provider, name));
     const file = this.pendingFile();

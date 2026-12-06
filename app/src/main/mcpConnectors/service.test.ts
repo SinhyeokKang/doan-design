@@ -781,6 +781,18 @@ describe("sign-out and replacement logout", () => {
     expect(store.pending("claude").map(entry => entry.name).sort()).toEqual([...failed].sort());
     await s.idle();
   });
+  // A lost pending file blocks every doan- server until one logout of it succeeds; withdrawing this step's own record of
+  // a server it did not log out must not count as one.
+  it("a replacement leaves a server blocked by a lost pending file blocked when it logs nothing out there", async () => {
+    write(join(dir, "mcp-connectors-pending.json"), "{");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const s = service();
+    await s.logoutForAuth("codex", request("codex", { kind: "replace", staging: null }));
+    expect(cli.registered.codex.has("doan-atlassian")).toBe(false);
+    expect(store.blocked("codex", "doan-atlassian")).toBe(true);
+    expect(store.blocked("codex", "doan-notion")).toBe(false);
+    await s.idle();
+  });
   it("a replacement keeps a record that was pending before it, even when its own logout of that server succeeds later", async () => {
     store.record([{ provider: "codex", name: "doan-figma", url: "https://mcp.figma.com/mcp" }]);
     cli.failing.add("codex logout doan-figma");
@@ -923,6 +935,22 @@ describe("review fixes", () => {
     await s.stopProvider("codex");
     cli.hanging.clear();
     states.codex = { ...states.codex, attempt: null, error: { code: "sign_in_failed" } }; s.authChanged("codex");
+    await s.idle();
+    expect(store.blocked("codex", "doan-notion")).toBe(false);
+  });
+  it("Codex's start retry a successful sign-out stopped runs again without the connection", async () => {
+    store.record([{ provider: "codex", name: "doan-notion", url: "https://mcp.notion.com/mcp" }]);
+    cli.registered.codex.set("doan-notion", { url: "https://mcp.notion.com/mcp", auth: true });
+    cli.hanging.add("codex logout doan-notion");
+    const s = service();
+    s.authChanged("codex");
+    await until(() => cli.processes.find(each => each.sub[1] === "logout"), "logout");
+    begin("codex", "signOut"); s.authChanged("codex");
+    await s.stopProvider("codex");
+    cli.hanging.clear();
+    states.codex = { ...connected("codex"), connection: null, phase: "disconnected", verified: false };
+    readiness.codex = { ready: false, cause: "not_connected", action: "signIn" }; refusals.codex = "not_connected";
+    s.authChanged("codex");
     await s.idle();
     expect(store.blocked("codex", "doan-notion")).toBe(false);
   });
@@ -1263,11 +1291,12 @@ describe("outer fence", () => {
       expect(unwrap(c.args).command).toBe("/verified/bin/claude");
       expect(c.cwd).toBe(profile("claude"));
     }
-    // Only the Connect's commands, whose lease carries the link file, get a fence that reopens it.
+    // Only the login gets the link file and a fence that reopens it: the Connect's get and add start the stdio servers
+    // .claude.json names, which a fenced agent can plant to write its own link there.
     const link = `AUTH_LINK=${realpathSync.native(join(dir, "agent-auth", "tmp", "doan-auth-link-x", "links"))}`;
-    const linked = (c: { command: string; args: string[] }) => c.command !== "/verified/bin/codex" && c.args.includes(link);
-    expect(seen.slice(0, reads).some(linked)).toBe(false);
-    expect(seen.slice(reads).filter(c => c.command !== "/verified/bin/codex").every(linked)).toBe(true);
+    expect(seen.slice(0, reads).some(c => c.args.includes(link))).toBe(false);
+    expect(seen.slice(reads).filter(c => c.command !== "/verified/bin/codex").map(c => ({ pty: c.pty, linked: c.args.includes(link) })))
+      .toEqual(seen.slice(reads).filter(c => c.command !== "/verified/bin/codex").map(c => ({ pty: c.pty, linked: c.pty })));
     expect(seen.some(c => c.command === "/verified/bin/codex")).toBe(true);
     s.cancel("claude", "doan-notion"); await s.idle();
   });

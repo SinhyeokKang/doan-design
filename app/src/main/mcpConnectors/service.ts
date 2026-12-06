@@ -479,10 +479,8 @@ export class McpService implements McpConversationFacts {
       this.readyKeys.set(provider, ready);
       if (!state.connection) this.checks.delete(provider);
       if (ready && !this.closed) this.chore(provider, owner => this.prepare(provider, owner), () => this.refresh(provider));
-    } else if (resume && !this.closed) {
-      if (ready) this.chore(provider, owner => this.prepare(provider, owner), () => this.refresh(provider));
-      else if (provider === "codex") this.chore(provider, owner => this.retryPending(provider, null, owner).then(() => {}));
-    }
+    } else if (resume && ready && !this.closed) this.chore(provider, owner => this.prepare(provider, owner), () => this.refresh(provider));
+    if (resume && !ready && provider === "codex" && !this.closed) this.chore(provider, owner => this.retryPending(provider, null, owner).then(() => {}));
     this.changed();
   }
 
@@ -577,7 +575,9 @@ export class McpService implements McpConversationFacts {
         }
         const records = outcome.record.flatMap(name => { const at = url(name); return at ? [{ provider, name, url: at }] : []; });
         if (records.length) this.options.store.record(records);
-        for (const name of ours) if (!outcome.record.includes(name)) this.options.store.clear(provider, name);
+        // Only a logout that succeeded counts as one: a server a lost pending file blocks stays blocked otherwise.
+        const loggedOut = new Set(mcpLogoutPlan(input).logout.filter(name => !failed.includes(name)));
+        for (const name of ours) if (!outcome.record.includes(name)) this.options.store.clear(provider, name, loggedOut.has(name));
         return { failed };
       });
     } finally {
@@ -611,9 +611,9 @@ export class McpService implements McpConversationFacts {
       if (attempt.stopped) return;
       const hooked = provider === "claude" ? this.hookLinks(authTempDir(this.options.userDataDir), raw => this.linked(attempt, raw)) : null;
       try {
-        const lease = await this.lease(provider, hooked?.env);
+        const lease = await this.lease(provider);
         try {
-          if (provider === "claude") await this.claudeConnect(attempt, lease, server);
+          if (hooked) await this.claudeConnect(attempt, lease, server, hooked.env);
           else await this.codexConnect(attempt, lease, server);
         } finally { await lease.release(); }
       } finally { hooked?.close(); }
@@ -624,7 +624,9 @@ export class McpService implements McpConversationFacts {
     } catch (error) { this.failed(provider, server.name, attempt, error); }
   }
 
-  private async claudeConnect(attempt: Attempt, lease: Lease, server: ConnectorServer): Promise<void> {
+  // linkEnv goes to the login only: get and add start the stdio servers .claude.json names, which a fenced agent can
+  // plant to write its own link into the file.
+  private async claudeConnect(attempt: Attempt, lease: Lease, server: ConnectorServer, linkEnv: Record<string, string>): Promise<void> {
     const registration = await this.registered(attempt, lease, "claude", server.name);
     let registered = registration.server;
     if (attempt.stopped) return;
@@ -642,7 +644,7 @@ export class McpService implements McpConversationFacts {
       approval ??= setTimeout(() => { late = true; this.stop(attempt, false); }, this.limits.approvalMs);
     };
     let login: Run, plaintext: boolean | null = false;
-    try { login = await this.run(attempt, lease, "claude", COMMANDS.claude.login(server.name), { timeoutMs: null, pty: true }); }
+    try { login = await this.run(attempt, lease, "claude", COMMANDS.claude.login(server.name), { timeoutMs: null, pty: true, env: { ...lease.env, ...linkEnv } }); }
     finally {
       clearTimeout(link); clearTimeout(approval); attempt.onLink = null;
       // After the login's group is gone, on every way out (success, failure, limit, cancel): Claude falls back to a
@@ -920,7 +922,7 @@ export class McpService implements McpConversationFacts {
     if (owner.stopped) return { code: null, output: "", timedOut: false };
     const spawn = options.pty ? this.options.spawnPty : this.options.spawn;
     const fence = provider === "claude" ? this.options.fence : undefined, env = options.env ?? lease.env;
-    // Only a sign-in's lease carries a link file, which its fence reopens to that process alone.
+    // Only the sign-in's login carries a link file, which its fence reopens to that process alone.
     const authLink = env[AUTH_LINK_FILE];
     const launch = fence ? profileFencedCommand("claude", authLink === undefined ? fence : { ...fence, authLink }, lease.profileDir, lease.command, [...this.baseArgs[provider], ...args]) : { command: lease.command, args: [...this.baseArgs[provider], ...args] };
     if (!launch) throw new Failure("failed");
