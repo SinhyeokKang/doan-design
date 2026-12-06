@@ -16,7 +16,7 @@ import { createAttachmentHandlers, type AttachmentOwner } from "./attachmentHand
 import { conversationHandler, conversationMethods, queueFiles } from "./conversation/ipc";
 import { DraftStore } from "./conversation/drafts";
 import { folderRefreshes } from "./conversation/refreshes";
-import { AuthManager, removeStaleLinkDirs, shellLocator, spawnAuthProcess } from "./agentAuth/manager";
+import { AuthManager, authTempDir, prepareTempDir, shellLocator, spawnAuthProcess } from "./agentAuth/manager";
 import { AuthStorage } from "./agentAuth/storage";
 import { electronCipher } from "./agentAuth/cipher";
 import { removeLegacyAntigravity } from "./agentAuth/antigravity";
@@ -1156,7 +1156,7 @@ async function start(): Promise<void> {
     return undefined;
   });
 
-  removeStaleLinkDirs();
+  prepareTempDir(authTempDir(userData));
   try { removeLegacyAntigravity(userData); } catch (error) { console.error("doan: could not remove the obsolete Antigravity runtime", error); }
   const preferences = createPreferencesStore(join(userData, "preferences.json"));
   const dockIcon = createDockIcon(dockIconDir(app.isPackaged, process.resourcesPath, app.getAppPath()), {
@@ -1306,11 +1306,11 @@ async function start(): Promise<void> {
     selectSeparate: setupSeparate,
     present: leftoverPresent,
     clone: (url, destination, signal, commit, storage, separate, allRoots) => cloneProject(url, destination, signal, {
-      ...projectDeps, allRoots: allRoots === true,
+      ...projectDeps, allRoots: allRoots === true, aside: authTempDir(userData),
       ...(separate ? { setupSeparate: () => setupSeparate(separate) } : {}),
       git: cloneGit,
     }, commit, storage),
-    checkout: (url, destination, signal, commit) => cloneCheckout(url, destination, signal, { git: cloneGit }, commit),
+    checkout: (url, destination, signal, commit) => cloneCheckout(url, destination, signal, { git: cloneGit, aside: authTempDir(userData) }, commit),
   };
   // New folder: the path comes from the save panel and main makes it, so no path the renderer sends is created; it
   // registers nothing. No createDirectory: a New Folder made in this panel would move it inside and nest the project.

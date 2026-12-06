@@ -1,9 +1,9 @@
 import type { ControlExecution } from "../controlOperations";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { hookLinks as fileHookLinks, QUIT_WAIT_MS, type AuthProcess, type Lease, type McpLogoutRequest, type Spawn } from "../agentAuth/manager";
+import { authTempDir, hookLinks as fileHookLinks, QUIT_WAIT_MS, type AuthProcess, type Lease, type McpLogoutRequest, type Spawn } from "../agentAuth/manager";
+import { AUTH_LINK_FILE } from "../agentAuth/antigravity";
 import { profileFencedCommand } from "../agentAuth/fence";
 import { PROVIDER_AUTH } from "../agentAuth/providers";
 import { removePlaintextFile } from "../agentAuth/storage";
@@ -49,7 +49,7 @@ export interface McpSnapshot { revision: number; file: "ok" | "broken" | "newer"
 export interface McpConversationFacts { generation(provider: McpProvider): number; labels(): Readonly<Record<string, string>> }
 
 export interface McpAuth {
-  acquire(provider: McpProvider, use: "mcp", added?: Record<string, string>): Promise<Lease>;
+  acquire(provider: McpProvider, use: "mcp"): Promise<Lease>;
   state(provider: McpProvider | "antigravity"): AuthState;
   // A command in a Doan-owned directory outside the profiles (a pending Codex logout's temporary CODEX_HOME).
   environment(provider: McpProvider, profileDir: string): Promise<{ command: string; env: Record<string, string> }>;
@@ -69,7 +69,7 @@ export interface McpServiceOptions {
   hookLinks?: typeof fileHookLinks;
   // Prepended to every command, as agentAuth does: Codex's keyring arguments.
   baseArgs?: Record<McpProvider, string[]>;
-  tmpdir?: string; newId?: () => string;
+  newId?: () => string;
   limits?: Partial<typeof LIMITS>;
   // The outer fence for every Claude command: `claude mcp list` and `get` start the stdio servers the profile's
   // .claude.json names, which a fenced agent can write. Without it they run unfenced, which only tests use.
@@ -133,6 +133,8 @@ export class McpService implements McpConversationFacts {
   // Pending retries and reconciles, owned like attempts and reads so a sign-out (stopProvider) and quit stop them.
   private chores = new Map<McpProvider, Set<Owner>>();
   private started = new Set<McpProvider>();
+  // Providers whose reads and chores a sign-in or sign-out stopped (stopProvider), to run again once it ends.
+  private halted = new Set<McpProvider>();
   private queues = new Map<McpProvider | "antigravity", Promise<void>>();
   private pending = new Set<Promise<unknown>>();
   // Each attempt's and read's own work, for a stop that waits for exactly those.
@@ -469,11 +471,16 @@ export class McpService implements McpConversationFacts {
       if (provider === "codex" && !this.closed) this.chore(provider, owner => this.retryPending(provider, null, owner).then(() => {}));
     }
     const ready = state.connection && state.verified && !state.expired && !this.options.auth.settling(provider) ? state.connection.connectionId : null;
+    // A cancelled or failed sign-in or sign-out ends with the same ready key, so nothing below queues again the work it
+    // stopped (POSTMORTEM 2026-11-05).
+    const resume = this.halted.has(provider) && !state.attempt && !this.options.auth.settling(provider);
+    if (resume) this.halted.delete(provider);
     if (ready !== (this.readyKeys.get(provider) ?? null)) {
       this.readyKeys.set(provider, ready);
       if (!state.connection) this.checks.delete(provider);
       if (ready && !this.closed) this.chore(provider, owner => this.prepare(provider, owner), () => this.refresh(provider));
-    }
+    } else if (resume && ready && !this.closed) this.chore(provider, owner => this.prepare(provider, owner), () => this.refresh(provider));
+    if (resume && !ready && provider === "codex" && !this.closed) this.chore(provider, owner => this.retryPending(provider, null, owner).then(() => {}));
     this.changed();
   }
 
@@ -482,6 +489,7 @@ export class McpService implements McpConversationFacts {
   async stopProvider(provider: Provider): Promise<void> {
     if (!mcpProvider(provider)) return;
     const owners = [this.attempts.get(provider), this.reads.get(provider), ...this.chores.get(provider) ?? []].filter(owner => owner !== undefined);
+    if (this.reads.has(provider) || this.chores.get(provider)?.size) this.halted.add(provider);
     for (const owner of owners) this.stop(owner);
     await Promise.allSettled(owners.map(owner => this.works.get(owner)));
   }
@@ -526,10 +534,21 @@ export class McpService implements McpConversationFacts {
     if (!mcpLogoutPlan(probe).logout.length) return { failed: [] };
     try {
       return await this.exclusive(provider, async () => {
+        // Recorded before the list and the logouts, and cleared below for each server that needs none: a replacement's
+        // new account is already committed, and nothing re-runs this step after a quit or crash.
+        const earlier = new Set(this.options.store.pending(provider).map(entry => entry.name)), ours = new Set<string>();
+        const hold = (servers: readonly { name: string; url: string | null }[]) => {
+          const added = servers.flatMap(server => !earlier.has(server.name) && !ours.has(server.name) && server.url ? [{ provider, name: server.name, url: server.url }] : []);
+          for (const entry of added) ours.add(entry.name);
+          if (added.length) this.options.store.record(added);
+        };
+        const config = this.profileServers(provider, request.profileDir) ?? [];
+        hold([...config, ...this.servers()]);
         const listed = await this.listForAuth(provider, request);
         // A server the list shows signed out holds no token to log out; its logout could fail for that alone and
         // leave a record that blocks Connect without cause. Unknown statuses are logged out.
         const holding = listed.servers.filter(server => server.authenticated !== false);
+        hold(holding);
         const input: McpLogoutInput = { provider, kind: request.kind, previousAccountId: request.previousAccountId, nextAccountId: request.nextAccountId, servers: holding.map(server => server.name) };
         const failed: string[] = [];
         for (const name of mcpLogoutPlan(input).logout) {
@@ -556,6 +575,9 @@ export class McpService implements McpConversationFacts {
         }
         const records = outcome.record.flatMap(name => { const at = url(name); return at ? [{ provider, name, url: at }] : []; });
         if (records.length) this.options.store.record(records);
+        // Only a logout that succeeded counts as one: a server a lost pending file blocks stays blocked otherwise.
+        const loggedOut = new Set(mcpLogoutPlan(input).logout.filter(name => !failed.includes(name)));
+        for (const name of ours) if (!outcome.record.includes(name)) this.options.store.clear(provider, name, loggedOut.has(name));
         return { failed };
       });
     } finally {
@@ -587,11 +609,11 @@ export class McpService implements McpConversationFacts {
       // Connect retries the previous account's logout first and connects only after it succeeded.
       if (this.options.store.blocked(provider, server.name) && !await this.retryPending(provider, server.name, attempt, server.url)) throw new Failure("pending_logout");
       if (attempt.stopped) return;
-      const hooked = provider === "claude" ? this.hookLinks(raw => this.linked(attempt, raw)) : null;
+      const hooked = provider === "claude" ? this.hookLinks(authTempDir(this.options.userDataDir), raw => this.linked(attempt, raw)) : null;
       try {
-        const lease = await this.lease(provider, hooked?.env);
+        const lease = await this.lease(provider);
         try {
-          if (provider === "claude") await this.claudeConnect(attempt, lease, server);
+          if (hooked) await this.claudeConnect(attempt, lease, server, hooked.env);
           else await this.codexConnect(attempt, lease, server);
         } finally { await lease.release(); }
       } finally { hooked?.close(); }
@@ -602,7 +624,9 @@ export class McpService implements McpConversationFacts {
     } catch (error) { this.failed(provider, server.name, attempt, error); }
   }
 
-  private async claudeConnect(attempt: Attempt, lease: Lease, server: ConnectorServer): Promise<void> {
+  // linkEnv goes to the login only: get and add start the stdio servers .claude.json names, which a fenced agent can
+  // plant to write its own link into the file.
+  private async claudeConnect(attempt: Attempt, lease: Lease, server: ConnectorServer, linkEnv: Record<string, string>): Promise<void> {
     const registration = await this.registered(attempt, lease, "claude", server.name);
     let registered = registration.server;
     if (attempt.stopped) return;
@@ -620,7 +644,7 @@ export class McpService implements McpConversationFacts {
       approval ??= setTimeout(() => { late = true; this.stop(attempt, false); }, this.limits.approvalMs);
     };
     let login: Run, plaintext: boolean | null = false;
-    try { login = await this.run(attempt, lease, "claude", COMMANDS.claude.login(server.name), { timeoutMs: null, pty: true }); }
+    try { login = await this.run(attempt, lease, "claude", COMMANDS.claude.login(server.name), { timeoutMs: null, pty: true, env: { ...lease.env, ...linkEnv } }); }
     finally {
       clearTimeout(link); clearTimeout(approval); attempt.onLink = null;
       // After the login's group is gone, on every way out (success, failure, limit, cancel): Claude falls back to a
@@ -799,7 +823,10 @@ export class McpService implements McpConversationFacts {
     } finally { await lease.release(); }
   }
   private async codexPendingLogout(owner: Owner, name: string, url: string): Promise<LogoutResult> {
-    const home = mkdtempSync(join(this.options.tmpdir ?? tmpdir(), "doan-mcp-logout-"));
+    // Under userData, which the fence closes: this unfenced Codex loads the home's .env and config.toml.
+    const tmp = authTempDir(this.options.userDataDir);
+    mkdirSync(tmp, { recursive: true, mode: 0o700 });
+    const home = mkdtempSync(join(tmp, "doan-mcp-logout-"));
     try {
       writeFileSync(join(home, "config.toml"), codexServerToml(name, url), { mode: 0o600 });
       const launched = await this.options.auth.environment("codex", home);
@@ -894,11 +921,13 @@ export class McpService implements McpConversationFacts {
   private async run(owner: Owner, lease: Lease, provider: McpProvider, args: readonly string[], options: { timeoutMs: number | null; pty?: boolean; env?: Record<string, string>; cwd?: string }): Promise<Run> {
     if (owner.stopped) return { code: null, output: "", timedOut: false };
     const spawn = options.pty ? this.options.spawnPty : this.options.spawn;
-    const fence = provider === "claude" ? this.options.fence : undefined;
-    const launch = fence ? profileFencedCommand("claude", fence, lease.profileDir, lease.command, [...this.baseArgs[provider], ...args]) : { command: lease.command, args: [...this.baseArgs[provider], ...args] };
+    const fence = provider === "claude" ? this.options.fence : undefined, env = options.env ?? lease.env;
+    // Only the sign-in's login carries a link file, which its fence reopens to that process alone.
+    const authLink = env[AUTH_LINK_FILE];
+    const launch = fence ? profileFencedCommand("claude", authLink === undefined ? fence : { ...fence, authLink }, lease.profileDir, lease.command, [...this.baseArgs[provider], ...args]) : { command: lease.command, args: [...this.baseArgs[provider], ...args] };
     if (!launch) throw new Failure("failed");
     let child: AuthProcess;
-    try { child = spawn(launch.command, launch.args, { cwd: options.cwd ?? lease.profileDir, env: options.env ?? lease.env }); }
+    try { child = spawn(launch.command, launch.args, { cwd: options.cwd ?? lease.profileDir, env }); }
     catch { throw new Failure("failed"); }
     owner.processes.add(child);
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the injected spawn can run code that stops the owner
@@ -913,8 +942,8 @@ export class McpService implements McpConversationFacts {
     } finally { clearTimeout(timer); owner.processes.delete(child); }
   }
 
-  private async lease(provider: McpProvider, added?: Record<string, string>): Promise<Lease> {
-    try { return await this.options.auth.acquire(provider, "mcp", added); }
+  private async lease(provider: McpProvider): Promise<Lease> {
+    try { return await this.options.auth.acquire(provider, "mcp"); }
     catch (error) { throw new Failure(message(error) === "busy" ? "busy" : "not_ready"); }
   }
 
