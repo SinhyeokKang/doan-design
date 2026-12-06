@@ -26,10 +26,10 @@
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
-| B0 | T0, T5 | `.scratch/runtime-test/sort-to-change-sidebar/`, `eval/control/**`(C10, 공통 체크, fixture) | — | Sonnet high (런타임 관찰과 시나리오 작성, 단계가 많고 판단은 적음) | T0 스크린샷·DOM 기록, `node eval/control/run.ts --self-test` PASS, `node --test 'eval/**/*.test.ts'` | T0·T5 완료(`68d36cdb3`), 수정 라운드 1 진행 중 (`ctx_6fa757c45fce`) |
+| B0 | T0, T5 | `.scratch/runtime-test/sort-to-change-sidebar/`, `eval/control/**`(C10, 공통 체크, fixture) | — | Sonnet high (런타임 관찰과 시나리오 작성, 단계가 많고 판단은 적음) | T0 스크린샷·DOM 기록, `node eval/control/run.ts --self-test` PASS, `node --test 'eval/**/*.test.ts'` | 통합됨 `89037758a`·`91f1e2f05`(수정 라운드 1), 통합 HEAD self-test PASS |
 | B1 | T1, T2, T3, T4, T6 | `app/src/**`, `cli/**`, `schema/**`, `eval/lib/**`, `eval/run.ts`, `eval/scenarios/S1`·`S2` | — | Opus medium (renderer 게이트·스냅숏 경쟁·IPC 경계, 틀리면 사람의 사이드바 상태가 어긋난다) | 각 task 검증 + T6 grep 0건 | 진행 중 (`ctx_3f958bf94a38`, `sort-sidebar-b1`) |
 | R1 | B1 리뷰 | 없음(보고만) | B1 | Opus medium (diff가 크고 경계 판단이 많음) | `/code-review` 🔴 0 | 대기 |
-| R0 | B0 리뷰 | 없음(보고만) | B0 | Sonnet high (eval 체크 정합) | `/code-review` 🔴 0 | 1회차 🔴0 🟡5 — 수정 라운드 1을 B0에 보냄 (`ctx_3d9f31a9b95b`) |
+| R0 | B0 리뷰 | 없음(보고만) | B0 | Sonnet high (eval 체크 정합) | `/code-review` 🔴 0 | 1회차 🔴0 🟡5 → 🟡1–4 수정, 나머지 D10 |
 | B3 | T7, T8 | `.scratch/`, `docs/usability-eval/rounds-2026-12.md`, `docs/USABILITY-EVAL.md`(U-068) | B0·B1 통합 | Sonnet high (실행·기록, 단계가 많음) | rounds 기록, 흐름별 기대값 일치, real-state PASS | 대기 |
 | — | T9, T10 | PRODUCT, ARCHITECTURE, BACKLOG, README, DIRECTORY, feature 디렉터리 삭제 | B3 | conductor | `verify.mjs --eval` PASS, T10 grep | 대기 |
 
