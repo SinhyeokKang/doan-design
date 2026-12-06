@@ -59,6 +59,15 @@ describe("canvasPlayability", () => {
     const cut = layout([frame("x".repeat(200), { cut: true, prototype: "390x844" })]);
     expect(canvasPlayability(state({ layout: cut, selection: null }))).toEqual({ kind: "disabled", reason: PLAY_REASONS.none });
   });
+
+  test("with several items selected, follows the 'Anything else' row and opens the drawer (never playing one frame)", () => {
+    const multi = state({ selection: frameSelection(0), selections: [frameSelection(0), frameSelection(4)] });
+    expect(canvasPlayability(multi)).toEqual({ kind: "drawer" });
+    expect(sizeBubblePlay(multi)).toBe(false);
+    expect(playRequest(multi)).toBeNull();
+    expect(playTooltip(multi)).toBe("Choose a prototype to play");
+    expect(canvasPlayability(state({ selection: frameSelection(0), selections: [frameSelection(0), frameSelection(2)], layout: layout([frame("cart")]) }))).toEqual({ kind: "disabled", reason: PLAY_REASONS.none });
+  });
 });
 
 describe("playTooltip (the toolbar button's tooltip and accessible description)", () => {

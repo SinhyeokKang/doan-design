@@ -63,6 +63,12 @@ describe("canStartSelectionDrag", () => {
   ])("rejects when %s", (_, over) => {
     expect(canStartSelectionDrag(readyState(over))).toBe(false);
   });
+
+  it("allows a multi-selection when at least one item can be a chip, and rejects when none can", () => {
+    expect(canStartSelectionDrag(readyState({ selection: elementSelection(undefined), selections: [frameSelection("login"), elementSelection(undefined)] }))).toBe(true);
+    expect(canStartSelectionDrag(readyState({ selection: elementSelection(undefined), selections: [elementSelection(undefined), elementSelection("")] }))).toBe(false);
+    expect(canStartSelectionDrag(readyState({ selection: null, selections: [] }))).toBe(false);
+  });
 });
 
 describe("boardPointToApp", () => {

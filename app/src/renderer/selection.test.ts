@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { HoverMessage, LayoutMessage, SelectMessage, SelectTarget } from "./canvasMessage";
-import { acceptSelectionMessage, anchorRequest, anchorRequests, canvasPx, editableTarget, lastSelection, mainSelection, noticeToast, SELECTION_LOST, selectedFromLayout, selectedRectsFromLayout, selectionAfter, selectionAfterReload, selectionList, shouldGuardEscape, sizeLabel, type SelectionList, type SelectionView } from "./selection";
+import { acceptSelectionMessage, anchorRequest, anchorRequests, canvasPx, editableTarget, escapeAction, lastSelection, mainSelection, noticeToast, SELECTION_CAP_TEXT, SELECTION_LOST, selectionLostSomeText, skippedChipsToast, selectedFromLayout, selectedRectsFromLayout, selectionAfter, selectionAfterReload, selectionList, shouldGuardEscape, sizeLabel, unionRect, type SelectionList, type SelectionView } from "./selection";
 
 const HREF = "http://127.0.0.1:4000/t/tok/key/.doan/canvases/a.html";
 const rect = { x: 1, y: 2, width: 3, height: 4 };
@@ -253,5 +253,43 @@ describe("multi-select helpers", () => {
 
   test("acceptSelectionMessage applies refused cap even when the viewport differs", () => {
     expect(acceptSelectionMessage(expected, { type: "select", href: HREF, seq: 5, viewport: 900, targets: [], target: null, refused: "cap" })).toBe("apply");
+  });
+});
+
+describe("unionRect", () => {
+  test("returns null for an empty list and the rect itself for one item", () => {
+    expect(unionRect([])).toBeNull();
+    expect(unionRect([{ x: 40, y: 60, width: 200, height: 280 }])).toEqual({ x: 40, y: 60, width: 200, height: 280 });
+  });
+
+  test("returns the bounding box enclosing all clipped rects, including zero-size rects", () => {
+    expect(unionRect([
+      { x: 40, y: 60, width: 200, height: 280 },
+      { x: 620, y: 60, width: 200, height: 280 },
+    ])).toEqual({ x: 40, y: 60, width: 780, height: 280 });
+    expect(unionRect([
+      { x: 10, y: 20, width: 0, height: 0 },
+      { x: 100, y: 50, width: 40, height: 30 },
+    ])).toEqual({ x: 10, y: 20, width: 130, height: 60 });
+    expect(unionRect([{ x: 10, y: 20, width: 0, height: 0 }])).toEqual({ x: 10, y: 20, width: 0, height: 0 });
+  });
+});
+
+describe("escapeAction", () => {
+  test("steps to parent for 1 item and clears all for 2 or more", () => {
+    expect(escapeAction(0)).toBe("select-parent");
+    expect(escapeAction(1)).toBe("select-parent");
+    expect(escapeAction(2)).toBe("clear");
+    expect(escapeAction(32)).toBe("clear");
+  });
+});
+
+describe("multi-select toast copy", () => {
+  test("matches the confirmed draft wording with singular and plural forms", () => {
+    expect(SELECTION_CAP_TEXT).toBe("You can select up to 32 at once. Shift-click a selected one to remove it.");
+    expect(selectionLostSomeText(1, 5)).toBe("1 of 5 selected is no longer in the canvas.");
+    expect(selectionLostSomeText(2, 5)).toBe("2 of 5 selected are no longer in the canvas.");
+    expect(skippedChipsToast(1, 4)).toBe("1 of 4 selected wasn’t added. Only frames and what’s in them can go in a message.");
+    expect(skippedChipsToast(2, 4)).toBe("2 of 4 selected weren’t added. Only frames and what’s in them can go in a message.");
   });
 });

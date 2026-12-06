@@ -4,7 +4,7 @@ import type { CanvasFrameRect } from "./canvasMessage";
 import type { CanvasState } from "./CanvasController";
 import type { SelectionView } from "./selection";
 import { boardMenuLabel } from "./BoardContextMenu";
-import { boardMenuItems, CONTEXT_CURSOR_MS, contextOpens, keyboardMenuAt, type BoardMenuState, type ContextOpenState } from "./boardMenu";
+import { boardMenuItems, CONTEXT_CURSOR_MS, contextKeeps, contextOpens, keyboardMenuAt, type BoardMenuState, type ContextOpenState } from "./boardMenu";
 
 const frame = (id: string, extra: Partial<CanvasFrameRect> = {}): CanvasFrameRect => ({ id, x: 0, y: 0, width: 100, height: 100, ...extra });
 // 0 checkout (marked, playable, titled), 1 form (inside checkout), 2 gift (invalid mark), 3 dup, 4 dup (marked, shared id)
@@ -65,15 +65,44 @@ describe("boardMenuItems", () => {
       expect(boardMenuItems(elementTarget(0), state(over))[0]![1]).toEqual({ id: "zoom", label: "Zoom to selection", reason: null });
     }
   });
+
+  test("several selected without a marked prototype frame omit Play prototype and Export prototype…, keeping Export as WebP… enabled", () => {
+    const multi = boardMenuItems([frameTarget(1), elementTarget(0)], state());
+    expect(multi.map(g => g.map(i => i.reason === null ? i.label : `${i.label} (${i.reason})`))).toEqual([
+      ["Add to message", "Zoom to selection"],
+      ["Export as WebP…"],
+    ]);
+  });
+
+  test("several selected with a marked prototype frame show Play prototype and Export prototype… disabled with their draft reasons", () => {
+    const multi = boardMenuItems([frameTarget(1), frameTarget(0), elementTarget(0)], state());
+    expect(multi.map(g => g.map(i => i.reason === null ? i.label : `${i.label} (${i.reason})`))).toEqual([
+      ["Add to message", "Zoom to selection"],
+      ["Play prototype (Select one prototype frame to play it.)"],
+      ["Export as WebP…", "Export prototype… (Select one prototype frame to export its prototype.)"],
+    ]);
+  });
+});
+
+describe("contextKeeps", () => {
+  test("keeps the selection when the hit is any selected node or inside one", () => {
+    const contains = (ancestor: string, descendant: string) => descendant.startsWith(`${ancestor}/`);
+    expect(contextKeeps(["a", "b"], "a", contains)).toBe(true);
+    expect(contextKeeps(["a", "b"], "b/child", contains)).toBe(true);
+    expect(contextKeeps(["a", "b"], "c", contains)).toBe(false);
+    expect(contextKeeps(["a", "b"], null, contains)).toBe(false);
+    expect(contextKeeps([], "a", contains)).toBe(false);
+  });
 });
 
 describe("boardMenuLabel", () => {
-  test("names the target as the inspector's head does: a frame by its title or id, an element by its data-doan-id or tag", () => {
+  test("names the target as the inspector's head does: a frame by its title or id, an element by its data-doan-id or tag, or N selected", () => {
     expect(boardMenuLabel(frameTarget(0))).toBe("Checkout menu");
     expect(boardMenuLabel(frameTarget(1))).toBe("form menu");
     expect(boardMenuLabel(elementTarget(0))).toBe("pay menu");
     expect(boardMenuLabel({ tag: "button", element: { selector: "button", html: "<button>", text: "Sign in" }, path: [] })).toBe("button menu");
     expect(boardMenuLabel({ tag: "div", element: { selector: "div", html: "<div>" }, path: [] })).toBe("div menu");
+    expect(boardMenuLabel([frameTarget(0), frameTarget(1), elementTarget(0)])).toBe("3 selected menu");
   });
 });
 

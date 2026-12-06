@@ -353,4 +353,24 @@ describe("pointer chip drag (separate from HTML5 canvasDragging)", () => {
     expect(pointerChipDragging()).toBe(false);
     expect(onCancel).toHaveBeenCalledOnce();
   });
+
+  it("drags and drops multiple anchors in order using canTakeMany and dropPointerChips", () => {
+    const FRAME_A: Anchor = { frame: { id: "sign-in", title: "Sign in" } };
+    const dropPointerChips = vi.fn(() => "inserted" as const);
+    const canTakeMany = vi.fn(() => null);
+    const t = makeTarget();
+    const multiComp: ChipComposer = { ...t.comp, canTakeMany, dropPointerChips };
+    const stop = registerChipComposer("canvas", multiComp);
+    vi.stubGlobal("document", { elementFromPoint: () => t.fieldNode });
+    try {
+      beginPointerChipDrag({ root: WEB, path: checkout.path, anchors: [FRAME_A, ELEMENT] });
+      expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "caret", cursor: "copy", action: "insertAtCaret", reason: null });
+      expect(canTakeMany).toHaveBeenCalledWith([FRAME_A, ELEMENT]);
+      expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: true });
+      expect(dropPointerChips).toHaveBeenCalledWith([FRAME_A, ELEMENT], { x: 960, y: 640 });
+    } finally {
+      stop();
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -177,6 +177,13 @@ describe("labelState", () => {
     expect(labelState(other!, { ...none, selection: select(2, "page") }).selected).toBe(false);
   });
 
+  it("marks every selected top-level frame when given a selection list", () => {
+    const list = [select(0, "page"), select(2, "other")];
+    expect(labelState(page!, { ...none, selection: list }).selected).toBe(true);
+    expect(labelState(other!, { ...none, selection: list }).selected).toBe(true);
+    expect(labelState(page!, { ...none, selection: [select(0, "page", { selector: "#b", html: "<b></b>" }), select(2, "other")] }).selected).toBe(false);
+  });
+
   it("follows the hovered frame, from the label or from inside the frame", () => {
     expect(labelState(page!, { ...none, hovered: 0 }).hover).toBe(true);
     expect(labelState(page!, { ...none, hovered: 1 }).hover).toBe(false);
