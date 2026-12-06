@@ -72,7 +72,8 @@ export class AddPageSession {
     switch (request.op) {
       case "cancel": {
         const tracked = this.book.get(request.operationId);
-        if (!tracked) return refuse("operation_not_found");
+        // A retired operation is finished: cancel reports it as status does.
+        if (!tracked) return this.book.reply("cancel", request.operationId);
         this.adder.cancel(tracked);
         return this.book.reply("cancel", request.operationId);
       }

@@ -15,7 +15,12 @@ export class ControlAttachments {
     const results = this.store.addPaths({ paths: fixed });
     const ids = (results ?? []).flatMap(result => result.ok ? [result.attachment.id] : []);
     const dispose = (): void => { for (const id of ids) this.store.remove({ id }); };
-    if (!results || results.some(result => !result.ok)) { dispose(); throw new Error("attachment_missing"); }
+    if (!results || results.some(result => !result.ok)) {
+      dispose();
+      // Only a file gone or replaced is missing; one that is there but cannot be attached must be dropped, not looked for.
+      const unreadable = results?.some(result => !result.ok && result.error !== "not_found" && result.error !== "replaced");
+      throw new Error(unreadable ? "attachment_unreadable" : "attachment_missing");
+    }
     // Rechecks current scope and held file identities before supplying attachment records.
     const records = (): ReturnType<StartAttachments["recheck"]> => {
       this.checkScope(root, fixed);

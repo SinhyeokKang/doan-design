@@ -1,5 +1,5 @@
 import type { OnboardingOperation, OnboardingRequest, OnboardingResponse, ProjectRoots } from "../../formats/types";
-import { refuse } from "./operations";
+import { TERMINAL, refuse } from "./operations";
 
 const LINE_BYTES = 64 * 1024;
 // A picked root plus the CLI's 64 descendants, as allowed by app-socket v2.
@@ -35,21 +35,29 @@ export function rootReply(request: OnboardingRequest, reply: OnboardingResponse)
   if (!reply.ok) return reply;
   const aware = "includeRoots" in request && !!request.includeRoots;
   const offset = request.op === "status" ? request.rootsOffset ?? 0 : 0;
-  const render = (count: number): OnboardingResponse => {
+  // dropped: how many of the oldest finished operations an aggregate reply leaves out.
+  const render = (count: number, dropped = 0): OnboardingResponse => {
     if ("operation" in reply.result) {
       // Each tagged write retains its operation's kind.
       return { ...reply, result: { operation: operation(reply.result.operation, aware, offset, count) } } as OnboardingResponse;
     }
-    const state = reply.result;
+    const state = reply.result, left = new Set(state.operations.filter(op => TERMINAL.has(op.state)).slice(0, dropped));
     return { v: 2, ok: true, op: reply.op === "start" ? "start" : "status",
       result: { ...state, project: state.project && { root: state.project.root },
-        operations: state.operations.map(op => operation(op, aware, offset, count)) } };
+        operations: state.operations.filter(op => !left.has(op)).map(op => operation(op, aware, offset, count)) } };
   };
   const full = render(MAX_ROWS);
   if (fits(full)) return full;
 
   // An aggregate status defers root lists to status by operation ID; no individual page depends on live state.
   const compact = render(0);
+  if (!fits(compact) && !("operation" in reply.result)) {
+    // Large inspections can pass the line even without roots: the oldest finished go first and still answer by id.
+    for (let dropped = 1; dropped <= reply.result.operations.length; dropped++) {
+      const trimmed = render(0, dropped);
+      if (fits(trimmed)) return trimmed;
+    }
+  }
   if (!fits(compact) || !aware) return refuse("bad_request");
   if (request.op === "status" && !request.operationId) return compact;
 

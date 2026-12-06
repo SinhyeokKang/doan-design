@@ -120,8 +120,12 @@ export function canvasesAt(root: string, paths: readonly string[], rows: readonl
 // another spelling of the root (a linked folder), found by realpath as the CLI's os.SameFile does. A link inside the
 // project is not resolved: the path names the link, as the listing does.
 export function canvasRequestPath(root: string, path: string): string | null {
-  const relative = inside(root, path) ?? throughRootAlias(root, path);
+  const relative = projectRelative(root, path);
   return relative !== null && canvasKind(relative) === "canvases" ? relative : null;
+}
+// A path relative to the root or absolute (through any spelling of the root) as the project-relative one; null outside it.
+export function projectRelative(root: string, path: string): string | null {
+  return inside(root, path) ?? throughRootAlias(root, path);
 }
 // The path below the nearest existing ancestor that is the root under another name; the file itself need not exist.
 function throughRootAlias(root: string, path: string): string | null {
