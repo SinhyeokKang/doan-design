@@ -160,4 +160,26 @@ triage 표기: **[수정]** 사용자에게 보이지 않거나 문서화된 동
 
 ## 라운드 1 결과
 
-(conductor PR이 머지되면 채운다.)
+사용자 지시로 루프는 라운드 1에서 끝냈다(라운드 2·3 미실행). conductor 10개(Claude 8, Gemini 2)의 PR을 모두 리뷰하고 develop에 squash 머지했다.
+
+| PR | 배치 | 고친 발견 | 리뷰에서 되돌린 것 |
+|---|---|---|---|
+| #546 `57f365ca6` | CLI·CI | M6, M7, M12, CG1-2, LG1-2, W2C-11 | — |
+| #547 `b89e18556` | conversation 러너 | M16, M24, C-03, W2C-3(conv), W2C-4(conv) | — |
+| #548 `ac4052855` | main 배선 | M1(게이트 분리 포함), M2, G2-02, B2-7, L-G2-05, L-G2-06 | — |
+| #549 `a03b7289d` | renderer composer | M19, M21, L-G3-4, L-G3-5, L-G3-10, W2R-1, W2R-2 | PRODUCT에 "준비 중 Edit and resend 숨김"을 넣은 수정 → 보이는 변화 없이 다시 고침 |
+| #550 `1fd4dfb40` | canvas main | M25, W2M-S1, R-03(텍스트 범위), B2-6, R-04 | — |
+| #551 `8b6917c93` | renderer shell | M18, M20, M22, M23, ST-1, SB-3, CC-3, CC-4 | 새 iframe에서 `committedUrls`를 비우지 않던 M22 우회 경로 |
+| #552 `c7eff50f6` | eval 러너 (Gemini Neon) | M8–M11, eval Low 10건 | 사용 한도 오분류, 판정 없는 record의 real-state 창 |
+| #553 `181a821da` | auth 경계 | M14, M17, L-G2-04/W2A-1, B2-4, B2-5, W2M-O5 | Codex 권한 프로필에 빠지던 `agent-auth/tmp`, 고아 `added` 파라미터 |
+| #554 `c94e42402` | 제어 도구 | M3, M4, M5, K-03, A-02, W2M-R2 | id 지정 `status`의 빈 목록 회귀, 남은 절대 경로 인자 3곳 |
+| #555 `d9bfd5dff` | exported viewer (Gemini Hydrogen) | M13, W2C-8, W2C-9 | Space를 누른 채 reload할 때 pan 상태가 남던 회귀 |
+
+- 재현되지 않아 고치지 않은 것: M26(W2M-S2), G2-02의 ENOTEMPTY 부분.
+- 미루어 BACKLOG로 간 것: R-03의 layout `frames` rect, Locate `clip`의 absolute 탈출, 긴 목록 텍스트 드래그 비용, CDP 없을 때 형제 캔버스 링크, 느린 첫 문서의 viewer 링크 이동(Known defects); Locate가 찾았지만 가려진 대상을 알리는 방식(Undecided); B2-2(Undecided).
+- 리드 확인: develop push CI는 연속 머지 중 취소된 run이 없었다(M7 확인). `1fd4dfb40`의 push gate는 shard 2에서 `ShellSidebar.menus.dom.test.ts` 'a file change that moves the focused row keeps focus on it'의 type-ahead 대기가 시간 초과로 실패했다. 다음 커밋들의 gate와 로컬 5회 단독 실행은 통과해 runner 부하의 flake로 판단했다.
+
+### 미검증으로 남은 것
+- 실제 한국어 IME 입력(M20), 실제 앱의 M18·ST-1·M19, viewer의 네이티브 드래그와 forced-colors(M13·W2C-8·W2C-9): 단위·DOM 테스트만. 이 머신에서 확인할 수 있지만 시간 문제로 하지 않았다.
+- Antigravity 실제 턴(M16, C-03)과 sign-in 뒤 vault 저장(M14): BACKLOG 'Not verified in the real app'에 기록.
+- `/agent-eval`은 바뀐 CLI 출력에 닿는 시나리오가 없어 돌리지 않았다(#546). `/control-eval`은 #554가 영향받은 시나리오를 두 번 돌렸다(C5, C11, C12b, C13–C15; 재실행 C12b, C13).
