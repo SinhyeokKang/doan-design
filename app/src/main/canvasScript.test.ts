@@ -4713,13 +4713,13 @@ describe("canvasScript find in a real DOM", { timeout: 60_000 }, () => {
   });
 
   test("clip-path inset(): sr-only text is dropped, a rounded card's text kept, a half cut keeps the half that shows", async () => {
-    const { frame, document } = await open(`
+    const { frame, document: token } = await open(`
       <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">hidden label</span>
       <div style="clip-path:inset(0 round 12px);padding:12px;width:300px"><p>card text</p></div>
       <div style="clip-path:inset(0 50% 0 0);width:400px;font:20px monospace;white-space:nowrap"><span>halfhalfhalfhalf</span></div>`);
-    expect((await answer(frame, document, "hidden label", 1)).matches).toHaveLength(0);
-    expect((await answer(frame, document, "card text", 2)).matches).toHaveLength(1);
-    const half = await answer(frame, document, "halfhalfhalfhalf", 3);
+    expect((await answer(frame, token, "hidden label", 1)).matches).toHaveLength(0);
+    expect((await answer(frame, token, "card text", 2)).matches).toHaveLength(1);
+    const half = await answer(frame, token, "halfhalfhalfhalf", 3);
     expect(half.matches).toHaveLength(1);
     const line = (await frame.evaluate(() => document.querySelectorAll("div")[1]!.querySelector("span")!.getBoundingClientRect().width));
     const box = await frame.evaluate(() => document.querySelectorAll("div")[1]!.getBoundingClientRect());

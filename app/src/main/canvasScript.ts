@@ -331,11 +331,35 @@ export function findMatches(found: FindText, query: string, max: number): { star
   return matches;
 }
 
-// A text rect already cut by its ancestors (visibleRect), cut to the canvas viewport; gone at 1 px² or less, as a
-// screen-reader-only label's is.
-export function findRectShown(rect: { x: number; y: number; width: number; height: number }, width: number, height: number): { x: number; y: number; width: number; height: number } | null {
-  const left = Math.max(rect.x, 0), top = Math.max(rect.y, 0);
-  const right = Math.min(rect.x + rect.width, width), bottom = Math.min(rect.y + rect.height, height);
+// The part of a border box (viewport px) an `inset()` clip-path leaves, its rounded corners ignored; null for any other
+// shape or a value it cannot read (a calc(), an em), which then clips nothing find knows of.
+export function insetBox(clipPath: string, box: { x: number; y: number; width: number; height: number }): { x: number; y: number; width: number; height: number } | null {
+  const inner = /^inset\((.*)\)$/.exec(clipPath.trim())?.[1];
+  if (inner === undefined) return null;
+  const tokens = (inner.split(" round ")[0] ?? "").trim().split(/\s+/);
+  if (tokens.length < 1 || tokens.length > 4) return null;
+  // Written as margins: top, right, bottom, left, each side then read against the box's height or width.
+  const [t = "0", r = t, b = t, l = r] = tokens;
+  const sides: number[] = [];
+  for (const [i, token] of [t, r, b, l].entries()) {
+    const value = /^(-?\d*\.?\d+)(px|%)?$/.exec(token);
+    if (value === null || (value[2] === undefined && Number(value[1]) !== 0)) return null;
+    sides.push(value[2] === "%" ? Number(value[1]) / 100 * (i % 2 === 0 ? box.height : box.width) : Number(value[1]));
+  }
+  const [top = 0, right = 0, bottom = 0, left = 0] = sides;
+  const x = box.x + left, y = box.y + top;
+  return { x, y, width: Math.max(0, box.x + box.width - right - x), height: Math.max(0, box.y + box.height - bottom - y) };
+}
+
+// A text rect already cut by its ancestors (visibleRect), cut to the canvas viewport and to the boxes their inset()
+// clip-paths leave; gone at 1 px² or less, as a screen-reader-only label's is.
+export function findRectShown(rect: { x: number; y: number; width: number; height: number }, width: number, height: number, boxes: readonly { x: number; y: number; width: number; height: number }[] = []): { x: number; y: number; width: number; height: number } | null {
+  let left = Math.max(rect.x, 0), top = Math.max(rect.y, 0);
+  let right = Math.min(rect.x + rect.width, width), bottom = Math.min(rect.y + rect.height, height);
+  for (const box of boxes) {
+    left = Math.max(left, box.x); top = Math.max(top, box.y);
+    right = Math.min(right, box.x + box.width); bottom = Math.min(bottom, box.y + box.height);
+  }
   if (right <= left || bottom <= top || (right - left) * (bottom - top) <= 1) return null;
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
@@ -363,6 +387,7 @@ interface CanvasLib {
   findText: typeof findText;
   findMatches: typeof findMatches;
   findRectShown: typeof findRectShown;
+  insetBox: typeof insetBox;
 }
 
 // Report live canvas geometry and handle board selection, inspection and input in the sandboxed document.
@@ -1119,7 +1144,8 @@ export function canvasScript(lib: CanvasLib): void {
         if (style === undefined) { style = getComputedStyle(el); styles.set(el, style); }
         return style;
       };
-      // clip and clip-path hide what checkVisibility still calls visible (a screen-reader-only label).
+      // clip hides what checkVisibility still calls visible (a screen-reader-only label); inset() clip-paths cut the rects
+      // below (insets).
       const clipped = new Map<Element, boolean>();
       // Iterative, so a deeply nested canvas cannot overflow the stack.
       const isClipped = (el: Element): boolean => {
@@ -1132,7 +1158,7 @@ export function canvasScript(lib: CanvasLib): void {
         }
         for (const node of unknown.reverse()) {
           const style = styleOf(node);
-          result ||= style.clipPath !== "none" || (style.clip !== "auto" && style.clip !== "" && (style.position === "absolute" || style.position === "fixed"));
+          result ||= style.clip !== "auto" && style.clip !== "" && (style.position === "absolute" || style.position === "fixed");
           clipped.set(node, result);
         }
         return result;
@@ -1155,6 +1181,27 @@ export function canvasScript(lib: CanvasLib): void {
           if (display !== "inline" && display !== "contents") return node;
         }
         return document.documentElement;
+      };
+      // The boxes every inset() clip-path on an element or its ancestors leaves; a clip-path paints its whole subtree.
+      const insets = new Map<Element, Rect[]>();
+      const insetsOf = (el: Element): Rect[] => {
+        const unknown: Element[] = [];
+        let boxes: Rect[] = [];
+        for (let node: Element | null = el; node !== null; node = node.parentElement) {
+          const known = insets.get(node);
+          if (known !== undefined) { boxes = known; break; }
+          unknown.push(node);
+        }
+        for (const node of unknown.reverse()) {
+          const clipPath = styleOf(node).clipPath;
+          if (clipPath !== "none") {
+            const r = node.getBoundingClientRect();
+            const box = lib.insetBox(clipPath, { x: r.left, y: r.top, width: r.width, height: r.height });
+            if (box !== null) boxes = [...boxes, box];
+          }
+          insets.set(node, boxes);
+        }
+        return boxes;
       };
       const chains = new Map<Element, ClipBox[]>();
       const counts = new Map<string, boolean>();
@@ -1212,7 +1259,7 @@ export function canvasScript(lib: CanvasLib): void {
           if (chain === undefined) { chain = clipChain(holder); chains.set(holder, chain); }
           for (const r of Array.from(part.getClientRects())) {
             // Static: a text node is never positioned, and its parent's own overflow clips it.
-            const rect = lib.findRectShown(lib.visibleRect({ x: r.left, y: r.top, width: r.width, height: r.height }, "static", chain), innerWidth, innerHeight);
+            const rect = lib.findRectShown(lib.visibleRect({ x: r.left, y: r.top, width: r.width, height: r.height }, "static", chain), innerWidth, innerHeight, insetsOf(holder));
             if (rect !== null) rects.push(rect);
             if (rects.length === MAX_FIND_RECTS) break;
           }
@@ -1968,7 +2015,7 @@ export function canvasScript(lib: CanvasLib): void {
 }
 
 export function canvasScriptSource(): string {
-  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree, findText, findMatches, findRectShown };
+  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree, findText, findMatches, findRectShown, insetBox };
   return `(${canvasScript.toString()})({${Object.entries(lib).map(([name, fn]) => `${name}: ${fn.toString()}`).join(", ")}}); void 0;`;
 }
 
