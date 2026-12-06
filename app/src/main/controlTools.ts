@@ -351,17 +351,17 @@ export class AppControl {
           const work = this.host.work(args.root); return [...work.terminal.flatMap((item, index) => chunks(`terminal:${index}`, item)), ...work.conversations.flatMap((item, index) => chunks(`conversation:${index}`, item))];
         }, Math.min(args.limit, 12), cursor);
       });
-    tool("doan_list_conversations", "List a fixed page of conversation summaries. Activity means the last recorded history event; unknown times never match an age cutoff.", {
+    tool("doan_list_conversations", "List a fixed page of conversation summaries; filter.canvas is a canvas id or a path relative to the project or absolute. Activity means the last recorded history event; unknown times never match an age cutoff.", {
       root, ...page, filter: z.object({ title: z.string().max(500).optional(), provider: provider.optional(), canvas: z.string().max(4096).optional(), phase: z.enum(["running", "waiting", "ended"]).optional(), unread: z.boolean().optional(), error: z.boolean().optional(), usageLimitWaiting: z.boolean().optional(), background: z.boolean().optional(), activityBefore: z.string().datetime().optional(), timeBasis: z.literal("last_history_event").optional() }).strict().optional(),
       order: z.enum(["activity_asc", "activity_desc", "title"]).default("activity_desc"),
     }, pageOutput.extend({ timestampBasis: z.literal("last_history_event") }), true, (args, caller) => {
-      this.project(args.root); const { cursor, ...query } = args, filter = args.filter;
+      this.project(args.root); const { cursor, ...query } = args, filter = args.filter, canvasFilter = filter?.canvas && canvasPath(args.root, filter.canvas);
       if (filter?.activityBefore && filter.timeBasis !== "last_history_event") throw new Error("time_basis_required");
       const result = this.conversations.read(caller.conversationId, JSON.stringify(query), () => {
         const rows = this.host.conversations.controlList(args.root).filter(row => {
           if (filter?.title && !row.title.toLowerCase().includes(filter.title.trim().toLowerCase())) return false;
           if (filter?.provider && row.provider !== filter.provider) return false;
-          if (filter?.canvas && row.canvas?.id !== filter.canvas && row.canvas?.path !== filter.canvas) return false;
+          if (filter?.canvas && row.canvas?.id !== filter.canvas && row.canvas?.path !== canvasFilter) return false;
           if (filter?.phase && row.phase !== filter.phase) return false;
           if (filter?.unread !== undefined && row.unseen !== filter.unread) return false;
           if (filter?.error !== undefined && !!row.readError !== filter.error) return false;
@@ -449,11 +449,11 @@ export class AppControl {
           const draft = this.host.conversations.inspectControl(args.conversationId).draft; return draft ? chunks("draft", draft) : [];
         }, Math.min(args.limit, 12), cursor);
       });
-    tool("doan_read_start_draft", "Inspect a recoverable project/canvas start draft without taking it from its composer.",
+    tool("doan_read_start_draft", "Inspect a recoverable project/canvas start draft without taking it from its composer; canvas.path is relative to the project or absolute.",
       { root, canvas: canvas.optional(), ...page }, pageOutput, true, (args, caller) => {
         this.project(args.root); const { cursor, ...query } = args;
         return this.records.read(caller.conversationId, JSON.stringify(["start-draft", query]), () => {
-          const draft = this.host.conversations.inspectStartDraft(args.root, args.canvas ? { path: args.canvas.path, ...(args.canvas.id !== undefined ? { id: args.canvas.id } : {}) } : undefined); return draft ? chunks("draft", draft) : [];
+          const draft = this.host.conversations.inspectStartDraft(args.root, args.canvas ? { path: canvasPath(args.root, args.canvas.path), ...(args.canvas.id !== undefined ? { id: args.canvas.id } : {}) } : undefined); return draft ? chunks("draft", draft) : [];
         }, Math.min(args.limit, 12), cursor);
       });
     tool("doan_delete_conversations", "Request one human confirmation of the fixed inspected targets. Changed, busy or missing items are skipped. Provider session files stay.",
@@ -545,11 +545,12 @@ export class AppControl {
     tool("doan_get_skills", "Read actual project skills and supported built-in commands for a provider. Defaults to this conversation's provider and project; name another provider to read its skills.", { root: root.optional(), provider: provider.optional() }, z.object({ data: z.unknown() }), true, async (args, caller) => {
       const at = args.root ?? caller.root; this.project(at); return { data: await this.host.skills.skills(at, args.provider ?? caller.provider) };
     });
-    tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state and inspected read proofs within an explicit project or folder.",
+    tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state and inspected read proofs within an explicit project or folder (relative to the project or absolute).",
       { root, folder: z.string().max(4096).optional(), query: z.string().max(500).optional(), unread: z.boolean().optional(), ...page }, pageOutput, true, async (args, caller) => {
         const entry = this.project(args.root); if (entry.kind !== "list") throw new Error("project_not_open");
         const { cursor, ...query } = args;
-        const rows = entry.canvases.filter(row => (!args.folder || row.path.startsWith(args.folder.replace(/\/$/, "") + "/")) && (!args.query || row.path.toLowerCase().includes(args.query.toLowerCase())) && (args.unread === undefined || !!row.unseen === args.unread));
+        const folder = args.folder && canvasPath(args.root, args.folder.replace(/\/$/, ""));
+        const rows = entry.canvases.filter(row => (!folder || row.path.startsWith(folder + "/")) && (!args.query || row.path.toLowerCase().includes(args.query.toLowerCase())) && (args.unread === undefined || !!row.unseen === args.unread));
         const inspected = cursor ? [] : await Promise.all(rows.map(async row => {
           const hash = await this.host.fingerprint(args.root, row.path);
           return { root: args.root, path: row.path, ...(row.id ? { id: row.id } : {}), ...(row.width ? { width: row.width } : {}), ...(row.frames ? { frames: row.frames } : {}), ...(row.unseen ? { unseen: row.unseen } : {}), fingerprint: hash?.fingerprint ?? null };

@@ -51,7 +51,8 @@ export function rootReply(request: OnboardingRequest, reply: OnboardingResponse)
 
   // An aggregate status defers root lists to status by operation ID; no individual page depends on live state.
   const compact = render(0);
-  if (!fits(compact) && !("operation" in reply.result)) {
+  const aggregate = request.op === "start" || (request.op === "status" && !request.operationId);
+  if (!fits(compact) && aggregate && "operations" in reply.result) {
     // Large inspections can pass the line even without roots: the oldest finished go first and still answer by id.
     for (let dropped = 1; dropped <= reply.result.operations.length; dropped++) {
       const trimmed = render(0, dropped);
