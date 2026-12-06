@@ -312,4 +312,3 @@ addEventListener("keyup", (event) => {
 
 addEventListener("blur", releaseSpace);
 addEventListener("pagehide", releaseSpace);
-addEventListener("pagehide", () => post({ type: "inspect-unload" }));

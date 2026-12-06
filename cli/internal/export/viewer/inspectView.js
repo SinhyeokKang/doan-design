@@ -157,7 +157,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
   }
   // The sandbox can read sibling WindowProxy identities synchronously. This empty context marks
   // which opening owns a native press before inspect-mode arrives, without intercepting hit tests.
-  let inputMarker = null, inputId = 0, acknowledged = false, listened = false, unloaded = false;
+  let inputMarker = null, inputId = 0, acknowledged = false, listened = false, reloadHandled = false;
   function syncInputWindow(panning) {
     if (panning) {
       inputMarker?.remove();
@@ -198,7 +198,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
     $("inspector-show-wrap").hidden = open; $("inspector-sep").hidden = open;
     show.setAttribute("aria-expanded", String(open));
     epoch++; seq = 0; acknowledged = false;
-    if (reason === "reload") { listened = false; unloaded = false; }
+    if (reason === "reload") { listened = false; reloadHandled = false; }
     if (pendingPick !== null) {
       if (reason === "reload" && pendingPick.phase === "sent") pendingPick.phase = "reloaded";
       else pendingPick = null;
@@ -464,24 +464,20 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
   return {
     accept(event) {
       if (canvas.contentWindow && event.source === canvas.contentWindow && event.origin === "null" && isRecord(event.data)) {
-        if (event.data.type === "inspect-unload") {
-          listened = false;
-          unloaded = true;
-          return;
-        }
         if (event.data.type === "inspect-listen") {
-          if (unloaded) {
+          if (listened || acknowledged) {
             mode(false, "reload");
+            listened = true;
+            reloadHandled = true;
+            onListen?.();
             return;
           }
           listened = true;
-          if (!acknowledged) {
-            command("inspect-mode", { open: true, styles: !panel.hidden, retain: false, input: inputMarker?.name ?? null });
-            areaKey = "";
-            syncArea();
-            if (labelFrame !== null) command("inspect-label-hover", { frame: labelFrame });
-            onListen?.();
-          }
+          command("inspect-mode", { open: true, styles: !panel.hidden, retain: false, input: inputMarker?.name ?? null });
+          areaKey = "";
+          syncArea();
+          if (labelFrame !== null) command("inspect-label-hover", { frame: labelFrame });
+          onListen?.();
           return;
         }
       }
@@ -540,8 +536,15 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
     },
     blocks(target) { return dragging || resize !== null || target === handle || panel.contains(target) || !menu.hidden; },
     resizing() { return resize !== null; },
-    initialReady() { return !unloaded && (listened || acknowledged); },
-    reload() { mode(false, "reload"); },
+    initialReady() {
+      const ready = listened || acknowledged;
+      if (ready) reloadHandled = false;
+      return ready;
+    },
+    reload() {
+      if (reloadHandled) { reloadHandled = false; return; }
+      mode(false, "reload");
+    },
     menuOpen() { return !menu.hidden; },
     pan(on) {
       syncInputWindow(on);

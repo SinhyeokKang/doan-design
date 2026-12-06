@@ -6406,7 +6406,9 @@ describe("slow-loading canvas before iframe load", { timeout: 60_000 }, () => {
   test("a Select click selects and a Hand drag pans before a slow remote image finishes loading, and load keeps the selection", async () => {
     const dir = await mkdtemp(join(tmpdir(), "doan-slow-viewer-"));
     const slowResponses: ServerResponse[] = [];
+    const reloadResponses: ServerResponse[] = [];
     let slowRequested = false;
+    let reloadRequested = false;
     let viewerHtml = "";
     const server = createServer((req, res) => {
       const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
@@ -6418,6 +6420,11 @@ describe("slow-loading canvas before iframe load", { timeout: 60_000 }, () => {
       if (path === "/slow.png") {
         slowRequested = true;
         slowResponses.push(res);
+        return;
+      }
+      if (path === "/slow-reload.png") {
+        reloadRequested = true;
+        reloadResponses.push(res);
         return;
       }
       res.writeHead(404);
@@ -6496,8 +6503,26 @@ app.whenReady().then(() => {
       await expect.poll(() => page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads), { timeout: 5000 }).toBe(1);
       expect(await page.locator("#selection-box").isVisible()).toBe(true);
       expect(await page.locator("#selected-mark").isVisible()).toBe(true);
+
+      // Reload with a slow remote image: inspect-listen handles reload once, accepts a pre-load click, and load keeps it.
+      const reloadCanvas = await page.evaluate(url => {
+        const iframe = document.getElementById("canvas") as HTMLIFrameElement;
+        return iframe.srcdoc.replace(/\/slow\.png/g, url);
+      }, "/slow-reload.png");
+      await page.evaluate(next => { (document.getElementById("canvas") as HTMLIFrameElement).srcdoc = next; }, reloadCanvas);
+      await expect.poll(() => reloadRequested, { timeout: 15_000 }).toBe(true);
+      await page.locator("#selection-box").waitFor({ state: "hidden", timeout: 5000 });
+      expect(await page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads)).toBe(1);
+      const box3 = (await button.boundingBox())!;
+      await page.mouse.click(box3.x + box3.width / 2, box3.y + box3.height / 2);
+      await page.locator("#selection-box").waitFor({ timeout: 5000 });
+      reloadResponses[0]!.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+      reloadResponses[0]!.end(png);
+      await expect.poll(() => page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads), { timeout: 5000 }).toBe(2);
+      expect(await page.locator("#selection-box").isVisible()).toBe(true);
+      expect(await page.locator("#selected-mark").isVisible()).toBe(true);
     } finally {
-      for (const res of slowResponses) if (!res.writableEnded) res.destroy();
+      for (const res of [...slowResponses, ...reloadResponses]) if (!res.writableEnded) res.destroy();
       server.closeAllConnections?.();
       server.close();
       await closeElectron(app ?? null, dir, 25_000);

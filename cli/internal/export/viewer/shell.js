@@ -146,6 +146,8 @@ const createPopup = ({ button, panel, items, onOpen, onPick }) => {
     if (focus === "trigger") button.focus();
   };
   const pick = (index) => {
+    const node = items()[index];
+    if (!node || itemDisabled(node)) return;
     hide("trigger");
     onPick(index);
   };
@@ -273,9 +275,7 @@ ZOOM_ITEMS.forEach((item, index) => {
     node.append(key);
   }
   hover(node);
-  node.addEventListener("click", () => {
-    if (node.getAttribute("aria-disabled") !== "true") zoomPopup.pick(index);
-  });
+  node.addEventListener("click", () => zoomPopup.pick(index));
   zoomMenu.append(node);
 });
 const zoomPopup = createPopup({
