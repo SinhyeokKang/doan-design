@@ -753,7 +753,7 @@ export class CanvasController {
   controlText(target: { root: string; path: string; document: string }) {
     if (!this.controlMatches(target)) return { outcome: "changed" };
     const text = this.canvasText ?? this.state.selection?.element?.text ?? "";
-    // Canvas text is bounded in code points; the cut must not leave half a surrogate pair.
+    // The cut counts UTF-16 units and must not leave half a surrogate pair.
     const last = text.charCodeAt(9999), end = last >= 0xd800 && last <= 0xdbff ? 9999 : 10000;
     return { outcome: "read", text: text.slice(0, end), truncated: text.length > 10000 };
   }
@@ -1051,6 +1051,8 @@ export class CanvasController {
       this.publish();
       return;
     }
+    // The replaced iframe's commit proves nothing about this one (markShown).
+    this.committedUrls = [];
     const next = document.createElement("iframe");
     next.setAttribute("sandbox", "allow-scripts");
     // Tab walking into the canvas's own controls drew their focus rings and made Chromium scroll the canvas area,

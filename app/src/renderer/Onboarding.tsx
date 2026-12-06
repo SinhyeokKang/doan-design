@@ -100,9 +100,9 @@ export function AgentFooter({ canContinue, busy, back, next, continueRef }: { ca
   </div>;
 }
 
-// Escape answers the open child dialog only; the onboarding window behind it stays.
 // Module state: keys arrive one at a time, and these helpers have no hooks.
 const ime = imeEcho();
+// Escape answers the open child dialog only; the onboarding window behind it stays.
 export function dialogKeys(close: () => void) {
   return (event: { key: string; nativeEvent: { isComposing: boolean; keyCode: number }; preventDefault(): void; stopPropagation(): void }) => {
     const composed = imeKey(ime, event.key, event.nativeEvent);

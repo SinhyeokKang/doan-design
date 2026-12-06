@@ -2780,6 +2780,19 @@ it("a layout naming another listed canvas moves the open canvas only once main r
   } finally { h.controller.dispose(); }
 });
 
+// The previous iframe's commit says nothing about a new one: a canvas opened from the list cannot name the canvas it
+// replaced before main reports its own commit.
+it("a newly opened canvas naming the canvas it replaced stays the open one until main reports that commit", () => {
+  const h = selectionHarness();
+  try {
+    h.layout({ document: "a1" });
+    h.controller.openCanvas("/repo", h.other);
+    h.receive({ type: "layout", href: h.row.url, document: "b-forged", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+    expect(h.state().open.canvas).toBe(h.other.path);
+    expect(h.state().shown).toBeNull();
+  } finally { h.controller.dispose(); }
+});
+
 it("opens another canvas of the open root at once, and only tells `opened` for the open canvas itself", () => {
   const h = selectionHarness();
   try {

@@ -79,7 +79,8 @@ export function AnswerPopover(props: AnswerPopoverProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape") return;
     event.stopPropagation();
-    if (collapsed || event.defaultPrevented || composing(event)) return;
+    // The IME check comes first so a composing Esc a tooltip already took still arms the echo guard.
+    if (composing(event) || collapsed || event.defaultPrevented) return;
     event.preventDefault();
     props.onEscape();
   };

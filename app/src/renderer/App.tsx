@@ -929,8 +929,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     }
     setRestore("done");
     if (!restore.state || plan.kind === "home") return;
-    // The workspace opens its remembered canvas and view, as a worktree switch does. The read's `lastByRoot` filled the
-    // old path first; the plan's path wins, since the saved id may have found the canvas elsewhere (restorePlan).
+    // Opens the remembered canvas and view as a worktree switch does; the plan's path replaces the old path the read's
+    // `lastByRoot` filled, since the saved id may have found the canvas elsewhere.
     controller.current?.remember(plan.root, null);
     controller.current?.remember(plan.root, plan.canvas?.view ? { canvas: plan.canvas.path, view: plan.canvas.view } : null);
     const listed = allEntries.find(entry => entry.path === plan.root);
