@@ -190,7 +190,7 @@ export function SettingsAgents({ signIn, arrival, onLock, preferences, save, pro
     if (!control || state.dialog?.kind !== "stop" || state.dialog.provider !== control.provider) { void session.confirmStop(); return; }
     if (controlConfirming.current) return;
     controlConfirming.current = true; redraw();
-    void control.begin().then(accepted => accepted ? session.confirmStop() : session.closeDialog()).finally(() => { controlConfirming.current = false; redraw(); });
+    void control.begin().catch(() => false).then(accepted => accepted ? session.confirmStop() : session.closeDialog()).finally(() => { controlConfirming.current = false; redraw(); });
   };
   return <>
     {list.notice && <div className="settings-notice"><NoticeView notice={list.notice} run={command => { if (command === "read") session.retryRead(); }} /></div>}

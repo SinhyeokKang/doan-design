@@ -477,6 +477,12 @@ const api = {
     return () => ipcRenderer.removeListener("folders:save-failed", receive);
   },
   saveFoldersAgain: (): Promise<boolean> => ipcRenderer.invoke("folders:save-again"),
+  // The URLs the main window's canvas iframes have committed, as CDP reports them; a layout's `href` is the canvas's word.
+  onCanvasFrames(listener: (urls: readonly string[]) => void): () => void {
+    const receive = (_event: Electron.IpcRendererEvent, urls: readonly string[]) => listener(urls);
+    ipcRenderer.on("canvas:frames", receive);
+    return () => ipcRenderer.removeListener("canvas:frames", receive);
+  },
   // A read-state failure found while the person did not ask, for a toast on that project.
   onReadStateProblem(listener: (notice: { root: string; problem: ReadStateProblem }) => void): () => void {
     const receive = (_event: Electron.IpcRendererEvent, notice: { root: string; problem: ReadStateProblem }) => listener(notice);

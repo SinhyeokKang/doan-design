@@ -8,7 +8,7 @@ import type { Provider } from "../normalize.ts";
 import type { LoadedControlScenario, PanelName } from "../scenario.ts";
 import { Abort, guarded } from "./guard.ts";
 import { readSelection, selectionKey } from "./selection.ts";
-import { teeFileName, teeLine } from "./tee.ts";
+import { createTeeLineDecoder, teeFileName, teeLine } from "./tee.ts";
 
 const { _electron }: typeof import("../../../app/node_modules/playwright") = createRequire(new URL("../../../app/package.json", import.meta.url))("playwright");
 
@@ -78,7 +78,7 @@ export async function launchApp(launch: AppLaunch): Promise<Session> {
 // The spawn tee and the window-call counter live in the app's main process. teeLine's and teeFileName's own sources are
 // evaluated there so the line format and the file name have one definition.
 async function installHooks(app: ElectronApplication, teeDir: string): Promise<void> {
-  await app.evaluate(({ app, BrowserWindow }, [dir, source, nameSource]) => {
+  await app.evaluate(({ app, BrowserWindow }, [dir, source, nameSource, decoderSource]) => {
     const g = globalThis as unknown as { __ceRaises?: string[] };
     g.__ceRaises = [];
     const proto = BrowserWindow.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
@@ -91,10 +91,12 @@ async function installHooks(app: ElectronApplication, teeDir: string): Promise<v
 
     const line = (0, eval)(`(${source})`) as (kind: string, dir: string, message: unknown, t: number) => unknown;
     const fileName = (0, eval)(`(${nameSource})`) as (kind: string, pid: number | undefined, conversation: string | undefined) => string;
+    const lineDecoder = (0, eval)(`(${decoderSource})`) as typeof createTeeLineDecoder;
     const getBuiltin = (process as unknown as { getBuiltinModule(name: string): unknown }).getBuiltinModule;
     const cp = getBuiltin("node:child_process") as typeof import("node:child_process");
     const fs = getBuiltin("node:fs") as typeof import("node:fs");
     const path = getBuiltin("node:path") as typeof import("node:path");
+    const { StringDecoder } = getBuiltin("node:string_decoder") as typeof import("node:string_decoder");
     fs.mkdirSync(dir, { recursive: true });
     const spawn = cp.spawn;
     (cp as { spawn: unknown }).spawn = function (this: unknown, command: unknown, argv: unknown, options: unknown) {
@@ -114,8 +116,9 @@ async function installHooks(app: ElectronApplication, teeDir: string): Promise<v
           if (row) fs.appendFileSync(file, JSON.stringify(row) + "\n", { mode: 0o600 });
         }
       };
-      let pending = "";
-      child.stdout?.on("data", (chunk: Buffer) => { pending += String(chunk); const end = pending.lastIndexOf("\n"); if (end >= 0) { put("out", pending.slice(0, end)); pending = pending.slice(end + 1); } });
+      const stdout = lineDecoder(StringDecoder, text => put("out", text));
+      child.stdout?.on("data", (chunk: Buffer) => stdout.write(chunk));
+      child.stdout?.on("end", () => stdout.end());
       if (child.stdin) {
         const write = child.stdin.write.bind(child.stdin) as (...a: unknown[]) => boolean;
         (child.stdin as { write: unknown }).write = (chunk: unknown, ...rest: unknown[]) => { put("in", String(chunk)); return write(chunk, ...rest); };
@@ -123,7 +126,7 @@ async function installHooks(app: ElectronApplication, teeDir: string): Promise<v
       return child;
     };
     (getBuiltin("node:module") as { syncBuiltinESMExports(): void }).syncBuiltinESMExports();
-  }, [teeDir, teeLine.toString(), teeFileName.toString()] as const);
+  }, [teeDir, teeLine.toString(), teeFileName.toString(), createTeeLineDecoder.toString()] as const);
 }
 
 export async function raiseCount(session: Session): Promise<number> {
