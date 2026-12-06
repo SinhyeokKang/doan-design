@@ -43,8 +43,8 @@ func renderOutputName(target string, number int) string {
 	return fmt.Sprintf("%s-%d.png", name.String(), number)
 }
 
-func renderBase() (string, error) {
-	tmp, err := filepath.EvalSymlinks(os.TempDir())
+func renderBase(tempDir string) (string, error) {
+	tmp, err := filepath.EvalSymlinks(tempDir)
 	if err != nil {
 		return "", fmt.Errorf("Cannot use the temporary directory: %w", err)
 	}

@@ -18,8 +18,9 @@ func TestRenderBusyRetryBudget(t *testing.T) {
 		}}
 		_, failure := busyRetry(ctx, start.Add(65*time.Second), func(deadline time.Time) (map[string]any, *Error) {
 			calls++
-			if deadline.After(start.Add(30 * time.Second)) {
-				t.Fatal(deadline)
+			// The cap decides whether to send another request, never how long to wait for one already sent.
+			if !deadline.Equal(now.Add(activeTimeout)) {
+				t.Fatal(deadline, now)
 			}
 			if stop == 0 {
 				return nil, &Error{Code: "render_failed"}
