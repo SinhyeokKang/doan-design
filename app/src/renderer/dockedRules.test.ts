@@ -195,6 +195,11 @@ describe("dockedRefusal", () => {
       expect(dockedRefusal("workspace_changed", mode, "claude", "doan-design")).toEqual({ kind: "notice", text, startNew: true });
     }
   });
+  // Sending again gets the same refusal until the queue empties or the key is removed, so neither says "Try again."
+  test("a full queue and a project's own API key each get their own line, without Try again", () => {
+    expect(dockedRefusal("queue_limit", EXISTING, "claude", "doan-design")).toEqual({ kind: "notice", text: "Too much is already queued. Remove a queued message, or wait for the queue to go out, then send again." });
+    expect(dockedRefusal("credential_override", EXISTING, "claude", "doan-design")).toEqual({ kind: "notice", text: "Claude Code refused to run: this project’s Claude settings supply their own API key. Remove it, then send again." });
+  });
   test("a refused start offers Retry exactly where Home does", () => {
     const start = { kind: "new", root: "/r" } as const;
     for (const code of ["process_exited", "busy", "session_unavailable", "session_in_use", "runtime_unsupported", "cli_install_failed", "unknown"]) {

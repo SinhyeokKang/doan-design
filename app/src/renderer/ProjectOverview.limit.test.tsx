@@ -125,3 +125,18 @@ test("a chosen file main refuses and files over the limit are reported to the co
   expect(limited).toHaveBeenCalledExactlyOnceWith("Only 10 attachments can be added. 1 was left out.");
   expect(onNotice).not.toHaveBeenCalled();
 });
+
+test("a file sheet answered after its draft was dropped gives the files back and builds no draft", async () => {
+  const { run, render } = setup();
+  render();
+  await flush();
+  let answer!: (value: unknown) => void;
+  doan.chooseAttachments = vi.fn(() => new Promise(resolve => { answer = resolve; }));
+  doan.removeAttachment = vi.fn(async () => true);
+  (composer.props!.onAttach as (report: (text: string) => void) => void)(vi.fn());
+  run.store.deleted(A);
+  answer([{ ok: true, attachment: { id: "att-1", name: "a.pdf", size: 1, kind: "file", path: "/u/a.pdf", pasted: false } }]);
+  await flush();
+  expect(doan.removeAttachment).toHaveBeenCalledExactlyOnceWith("att-1");
+  expect(run.drafts.size).toBe(0);
+});

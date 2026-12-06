@@ -112,3 +112,18 @@ test("a presets Retry keeps the failed reply until the answer and resolves wheth
   expect(await again).toBe(true);
   expect(support.presets).toBe(listed);
 });
+
+// A pasted or chosen image's thumbnail lives as long as a draft still holds its chip (ARCHITECTURE §7 Attachments).
+test("a thumbnail whose chip no draft holds any more is revoked; one still held stays", () => {
+  const revoke = vi.fn();
+  vi.stubGlobal("URL", { revokeObjectURL: revoke });
+  const changed = vi.fn();
+  const support = new DockedSupport(changed, { designSkills: { list: vi.fn() }, listConversationModels: vi.fn(), setConversationPermissionMode: vi.fn() });
+  support.setThumbnail("k1", "blob:1");
+  support.setThumbnail("k2", "blob:2");
+  support.keepThumbnails(new Set(["k2"]));
+  expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:1");
+  expect(support.thumbnails).toEqual({ k2: "blob:2" });
+  support.keepThumbnails(new Set(["k2"]));
+  expect(revoke).toHaveBeenCalledTimes(1);
+});
