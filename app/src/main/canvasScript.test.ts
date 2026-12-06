@@ -4712,6 +4712,20 @@ describe("canvasScript find in a real DOM", { timeout: 60_000 }, () => {
     expect(found.matches).toHaveLength(1);
   });
 
+  // A display: contents element has no box, so checkVisibility() is false on it though its text shows.
+  test("finds text whose parent is display: contents, and still leaves it out under a hidden or invisible ancestor", async () => {
+    const { frame, document } = await open(`
+      <section data-doan-frame="pay" data-doan-title="Pay" style="display:contents">Pay now<span> later</span></section>
+      <div style="display:contents">Hello <b>bold</b></div>
+      <div style="display:none"><div style="display:contents">Hello hidden</div></div>
+      <div style="visibility:hidden"><div style="display:contents">Hello hidden</div></div>
+      <div style="display:contents;visibility:hidden">Hello hidden</div>`);
+    const pay = await answer(frame, document, "pay now", 1);
+    expect(pay.matches).toHaveLength(1);
+    expect(pay.matches[0]!.frame).toBe("pay");
+    expect((await answer(frame, document, "hello", 2)).matches).toHaveLength(1);
+  });
+
   test("clip-path inset(): sr-only text is dropped, a rounded card's text kept, a half cut keeps the half that shows", async () => {
     const { frame, document: token } = await open(`
       <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">hidden label</span>

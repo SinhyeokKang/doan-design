@@ -1164,12 +1164,18 @@ export function canvasScript(lib: CanvasLib): void {
         return result;
       };
       const shown = new Map<Element, boolean>();
-      const isShown = (el: Element) => {
+      // A display: contents element has no box, so checkVisibility() is false on it: its own visibility is read, the rest
+      // from the nearest ancestor with a box.
+      const isShown = (el: Element): boolean => {
         let result = shown.get(el);
         if (result === undefined) {
-          result = el.closest(unsearched) === null &&
-            (typeof el.checkVisibility !== "function" || el.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true })) &&
-            !isClipped(el);
+          const style = styleOf(el);
+          const parent = el.parentElement;
+          result = style.display === "contents"
+            ? style.visibility === "visible" && el.closest(unsearched) === null && (parent === null || isShown(parent))
+            : el.closest(unsearched) === null &&
+              (typeof el.checkVisibility !== "function" || el.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true })) &&
+              !isClipped(el);
           shown.set(el, result);
         }
         return result;
