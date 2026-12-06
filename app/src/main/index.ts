@@ -150,7 +150,7 @@ export type TokenCssChoice = { kind: "selected"; choiceId: string; path: string 
 
 export type ViewCommand = "zoomIn" | "zoomOut" | "actualSize" | "fit" | "zoomSelection" | "reload";
 // Menu items whose work belongs to the renderer's screen state.
-export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "toggleSidebar" | "toggleUi" | "collapseAll";
+export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "find" | "findNext" | "findPrevious" | "toggleSidebar" | "toggleUi" | "collapseAll";
 // What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project Settings,
 // which enables the menu as Settings does except Collapse All Projects (`collapsible`: the sidebar has a row to fold).
 export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean; collapsible?: boolean }
@@ -547,6 +547,10 @@ function setMenu(): void {
         submenu: [
           { label: "Undo", accelerator: "CmdOrCtrl+Z", click: editHistory("undo") }, { label: "Redo", accelerator: "Shift+CmdOrCtrl+Z", click: editHistory("redo") }, { type: "separator" },
           { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "pasteAndMatchStyle" }, { role: "delete" }, { role: "selectAll" },
+          { type: "separator" },
+          { label: "Find…", accelerator: "CmdOrCtrl+F", enabled: enabled.find, click: command("find") },
+          { label: "Find Next", accelerator: "CmdOrCtrl+G", enabled: enabled.find, click: command("findNext") },
+          { label: "Find Previous", accelerator: "Shift+CmdOrCtrl+G", enabled: enabled.find, click: command("findPrevious") },
           { type: "separator" },
           { label: "Pick from Canvas", accelerator: "CmdOrCtrl+L", enabled: enabled.pickFromCanvas, click: command("pickFromCanvas") },
           { type: "separator" },
