@@ -91,12 +91,15 @@
 
 - T10: 통합 리뷰 🔴0 🟠0 🟡3 ⚪5. 🟡1(일부 유실 `select`를 사람 클릭으로 읽음)·🟡2(쓰이지 않는 과도기 호환 표면)와 ⚪1·2·3·5는 Claude Sonnet high refactor(`ctx_824d9a56478f`, worktree `bms-r10`), 🟡3(`docs/design/canvas.md` 세 줄)은 T13에서 conductor가 고친다.
 
+- T11: agent-eval R8e·R13b는 두 에이전트 모두 직전과 같은 partial(나빠지지 않음). control-eval C3b·C3c는 pass/pass로 같다. C4는 claude가 직전 pass에서 fail이 됐지만, `doan_get_view`의 `selection: null, selections: []`만 보고 바르게 선택을 요청했는데 check가 `frame`/`element` null이나 `no_selection` 결과만 알아보는 scenario 결함이다(새 scenario id가 필요하다, 이 feature 범위 밖). codex C4는 직전과 같은 fail(U-077 재발). C3는 C3c가 대체해 돌리지 않았다. 다중 선택을 다루는 scenario는 없다.
+
 ## 통합 기록
 
 | batch | 통합 hash | 비고 |
 |---|---|---|
 | A | df4c7da85, 0b1570a3d, 007a1e44e | cherry-pick 충돌 없음. A+B1 HEAD(bba34876c)에서 go test·vet, typecheck, lint, vitest 628 files·20,645 tests, eval 테스트, eval self-test PASS(55)를 conductor가 확인했다. worker terminal 해제, worktree `bms-a`는 C가 끝날 때까지 남긴다. |
 | B1 | 8683f3c97, 95f8351b0, f0bcaa054 | cherry-pick 충돌 없음. worktree `bms-b1`과 branch는 B2 통합 뒤 지웠다. |
+| T11 기록 | 2개(rounds-2026-12.md, USABILITY-EVAL.md) | Claude Sonnet high, 측정 sha 01d232b0f, runner exit 0, real-state 8 pass. |
 | T10 refactor | 7개, 마지막 01d232b0f | Claude Sonnet high. 🟡1 fix(일부 유실 `select`에 `answer: "kept"`), 과도기 호환 표면 제거. 통합 HEAD 01d232b0f에서 conductor가 go test·vet, typecheck, lint, viewer 확인, vitest 629 files·20,720 tests, eval 테스트, self-test PASS를 확인했다. |
 | S | b6ab631ef, da3bc9504, 327e7366e, a4420f70d | ghost 테스트, export hash 10개 갱신(viewer 동작 영향 없음 확인), `docs/design/canvas.md`·`docs/DESIGN.md`. 증거는 conductor `.scratch/board-multi-select/S/`. |
 | D | 948615bc5, 02d07e674, 0130ad73e | cherry-pick 충돌 없음, typecheck 통과. fix 1회차는 Gemini 한도로 Claude Sonnet high가 했다(vitest 20,700 tests, lint 통과 보고). |
