@@ -602,15 +602,25 @@ export function HeroComposer(props: HeroComposerProps) {
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps -- only a newly picked root asks; the take survives a change of mount in composer memory.
   }, [root]);
-  // Edit on Home: a different draft is never replaced without asking.
+  // What the question held: the request's files were issued for it alone unless a last request or the draft holds them.
+  const asking = useRef<LastRequest | null>(null);
+  const giveBack = (request: LastRequest) => {
+    const used = new Set([...Object.values(memory.current.lastIds).flat(), ...memory.current.attachments.flatMap(a => a.id ? [a.id] : [])]);
+    for (const attachment of request.attachments) if (attachment.id && !used.has(attachment.id)) dropAttachment(window.doan, attachment);
+  };
+  useEffect(() => () => { if (asking.current) giveBack(asking.current); asking.current = null; }, []);
+  // Edit on Home: a different draft is never replaced without asking. A send still out owns the draft's files, so the
+  // restore waits for its answer.
   useEffect(() => {
-    if (!props.restore || props.restore.seq === memory.current.seen.restore) return;
+    if (!props.restore || props.restore.seq === memory.current.seen.restore || sending) return;
     const seq = props.restore.seq;
     update(current => ({ seen: { ...current.seen, restore: seq } }));
     const result = restoreRequest({ segments, preset, attachments }, props.restore.request, nameOf(props.restore.request.root) ?? project);
+    if (asking.current) giveBack(asking.current);
+    asking.current = result.confirm ? result.request : null;
     if (result.confirm) setConfirm({ request: result.request, ...result.confirm });
     else apply(result.request);
-  }, [props.restore?.seq]);
+  }, [props.restore?.seq, sending]);
   // Every way Home's root changes reaches here: the pickers, a removed project's fallback, a restored request. A draft
   // with a canvas chip has its root picked (the field's onChange), so a change of the default root alone moves no chip.
   useEffect(() => {
@@ -631,8 +641,9 @@ export function HeroComposer(props: HeroComposerProps) {
     update(current => current.segments === before ? { segments: next } : {});
   // eslint-disable-next-line react-hooks/exhaustive-deps -- update is the memory's writer, new each render.
   }, [m.segments, canvases, root, m.chipRoot]);
-  const keepDraft = () => { setConfirm(null); queueMicrotask(focusEnd); };
+  const keepDraft = () => { if (asking.current) giveBack(asking.current); asking.current = null; setConfirm(null); queueMicrotask(focusEnd); };
   const apply = (request: LastRequest) => {
+    asking.current = null;
     setConfirm(null);
     // The replaced draft's chips the request does not use go as a chip removed by hand does (removeChip).
     const kept = new Set(request.attachments.flatMap(a => a.id ? [a.id] : [])), keptKeys = new Set(request.attachments.map(a => a.key));

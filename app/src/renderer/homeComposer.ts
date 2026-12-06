@@ -109,9 +109,9 @@ export function draftProblem(draft: string | readonly FieldSegment[], preset: Pr
   const text = typeof draft === "string" ? draft : toMessage(draft)?.text ?? typed.join("");
   const request = composeRequest(text, preset, skills, attachments.length);
   if (request.length > TEXT_LIMIT) return { kind: "overLimit", text: "Shorten the message to send it." };
-  // The conversation IPC refuses stray {{ and }}. Only typed text is checked, piece by piece between chips: braces typed
-  // on both sides of a chip are not one marker.
-  typed.push(...requestLines(preset, skills));
+  // The conversation IPC refuses stray {{ and }} left once every {{n}} is removed from the joined message (anchorTokens):
+  // typed pieces are checked between chips, and what remains around chips as well, so } chip } is refused as main does.
+  typed.push(...requestLines(preset, skills), text.replace(/\{\{([^{}]*)\}\}/g, ""));
   if (typed.some(piece => piece.includes("{{") || piece.includes("}}"))) return { kind: "anchorMarkers", text: "Remove {{ and }} from the message to send it." };
   if (attachments.some(a => a.status === "checking")) return { kind: "checking", text: "Checking attachments" };
   const moved = attachments.find(a => a.status === "missing" || a.status === "replaced");

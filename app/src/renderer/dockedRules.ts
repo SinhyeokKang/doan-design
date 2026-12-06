@@ -179,6 +179,10 @@ const SEND_ERRORS: Record<string, (p: string) => string> = {
   rate_limited: p => `${p} reached a usage limit. Send again after it resets.`,
   // The holder may be a terminal or a Doan conversation's background work; the window cannot tell which.
   session_in_use: p => `${p} is still using this session. Try again when it finishes.`,
+  // Sending again gets the same refusal until a queued message goes out or is removed.
+  queue_limit: () => "Too much is already queued. Remove a queued message, or wait for the queue to go out, then send again.",
+  // The project's own key stays in its settings until the person removes it.
+  credential_override: p => `${p} refused to run: this project’s Claude settings supply their own API key. Remove it, then send again.`,
 };
 
 // One rule for both hosts, so the → key (takesSuggestion) reads the same answer the field draws. `empty`: no text and
