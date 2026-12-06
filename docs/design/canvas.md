@@ -510,3 +510,33 @@ Reference: `.doan/canvases/03-canvas/board-context-menu.html` (frames `menu`, `e
 ### Regression pointers
 
 `BoardContextMenu.dom.test.ts` pins only the menu surface (204 wide, 2px padding, 16px corners, white), the 32px row and the separator's 8px inset (`.board-menu .doan-menu-sep`, checked to fail when changed), plus Esc, outside-click and Add to message focus; the rows' padding, gap, corners, type, ink, icons and the reason line come from the shared menu classes (`.shell-canvas-menu`, `.doan-menu-item`, `.shell-menu-reason`) and move with the canvas row menu, `boardMenu.test.ts`, `boardExport.test.ts`, `App.bubbleAdd.test.tsx` ('board exports'), `CanvasController.test.ts` ('board menu'). Geometry and the measured table are `.scratch/design-sync/board-menu/` (not committed).
+
+## Canvas find
+
+Reference: `.doan/canvases/00-upcoming/canvas-find.html` (frames `overview`, `states`, `highlights`, `forced-colors`; `menus` is a native menu, not compared). Built app at a 1440 × 900 window on a 2x display; the draft opened as a canvas in the same window and read in its iframe, the implementation with the bar open on that draft searching "order". Forced colours emulated (CDP) in light and dark on the whole page, draft tiles included.
+
+### Measured contracts
+
+| Element | Measured contract | Reason |
+|---|---|---|
+| Bar | `.doan-floating.doan-find`: 360 × 50 (padding 4, 1 px floating edge), radius 24, white 90 % with blur 8 and the floating shadow, `z-index: 4`, 16 from the area's top and end. Under a 392 px area it is the area less 32 (a 360 area: bar 328, field 218, buttons 32 each) | Over the top column and the tools (3): where it meets a notice it covers it (the bar was hit-tested above a top-column notice). |
+| Field | `.doan-input[data-ui-trailing]`: 40 high, radius 20, `--surface-inset` rgb(245, 245, 246), padding 0 16, start padding 36 (12 + 16 glyph + 8); focus edge `--border-prominent` rgb(128, 128, 128), unfocused transparent; body 14/20, letter-spacing −0.07 | The shared input; the field wraps a bare text control and the count, so typed text never runs under the count. |
+| Search glyph | lucide search 16 × 16, 12 from the field's start, `--text-metadata` rgb(95, 95, 95); text starts 37 from the field's start | — |
+| Count | `.doan-input-label`: caption 12/16, letter-spacing 0.1596, `--text-subtle` rgb(82, 82, 82), tabular figures, 8 after the text, 17 before the field's outer end (16 padding + 1 edge); absent (no space kept) while the field is blank | Reads like the toolbar's metadata; tabular figures keep "3/12" from jumping while stepping. |
+| Previous, Next, Close | `doan-icon-button` 32 × 32, radius 18, icons 16, `--text-standard`; edge to edge (pitch 32), 4 after the field; unavailable: `--text-disabled` rgb(149, 149, 149), no fill | Same buttons as the canvas header. |
+| Highlights | `.find-hits` in the overlay (screen px, `z-index: -1`, no pointer); `.find-hit` accent 20 %, `.find-hit.current` accent 55 %, no radius, outline or shadow; a 6 px floor around the box's centre (25 %: 20.9 × 6 for one line of 16 px text), 4 × the text at 400 % | Intensity only, in the text range's hue (30 %); screen px keep the floor at any zoom. |
+| Forced colours | Glyph and unavailable steps GrayText; focused field edge Highlight; matches `forced-color-adjust: none` with Highlight 35 %, the current match the same fill plus a 3 px Highlight outline | SVG ink is kept under forced colours, so the glyph needs its own rule; the overlay cannot recolour canvas glyphs, so the fill stays translucent. |
+
+### Documented deviations from the draft
+
+- None in the bar's own styles. Rows that differ only by context: the draft board's body letter-spacing (−0.035) is inherited by the bar and its buttons there (no text in the buttons), and the text control and count widths follow the count's text ("3/12" in the draft, "1/99+" on the draft canvas itself).
+
+### Not verified
+
+- The independent `/code-review` round of this sync (run by the orchestration's review batch).
+- VoiceOver reading the status sentence, and a real Korean IME (synthetic composition events only, `FindBar.dom.test.ts`).
+- Forced colours set in the system (emulated only), and a 1x display.
+
+### Regression pointers
+
+`FindBar.dom.test.ts` (the bar's size, offsets and button sizes in a real DOM, keys, IME, Esc, reasons, the count and status, the narrow rule), `forcedColors.test.ts` and `styleRules.test.ts` (highlight fills, forced colours, the bar's stacking and width), `ds/controls.test.ts` (the trailing label option and the capture-snapshot list), `CanvasController.test.ts` 'find in canvas' 'highlights' (screen px, 6 px floor, pan, clear). Colours, geometry against the draft and the narrow board are `.scratch/design-sync/canvas-find/measure.mjs` only.
