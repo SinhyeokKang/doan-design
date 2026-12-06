@@ -275,6 +275,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Canvas text range | [design/canvas.md](design/canvas.md) |
 | Canvas inspector | [design/canvas.md](design/canvas.md) |
 | Canvas distance measurement | [design/canvas.md](design/canvas.md) |
+| Canvas find | [design/canvas.md](design/canvas.md) |
 | Settings | [design/shell.md](design/shell.md) |
 | App updates | [design/shell.md](design/shell.md) |
 | Settings › MCP Connectors | [design/shell.md](design/shell.md) |
