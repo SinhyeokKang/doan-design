@@ -48,7 +48,7 @@
 
 - canvas script와 같은 세계의 canvas 코드가 `find` 응답을 위조할 수 있다. 위조로 일어날 수 있는 일은 다음과 같다.
   - 강조와 뷰 이동
-  - Select를 누르면 위조 결과가 지목한 요소가 선택된다. 위조 click과 같은 수준이므로 새 권한은 아니다.
+  - ⌘Return을 누르면 위조 결과가 지목한 요소가 선택된다. 위조 click과 같은 수준이므로 새 권한은 아니다.
 - 검색어가 canvas main world로 간다. canvas 코드가 사람이 친 검색어를 읽어 외부로 보낼 수 있다. canvas는 외부 script를 허용하므로, 이것은 받아들인 위험으로 ARCHITECTURE §3 'Untrusted messages'에 적는다.
 
 ## 순수 함수로 떼어낼 부분 (`/tdd` 대상)
@@ -59,8 +59,8 @@
 - 응답 파싱과 상한
 - 순번: 이동, 회전, 1건, 0건, 999·1,000·1,001 경계, 다시 찾은 뒤 순번 조정
 - 뷰 이동 판정: 안전 영역 안, 일부만 들어옴, 막대에 가려짐, 목표 위치
-- 막대 문구와 status 문구: "N of M", "No results", "N of 1,000+", frame 이름
-- Select 가능 판정: Hand, frame 밖, 일치 없음
+- 막대 개수 문구와 status 문구: "N / M", "0 / 0", "N / 99+"(99·100 경계), "N of M", "No results", "N of more than 99", frame 이름
+- ⌘Return 선택 가능 판정: Hand, frame 밖, 일치 없음
 
 ## 형식 변경
 
@@ -90,18 +90,21 @@
 - 막대 형태: 사용자가 A(보드 영역 오른쪽 위에 16px 띄운 떠 있는 막대)를 먼저 그리라고 정했다. 위쪽 전폭 막대와 일치 목록 패널 같은 대안은 A가 거절될 때만 그린다.
 - frame
   - `overview`: 캔버스 페이지(사이드바, 헤더, 보드, toolbar)에 막대 A가 열린 모습. 대화 패널이 닫힌 창과 열린 창
-  - `states`: 막대 A의 상태. 닫힘, 빈 입력(개수 칸이 비고 이전·다음·Select가 `aria-disabled`), 입력 중, IME 조합 중, "3 of 12", "No results", "3 of 1,000+", 1건, Select 직후(보드에 선택이 그려지고 막대는 열려 있음), Hand 도구(Select 불가, 이유 "Switch to Select to select this."), frame 밖 일치(Select 불가, 이유 문구는 `clarify` preset으로 정한다), 좁은 보드(약 360px, Select를 아이콘 버튼으로), Hide UI, 대화 패널과 inspector가 열린 상태의 막대
-  - `highlights`: 밝은, 어두운, 채도 높은 노란 보드 영역에서 일치 강조와 현재 일치. 100%, 25%(최소 6px), 400% 줌. 어떤 배경에서도 보이는 이중선, 현재 일치는 선 굵기와 색으로 구분. 안전 영역(보드에서 막대, toolbar, notice 열을 뺀 영역)을 이름 붙인 overlay로 보인다
-  - `forced-colors`: forced colours에서 막대와 강조(`Highlight` 외곽선, 시스템 색)
+  - `states`: 막대 A의 상태. 닫힘, 빈 입력(개수 칸이 비고 이전·다음이 `aria-disabled`), 다시 연 막대(기억한 검색어가 선택됨), 입력 중, IME 조합 중, "3 / 12", "0 / 0", 불가 이유 tooltip, "3 / 99+", 1건, 다시 찾은 뒤, ⌘Return 선택 직후(보드에 선택이 그려지고 막대는 열려 있음), tooltip, 좁은 보드(약 360px), Hide UI, 대화 패널과 inspector가 열린 상태의 막대
+  - `highlights`: 밝은, 어두운, 채도 높은 노란 보드 영역에서 일치 강조와 현재 일치. 100%, 25%(최소 6px), 400% 줌. text range와 같은 색의 채움, 현재 일치는 더 진한 채움으로 구분. 안전 영역(보드에서 막대, toolbar, notice 열을 뺀 영역)을 이름 붙인 overlay로 보인다
+  - `forced-colors`: forced colours에서 막대와 강조(`Highlight` 채움, 시스템 색)
   - `menus`: Edit 메뉴의 Find…(⌘F), Find Next(⌘G), Find Previous(⇧⌘G). 캔버스 페이지에서 켜지고 다른 곳에서 꺼진다. 메뉴 구조는 `app/src/main/index.ts`에서 그대로 옮긴다
 - lead 결정(초안 검토 뒤)
-  - 막대 416×42와 순서(입력란, 개수, 이전, 다음, Select, 구분선, 닫기)를 받아들였다.
-  - 보드가 448px보다 좁으면 Select를 lucide `square-mouse-pointer` 아이콘 버튼으로 줄인다.
-  - 막대가 열려 있으면 top column은 폭과 상관없이 항상 보드 위에서 66px에 놓인다. 받아들인 한계: 그 자리의 notice가 Fit 안쪽 여백(80px)을 넘어, 막대가 열린 동안 맞춘 캔버스의 위쪽을 최대 26px 가린다.
-  - 강조 모서리는 각지게 그린다(`--radius-inline`을 쓰지 않는다).
-  - Select 불가 이유: Hand는 "Switch to Select to select this.", frame 밖 일치는 "Only elements inside a frame can be selected."다. 이전·다음·Select의 불가 이유는 입력이 비었을 때 "Type text to find.", 결과가 없을 때 "No results."이고, tooltip과 `aria-describedby`로 보인다.
+  - 막대가 열려 있으면 top column은 폭과 상관없이 항상 막대 아래 8px(보드 위에서 74px)에 놓인다. 받아들인 한계: 그 자리의 notice가 Fit 안쪽 여백(80px)을 넘어, 막대가 열린 동안 맞춘 캔버스의 위쪽을 최대 34px 가린다.
+  - 이전·다음의 불가 이유는 입력이 비었을 때 "Type text to find.", 결과가 없을 때 "No results."이고, tooltip과 `aria-describedby`로 보인다.
   - 메뉴 자리(Select All 다음, Find 세 줄을 한 그룹으로)를 받아들였다.
+- 사용자 결정(초안 검토)
+  - 막대는 md 크기다: 입력란과 버튼이 40px이고 막대는 약 400px 폭으로 400×50(안쪽 여백 4, 테두리 1)이다(사용자 결정). 순서는 입력란(search glyph), 개수, 이전, 다음, 닫기다. 닫기 왼쪽의 세로 구분선은 없다(사용자 결정).
+  - 강조는 canvas text range(`styles.css` `.text-range > .text-rect`, 30%)와 같은 색의 채움이고, 현재 일치는 진하기로만 구분한다. 모서리와 선은 없다(사용자 결정). 다른 일치는 `color-mix(in srgb, var(--affordance-accent) 20%, transparent)`, 현재 일치는 55%다. 55%는 밝은·어두운·노란 영역에서 25%·100%·400% 모두 다른 일치와 뚜렷이 다르고, 글자도 읽힌다. 일치(20%)는 나란히 보면 text range(30%)보다 옅지만, 따로 보면 text range로 볼 수 있다(받아들인 한계). accent 색 영역에서는 text range처럼 채움이 거의 보이지 않는다(받아들인 한계). 최소 크기는 6px다. accent를 쓰므로 승격 때 DESIGN 'Accent places'(step 9 fill)에 이 자리를 더한다.
+  - forced colours: 일치는 `forced-color-adjust: none`으로 `Highlight` 35% 채움을 두고, 현재 일치는 같은 채움에 3px `Highlight` 외곽선을 더한다. overlay는 canvas 글자색을 바꿀 수 없어 `HighlightText`를 쓸 수 없고, 꽉 찬 `Highlight`는 글자를 가린다.
+  - 보드가 432px(막대 400 + 양쪽 16)보다 좁으면 막대 폭은 보드 폭 −32이고, 입력란이 먼저 줄어든다. 버튼은 줄지 않는다.
+  - Select 버튼을 없앤다. ⌘Return은 ⌘-click(direct) 규칙으로 현재 일치의 요소를 선택한다. Hand이거나 frame 밖 일치면 ⌘Return은 아무것도 하지 않고 이유도 보이지 않는다. 다른 tooltip에 ⌘Return을 적지 않는다.
+  - 개수 칸은 "3 / 12", 일치가 없으면 "0 / 0", 전체가 99를 넘으면 "3 / 99+"다. 내부 상한은 1,000개 그대로다. `role="status"`는 문장으로 읽는다("3 of 12, in Checkout", "No results", "3 of more than 99").
 - 사용자 결정 대기
-  - 현재 일치를 accent(2px `--text-accent`, 바깥 2px 흰 선)로 그리는 것과, 이에 따라 DESIGN 'Accent places'(Icon colour)에 새 자리를 더하는 것
   - forced colours에서 포커스된 입력란 테두리를 `Highlight`로 그리는 것
 - 지킬 것: 출시된 chrome(헤더, toolbar, notice 열, inspector, 대화 패널, tooltip, `ds/`의 버튼과 입력란)을 그대로 옮긴다. Light only, Accent places, 색 띠 금지, tokens first, 'No overlap'. 아이콘은 앱이 이미 쓰는 lucide(search, chevron-up·down, x). UI 문구는 영어이고 spec에서 정한 문구를 쓴다.

@@ -19,7 +19,7 @@
   - 'Notices and states'의 Esc 순서: 막대 안의 Esc는 막대만 닫는다. 보드의 Esc는 지금 순서 그대로다.
   - 메뉴: Edit > Find…, Find Next, Find Previous
   - 'Toolbar'의 Capture area 제외 목록: 찾기 강조와 막대를 더한다.
-- ARCHITECTURE §3: `find` 메시지와 seq 채널, 신뢰 경계(Select 범위, 검색어가 canvas에 노출됨)를 적는다. §7: 메뉴 입력을 적는다.
+- ARCHITECTURE §3: `find` 메시지와 seq 채널, 신뢰 경계(⌘Return 선택 범위, 검색어가 canvas에 노출됨)를 적는다. §7: 메뉴 입력을 적는다.
 
 ## 완료 조건
 
@@ -32,23 +32,24 @@
    - 제외: `<template>`, `<head>`, `<script>`, `<style>`, `<noscript>` 안의 글. `display:none`, `visibility:hidden`, opacity 0인 요소. `clip`·`clip-path`로 가려졌거나 그려진 면적이 1px 이하인 글(sr-only 패턴). 조상의 overflow가 잘라 내 그려지지 않는 부분. 문서 viewport 밖으로 스크롤된 부분.
    - 받아들인 한계(찾지 않음): nested iframe 안, shadow DOM, `::before`·`::after`의 content, `input`·`textarea`의 값과 placeholder.
    - 받아들인 한계(찾음): `color: transparent`나 배경과 같은 색의 글, 화면 밖으로 밀어낸 위치.
-   - frame 밖 텍스트(보드 제목 등)도 찾고 강조한다. 다만 Select는 frame 안 요소만 받는다(6번).
+   - frame 밖 텍스트(보드 제목 등)도 찾고 강조한다. 다만 ⌘Return 선택은 frame 안 요소만 받는다(6번).
 4. **일치 규칙**
    - 대소문자, Unicode 정규화(NFC), 연속 공백(화면에서 하나로 보이는 공백)을 무시하는 부분 문자열 일치다. 정규식은 없다.
    - 여러 inline 노드에 걸친 일치(`<b>Pay</b> now`)도 찾는다. 블록 경계는 넘지 않는다.
    - 검색어가 비었거나 공백뿐이면 찾지 않는다. 검색어는 1,000자까지 받는다.
    - 한국어 IME 조합 중에는 찾지 않는다. 조합 중의 Return, ⇧Return, ⌘Return, Esc는 무시한다. 조합이 확정되고 150ms 뒤에 찾는다.
 5. **결과 표시**
-   - 일치마다 보드 위에 강조를 그리고, 현재 일치는 선 굵기와 색으로 구분한다. 어떤 canvas 색에서도 보이는 이중선을 쓴다. 강조는 최소 6px이다.
-   - 막대에는 "3 of 12"가 보인다. 일치가 없으면 "No results"다. 1,000개를 넘으면 "3 of 1,000+"이고, 1,000번째 뒤로는 갈 수 없다(받아들인 한계).
-   - `role="status"`가 확정된 결과를 한 번 읽는다. 현재 일치가 있는 frame 이름도 같이 읽는다("3 of 12, in Checkout").
+   - 일치마다 보드 위에 강조를 그린다. 강조는 canvas text range와 같은 색의 반투명 채움이고, 현재 일치는 채움의 진하기로만 구분한다(모서리와 선 없음, 사용자 결정): 다른 일치는 `color-mix(in srgb, var(--affordance-accent) 20%, transparent)`, 현재 일치는 같은 색의 55%다. text range는 지금처럼 30%다. 나란히 보면 일치가 선택한 글보다 옅지만, 따로 보면 20% 일치를 text range로 볼 수 있다(받아들인 한계). 강조는 최소 6px이다.
+   - 막대의 개수 칸은 "현재 / 전체" 형식이다(사용자 결정): "3 / 12". 일치가 없으면 "0 / 0"이다. 전체가 99를 넘으면 전체를 "99+"로 줄인다("3 / 99+", "150 / 99+").
+   - 찾는 일치는 1,000개까지이고, 1,000번째 뒤로는 갈 수 없다(받아들인 한계).
+   - `role="status"`는 확정된 결과를 한 번, 완전한 문장으로 읽는다. 현재 일치가 있는 frame 이름도 같이 읽는다: "3 of 12, in Checkout", 일치가 없으면 "No results", 99를 넘으면 "3 of more than 99, in Cart".
    - 강조와 막대는 Capture area 이미지에 찍히지 않는다. pick·capture를 시작하면 막대가 닫힌다.
 6. **이동과 선택**
    - Return·⌘G는 다음, ⇧Return·⇧⌘G는 이전 일치로 간다. 끝에 닿으면 처음으로 돈다. 순서는 문서 순서다.
    - 현재 일치가 보이는 영역(보드 영역에서 막대, toolbar, notice 열을 뺀 안쪽)에 다 들어오지 않으면, 줌을 유지한 채 그 일치가 가운데에 오도록 뷰를 옮긴다. 이미 들어와 있으면 옮기지 않는다. 찾기 이동은 사람의 활동으로 쳐서, Following이 뷰를 가져가지 않는다.
    - 막대가 닫힌 채 ⌘G·⇧⌘G를 누르면 마지막 검색어로 막대를 열고 다음·이전으로 간다. 기억한 검색어가 없으면 아무것도 하지 않는다(사용자 결정).
-   - ⌘Return이나 Select 버튼은 현재 일치를 담은 가장 가까운 요소를 선택하고, 막대는 열어 둔다(사용자 결정). 규칙은 ⌘-click(direct)과 같다. 이후의 클릭과 Esc는 ⌘-click으로 고른 것처럼 그 요소의 frame에서 이어진다. 선택은 `doan active`와 chip에 그대로 쓰인다.
-   - Select가 안 되는 경우: Hand 도구에서는 `aria-disabled`이고 이유 "Switch to Select to select this."를 보인다. frame 밖 일치도 `aria-disabled`이고, 이유는 초안에서 문구를 정한다.
+   - ⌘Return은 현재 일치를 담은 가장 가까운 요소를 선택하고, 막대는 열어 둔다(사용자 결정). 막대에는 Select 버튼이 없다(사용자 결정). 규칙은 ⌘-click(direct)과 같다. 이후의 클릭과 Esc는 ⌘-click으로 고른 것처럼 그 요소의 frame에서 이어진다. 선택은 `doan active`와 chip에 그대로 쓰인다.
+   - Hand 도구이거나 현재 일치가 frame 밖이면 ⌘Return은 아무것도 하지 않고, 이유도 보이지 않는다(사용자 결정).
    - 찾기와 이동만으로는 선택, 패널, 초안, `doan active`, canvas text range가 바뀌지 않는다.
 7. **닫기**: Esc는 포커스 위치에 따른다(사용자 결정).
    - 포커스가 막대 안이면 막대만 닫는다. 선택은 그대로 두고, 포커스는 canvas area로 간다.
@@ -59,17 +60,17 @@
    - 캔버스가 다시 그려졌을 때(reload, 에이전트 편집)
    - 캔버스가 스스로 layout을 바꿨을 때(폰트 로드, 애니메이션, 스크립트): 마지막 변화 300ms 뒤
 9. **상태**: 다음 상태를 초안에 모두 그린다. 문구 변형은 만들지 않는다.
-   - 입력이 비었을 때: 개수 칸이 비고, 이전·다음·Select는 `aria-disabled`다.
+   - 입력이 비었을 때: 개수 칸이 비고, 이전·다음은 `aria-disabled`다.
    - 입력 중: 이전 결과를 유지하고, "Searching" 같은 표시는 없다.
-   - 0건, 1건, 1,000+
+   - 0건("0 / 0"), 1건, 99를 넘는 결과("3 / 99+")
    - 선택 직후
    - 다시 찾은 뒤
-   - 좁은 보드(약 360px): Select를 아이콘 버튼으로 줄인다.
+   - 좁은 보드(약 360px): 막대가 보드 폭에서 32px를 뺀 폭으로 줄고, 입력란이 먼저 줄어든다.
    - Hide UI
-   - forced colours: 강조는 `Highlight` 외곽선, 막대는 시스템 색이다.
+   - forced colours: 강조는 `Highlight` 반투명 채움이고 현재 일치에는 `Highlight` 외곽선을 더한다. 막대는 시스템 색이다.
 10. **키보드와 접근성**
     - 막대는 `role="search"`이고, 입력란은 `type="search"`에 이름 "Find in canvas", placeholder "Find in canvas"다.
-    - 버튼 이름은 "Previous match", "Next match", "Select", "Close find"이고, tooltip에 단축키가 보인다. 쓸 수 없을 때는 `aria-disabled`다.
+    - 버튼 이름은 "Previous match", "Next match", "Close find"이고, tooltip에 단축키가 보인다. 이전·다음을 쓸 수 없을 때는 `aria-disabled`이고, tooltip과 `aria-describedby`가 이유를 보인다(입력이 비면 "Type text to find.", 일치가 없으면 "No results."). ⌘Return은 tooltip에 적지 않는다(사용자 결정).
     - 막대 입력란에 포커스가 있을 때 V·H·Space는 도구를 바꾸지 않는다. ⌘\·⌘B는 지금처럼 동작한다.
 11. **성능**: 가장 큰 캔버스(`.doan/canvases/09-public/readme-features.html`)에서 한 번 찾는 데 200ms를 넘지 않는다. 한 화면에 보이는 강조만 그린다.
 
