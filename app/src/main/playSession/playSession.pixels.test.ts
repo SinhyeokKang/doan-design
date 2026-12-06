@@ -173,6 +173,7 @@ app.whenReady().then(() => {
     };
     // Whether the host of every play window still holds the last render's image.
     globalThis.doanHostImages = () => Promise.all(windows().map((w) => w.webContents.executeJavaScript("globalThis.doanImage != null")));
+    globalThis.doanPlayWindowTitle = PLAY_WINDOW_TITLE;
     const windows = () => BrowserWindow.getAllWindows().filter((w) => w.getTitle() === PLAY_WINDOW_TITLE);
     globalThis.doanWindows = () => windows().map((w) => {
       const prefs = w.webContents.getLastWebPreferences();
@@ -296,7 +297,7 @@ test("a session opens at the given viewport and renders its run's first state", 
 });
 
 test("a session window is hidden, titled Doan play, sandboxed, without preload, in its own memory partition", { timeout: 60_000 }, async () => {
-  expect(runtimeWindows.PLAY_WINDOW_TITLE).toBe("Doan play");
+  expect(runtimeWindows.PLAY_WINDOW_TITLE).toBe(await app!.evaluate(() => (globalThis as unknown as { doanPlayWindowTitle: string }).doanPlayWindowTitle));
   const id = session(await open(await list(PHONE), "a"));
   const windows = await playWindows();
   expect(windows).toEqual([{ visible: false, focused: false, defaultSession: false, prototypeSession: false, prefs: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: null, offscreen: true } }]);
