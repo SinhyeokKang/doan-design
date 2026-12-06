@@ -44,7 +44,7 @@
 | B1 | T3 #1·2·10, T4 | `app/src/main/canvasScript.ts`(+test), `app/src/renderer/canvasMessage.ts`(+test), `app/src/renderer/selection.ts`(+test) | P0 | Neon medium: canvas script 이벤트·seq 경쟁, postmortem 함정이 많다 | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
 | B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
 | C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 진행 중 (`ctx_9b2294d71063`, worktree `bms-c`) |
-| D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 구현 완료(3087076c7, 1307b1af3) → Sonnet 리뷰 중 |
+| D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 리뷰 🔴0 🟠0 🟡5 ⚪6 → fix 1회차 중 |
 | S | T9 | 고친 코드(design-sync 범위), `docs/design/canvas.md` | A–D 통합 | Neon medium: 실제 앱 확인과 실측 맞추기 | spec 완료 조건 1–18 표·스크린샷, 단일 선택 회귀 없음 | 대기 |
 
 리뷰: A·B1·B2·S → Claude Opus medium, C·D → Claude Sonnet high. 🔴/🟠 0까지 owner에게 fix를 보낸다.
@@ -75,6 +75,8 @@
 - A ⚪4: main은 목록의 단일 root만 강제하고 단일 canvas는 강제하지 않는다. 다른 canvas로 가면 목록을 지우는 규칙을 renderer가 지키는지 B2 리뷰에서 확인한다.
 - A deferred: preload `setSelection`·`inspect`의 호환 overload를 B2(·C)가 소비자를 옮긴 뒤 좁힌다. renderer 쪽 `doan_get_view`·`doan_change_selection`(`parent` clear)·`doan_get_element_tree`(마지막 선택의 frame) 처리와 canvas 전환·Hand·Picker의 `setSelection([])`는 B2 몫이다.
 - B1 ⚪5: renderer가 ⇧를 app 상태에서 다시 보낸다면 pointer 이벤트에서도 `shiftKey`를 갱신한다(postmortem 2026-11-26).
+
+- D ⚪6: ARCHITECTURE §3 'Writing'("the app writes only the file chosen in its own save panel")과 §7 'Board exports'를 폴더 쓰기, `board:exportWebp`의 `targets` overload, `board:exportRunning`의 `progress`에 맞춰 T13에서 고친다.
 
 ## 통합 기록
 
