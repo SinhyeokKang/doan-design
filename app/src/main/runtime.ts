@@ -4,9 +4,9 @@ import { chmod, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { HandoffErrorCode, HandoffRequest, HandoffResponse, SendRequest, SendResponse, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, SortRequest, SortResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckV13Request, WorkOther, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketErrorCode, SocketRequest, SocketResponse } from "../formats/types";
+import { MAX_SELECTIONS, type ActiveSelectionLast, type ActiveSelectionSummary, type ActiveV14Response, type ActiveV14Selections, type OpenRequest, type OpenResponse, type PrototypeRequest, type PrototypeResponse, type RemoveRequest, type RemoveResponse, type RenderRequest, type RenderResponse, type RenderCheckRequest, type RenderCheckV13Request, type WorkOther, type WorkRequest, type WorkResponse, type OnboardingRequest, type OnboardingResponse, type RuntimeFile, type Selection, type SocketErrorCode, type SocketRequest, type SocketResponse } from "../formats/types";
 import { checkRefusal, type CheckAnswer } from "./renderCheckRequests";
-import { validateRenderCheckRequest, validateRenderCheckV13Request, validateHandoffRequest, validateSendRequest, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateSortRequest, validateSortV12Request, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
+import { validateActiveV14Request, validateRenderCheckRequest, validateRenderCheckV13Request, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
 import { autoRegisterRoot } from "./autoFolders";
 import { canvasKind } from "../formats/canvasPath";
 import type { ConversationUpdate } from "./conversationWork";
@@ -15,7 +15,7 @@ import type { FolderState } from "./folderState";
 // Electron-free on purpose, like shell.ts: index.ts supplies the open projects
 // and the selection, and owns the app lifecycle around this.
 
-// The CLI's socketLineLimit; handoff_rules_test.go reads this line.
+// The CLI's maxResponseLine (active.go); line_limit_test.go reads this line.
 const LINE_LIMIT = 64 * 1024;
 export const LINE_WAIT_MS = 2000;
 // The CLI's 2 s (`activeTimeout`) starts before it dials and LINE_WAIT_MS at the connection, so a registration
@@ -25,6 +25,7 @@ export const AUTO_REGISTER_WAIT_MS = 1500;
 export interface ActiveState {
   isOpen(root: string): boolean;
   selection(): Selection | null;
+  selections(): readonly Selection[];
 }
 export interface RuntimeState extends ActiveState {
   // A terminal start, update or done (never one naming a conversation).
@@ -40,20 +41,12 @@ export interface RuntimeState extends ActiveState {
   // Called only with a schema-valid v4 request whose token matched and whose root is registered. It must answer
   // inside the 2 s deadline (deepLinks.ts OPEN_ANSWER_TIMEOUT_MS).
   open(request: OpenRequest): Promise<OpenResponse>;
-  // Called only with a schema-valid v5 request whose token matched and whose root is registered: the conversation
-  // service's checks from the key on (ConversationService.requestHandoff), null when it took the request.
-  handoff(request: HandoffRequest): HandoffRefusalCode | null;
-  // The same for a schema-valid v8 request (ConversationService.requestSend).
-  send(request: SendRequest): HandoffRefusalCode | null;
   // `doan open --prototype` (app-socket v6) once its schema, token and registered root passed. Answers at once: the
   // play starts, or the window comes forward, before the reply.
   playPrototype(request: PrototypeRequest): PrototypeResponse;
   // `doan remove` once schema, token and registered root passed (cliRemove.ts answerCliRemove). Its write must land
   // inside the 2 s deadline for the CLI to see the answer; a later one still removes.
   remove(request: RemoveRequest): Promise<RemoveResponse>;
-  // `doan sort` (v9 or v12) once schema, token and registered root passed (sortRequests.ts): readiness, the folder, then
-  // the renderer, inside the 2 s deadline.
-  sort(request: SortRequest): Promise<SortResponse>;
   // `doan export --webp` (app-socket v10, renderRequests.ts) once schema and token passed, and for start the registered
   // root. Answers at once: start returns a requestId and the render goes on.
   render(request: RenderRequest): RenderResponse;
@@ -110,6 +103,47 @@ export function socketResponse(selection: Selection | null, root: string): Socke
   return { v: 1, ok: true, result: selection !== null && selection.root === root ? { selection } : {} };
 }
 
+function summarySelection(item: Selection): ActiveSelectionSummary {
+  return {
+    canvas: item.canvas,
+    ...(item.frame !== undefined ? { frame: item.frame } : {}),
+    ...(item.element !== undefined ? {
+      element: {
+        selector: item.element.selector,
+        ...(item.element.doanId !== undefined ? { doanId: item.element.doanId } : {}),
+      },
+    } : {}),
+  };
+}
+
+function lastSelection(item: Selection): ActiveSelectionLast {
+  return {
+    canvas: item.canvas,
+    ...(item.frame !== undefined ? { frame: item.frame } : {}),
+    ...(item.element !== undefined ? { element: item.element } : {}),
+  };
+}
+
+// Builds the v14 active result for `root`: empty when nothing is selected or another root owns the list; strips root
+// from every item and keeps html/text only on the last item. If the serialized UTF-8 reply line exceeds the 64 KiB
+// socket limit (e.g. multi-byte or JSON-escaped characters), oldest items are dropped from the front until it fits,
+// always keeping the last item and reporting the dropped count in `omitted`.
+export function activeResult(list: readonly Selection[], root: string): { selections?: ActiveV14Selections; omitted?: number } {
+  if (list.length === 0 || list.length > MAX_SELECTIONS || !list.every((item) => item.root === root)) return {};
+  const last = lastSelection(list[list.length - 1]!);
+  const earlier = list.slice(0, -1).map(summarySelection);
+  for (let start = 0; start < earlier.length; start += 1) {
+    const selections: ActiveV14Selections = [...earlier.slice(start), last];
+    const result: { selections: ActiveV14Selections; omitted?: number } = start > 0 ? { selections, omitted: start } : { selections };
+    if (Buffer.byteLength(`${JSON.stringify({ v: 14, ok: true, result })}\n`, "utf8") <= LINE_LIMIT) return result;
+  }
+  return earlier.length > 0 ? { selections: [last], omitted: earlier.length } : { selections: [last] };
+}
+
+function activeV14Error(code: SocketErrorCode, message: string): ActiveV14Response {
+  return { v: 14, ok: false, error: { code, message } };
+}
+
 function socketError(code: SocketErrorCode, message: string): SocketResponse {
   return { v: 1, ok: false, error: { code, message } };
 }
@@ -132,40 +166,12 @@ function openError(code: "bad_request" | "bad_token" | "project_not_open", messa
   return { v: 4, ok: false, error: { code, message } };
 }
 
-export type HandoffRefusalCode = Exclude<HandoffErrorCode, "bad_request" | "bad_token" | "project_not_open">;
-// The CLI writes its own message and next steps from the code; these only name the refusal.
-const HANDOFF_MESSAGES: Record<HandoffErrorCode, string> = {
-  bad_request: "Doan could not handle this request.",
-  bad_token: "The token does not match this app.",
-  project_not_open: "The project is not open in Doan.",
-  not_app_conversation: "The request comes from no running Doan app conversation.",
-  root_mismatch: "The project differs from the conversation's.",
-  not_running: "The conversation's turn is not running.",
-  not_canvas_conversation: "Only a canvas conversation can hand off.",
-  plan_mode: "The conversation is in Plan mode.",
-  handoff_turn: "A turn started by a handoff cannot hand off.",
-  already_requested: "This turn already handed off to this canvas.",
-  same_canvas: "The canvas is the conversation's own.",
-  chain_limit: "This chain reached 5 steps.",
-  chain_one: "A turn started by a message can send only once.",
-};
-function handoffError(code: HandoffErrorCode, message = HANDOFF_MESSAGES[code]): HandoffResponse {
-  return { v: 5, ok: false, error: { code, message } };
-}
-function sendError(code: HandoffErrorCode, message = HANDOFF_MESSAGES[code]): SendResponse {
-  return { v: 8, ok: false, error: { code, message } };
-}
-
 function prototypeError(code: "bad_request" | "bad_token" | "project_not_open", message: string): PrototypeResponse {
   return { v: 6, ok: false, error: { code, message } };
 }
 
 function removeError(code: "bad_request" | "bad_token" | "project_not_open", message: string): RemoveResponse {
   return { v: 7, ok: false, error: { code, message } };
-}
-
-function sortError(v: 9 | 12, code: "bad_request" | "bad_token" | "project_not_open", message: string): SortResponse {
-  return { v, ok: false, error: { code, message } };
 }
 
 function renderError(code: "bad_request" | "bad_token" | "project_not_open", message: string): RenderResponse {
@@ -232,13 +238,19 @@ function workApplied(state: RuntimeState, request: WorkRequest): WorkResponse {
 }
 
 // Unknown versions keep the v1 refusal. No version exposes state before its token matched. conversation: the app
-// conversations' credential, accepted for v1, v3–v6 and v8–v13; onboarding and removal take the full token.
-type Answer = SocketResponse | OnboardingResponse | WorkResponse | OpenResponse | HandoffResponse | PrototypeResponse | RemoveResponse | SendResponse | SortResponse | RenderResponse | CheckAnswer;
+// conversations' credential, accepted for v1, v3, v4, v6, v10, v11, v13 and v14; onboarding and removal take the full token.
+type Answer = SocketResponse | ActiveV14Response | OnboardingResponse | WorkResponse | OpenResponse | PrototypeResponse | RemoveResponse | RenderResponse | CheckAnswer;
 export async function answerLine(line: string, token: string, state: RuntimeState, conversation?: string): Promise<Answer> {
   let value: unknown;
   try { value = JSON.parse(line); } catch { value = null; }
   const scoped = (given: string) => tokenMatches(given, token) || (conversation !== undefined && tokenMatches(given, conversation));
   const checkV: unknown = typeof value === "object" && value !== null && !Array.isArray(value) ? Reflect.get(value, "v") : undefined;
+  if (checkV === 14) {
+    if (!validateActiveV14Request(value)) return activeV14Error("bad_request", "The request is not an app-socket v14 request.");
+    if (!scoped(value.token)) return activeV14Error("bad_token", "The token does not match this app.");
+    if (!state.isOpen(value.root)) return activeV14Error("project_not_open", "The project is not open in Doan.");
+    return { v: 14, ok: true, result: activeResult(state.selections(), value.root) };
+  }
   if (checkV === 11 || checkV === 13) {
     const request = checkV === 11 ? (validateRenderCheckRequest(value) ? value : null) : validateRenderCheckV13Request(value) ? value : null;
     if (request === null) return checkRefusal("bad_request", checkV);
@@ -255,22 +267,6 @@ export async function answerLine(line: string, token: string, state: RuntimeStat
     try { return state.render(value); }
     catch (error) { console.error("doan: render request failed", error); return renderError("bad_request", "Doan could not handle this request."); }
   }
-  // No auto-registration here, unlike v3: an unregistered worktree of a listed group is not open.
-  const sortV: unknown = typeof value === "object" && value !== null && !Array.isArray(value) ? Reflect.get(value, "v") : undefined;
-  if (sortV === 9 || sortV === 12) {
-    if (!(validateSortRequest(value) || validateSortV12Request(value))) return sortError(sortV, "bad_request", `The request is not an app-socket v${sortV} request.`);
-    if (!scoped(value.token)) return sortError(sortV, "bad_token", "The token does not match this app.");
-    if (!state.isOpen(value.root)) return sortError(sortV, "project_not_open", "The project is not open in Doan.");
-    try { return await state.sort(value); }
-    catch (error) { console.error("doan: sort request failed", error); return sortError(sortV, "bad_request", "Doan could not handle this request."); }
-  }
-  if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 8) {
-    if (!validateSendRequest(value)) return sendError("bad_request", "The request is not an app-socket v8 request.");
-    if (!scoped(value.token)) return sendError("bad_token");
-    if (!state.isOpen(value.root)) return sendError("project_not_open");
-    try { const refused = state.send(value); return refused ? sendError(refused) : { v: 8, ok: true, requested: true }; }
-    catch (error) { console.error("doan: send request failed", error); return sendError("bad_request"); }
-  }
   if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 7) {
     if (!validateRemoveRequest(value)) return removeError("bad_request", "The request is not an app-socket v7 request.");
     if (!tokenMatches(value.token, token)) return removeError("bad_token", "The token does not match this app.");
@@ -284,13 +280,6 @@ export async function answerLine(line: string, token: string, state: RuntimeStat
     if (!state.isOpen(value.root)) return prototypeError("project_not_open", "The project is not open in Doan.");
     try { return state.playPrototype(value); }
     catch (error) { console.error("doan: prototype request failed", error); return prototypeError("bad_request", "Doan could not handle this request."); }
-  }
-  if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 5) {
-    if (!validateHandoffRequest(value)) return handoffError("bad_request", "The request is not an app-socket v5 request.");
-    if (!scoped(value.token)) return handoffError("bad_token");
-    if (!state.isOpen(value.root)) return handoffError("project_not_open");
-    try { const refused = state.handoff(value); return refused ? handoffError(refused) : { v: 5, ok: true, requested: true }; }
-    catch (error) { console.error("doan: handoff request failed", error); return handoffError("bad_request"); }
   }
   if (typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "v") === 4) {
     if (!validateOpenRequest(value)) return openError("bad_request", "The request is not an app-socket v4 request.");

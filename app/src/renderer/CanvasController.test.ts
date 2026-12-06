@@ -99,7 +99,7 @@ function loadedController() {
   vi.stubGlobal("window", host);
   const frame = Object.assign(new EventTarget(), { contentWindow: { postMessage: vi.fn() }, style: {}, setAttribute: vi.fn(), remove: vi.fn(), replaceWith: vi.fn() });
   // Marks and frame labels are plain elements.
-  const element = () => Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, append: vi.fn(), prepend: vi.fn(), before: vi.fn(), remove: vi.fn(), setAttribute: vi.fn() });
+  const element = () => Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, append: vi.fn(), prepend: vi.fn(), before: vi.fn(), remove: vi.fn(), setAttribute: vi.fn(), removeAttribute: vi.fn() });
   vi.stubGlobal("document", { createElement: (tag: string) => tag === "iframe" ? frame : element(), createElementNS: element });
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
   const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
@@ -206,7 +206,7 @@ function selectionHarness() {
         const mark: FakeMark = Object.assign(new EventTarget(), { className: "", hidden: false, textContent: "", style: {}, dataset: {} as Record<string, string>, children: [] as FakeMark[], isConnected: true,
           append: (...children: FakeMark[]) => { for (const child of children) { detach(child); removed.delete(child); } for (const child of children) parents.set(child, mark); mark.children.push(...children); },
           prepend: (...children: FakeMark[]) => { for (const child of children) { detach(child); removed.delete(child); } for (const child of children) parents.set(child, mark); mark.children.unshift(...children); },
-          setAttribute: vi.fn((key: string, value: string) => attributes.set(key, value)), getAttribute: (key: string) => attributes.get(key) ?? null,
+          setAttribute: vi.fn((key: string, value: string) => attributes.set(key, value)), removeAttribute: vi.fn((key: string) => attributes.delete(key)), getAttribute: (key: string) => attributes.get(key) ?? null,
           closest: (selector: string) => {
             if (selector === "[hidden]") { for (let node: FakeMark | undefined = mark; node; node = parents.get(node)) if (node.hidden) return node; return null; }
             return selector === "[data-bubble-action]" && attributes.has("data-bubble-action") ? mark : null;
@@ -246,7 +246,8 @@ function selectionHarness() {
   const receive = (data: Record<string, unknown>, frame = current()) => host.dispatchEvent(Object.assign(new Event("message"), { data: { href: row.url, viewport: 150, ...data }, origin: "null", source: frame.contentWindow }));
   const layout = (over: Record<string, unknown> = {}) => receive({ type: "layout", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }], truncated: false, ...over });
   const target = { rect: { x: 10, y: 20, width: 60, height: 18 }, tag: "span", frame: { id: "hero" }, frameIndex: 1, element: { doanId: "cta", selector: '[data-doan-id="cta"]', html: "<span>x</span>" }, path: [{ label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" }] };
-  const select = (seq: number, over: Record<string, unknown> = {}) => receive({ type: "select", seq, target, ...over });
+  // `target` stands for the one-item `targets` list; null for the empty one.
+  const select = (seq: number, { target: one = target, ...rest }: Record<string, unknown> = {}) => receive({ type: "select", seq, targets: one === null ? [] : [one], ...rest });
   const key = (name: string) => host.dispatchEvent(Object.assign(new Event("keydown"), { key: name }));
   // Frame labels share the hover and selected class names; they have their own helpers.
   const markOf = (kind: string) => marks.find((mark) => mark.className.split(" ").includes(kind) && !mark.className.startsWith("frame-label"));
@@ -731,7 +732,7 @@ describe("selection", () => {
       h.select(1);
       const { rect: _rect, ...view } = h.target;
       expect(h.state().selection).toEqual(view);
-      expect(h.send).toHaveBeenLastCalledWith({ root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "a" }, frame: { id: "hero" }, element: h.target.element });
+      expect(h.send).toHaveBeenLastCalledWith([{ root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "a" }, frame: { id: "hero" }, element: h.target.element }]);
       expect(h.markOf("dims")?.children.find(child => child.className === "")?.textContent).toBe("60 × 18");
       expect(h.markOf("selected")?.children).toEqual([h.markOf("dims")]);
       expect(h.overlay.append).toHaveBeenCalledWith(h.markOf("hover"), h.markOf("selected"));
@@ -743,8 +744,8 @@ describe("selection", () => {
     const h = selectionHarness();
     try {
       h.select(1);
-      h.layout({ seq: 1, selected: { x: 0, y: 0, width: 5, height: 5 } });
-      h.layout({ seq: 1, selected: { x: 0, y: 3, width: 5, height: 5 } });
+      h.layout({ seq: 1, selectedRects: [{ x: 0, y: 0, width: 5, height: 5 }] });
+      h.layout({ seq: 1, selectedRects: [{ x: 0, y: 3, width: 5, height: 5 }] });
       expect(h.send).toHaveBeenCalledTimes(1);
       expect(h.markOf("selected")?.style).toMatchObject({ top: "83px", width: "5px" });
     } finally { h.controller.dispose(); }
@@ -758,9 +759,9 @@ describe("selection", () => {
       expect(h.current().contentWindow.postMessage).toHaveBeenLastCalledWith({ type: "select-parent", seq: 2 }, "*");
       stepAnswer(h);
       expect(h.state().selection).toBeNull();
-      expect(h.send).toHaveBeenLastCalledWith(null);
+      expect(h.send).toHaveBeenLastCalledWith([]);
       h.select(1);
-      h.layout({ seq: 1, selected: h.target.rect });
+      h.layout({ seq: 1, selectedRects: [h.target.rect] });
       expect(h.state().selection).toBeNull();
       expect(h.markOf("selected")?.hidden).toBe(true);
     } finally { h.controller.dispose(); }
@@ -782,7 +783,7 @@ describe("selection", () => {
       h.select(1);
       h.receive({ type: "clear", seq: 2 });
       expect(h.state()).toMatchObject({ selection: null, notice: "" });
-      expect(h.send).toHaveBeenLastCalledWith(null);
+      expect(h.send).toHaveBeenLastCalledWith([]);
     } finally { h.controller.dispose(); }
   });
 
@@ -794,7 +795,7 @@ describe("selection", () => {
       expect(h.state()).toMatchObject({ selection: null, notice: SELECTION_LOST });
       h.select(2);
       expect(h.state().notice).toBe("");
-      h.layout({ seq: 2, selected: null });
+      h.layout({ seq: 2, selectedRects: [] });
       expect(h.state()).toMatchObject({ selection: null, notice: SELECTION_LOST });
     } finally { h.controller.dispose(); }
   });
@@ -811,7 +812,7 @@ describe("selection", () => {
       h.select(1, {}, );
       expect(h.current().contentWindow.postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "select-anchor" }), "*");
       h.layout();
-      expect(h.current().contentWindow.postMessage).toHaveBeenCalledWith({ type: "select-anchor", seq: 1, doanId: "cta", selector: '[data-doan-id="cta"]' }, "*");
+      expect(h.current().contentWindow.postMessage).toHaveBeenCalledWith({ type: "select-anchor", seq: 1, anchors: [{ doanId: "cta", selector: '[data-doan-id="cta"]' }] }, "*");
       h.select(1, { target: { ...h.target, rect: { x: 0, y: 0, width: 1, height: 1 } } });
       expect(h.markOf("selected")).toMatchObject({ hidden: false, style: { width: "1px" } });
       expect(h.send).toHaveBeenCalledTimes(1);
@@ -824,7 +825,7 @@ describe("selection", () => {
       h.select(1);
       h.controller.openCanvas("/repo", h.other);
       expect(h.state().selection).toBeNull();
-      expect(h.send).toHaveBeenLastCalledWith(null);
+      expect(h.send).toHaveBeenLastCalledWith([]);
     } finally { h.controller.dispose(); }
   });
 
@@ -1000,7 +1001,7 @@ describe("selection", () => {
       h.receive({ type: "hover", seq: 1, rect: { x: 0, y: 0, width: 4, height: 4 } });
       expect(h.markOf("hover")?.hidden).toBe(false);
       expect(measuring()).toBe(false);
-      h.layout({ seq: 1, selected: { x: 20, y: 30, width: 60, height: 18 } });
+      h.layout({ seq: 1, selectedRects: [{ x: 20, y: 30, width: 60, height: 18 }] });
       expect(h.markOf("selected")?.style.left).toBe("120px");
       expect(h.send).toHaveBeenCalledTimes(1);
       expect(h.changed).not.toHaveBeenCalled();
@@ -1025,7 +1026,7 @@ describe("selection", () => {
       expect(h.state()?.selection).not.toBeNull();
       h.viewport.dispatchEvent(Object.assign(new Event("click"), { button: 0 }));
       expect(h.state()?.selection).toBeNull();
-      expect(h.send).toHaveBeenLastCalledWith(null);
+      expect(h.send).toHaveBeenLastCalledWith([]);
       expect(h.current().contentWindow.postMessage).toHaveBeenLastCalledWith({ type: "clear", seq: 2 }, "*");
       h.select(1);
       expect(h.state()?.selection).toBeNull();
@@ -1163,7 +1164,7 @@ describe("Option-hover measurement", () => {
       h.key("Alt");
       hover(h);
       expect(measuring(h)).toBe(false);
-      h.receive({ type: "select", seq: 1, answer: "select-anchor", target: null });
+      h.receive({ type: "select", seq: 1, answer: "select-anchor", targets: [] });
       expect(h.state().selection).toBeNull();
       hover(h);
       expect(measuring(h)).toBe(false);
@@ -1440,7 +1441,7 @@ describe("selection wiring", () => {
 
   const cleared = (h: ReturnType<typeof selectionHarness>) => {
     expect(h.state()).toMatchObject({ selection: null, notice: "" });
-    expect(h.send).toHaveBeenLastCalledWith(null);
+    expect(h.send).toHaveBeenLastCalledWith([]);
     expect(h.markOf("selected")?.hidden).toBe(true);
   };
 
@@ -1558,7 +1559,7 @@ describe("selection wiring", () => {
       h.select(1, { viewport: 900 });
       expect(h.state().selection).toMatchObject({ tag: "span" });
       expect(h.markOf("selected")?.hidden ?? true).toBe(true);
-      h.layout({ seq: 1, selected: h.target.rect });
+      h.layout({ seq: 1, selectedRects: [h.target.rect] });
       expect(h.markOf("selected")?.hidden).toBe(false);
     } finally { h.controller.dispose(); }
   });
@@ -1609,7 +1610,7 @@ describe("independent pending selection and hover commands", () => {
       h.host.dispatchEvent(Object.assign(new Event("keyup"), { key: "Alt" }));
       expect(h.current().contentWindow.postMessage).toHaveBeenLastCalledWith({ type: "hover-alt", alt: false, seq: 3 }, "*");
       h.select(selectionSeq, { target: { ...h.target, tag: "button" } });
-      h.layout({ seq: selectionSeq, selected: h.target.rect });
+      h.layout({ seq: selectionSeq, selectedRects: [h.target.rect] });
       expect(h.state().selection?.tag).toBe("button");
       expect(h.markOf("selected")?.hidden).toBe(false);
     } finally { h.controller.dispose(); }
@@ -1651,7 +1652,7 @@ describe("a canvas replacing its own document at the same URL", () => {
       altTap(h);
       const before = posted(h).length;
       h.layout({ document: "doc2" });
-      expect(posted(h).slice(before).filter(m => m.type === "select-anchor")).toEqual([{ type: "select-anchor", doanId: "cta", selector: '[data-doan-id="cta"]', seq: 1 }]);
+      expect(posted(h).slice(before).filter(m => m.type === "select-anchor")).toEqual([{ type: "select-anchor", anchors: [{ doanId: "cta", selector: '[data-doan-id="cta"]' }], seq: 1 }]);
       expect(h.markOf("selected")?.hidden).toBe(true);
       // Hover marks wait for the reanchor, as after an app reload.
       h.select(1, { answer: "select-anchor" });
@@ -1810,13 +1811,13 @@ describe("canvas open, select, reload and move without a draft guard", () => {
       h.send.mockClear();
       h.select(1, { href: h.other.url });
       expect(h.state().selection?.element).toEqual(h.target.element);
-      expect(h.send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ canvas: { path: h.other.path, id: "b" } }));
+      expect(h.send).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ canvas: { path: h.other.path, id: "b" } })]);
       h.current().contentWindow.postMessage.mockClear();
       h.key("Escape");
       expect(h.current().contentWindow.postMessage).toHaveBeenCalledWith({ type: "select-parent", seq: 2 }, "*");
       stepAnswer(h, { href: h.other.url });
       expect(h.state().selection).toBeNull();
-      expect(h.send).toHaveBeenLastCalledWith(null);
+      expect(h.send).toHaveBeenLastCalledWith([]);
     } finally { h.controller.dispose(); }
   });
 
@@ -1831,7 +1832,7 @@ describe("canvas open, select, reload and move without a draft guard", () => {
       expect(followed).toHaveBeenCalledExactlyOnceWith({ folder: "/repo", from: h.row.path, row: moved });
       expect(h.state()).toMatchObject({ open: { canvas: moved.path } });
       h.layout({ href: moved.url });
-      expect(h.current().contentWindow.postMessage).toHaveBeenCalledWith({ type: "select-anchor", seq: 1, doanId: "cta", selector: '[data-doan-id="cta"]' }, "*");
+      expect(h.current().contentWindow.postMessage).toHaveBeenCalledWith({ type: "select-anchor", seq: 1, anchors: [{ doanId: "cta", selector: '[data-doan-id="cta"]' }] }, "*");
     } finally { h.controller.dispose(); }
   });
 });
@@ -2008,7 +2009,7 @@ it("sends Select to the canvas at once and the selection to main only after its 
     expect(h.current().contentWindow.postMessage.mock.calls.map(call => call[0])).toContainEqual({ type: "pick-frame", seq: 1, index: 0, id: "intro" });
     expect(h.send).not.toHaveBeenCalled();
     h.select(1, { target: { ...h.target, element: undefined, frame: { id: "intro" }, frameIndex: 0 } });
-    expect(h.send).toHaveBeenCalledWith(expect.objectContaining({ frame: { id: "intro" } }));
+    expect(h.send).toHaveBeenCalledWith([expect.objectContaining({ frame: { id: "intro" } })]);
   } finally { h.controller.dispose(); }
 });
 
@@ -2312,9 +2313,9 @@ describe("a canvas moved with the same id", () => {
       expect(h.removed).not.toHaveBeenCalled();
       expect(h.followed).toHaveBeenCalledExactlyOnceWith({ folder: "/repo", from: h.row.path, row: h.moved });
       // While the new document is asked for the anchor, main already has the new path with the old selectors.
-      expect(h.send).toHaveBeenLastCalledWith({ root: "/repo", canvas: { path: h.moved.path, id: "a" }, frame: { id: "hero" }, element: h.target.element });
+      expect(h.send).toHaveBeenLastCalledWith([{ root: "/repo", canvas: { path: h.moved.path, id: "a" }, frame: { id: "hero" }, element: h.target.element }]);
       h.layout({ href: h.moved.url });
-      expect(h.current().contentWindow.postMessage).toHaveBeenCalledWith({ type: "select-anchor", seq: 1, doanId: "cta", selector: '[data-doan-id="cta"]' }, "*");
+      expect(h.current().contentWindow.postMessage).toHaveBeenCalledWith({ type: "select-anchor", seq: 1, anchors: [{ doanId: "cta", selector: '[data-doan-id="cta"]' }] }, "*");
       h.select(1, { href: h.moved.url });
       expect(h.state()).toMatchObject({ notice: "" });
       expect(h.state().selection).toMatchObject({ element: h.target.element });
@@ -2365,7 +2366,7 @@ describe("a canvas moved with the same id", () => {
       h.controller.updateEntries(h.list({ ...h.row, id: "replaced" }, h.other));
       expect(h.current()).not.toBe(old);
       expect(h.state()).toMatchObject({ selection: null, notice: "", open: { canvas: h.row.path, row: { id: "replaced" } } });
-      expect(h.send).toHaveBeenLastCalledWith(null);
+      expect(h.send).toHaveBeenLastCalledWith([]);
       expect(h.followed).not.toHaveBeenCalled();
       expect(h.removed).not.toHaveBeenCalled();
     } finally { h.controller.dispose(); }
@@ -2912,7 +2913,7 @@ describe("picking", () => {
         frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }] });
       expect(picks(h).at(-1)).toEqual({ type: "pick-cancel", document: "doc", seq: 2 });
       expect(h.state()).toMatchObject({ picking: false, selection: null });
-      expect(h.send).toHaveBeenCalledExactlyOnceWith(null);
+      expect(h.send).toHaveBeenCalledExactlyOnceWith([]);
       picked(h, { target: h.target });
       expect(results).toHaveBeenCalledTimes(1);
     } finally { h.controller.dispose(); }
@@ -2987,10 +2988,10 @@ describe("picking", () => {
       const sent = posted(h).filter(m => m.type === "clear" || m.type === "pick-start");
       expect(sent).toEqual([{ type: "clear", seq: 2 }, { type: "pick-start", document: "doc", seq: 1 }]);
       expect(h.state()).toMatchObject({ picking: true, selection: null, notice: "" });
-      expect(h.send).toHaveBeenCalledExactlyOnceWith(null);
+      expect(h.send).toHaveBeenCalledExactlyOnceWith([]);
       expect(h.markOf("selected")?.hidden).toBe(true);
       h.select(1);
-      h.layout({ seq: 1, document: "doc", selected: h.target.rect });
+      h.layout({ seq: 1, document: "doc", selectedRects: [h.target.rect] });
       expect(h.state().selection).toBeNull();
     } finally { h.controller.dispose(); }
   });
@@ -3257,7 +3258,7 @@ describe("picking", () => {
       // one clear and the one null to main are the pick start's.
       h.viewport.dispatchEvent(Object.assign(new Event("click"), { button: 0, ctrlKey: false, altKey: false }));
       expect(h.state()).toMatchObject({ picking: true, selection: null });
-      expect(h.send).toHaveBeenCalledExactlyOnceWith(null);
+      expect(h.send).toHaveBeenCalledExactlyOnceWith([]);
       expect(posted(h).filter(m => m.type === "clear" || m.type === "select-anchor")).toEqual([{ type: "clear", seq: 2 }]);
       // An acknowledgement for another pick or document does not open the canvas.
       acked(h, { pick: 0 });
@@ -3836,7 +3837,7 @@ describe("hand tool", () => {
   const clears = (h: H) => posted(h).filter(m => m.type === "clear");
   const cleared = (h: H) => {
     expect(h.state()).toMatchObject({ tool: "hand", selection: null, notice: "" });
-    expect(h.send).toHaveBeenLastCalledWith(null);
+    expect(h.send).toHaveBeenLastCalledWith([]);
     expect(h.markOf("selected")?.hidden).toBe(true);
   };
 
@@ -3908,7 +3909,7 @@ describe("hand tool", () => {
       h.select(1);
       press(h, "KeyH");
       h.select(1, { target: { ...h.target, tag: "em" } });
-      h.layout({ seq: 1, selected: h.target.rect });
+      h.layout({ seq: 1, selectedRects: [h.target.rect] });
       cleared(h);
     } finally { h.controller.dispose(); }
   });
@@ -5978,7 +5979,7 @@ describe("following the working frame", () => {
       vi.advanceTimersByTime(5000);
       h.controller.setWork({ root: "/repo", path: h.row.path, work: null, keys: [] });
       setWork(h, "intro");
-      h.layout({ seq: 1, selected: null, frames: FRAMES });
+      h.layout({ seq: 1, selectedRects: [], frames: FRAMES });
       expect(h.state().selection).toBeNull();
       expect(followsNext(h, "far")).toBe(true);
     } finally { h.controller.dispose(); }
@@ -6081,7 +6082,7 @@ describe("Esc steps the selection back through the canvas", () => {
       h.select(2, { target: frameB, answer: "select-parent" });
       expect(h.state().selection).toMatchObject({ tag: "section", frame: { id: "hero" } });
       expect(h.state().selection).not.toHaveProperty("element");
-      expect(h.send).toHaveBeenLastCalledWith({ root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "a" }, frame: { id: "hero" } });
+      expect(h.send).toHaveBeenLastCalledWith([{ root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "a" }, frame: { id: "hero" } }]);
     } finally { h.controller.dispose(); }
   });
 
@@ -6092,7 +6093,7 @@ describe("Esc steps the selection back through the canvas", () => {
       h.key("Escape");
       h.receive({ type: "clear", seq: 2, answer: "select-parent" });
       expect(h.state()).toMatchObject({ selection: null, notice: "" });
-      expect(h.send).toHaveBeenLastCalledWith(null);
+      expect(h.send).toHaveBeenLastCalledWith([]);
     } finally { h.controller.dispose(); }
   });
 
@@ -9128,7 +9129,7 @@ describe("board menu", () => {
     const labelled = () => { const h = harness(); h.layout({ document: "d1", frames: FRAMES }); return h; };
     const hit = (h: H, at: number) => h.marks.find(mark => mark.className === "frame-labels")!.children[at]! as unknown as EventTarget;
     const picks = (h: H) => posted(h).filter(message => message.type === "pick-frame");
-    const frameAnswer = (h: H, index: number) => { const pick = picks(h).at(-1)!; h.receive({ type: "select", seq: pick.seq, target: { rect: { x: 0, y: 100, width: 200, height: 120 }, tag: "section", frame: { id: FRAMES[index]!.id }, frameIndex: index, path: [] } }); };
+    const frameAnswer = (h: H, index: number) => { const pick = picks(h).at(-1)!; h.receive({ type: "select", seq: pick.seq, targets: [{ rect: { x: 0, y: 100, width: 200, height: 120 }, tag: "section", frame: { id: FRAMES[index]!.id }, frameIndex: index, path: [] }] }); };
 
     it("a right-click or Ctrl-click selects the frame, then opens its menu at the pointer without asking main", async () => {
       const h = labelled();
@@ -9349,7 +9350,9 @@ describe("selection element pointer drag", () => {
       root: "/repo",
       canvas: h.row.path,
       canTake: () => over.reason ?? null,
+      canTakeMany: () => over.reason ?? null,
       insert: vi.fn(() => "inserted" as const),
+      dropPointerChips: vi.fn(() => "inserted" as const),
       focus: vi.fn(),
       element: () => rootEl,
       fieldElement: () => fieldEl,
@@ -9589,4 +9592,524 @@ it("settles a deferred control destination once on replacement, departure or tar
       expect(entered).not.toHaveBeenCalled(); expect(unavailable).toHaveBeenCalledTimes(1);
     }
   } finally { controller.dispose(); }
+});
+
+describe("find in canvas", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  type H = ReturnType<typeof selectionHarness>;
+  // The viewport is 800 × 600; the find bar's caller passes the area left for matches.
+  const SAFE = { x: 32, y: 80, width: 736, height: 440 };
+  const harness = () => { const h = selectionHarness(); h.layout({ document: "doc" }); return h; };
+  const posted = (h: H) => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>);
+  const finds = (h: H) => posted(h).filter(message => message.type === "find");
+  const match = (y: number, over: Record<string, unknown> = {}) => ({ rects: [{ x: 10, y, width: 40, height: 12 }], anchor: { selector: '[data-doan-id="cta"]', doanId: "cta" }, frame: "hero", ...over });
+  const answer = (h: H, matches: unknown[], over: Record<string, unknown> = {}) => {
+    const asked = finds(h).at(-1)!;
+    h.receive({ type: "find", document: asked.document, seq: asked.seq, matches, ...over });
+  };
+
+  it("asks the last laid-out document on its own seq channel, apart from the selection's", () => {
+    const h = harness();
+    try {
+      h.controller.find("Pay", SAFE);
+      h.controller.find("Pay now", SAFE);
+      expect(finds(h)).toEqual([{ type: "find", document: "doc", seq: 1, query: "Pay" }, { type: "find", document: "doc", seq: 2, query: "Pay now" }]);
+      // The selection channel still starts at 1: find did not raise its seq.
+      h.controller.selectElement({ selector: "#cta", doanId: "cta" });
+      expect(posted(h).at(-1)).toEqual({ type: "select-anchor", selector: "#cta", doanId: "cta", seq: 1 });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("asks nothing for an empty or blank query, and clears the matches", () => {
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20)]);
+      h.controller.find("   ", SAFE);
+      expect(finds(h)).toHaveLength(1);
+      expect(h.controller.findView()).toEqual({ query: null, matches: [], current: -1 });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("only the answer to the latest request, from the document it went to, counts", () => {
+    const h = harness();
+    try {
+      const listener = vi.fn();
+      h.controller.onFind(listener);
+      h.controller.find("a", SAFE);
+      h.controller.find("ab", SAFE);
+      h.receive({ type: "find", document: "doc", seq: 1, matches: [match(20)] });
+      h.receive({ type: "find", document: "other", seq: 2, matches: [match(20)] });
+      expect(listener).not.toHaveBeenCalled();
+      expect(h.controller.findView().matches).toEqual([]);
+      h.receive({ type: "find", document: "doc", seq: 2, matches: [match(20), match(40)] });
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(h.controller.findView()).toMatchObject({ query: "ab", current: 0 });
+      expect(h.controller.findView().matches).toHaveLength(2);
+      expect(h.state()?.selection ?? null).toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a new document at the same href starts the find seq again, re-finds there and drops the old document's answer", () => {
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20)]);
+      h.controller.find("pay", SAFE);
+      h.layout({ document: "doc2" });
+      expect(finds(h).at(-1)).toEqual({ type: "find", document: "doc2", seq: 1, query: "pay" });
+      h.receive({ type: "find", document: "doc", seq: 2, matches: [] });
+      expect(h.controller.findView().matches).toHaveLength(1);
+      h.receive({ type: "find", document: "doc2", seq: 1, matches: [] });
+      expect(h.controller.findView().matches).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a find asked while the canvas loads goes to its first layout", () => {
+    const h = selectionHarness();
+    try {
+      h.controller.command("reload");
+      h.controller.find("pay", SAFE);
+      expect(finds(h)).toEqual([]);
+      h.layout({ document: "doc3" });
+      expect(finds(h)).toEqual([{ type: "find", document: "doc3", seq: 1, query: "pay" }]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("the canvas's own layout changes re-find 300 ms after the last, keeping the place and the view", () => {
+    vi.useFakeTimers();
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20), match(40), match(60)]);
+      h.controller.findStep(1, SAFE);
+      h.controller.findStep(1, SAFE);
+      const view = h.controller.currentView();
+      h.layout({ document: "doc" });
+      vi.advanceTimersByTime(200);
+      h.layout({ document: "doc" });
+      vi.advanceTimersByTime(299);
+      expect(finds(h)).toHaveLength(1);
+      vi.advanceTimersByTime(1);
+      expect(finds(h)).toHaveLength(2);
+      // Fewer matches now: the place moves to the last, and a far one does not move the view.
+      answer(h, [match(5000), match(6000)]);
+      expect(h.controller.findView().current).toBe(1);
+      expect(h.controller.currentView()).toEqual(view);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("the first answer to a query makes its first match current and brings it into the safe area, keeping the zoom", () => {
+    const h = harness();
+    try {
+      const before = h.controller.currentView();
+      h.controller.find("pay", SAFE);
+      answer(h, [match(3000), match(20)]);
+      expect(h.controller.findView().current).toBe(0);
+      const view = h.controller.currentView();
+      expect(view.scale).toBe(before.scale);
+      const shown = boardToScreen(view, { x: 30, y: 3006 });
+      expect(shown).toEqual({ x: SAFE.x + SAFE.width / 2, y: SAFE.y + SAFE.height / 2 });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("next and previous wrap around, and move the view only for a match not already inside the safe area", () => {
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20), match(40), match(3000)]);
+      const start = h.controller.currentView();
+      h.controller.findStep(1, SAFE);
+      expect(h.controller.findView().current).toBe(1);
+      expect(h.controller.currentView()).toEqual(start);
+      h.controller.findStep(1, SAFE);
+      expect(h.controller.findView().current).toBe(2);
+      expect(h.controller.currentView()).not.toEqual(start);
+      h.controller.findStep(1, SAFE);
+      expect(h.controller.findView().current).toBe(0);
+      h.controller.findStep(-1, SAFE);
+      expect(h.controller.findView().current).toBe(2);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("next does nothing without matches", () => {
+    const h = harness();
+    try {
+      h.controller.find("zzz", SAFE);
+      answer(h, []);
+      const view = h.controller.currentView();
+      h.controller.findStep(1, SAFE);
+      expect(h.controller.findView()).toMatchObject({ current: -1 });
+      expect(h.controller.currentView()).toEqual(view);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("⌘Return selects the current match's anchor, and only its anchor, even from a forged answer", () => {
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20, { anchor: { selector: "#forged", doanId: "forged", controlDocument: "doc", controlExpires: 9e15 }, extra: true })]);
+      expect(h.controller.selectFindMatch()).toBe(true);
+      expect(posted(h).at(-1)).toEqual({ type: "select-anchor", selector: "#forged", doanId: "forged", seq: 1 });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("⌘Return does nothing with the Hand tool, for a match outside every frame, or without a match", () => {
+    const h = harness();
+    try {
+      expect(h.controller.selectFindMatch()).toBe(false);
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20, { frame: null }), match(40)]);
+      expect(h.controller.selectFindMatch()).toBe(false);
+      h.controller.findStep(1, SAFE);
+      h.controller.setTool("hand");
+      expect(h.controller.selectFindMatch()).toBe(false);
+      expect(posted(h).some(message => message.type === "select-anchor")).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("clearing forgets the query and the matches, drops a late answer and stops re-finding", () => {
+    vi.useFakeTimers();
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      h.controller.clearFind();
+      answer(h, [match(20)]);
+      expect(h.controller.findView()).toEqual({ query: null, matches: [], current: -1 });
+      h.layout({ document: "doc" });
+      h.layout({ document: "doc2" });
+      vi.advanceTimersByTime(1000);
+      expect(finds(h)).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a layout for another document in the same canvas (a link) ends the find and tells the listener once", () => {
+    const h = harness();
+    try {
+      const listener = vi.fn();
+      h.controller.onFind(listener);
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20)]);
+      listener.mockClear();
+      h.layout({ href: h.other.url, document: "linked" });
+      expect(listener.mock.calls).toEqual([[{ query: null, matches: [], current: -1 }]]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("opening another canvas ends the find", () => {
+    const h = harness();
+    try {
+      h.controller.find("pay", SAFE);
+      answer(h, [match(20)]);
+      h.controller.openCanvas("/repo", h.other);
+      expect(h.controller.findView()).toEqual({ query: null, matches: [], current: -1 });
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("highlights", () => {
+    // Shown highlights in drawing order: screen px boxes, the current match marked.
+    const hits = (h: H) => h.marks.filter(mark => mark.className.split(" ").includes("find-hit") && !mark.hidden && mark.isConnected)
+      .map(mark => ({ current: mark.className.split(" ").includes("current"), left: mark.style.left, top: mark.style.top, width: mark.style.width, height: mark.style.height }));
+    const box = (h: H, rect: { x: number; y: number; width: number; height: number }) => {
+      const view = h.controller.currentView();
+      return { left: `${view.x + rect.x * view.scale}px`, top: `${view.y + rect.y * view.scale}px`, width: `${rect.width * view.scale}px`, height: `${rect.height * view.scale}px` };
+    };
+
+    it("draws every match on screen at screen px outside the board transform, the current one marked and last", () => {
+      const h = harness();
+      try {
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20), match(40, { rects: [{ x: 10, y: 40, width: 40, height: 12 }, { x: 10, y: 54, width: 20, height: 12 }] })]);
+        expect(hits(h)).toEqual([
+          { current: false, ...box(h, { x: 10, y: 40, width: 40, height: 12 }) },
+          { current: false, ...box(h, { x: 10, y: 54, width: 20, height: 12 }) },
+          { current: true, ...box(h, { x: 10, y: 20, width: 40, height: 12 }) },
+        ]);
+        h.controller.findStep(1, SAFE);
+        expect(hits(h).filter(hit => hit.current)).toEqual([
+          { current: true, ...box(h, { x: 10, y: 40, width: 40, height: 12 }) },
+          { current: true, ...box(h, { x: 10, y: 54, width: 20, height: 12 }) },
+        ]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("follows a pan, keeps at least 6 px around the match's centre, and leaves out boxes off the area", () => {
+      const h = harness();
+      try {
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20, { rects: [{ x: 10, y: 20, width: 2, height: 1 }] }), match(20000)]);
+        const view = h.controller.currentView();
+        const centre = { x: view.x + 11 * view.scale, y: view.y + 20.5 * view.scale };
+        expect(hits(h)).toEqual([{ current: true, left: `${centre.x - 3}px`, top: `${centre.y - 3}px`, width: "6px", height: "6px" }]);
+        h.controller.wheel({ dx: 10, dy: 20, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+        expect(hits(h)).toEqual([{ current: true, left: `${centre.x - 13}px`, top: `${centre.y - 23}px`, width: "6px", height: "6px" }]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("clearing the find, or an answer with no match, takes every highlight away", () => {
+      const h = harness();
+      try {
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20), match(40)]);
+        expect(hits(h)).toHaveLength(2);
+        h.controller.clearFind();
+        expect(hits(h)).toEqual([]);
+        h.controller.find("zzz", SAFE);
+        answer(h, [match(20)]);
+        h.controller.find("zzzz", SAFE);
+        answer(h, []);
+        expect(hits(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  describe("following", () => {
+    const FRAMES = [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }, { id: "far", x: 0, y: 2000, width: 100, height: 100 }, { id: "farther", x: 0, y: 4000, width: 100, height: 100 }];
+    const setWork = (h: H, frame: string) =>
+      h.controller.setWork({ root: "/repo", path: h.row.path, work: { source: "terminal:claude:s1", key: "terminal:t1", frame, waiting: false }, keys: ["terminal:t1"] });
+
+    it("moving to a match is the person's activity, so following does not take the view", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      const h = selectionHarness();
+      try {
+        h.layout({ document: "doc", frames: FRAMES });
+        vi.advanceTimersByTime(5000);
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: null, keys: [] });
+        setWork(h, "intro");
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20), match(40)]);
+        h.controller.findStep(1, SAFE);
+        const before = h.controller.currentView();
+        vi.advanceTimersByTime(5000);
+        setWork(h, "far");
+        expect(h.controller.currentView()).toEqual(before);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("does not take the view while focus is in the find bar, rested or not, and follows once it leaves", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      const h = selectionHarness();
+      try {
+        h.layout({ document: "doc", frames: FRAMES });
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: null, keys: [] });
+        setWork(h, "intro");
+        h.doc.activeElement = { closest: (selector: string) => selector === ".doan-find" ? {} : null };
+        vi.advanceTimersByTime(5000);
+        const before = h.controller.currentView();
+        setWork(h, "far");
+        vi.advanceTimersByTime(10000);
+        expect(h.controller.currentView()).toEqual(before);
+        h.doc.activeElement = null;
+        vi.advanceTimersByTime(10000);
+        setWork(h, "farther");
+        expect(h.controller.currentView()).not.toEqual(before);
+      } finally { h.controller.dispose(); }
+    });
+  });
+});
+
+describe("multi-select", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  const targetA = {
+    rect: { x: 40, y: 60, width: 200, height: 280 },
+    tag: "section",
+    frame: { id: "sign-in", title: "Sign in" },
+    frameIndex: 0,
+    path: [{ label: "sign-in", selector: '[data-doan-frame="sign-in"]' }],
+  };
+  const targetB = {
+    rect: { x: 620, y: 60, width: 200, height: 280 },
+    tag: "section",
+    frame: { id: "sign-up", title: "Sign up" },
+    frameIndex: 1,
+    path: [{ label: "sign-up", selector: '[data-doan-frame="sign-up"]' }],
+  };
+
+  it("draws per-item outlines plus union box outline and one multi bubble with count and accessible name", () => {
+    const h = selectionHarness();
+    try {
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+      expect(h.state().selections).toHaveLength(2);
+      expect(h.state().selection?.frame?.id).toBe("sign-up");
+      expect(h.send).toHaveBeenLastCalledWith([
+        { root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "a" }, frame: { id: "sign-in", title: "Sign in" } },
+        { root: "/repo", canvas: { path: ".doan/canvases/a.html", id: "a" }, frame: { id: "sign-up", title: "Sign up" } },
+      ]);
+      const union = h.markOf("selected")!;
+      expect(union.hidden).toBe(false);
+      const dims = h.markOf("dims")!;
+      expect(dims.children.find(child => child.className === "")?.textContent).toBe("2 selected · 780 × 280");
+      expect(dims.getAttribute?.("role")).toBe("group");
+      expect(dims.getAttribute?.("aria-label")).toBe("2 selected");
+      // Two individual outlines + one union box outline.
+      const selectedMarks = h.marks.filter(node => node.className.startsWith("mark selected") && !node.hidden);
+      expect(selectedMarks).toHaveLength(3);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("shows the 33rd cap toast without clearing the current selection", () => {
+    const h = selectionHarness();
+    const toasts: string[] = [];
+    h.controller.onToast = text => toasts.push(text);
+    try {
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+      h.receive({ type: "select", seq: 2, targets: [], refused: "cap" });
+      expect(h.state().selections).toHaveLength(2);
+      expect(toasts).toEqual(["You can select up to 32 at once. Shift-click a selected one to remove it."]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("reanchors with anchors array on reload and shows partial or full loss toasts", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+      h.layout({ document: "doc2" });
+      const posted = h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>);
+      expect(posted.find(m => m.type === "select-anchor")).toEqual({
+        type: "select-anchor",
+        seq: 1,
+        anchors: [
+          { frame: "sign-in", selector: '[data-doan-frame="sign-in"]' },
+          { frame: "sign-up", selector: '[data-doan-frame="sign-up"]' },
+        ],
+      });
+      // Partial loss: only targetA survived
+      h.receive({ type: "select", seq: 1, answer: "select-anchor", targets: [targetA] });
+      expect(h.state().selections).toHaveLength(1);
+      expect(h.state().notice).toBe("1 of 2 selected is no longer in the canvas.");
+      // Full loss on next reload
+      h.layout({ document: "doc3" });
+      h.receive({ type: "select", seq: 1, answer: "select-anchor", targets: [] });
+      expect(h.state().selections).toEqual([]);
+      expect(h.state().notice).toBe("The selection is no longer in the canvas.");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("Esc clears multi-selection at once and moves focus to the board area when cleared from a bubble button", () => {
+    const h = selectionHarness();
+    const button = { focus: vi.fn(), isConnected: true };
+    h.controller.bubbleAdd = { host: vi.fn(), onAdd: vi.fn(), button: () => button as unknown as HTMLElement, onFocusLost: vi.fn() };
+    h.viewport.focus.mockImplementation(() => { h.doc.activeElement = h.viewport; });
+    try {
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+      h.doc.activeElement = button;
+      h.viewport.focus.mockClear();
+      h.key("Escape");
+      expect(h.state().selections).toEqual([]);
+      expect(h.send).toHaveBeenLastCalledWith([]);
+      expect(h.viewport.focus).toHaveBeenCalledWith({ preventScroll: true });
+      expect(h.controller.bubbleAdd.onFocusLost).not.toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("sends hover-shift on Shift keydown/keyup and updates shiftHeld from pointer events", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.key("Shift");
+      h.host.dispatchEvent(Object.assign(new Event("keyup"), { key: "Shift" }));
+      const posted = h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>);
+      expect(posted.filter(m => m.type === "hover-shift")).toEqual([
+        { type: "hover-shift", shift: true, seq: 1 },
+        { type: "hover-shift", shift: false, seq: 2 },
+      ]);
+      // Shift held then released inside iframe -> pointermove with shiftKey:false clears shiftHeld so reload won't resend it
+      h.key("Shift");
+      h.host.dispatchEvent(Object.assign(new Event("pointermove"), { buttons: 0, altKey: false, metaKey: false, shiftKey: false }));
+      const before = h.current().contentWindow.postMessage.mock.calls.length;
+      h.layout({ document: "doc2" });
+      const after = h.current().contentWindow.postMessage.mock.calls.slice(before).map(c => c[0] as Record<string, unknown>);
+      expect(after.filter(m => m.type === "hover-shift")).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("exposes selections in controlFacts and clears multi-selection on controlSelection parent", async () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc-1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+      const facts = h.controller.controlFacts();
+      expect(facts.selections).toHaveLength(2);
+      expect(facts.selections[0]?.frame?.id).toBe("sign-in");
+      expect(facts.selections[1]?.frame?.id).toBe("sign-up");
+      const res = await h.controller.controlSelection({ root: "/repo", path: h.row.path, document: "doc-1" }, { kind: "parent" });
+      expect(res.outcome).toBe("cleared");
+      expect(h.state().selections).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  describe("a select that tells which selected nodes the canvas kept", () => {
+    const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
+
+    it("is not the person's click: no person activity and no focus check", async () => {
+      vi.useFakeTimers();
+      const h = selectionHarness();
+      try {
+        vi.setSystemTime(1_000_000);
+        h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+        await flush();
+        h.pointer.mockClear();
+        h.viewport.focus.mockClear();
+        const clickedAt = h.controller.personMovedAt();
+        vi.setSystemTime(1_010_000);
+        h.receive({ type: "select", seq: 1, answer: "kept", targets: [targetA] });
+        await flush();
+        expect(h.state().selections).toHaveLength(1);
+        expect(h.controller.personMovedAt()).toBe(clickedAt);
+        expect(h.pointer).not.toHaveBeenCalled();
+        expect(h.viewport.focus).not.toHaveBeenCalled();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("does not end a pending app-control selection as superseded", async () => {
+      const h = selectionHarness();
+      try {
+        h.layout({ document: "doc-1" });
+        h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+        const result = h.controller.controlSelection({ root: "/repo", path: h.row.path, document: "doc-1" }, { kind: "select", anchor: { selector: "#late" } });
+        const command = h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>).filter(message => message.type === "select-anchor").at(-1)!;
+        let settled = false; void result.then(() => { settled = true; });
+        h.receive({ type: "select", seq: command.seq, answer: "kept", targets: [targetA] });
+        await Promise.resolve();
+        expect(settled).toBe(false);
+        h.receive({ type: "select", seq: command.seq, answer: "select-anchor", targets: [targetB] });
+        await expect(result).resolves.toMatchObject({ outcome: "selected" });
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  it("applies measuring class only to the union box outline, never to individual selected marks", () => {
+    const h = selectionHarness();
+    try {
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+      h.receive({ type: "hover", seq: 1, rect: { x: 330, y: 60, width: 200, height: 280 } });
+      h.key("Alt");
+      const union = h.markOf("selected")!;
+      expect(union.className).toBe("mark selected measuring");
+      const individual = h.marks.filter(node => node !== union && node.className.startsWith("mark selected") && !node.hidden);
+      expect(individual).toHaveLength(2);
+      for (const mark of individual) expect(mark.className).toBe("mark selected");
+      // When the canvas suppresses hover (Option over a selected node or descendant), measuring stops.
+      h.receive({ type: "hover", seq: 2, rect: null });
+      expect(union.className).toBe("mark selected");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("does not show a reload-lost toast when a newer select-anchor (e.g. find ⌘Return or selectElement) answers during a reload reanchor window", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+      // Reload starts reanchor at seq 1.
+      h.layout({ document: "doc2" });
+      // Before reanchor answers, user triggers selectElement (seq 2).
+      h.controller.selectElement({ frame: "sign-in", selector: '[data-doan-frame="sign-in"]' });
+      h.receive({ type: "select", seq: 2, answer: "select-anchor", targets: [targetA] });
+      expect(h.state().selections).toHaveLength(1);
+      expect(h.state().notice).toBe("");
+    } finally { h.controller.dispose(); }
+  });
 });

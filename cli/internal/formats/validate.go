@@ -21,7 +21,7 @@ func (refusingLoader) Load(url string) (any, error) {
 var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(refusingLoader{})
-	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v5", "app-socket.v6", "app-socket.v7", "app-socket.v8", "app-socket.v9", "app-socket.v10", "app-socket.v11", "app-socket.v12", "app-socket.v13"}
+	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v6", "app-socket.v7", "app-socket.v10", "app-socket.v11", "app-socket.v13", "app-socket.v14"}
 	// Register every file before compiling any: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
 	for _, name := range files {
 		filename := name + ".schema.json"
@@ -54,25 +54,19 @@ var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 		"work-response":       schemaBase + "app-socket.v3.schema.json#/$defs/response",
 		"open-request":        schemaBase + "app-socket.v4.schema.json#/$defs/request",
 		"open-response":       schemaBase + "app-socket.v4.schema.json#/$defs/response",
-		"handoff-request":     schemaBase + "app-socket.v5.schema.json#/$defs/request",
-		"handoff-response":    schemaBase + "app-socket.v5.schema.json#/$defs/response",
 		"prototype-request":   schemaBase + "app-socket.v6.schema.json#/$defs/request",
 		"prototype-response":  schemaBase + "app-socket.v6.schema.json#/$defs/response",
 		"remove-request":      schemaBase + "app-socket.v7.schema.json#/$defs/request",
 		"remove-response":     schemaBase + "app-socket.v7.schema.json#/$defs/response",
-		"send-request":        schemaBase + "app-socket.v8.schema.json#/$defs/request",
-		"send-response":       schemaBase + "app-socket.v8.schema.json#/$defs/response",
-		"sort-request":        schemaBase + "app-socket.v9.schema.json#/$defs/request",
-		"sort-response":       schemaBase + "app-socket.v9.schema.json#/$defs/response",
 		"render-request":      schemaBase + "app-socket.v10.schema.json#/$defs/request",
 		"render-response":     schemaBase + "app-socket.v10.schema.json#/$defs/response",
 
 		"render-check-request":      schemaBase + "app-socket.v11.schema.json#/$defs/request",
 		"render-check-response":     schemaBase + "app-socket.v11.schema.json#/$defs/response",
-		"sort-v12-request":          schemaBase + "app-socket.v12.schema.json#/$defs/request",
-		"sort-v12-response":         schemaBase + "app-socket.v12.schema.json#/$defs/response",
 		"render-check-v13-request":  schemaBase + "app-socket.v13.schema.json#/$defs/request",
 		"render-check-v13-response": schemaBase + "app-socket.v13.schema.json#/$defs/response",
+		"active-v14-request":        schemaBase + "app-socket.v14.schema.json#/$defs/request",
+		"active-v14-response":       schemaBase + "app-socket.v14.schema.json#/$defs/response",
 	}
 	compiled := make(map[string]*jsonschema.Schema, len(targets))
 	for name, url := range targets {
@@ -125,20 +119,11 @@ func ValidateWorkResponse(value any) error { return validate("work-response", va
 func ValidateOpenRequest(value any) error  { return validate("open-request", value) }
 func ValidateOpenResponse(value any) error { return validate("open-response", value) }
 
-func ValidateHandoffRequest(value any) error  { return validate("handoff-request", value) }
-func ValidateHandoffResponse(value any) error { return validate("handoff-response", value) }
-
 func ValidatePrototypeRequest(value any) error  { return validate("prototype-request", value) }
 func ValidatePrototypeResponse(value any) error { return validate("prototype-response", value) }
 
 func ValidateRemoveRequest(value any) error  { return validate("remove-request", value) }
 func ValidateRemoveResponse(value any) error { return validate("remove-response", value) }
-
-func ValidateSendRequest(value any) error  { return validate("send-request", value) }
-func ValidateSendResponse(value any) error { return validate("send-response", value) }
-
-func ValidateSortRequest(value any) error  { return validate("sort-request", value) }
-func ValidateSortResponse(value any) error { return validate("sort-response", value) }
 
 func ValidateRenderRequest(value any) error  { return validate("render-request", value) }
 func ValidateRenderResponse(value any) error { return validate("render-response", value) }
@@ -146,12 +131,16 @@ func ValidateRenderResponse(value any) error { return validate("render-response"
 func ValidateRenderCheckRequest(value any) error  { return validate("render-check-request", value) }
 func ValidateRenderCheckResponse(value any) error { return validate("render-check-response", value) }
 
-func ValidateSortV12Request(value any) error  { return validate("sort-v12-request", value) }
-func ValidateSortV12Response(value any) error { return validate("sort-v12-response", value) }
-
 func ValidateRenderCheckV13Request(value any) error {
 	return validate("render-check-v13-request", value)
 }
 func ValidateRenderCheckV13Response(value any) error {
 	return validate("render-check-v13-response", value)
+}
+
+func ValidateActiveV14Request(value any) error {
+	return validate("active-v14-request", value)
+}
+func ValidateActiveV14Response(value any) error {
+	return validate("active-v14-response", value)
 }

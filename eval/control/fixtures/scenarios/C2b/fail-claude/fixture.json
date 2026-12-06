@@ -1,0 +1,19 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "three get_models calls, the first with a validation error",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "get-models-once",
+    "no-validation-errors"
+  ]
+}

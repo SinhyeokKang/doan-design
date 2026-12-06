@@ -1,0 +1,18 @@
+{
+  "provider": "codex",
+  "kind": "fail",
+  "note": "real run: doan_get_context for providers, then doan_get_models once per provider (five calls); doan_get_context is allowed here, so only the repeated doan_get_models fails",
+  "source": "control-eval-baseline-20261206-2/C2-codex",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "get-models-once"
+  ]
+}

@@ -211,6 +211,27 @@ Not verified: focus and scroll right after a real move, and forced colours (left
 
 Regression pointers: `handoffView.test.ts` (`handoffMetaView`, `handoffNameTip`), `ConversationThread.test.tsx` (bubble markup, group and Open names, the meta name's cut (`metaNameKeep`), CSS rules for the one-line meta, the 275 px container rule and the chip's cap), `ConversationThread.focus.test.tsx`, `ConversationThread.memo.test.tsx`, `forcedColors.test.ts`. Sizes and colours above are `.scratch/design-sync/thread-polish/` probes only.
 
+### Received anchors and attachments
+
+Reference: `.doan/canvases/04-conversation/received-message-attachments.html` (frames `received-anchors`, `received-files`, `received-both`, `received-send`; `received-plain` is the bubble above). Measured at 1238 × 780 in the canvas panel at 347: the draft copied into a fixture repo `acme-web` as `checkout.html` with a listed `drafts.html` source, read in the app's canvas iframe; the receiving conversations came from main's replaced `conversation:list` and `conversation:read` handlers with a `user.message` carrying `origin` (`via: "handoff"`, and `via: "send"` mid-conversation, the record a queued send leaves), `anchors` and `attachments`. Computed styles, boxes and the CDP accessibility tree. No provider signed in.
+
+| Element | Measured contract | Reason |
+|---|---|---|
+| Rows | Under the bubble inside the group, end-aligned, each a wrapping `.msg-files` row with gap 6: first the anchors in the agent's order, then the attachments; 6 between the bubble and the first row and between the rows (the group's gap). A row is drawn only when it has items | The person's own message puts its files in the same row. |
+| Anchor chip | The plain `.anchor-chip` (a `span`, not pressable): padding 0 / 6, radius 6, `--surface-accent-subtle` (rgb(245,240,253) with Doany), `--text-accent-subtle` (rgb(84,56,113)) medium, 14 × 14 kind icon (`frame`, `square-mouse-pointer`, `map-pin`, `panels-top-left`) and gap 4, at most 180 wide with an ellipsis. In a panel body-sm whole (14/20, −0.035 px), so a chip is 20 high (`.doan-conv-panel .msg-files .anchor-chip`). The label comes from the recorded anchor alone: a frame's recorded title, else its id; the full description is the tooltip | Outside the bubble the row would inherit the body's 13/normal and draw 17 px chips beside 14/20 text. |
+| File chip | The person's sent file chip: padding 6 / 16 / 6 / 6, radius 12, `--surface-inset` (rgb(245,245,246)), gap 12, at most 256 wide; 32 × 32 white icon tile (radius 8, `file-text` or `folder`), name 12/16 medium, meta 12/16 `--text-metadata` (size, “Folder”, or “<n> lines” for pasted text); 44 high | |
+| Send | The same rows under a send's meta (provider logo, Open on the sending conversation) | |
+| Names | The group's name and description do not change with references (“Handoff from <name>”, “Message from <name>”); file names are read as text | |
+
+Documented differences from the draft:
+- **Width.** The draft's panel tile has no left border, so its thread is 1 px wider: bubble and rows 289.8 against 288.9, and positions inside the meta shift by under 1 px.
+- **Chip tracking.** The draft's chips inherit its page's normal tracking; the app applies body-sm whole (−0.035 px), as DESIGN 'Tokens first' requires of a type role.
+- **Meta name, group text.** As 'Received handoff bubble' above (middle cut with a hidden whole copy; the group inherits 13/normal).
+
+Not verified: the Overview (no draft frame; by the CSS a send into a project conversation draws its chips at the body's 13/normal), the 280 px panel (frame `received-long` (2) shows a long file chip overflowing the bubble's start, the same as the person's own message; left as it ships), hover tooltips of chips, and forced colours.
+
+Regression pointers: `ConversationThread.test.tsx` ('anchors and attachments under a received handoff or send': row order and markup from the stored record for a handoff and a send, plain chips, the panel's chip rule); the record itself, queued or not, is pinned by `service.handoff.test.ts`, and its stored form (a received `user.message` and a queued agent row with anchors and attachments, read by this build) by `formatExtension.test.ts`. Sizes and colours above are `.scratch/design-sync/received-message-attachments/` probes only.
+
 ## Canvas message
 
 Reference: `.doan/canvases/04-conversation/canvas-message.html` (frames `source-cards`, `received`, `queue`, `toasts`). Measured at 1238 × 780 in an isolated built app: the canvas panel at 347 (and narrowed to 280) and the project Overview (its 666 column). The draft was copied into a fixture repo `acme-web` and read in the app's canvas iframe; the conversations were seeded as real `index.json`, JSONL history and `drafts.json` in the shapes main writes (a send's `handoff.requested` and `handoff.resolved` with `via`, a `sent` target with its kept `title`, chain refusals written while the turn runs, a received message's `origin` with `via: "send"` and `provider`, an agent row with `origin` in the queue). The waiting send came from main sending a live turn's events (`conversation:event`), the toasts from main sending `conversation:handoff` with `kind: "message"`. Computed styles, boxes and the CDP accessibility tree; panel 1,757 rows, Overview 658. No provider signed in. Every compared property matched except the rows under 'Documented differences'.
@@ -430,7 +451,7 @@ Measured against `.doan/canvases/05-composer/project-skill-drawer.html`, frames 
 |---|---|
 | Skill word in Home and both docked shapes | Inline text, Geist 16/24, weight 500, `--surface-accent-subtle` rgb(245, 240, 253), `--text-accent-subtle` rgb(84, 56, 113), radius 6, padding 0 / 6. The field still uses ordinary character units; punctuation and Korean suffixes remain outside the span after composition commits. |
 | Sent skill word | Same type, ink, radius and padding; the bubble overrides the fill with `--surface-panel` rgb(255, 255, 255). Names come from the sent fixed lines, independently of the current skill list. |
-| Popover | 500 wide whatever the tabs (measured against `.doan/canvases/05-composer/preset-drawer-layout.html`, see 'Preset drawer layout' below); the slash list remains 600. Radius 24, padding 4, transparent 1 px border, 90% white floating glass. A flex column capped at Radix's available height: only the list (at most 336, `scroll-padding-block-start` 28) gives up height, so the search field, tab row and notices keep theirs. The search field is the default `doan-input`: 40 high, padding 9 / 16 / 9 / 36, 14/20 with −0.005em tracking, the MCP Server URL field's values apart from the left inset that holds the 16 × 16 search icon 12 in; the `/` list's field stays `sm` (32). |
+| Popover | 500 wide whatever the tabs (measured against `.doan/canvases/05-composer/preset-drawer-layout.html`, see 'Preset drawer layout' below); the slash list remains 600. Radius 24, padding 4, transparent 1 px border, 90% white floating glass. A flex column capped at Radix's available height: only the list (at most 336, `scroll-padding-block-start` 28) gives up height, so the search field, tab row and notices keep theirs. The search field is the default `doan-input`: 40 high, padding 9 / 16 / 9 / 36, 14/20 with −0.005em tracking, the MCP Server URL field's values apart from the left inset that holds the 16 × 16 search icon 12 in; the `/` list's field is the same default input. |
 | Project skill row | 50 high with description, 36 without; padding 6 / 12, gap 12, radius 19. Title 14/20, weight 500; description caption 12/16 with its tracking in metadata ink. Long names ellipsize in the drawer and wrap as ordinary text in the field. |
 | Row icon tiles | 24 × 24, radius 10, 14 × 14 SVG. Presets keep the suggested-prompt tile's accent step 3 fill and accent group icon. Skills use `--affordance-backdrop-hover` rgba(0, 0, 0, .06) and `--text-standard` rgb(15, 15, 15), with SquareSlash. |
 | Tabs | At most four, named "Categories": Suggested (PencilSparkles) and Doan presets (LibraryBig) icons in `--text-accent` rgb(151, 59, 225); Project (SquareSlash) and Commands (Terminal) in `--text-metadata` rgb(95, 95, 95). A single tab draws no row. The shipped tab (32 high, padding 0 / 12, gap 6, 14/20) grows to fill the 482 row (`flex: 1 1 auto`, centred; Suggested 116.5, Doan presets 132.4, Project 92.9, Commands 120.2 with all four); in a narrower drawer only the labels ellipsize and the 14 × 14 icons stay (`flex: none`, measured at 400). Quick Open icons remain rgb(15, 15, 15) when selected and rgb(82, 82, 82) otherwise. Choosing a tab scrolls the list to the top; a vanished tab restores focus only from its tab/list, to the search box when no tab row is left, preserving search focus. |
@@ -439,6 +460,7 @@ Measured against `.doan/canvases/05-composer/project-skill-drawer.html`, frames 
 
 ### Documented differences
 
+- The draft's `/` list (frame `slash-list`) draws its search field `sm` (32 high); the app draws the default 40-high field there, as in the drawer. The list is anchored by its bottom edge, so it grows upward by 8 and keeps its 8 gap above the composer.
 - The portalled popover and tab-list containers inherit the app body's type (Evidence and verification policy). Keep the shared primitive; changing these unused inherited values would affect unrelated menus.
 - The long Home sentence in `h-j-field` is 48 px high in the contenteditable and 48.5 px in the draft. Temporarily hiding only the draft's decorative `.caret` makes the draft exactly 48 px; the native caret adds no layout height. No product adjustment is needed.
 - Draft Project rows omit `tabindex`. Consequently the shared option hover/focus selectors do not apply there: the draft row remains transparent on actual pointer hover and cannot receive focus. Live rows retain the existing keyboard-focusable option behavior and rgb(245, 245, 246) hover/focus fill. The draft's focused state is unavailable, not an equality claim; live focus and hover values were read separately.
@@ -747,3 +769,32 @@ Context, not differences: names, project names and reason sentences differ betwe
 ### Regression pointers
 
 `canvasChip.test.ts` (reasons and copy), `canvasChipDrag.test.ts` (drag image, drag end), `chipField.dom.test.ts` (drop place), `DockedComposer.interaction.test.tsx` (refusal line), `ShellSidebar.interaction.test.tsx` (row drag and menu item), `ConversationThread.test.tsx` (sent chip, tooltip), `HomeComposerView.interaction.test.tsx` (root change notice). Probes: `.scratch/design-sync/canvas-chip/measure.mjs`, `.scratch/runtime-test/canvas-chip/probe.mjs`.
+
+## Preset reads and Doan command steps
+
+Reference: `.doan/canvases/04-conversation/preset-read-activity.html` (frames `expanded-steps`, `collapsed-heads`, `turn-indicator`; `turn-indicator` (5) is the wording reference). Measured on 2026-12-06 in the built app on an isolated eval profile, canvas panel 346 wide, with real Claude Code (Haiku, low) and Codex (GPT-5.6-Luna, low) turns that ran `doan design-skill context --json`, `doan check`, `doan ls` and `doan work update … --note "…"`, and again after a restart. The draft was opened in a window of the same app and read with the same computed-style script.
+
+### Measured contracts
+
+| Element | Measured contract | Reason |
+|---|---|---|
+| Preset step | `li` with the group's lucide icon (`svg.preset-icon`, here compass for the start group) 14 × 14 in `--text-accent`, then `.verb.preset-step` "Read preset <title>": body-sm 14/20, `--text-subtle` (rgb(82,82,82)), `flex: 0 1 auto`, ellipsized | DESIGN 'Accent places': the composer's preset rows use the same token. |
+| Doan command step | `svg.doan-step-icon` 14 × 14 in `--text-subtle`, the Doan mark outline (viewBox 20 30 1220 1220, stroke 101.7 = 2/24 of the box); `.verb` with the command's ended words, body-sm 14/20 `--text-subtle`, `flex: none` | DESIGN 'Accent places': the accent goes to presets only. |
+| Folded head | Text only: `.hp.hp-first` (`flex: 0 1 auto`, the only part that shrinks), `.head-sep` "·" (−4 px inline margins, `--text-metadata` rgb(95,95,95)), further `.hp` (`flex: none`), `.hp-more` "+N" (`flex: none`, −4 px start margin), then the shipped line total. The button's `aria-label` is the whole summary before folding ("Read preset Gather design context, Checked canvases, Listed canvases, 2 more steps") | Folding is measured after layout (`FoldedHead`, `ConversationThread.foldedHead.dom.test.tsx`); groups never show as fragments. |
+| Folding | Codex's five-step row (a read, the preset, three Doan commands) in the 346 panel: "Preset Gather design cont… · 4 more steps" — three and two groups did not fit, so one group stays with the preset title ellipsized; the same after a restart | Only the first group shrinks; the rest fold whole. |
+| Words | Ended: "Read preset Gather design context", "Checked canvases", "Listed canvases", "Updated work status" for both providers, live and after a restart. Running (Claude): the indicator read "Reading preset Gather design context", "Checking canvases", "Listing canvases" | PRODUCT §5 item 3 'Turn indicator' stage words. |
+
+### Documented differences from the draft
+
+- **Accent value.** `--text-accent` resolved to rgb(79,124,177) in the app and rgb(151,59,225) in the draft page: the token follows the chosen buddy's palette in the app and the default palette on the draft page. Both read the same token.
+- **Default panel fold.** At the 347 default panel the draft's mixed row folds to one group with the preset title about 4 px short (ellipsized), where the draft's static tile draws it whole; at 280 the fallback "18 steps · +1,204 −310" matches the draft (`ConversationThread.foldedHead.dom.test.tsx`).
+
+### Not verified
+
+- Codex's running words: its shell commands ended within the indicator's 300 ms settle, so neither the indicator nor the row showed them; the running words are covered by unit and ACP replay tests.
+- A Claude row spinning with "Reading preset …": with Ask first, the permission card after the step makes the card the thread's last item, so the row does not spin (shipped behaviour); with bypass, Claude replied between commands, giving one-step rows.
+- Forced colours in the app (the rule is pinned by `forcedColors.test.ts`); the `+N` head and the `N steps` fallback in a real turn; the Overview and the prototype window hosts (view tests only).
+
+### Regression pointers
+
+`threadItems.presetActivity.test.ts` (words, icons, `collapsedSummary`, `headLevels`, ACP replay through `threadItems` and `turnStatus`), `ConversationThread.presetActivity.test.tsx` (markup and names), `forcedColors.test.ts`, `ds/checks.test.ts` (`violetAllowed`). The probe is `.scratch/runtime-test/preset-read-activity/probe.mjs`.

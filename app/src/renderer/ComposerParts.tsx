@@ -124,6 +124,7 @@ export interface ComposerFieldHandle {
   // The caret stands at the very start with nothing selected (chipRemoval's Backspace).
   caretAtStart(): boolean;
   insertChip(anchor: Anchor): ChipInsert;
+  insertChips(anchors: readonly Anchor[]): ChipInsert;
   // Chips for a renamed or moved canvas, in place (chipField refreshChips); false while an IME composes.
   refreshChips(update: (anchor: Anchor) => Anchor): boolean;
   insertText(text: string): void;
@@ -134,6 +135,7 @@ export interface ComposerFieldHandle {
   element(): HTMLElement | null;
   showPointerDrop?: (point: { x: number; y: number } | null) => void;
   dropPointerChip?: (anchor: Anchor, point: { x: number; y: number } | null) => ChipInsert;
+  dropPointerChips: (anchors: readonly Anchor[], point: { x: number; y: number } | null) => ChipInsert;
 }
 export const ComposerField = forwardRef<ComposerFieldHandle, {
   value: readonly FieldSegment[]; onChange(value: FieldSegment[]): void; readOnly: boolean; placeholder: string;
@@ -192,6 +194,7 @@ export const ComposerField = forwardRef<ComposerFieldHandle, {
     focus: caret => field.current?.focus(caret === "end"),
     caretAtStart: () => field.current?.caretAtStart() ?? true,
     insertChip: anchor => field.current?.insertChip(anchor) ?? "refused",
+    insertChips: anchors => field.current?.insertChips(anchors) ?? "refused",
     refreshChips: update => field.current?.refreshChips(update) ?? true,
     insertText: text => field.current?.insertText(text),
     insertSkill: (name, fromSlash) => field.current?.insertSkill(name, fromSlash),
@@ -200,6 +203,7 @@ export const ComposerField = forwardRef<ComposerFieldHandle, {
     element: () => node.current,
     showPointerDrop: point => { field.current?.showPointerDrop(point); },
     dropPointerChip: (anchor, point) => field.current?.dropPointerChip(anchor, point) ?? "refused",
+    dropPointerChips: (anchors, point) => field.current?.dropPointerChips(anchors, point) ?? "refused",
   }), []);
   return <><div ref={node} className="composer-input doan-scroll" aria-label="Message" tabIndex={0} contentEditable={!props.readOnly} suppressContentEditableWarning
     aria-keyshortcuts={props.sendNow ? "Control+Enter" : undefined} aria-readonly={props.readOnly || undefined} aria-placeholder={props.placeholder} aria-describedby={props.describedBy}
@@ -349,7 +353,7 @@ export function presetBody(view: PresetView, slash: boolean, options: PresetBody
   </>;
 }
 function SearchField({ value, slash, listId, onChange, label = "Search presets" }: { label?: string; value: string; slash: boolean; listId: string; onChange?(value: string): void }) {
-  return <label className="popover-search"><Search aria-hidden="true" /><input className="doan-input" data-ui-size={slash ? "sm" : undefined} placeholder={label} aria-label={label} value={value}
+  return <label className="popover-search"><Search aria-hidden="true" /><input className="doan-input" placeholder={label} aria-label={label} value={value}
     readOnly={slash} tabIndex={slash ? -1 : undefined} aria-hidden={slash || undefined}
     onChange={slash ? undefined : event => onChange?.(event.target.value)}
     onKeyDown={slash ? undefined : event => { if (event.key === "ArrowDown") { event.preventDefault(); document.getElementById(`${listId}-p-0`)?.focus(); } }} /></label>;

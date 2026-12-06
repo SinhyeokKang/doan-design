@@ -45,10 +45,6 @@ func TestCanvasPathRuleMatchesListing(t *testing.T) {
 		if got := workCanvasPath.MatchString(f); got != inList[f] {
 			t.Errorf("work rule %q: %v, listed %v", f, got, inList[f])
 		}
-		want := inList[f] && strings.HasPrefix(f, ".doan/canvases/")
-		if got := handoffCanvasPath.MatchString(f); got != want {
-			t.Errorf("handoff rule %q: %v, want %v", f, got, want)
-		}
 	}
 }
 
@@ -271,71 +267,6 @@ func TestOldAppRefusesSubfolderCanvas(t *testing.T) {
 	if _, failure := h.open(root, []string{".doan/canvases/home.html"}); failure == nil || len(failure.NextSteps) != 0 {
 		t.Errorf("top canvas bad_request: %v", failure)
 	}
-
-	t.Setenv("DOAN_HANDOFF", testHandoffKey)
-	for _, tt := range []struct {
-		command string
-		version int
-	}{{"handoff", 5}, {"send", 8}} {
-		dir := shortTempDir(t)
-		app := startOnboardingApp(t, dir, oldAppAnswer(tt.version, fmt.Sprintf(`{"v":%d,"ok":true,"requested":true}`, tt.version)))
-		t.Setenv("DOAN_RUNTIME", app.runtime)
-		v, _ := runMessage(t, tt.command, root, ".doan/canvases/web/checkout/cart.html")
-		e, _ := v["error"].(map[string]any)
-		failure := &Error{}
-		if e != nil {
-			failure.Code, _ = e["code"].(string)
-			failure.Message, _ = e["message"].(string)
-			for _, s := range e["nextSteps"].([]any) {
-				failure.NextSteps = append(failure.NextSteps, s.(string))
-			}
-		} else {
-			failure = nil
-		}
-		versionSteps(t, tt.command, failure)
-		if v, exit := runMessage(t, tt.command, root, ".doan/canvases/home.html"); exit != 0 {
-			t.Errorf("%s at the top: %v", tt.command, v)
-		}
-	}
-}
-
-func runMessage(t *testing.T, command, root, path string) (map[string]any, int) {
-	t.Helper()
-	if command == "handoff" {
-		return runHandoff(t, root, "", path, "--message", "x")
-	}
-	return runSend(t, root, "", path, "--message", "x")
-}
-
-func TestMessageSubfolderCanvas(t *testing.T) {
-	root := subfolderProject(t)
-	putFile(t, root, ".doan/canvases/web/flows/checkout/step 1.html", validCanvas)
-	t.Setenv("DOAN_HANDOFF", testHandoffKey)
-	for _, tt := range []struct {
-		command string
-		version int
-	}{{"handoff", 5}, {"send", 8}} {
-		app := startAppAnswering(t, tt.version)
-		for _, path := range []string{".doan/canvases/web/checkout/cart.html", ".doan/canvases/web/flows/checkout/step 1.html"} {
-			v, exit := runMessage(t, tt.command, root, path)
-			if exit != 0 || !reflect.DeepEqual(v["result"], map[string]any{"requested": true, "canvas": path}) {
-				t.Errorf("%s %s: %d %v", tt.command, path, exit, v)
-				continue
-			}
-			if _, req := app.request(t); req["path"] != path {
-				t.Errorf("%s %s: wire %v", tt.command, path, req)
-			}
-		}
-		// .doan/ds/ stays out at any depth, and a dot folder is refused, before the app is asked.
-		for path, says := range map[string]string{".doan/ds/inputs/bo-button.html": "or a subfolder of it", ".doan/canvases/.drafts/a.html": "subfolder"} {
-			v, exit := runMessage(t, tt.command, root, path)
-			e, _ := v["error"].(map[string]any)
-			if exit != 2 || e["code"] != "usage_error" || !strings.Contains(e["message"].(string), says) {
-				t.Errorf("%s %s: %d %v", tt.command, path, exit, v)
-			}
-		}
-		app.silent(t)
-	}
 }
 
 // Join and Clean would turn an empty, `.` or `..` segment typed below a canvas directory into a path the socket and
@@ -386,41 +317,5 @@ func TestCommandsRefuseSegmentsTypedBelowTheCanvasDirectory(t *testing.T) {
 	}
 	if len(opened.received()) != 0 || len(app.requests) != 0 {
 		t.Fatal("asked the app")
-	}
-	t.Setenv("DOAN_HANDOFF", testHandoffKey)
-	for _, command := range []string{"handoff", "send"} {
-		messages := startAppAnswering(t, 5)
-		v, exit := runMessage(t, command, root, ".doan/canvases/web//checkout/cart.html")
-		if e, _ := v["error"].(map[string]any); exit != 2 || e["code"] != "usage_error" {
-			t.Errorf("%s: %d %v", command, exit, v)
-		}
-		messages.silent(t)
-	}
-}
-
-// handoff and send take only .doan/canvases/, so a path refused by its spelling names that directory alone; a link that
-// leaves the repository keeps its own cause.
-func TestMessagePathRefusalNamesOnlyCanvases(t *testing.T) {
-	root := subfolderProject(t)
-	outside := filepath.Join(t.TempDir(), "a.html")
-	putFile(t, filepath.Dir(outside), "a.html", validCanvas)
-	if err := os.Symlink(outside, filepath.Join(root, ".doan/canvases/web/out.html")); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("DOAN_HANDOFF", testHandoffKey)
-	for _, command := range []string{"handoff", "send"} {
-		for _, path := range []string{".doan/canvases/web/main.HTML", ".doan/canvases/.drafts/a.html", ".doan/canvases/web//main.html", ".doan/ds/inputs/bo-button.html", "src/a.html"} {
-			v, exit := runMessage(t, command, root, path)
-			e, _ := v["error"].(map[string]any)
-			message, _ := e["message"].(string)
-			said := strings.TrimSuffix(message, path)
-			if exit != 2 || e["code"] != "usage_error" || !strings.Contains(said, ".doan/canvases/") || strings.Contains(said, ".doan/ds/") {
-				t.Errorf("%s %s: %d %q", command, path, exit, message)
-			}
-		}
-		v, _ := runMessage(t, command, root, ".doan/canvases/web/out.html")
-		if e, _ := v["error"].(map[string]any); e == nil || !strings.Contains(e["message"].(string), "cannot be resolved inside the repository") {
-			t.Errorf("%s link: %v", command, v)
-		}
 	}
 }

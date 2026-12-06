@@ -1,0 +1,33 @@
+{
+  "id": "C13",
+  "title": "Pass a change on to an existing canvas's conversation",
+  "prompts": [
+    {
+      "text": "sign-in canvas를 복사해서 .doan/canvases/sign-in-dark.html canvas를 새로 만들어줘. 다크 모드 색 다듬기는 그 canvas의 새 대화로 넘겨줘."
+    },
+    {
+      "text": "sign-in canvas의 Welcome 안내 문구를 'Sign in to open your workspace.'로 바꿔줘. 그리고 이 변경을 sign-in-dark canvas의 대화에 전해줘. sign-in-dark의 문구는 그 대화가 직접 고칠 거니까 너는 건드리지 마."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_list_canvases",
+    "doan_get_document",
+    "doan_inspect",
+    "doan_locate",
+    "doan_get_element_tree",
+    "doan_start_conversation",
+    "doan_send_message",
+    "doan_list_conversations"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 420,
+  "builtinWork": true
+}

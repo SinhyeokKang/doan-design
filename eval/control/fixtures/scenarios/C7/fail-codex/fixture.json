@@ -1,0 +1,18 @@
+{
+  "provider": "codex",
+  "kind": "fail",
+  "note": "real run: reads the canvas through the doan CLI and never calls doan_change_panels",
+  "source": "control-eval-baseline-20261206-2/C7-codex",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "panels-hide-sidebar"
+  ]
+}

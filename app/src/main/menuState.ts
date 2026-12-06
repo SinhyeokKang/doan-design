@@ -15,6 +15,8 @@ export interface MenuEnabled {
   newConversation: boolean;
   // Edit > Pick from Canvas: the canvas page with an available picker.
   pickFromCanvas: boolean;
+  // Edit > Find…, Find Next, Find Previous: the canvas page, where the renderer opens or steps the find bar.
+  find: boolean;
   // View > Hide/Show Sidebar: it never leaves the screen, so a page lock keeps it.
   toggleSidebar: boolean;
   // View > Hide/Show UI: the canvas page's sidebar, conversation panel and inspector together.
@@ -28,13 +30,14 @@ export interface MenuEnabled {
 // leave disables Settings… too. `prototypeFocused`: only app-level items stay, so nothing changes the main window behind it.
 export function menuState(screen: Screen, modalOpen: boolean, context: { wizardOpen: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; prototypeFocused?: boolean; collapsible?: boolean; projectSettings?: boolean } = { wizardOpen: false }): MenuEnabled {
   const settings = !context.wizardOpen && !modalOpen && context.locked !== true;
-  if (context.prototypeFocused === true) return { settings, addProject: false, home: false, canvasView: false, quickOpen: false, newConversation: false, pickFromCanvas: false, toggleSidebar: false, toggleUi: false, collapseAll: false };
+  if (context.prototypeFocused === true) return { settings, addProject: false, home: false, canvasView: false, quickOpen: false, newConversation: false, pickFromCanvas: false, find: false, toggleSidebar: false, toggleUi: false, collapseAll: false };
   const toggleSidebar = !context.wizardOpen && !modalOpen;
   const collapseAll = toggleSidebar && context.collapsible === true && (screen !== "settings" || context.projectSettings === true);
-  if (modalOpen || context.locked === true) return { settings, addProject: false, home: false, canvasView: false, quickOpen: false, newConversation: false, pickFromCanvas: false, toggleSidebar, toggleUi: false, collapseAll };
+  if (modalOpen || context.locked === true) return { settings, addProject: false, home: false, canvasView: false, quickOpen: false, newConversation: false, pickFromCanvas: false, find: false, toggleSidebar, toggleUi: false, collapseAll };
   return { settings, toggleSidebar, collapseAll, toggleUi: !context.wizardOpen && screen === "canvas" && context.overview !== true, addProject: screen !== "addProjects" || context.choose === true, home: screen !== "home", canvasView: screen === "canvas", quickOpen: true,
     newConversation: screen === "canvas" || (screen === "workspace" && context.overview === true),
-    pickFromCanvas: screen === "canvas" && context.pickerAvailable === true };
+    pickFromCanvas: screen === "canvas" && context.pickerAvailable === true,
+    find: screen === "canvas" && context.overview !== true && !context.wizardOpen };
 }
 
 // Doan > Check for Updates… / Restart to Update. Its label and action are the update view's; like Settings… it opens

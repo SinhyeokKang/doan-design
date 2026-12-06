@@ -1,11 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactElement } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactElement } from "react";
 import { Popover } from "radix-ui";
 import { ChevronDown, Columns3, Frame, Grid2x2, PanelRightClose, RectangleHorizontal, Rows3, Square, TextCursorInput, Type, type LucideIcon } from "lucide-react";
 import type { CanvasRect, ElementKind, ElementTreeAnchor, ElementTreeMessage, ElementTreeNode } from "./canvasMessage";
 import type { SelectionView } from "./selection";
 import { treeScrollLeft } from "./treeScrollLeft";
-import { rowDisplay, rowTooltip, type RowView, type RowsView } from "./inspectorRows";
-import { InspectorReads, type InspectCall, type InspectorReadState, type InspectorSelection } from "./inspectorReads";
+import { rowTooltip, type RowView, type RowsView } from "./inspectorRows";
+import { InspectorReads, selectionViews, type InspectCall, type InspectorReadState, type InspectorSelection } from "./inspectorReads";
 import { ResizeHandle } from "./ConversationPanel";
 import type { PanelBounds } from "./rightPanelSize";
 import { copyText } from "./copyText";
@@ -71,25 +71,32 @@ export function InspectorPanel({ shown, onHide, selection, document: shownDocume
     if (active !== null && active !== document.body) return;
     handFocus(() => focusAfterLoss(lost, aside)?.focus({ preventScroll: true }));
   });
-  const view = selection?.view ?? null;
-  const nodes = useElementTree(shown, view, tree);
+  const views = selectionViews(selection);
+  const singleView = views.length === 1 ? views[0]! : null;
+  const nodes = useElementTree(shown, singleView, tree);
   return <aside ref={panel} className="right ov-right doan-insp-panel" id={INSPECTOR_PANEL_ID} role="region" aria-label="Inspector"
     onFocus={event => { lastFocus.current = event.target; }} onBlur={event => { if (event.relatedTarget !== null) lastFocus.current = null; }}>
     <div className="doan-conv-head doan-insp-head panel-fade-head">
-      {view === null ? <span className="doan-insp-title">Inspector</span> : <ElementMenu view={view} nodes={nodes} tree={tree} shown={shown} onEscape={onEscape} />}
+      {views.length === 0 ? <span className="doan-insp-title">Inspector</span>
+        : views.length === 1 ? <ElementMenu view={views[0]!} nodes={nodes} tree={tree} shown={shown} onEscape={onEscape} />
+        : <span className="doan-insp-title">{views.length} selected</span>}
       <IconTip label="Hide inspector" onEscape={onEscape}><button type="button" className="doan-icon-button doan-panel-hide" aria-label="Hide inspector" aria-expanded={shown} aria-controls={INSPECTOR_PANEL_ID} onClick={onHide}><PanelRightClose aria-hidden="true" /></button></IconTip>
     </div>
-    <InspectorBody read={shown && selection !== null ? read : EMPTY_READ} onRetry={() => reads.retry()} onNotice={onNotice} onEscape={onEscape} />
+    <InspectorBody read={shown && views.length > 0 ? read : EMPTY_READ} onRetry={() => reads.retry()} onNotice={onNotice} onEscape={onEscape} />
   </aside>;
 }
 
 const EMPTY_READ: InspectorReadState = { panel: { kind: "empty" }, retrying: false, seq: 0 };
 
 // Where focus goes when the focused control in the panel left the page: a Retry that succeeded to the rows' Tab stop;
-// otherwise the head's trigger while a selection stays (its name says what is selected now), else the board area.
+// otherwise the head's trigger while single selection stays, a remaining row in multi-selection, else the board area.
 function focusAfterLoss(lost: Element, aside: Element): HTMLElement | null {
-  const row = lost.closest(".doan-insp-failed") === null ? null : aside.querySelector<HTMLElement>('.doan-insp-row[tabindex="0"]');
-  return row ?? aside.querySelector<HTMLElement>(".doan-insp-pick .ov-title") ?? document.querySelector<HTMLElement>(".doan-canvas-panel .area");
+  const retryRow = lost.closest(".doan-insp-failed") === null ? null : aside.querySelector<HTMLElement>('.doan-insp-row[tabindex="0"]');
+  if (retryRow !== null) return retryRow;
+  const trigger = aside.querySelector<HTMLElement>(".doan-insp-pick .ov-title");
+  if (trigger !== null) return trigger;
+  const multiRow = lost.closest(".doan-insp-row") === null ? null : aside.querySelector<HTMLElement>('.doan-insp-row[tabindex="0"]');
+  return multiRow ?? document.querySelector<HTMLElement>(".doan-canvas-panel .area");
 }
 
 // Each state of the read: no selection, a new selection's read (nothing until the delay, so a quick read never flashes the
@@ -98,11 +105,10 @@ export function InspectorBody({ read, onRetry, onNotice, onEscape }: { read: Ins
   const failedId = useId();
   const { panel } = read;
   const rows = panel.kind === "rows" || panel.kind === "reading" ? panel.rows : null;
-  const shownRows = useMemo(() => rows === null ? null : rowDisplay(rows), [rows]);
   if (panel.kind === "empty") return <div className="doan-conv-body"><p className="doan-conv-empty">{INSPECTOR_EMPTY}</p></div>;
   return <div className="doan-insp-body doan-scroll">
     {panel.kind === "failed" ? <div className="doan-insp-failed" role="alert"><AlertIcon /><span id={failedId}>{INSPECTOR_FAILED}</span>{retryButton({ running: read.retrying, variant: "panel", describedBy: failedId, onRetry })}</div>
-      : shownRows !== null ? <RowList view={shownRows} busy={panel.kind === "reading"} onNotice={onNotice} onEscape={onEscape} />
+      : rows !== null ? <RowList view={rows} busy={panel.kind === "reading"} onNotice={onNotice} onEscape={onEscape} />
       : <ReadingLine key={read.seq} />}
   </div>;
 }
@@ -242,7 +248,10 @@ export function RowList({ view, busy, onNotice, onEscape }: { view: RowsView; bu
   const keys = view.groups.flatMap(group => group.rows.map(row => row.key));
   const current = active !== null && keys.includes(active) ? active : keys[0] ?? null;
   if (view.empty !== undefined) return <p className="doan-insp-none">{view.empty}</p>;
-  const copy = (row: RowView) => onNotice(copyText(row.copy) ? `Copied ${row.copy}` : COPY_FAILED);
+  const copy = (row: RowView) => {
+    if (row.copy === undefined) return;
+    onNotice(copyText(row.copy) ? `Copied ${row.copy}` : COPY_FAILED);
+  };
   const keydown = (event: KeyboardEvent<HTMLButtonElement>, row: RowView) => {
     const index = keys.indexOf(row.key);
     const to = event.key === "ArrowDown" ? Math.min(keys.length - 1, index + 1) : event.key === "ArrowUp" ? Math.max(0, index - 1)
@@ -254,22 +263,30 @@ export function RowList({ view, busy, onNotice, onEscape }: { view: RowsView; bu
       return;
     }
     const meta = event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "c";
-    if (event.key === "Enter" || event.key === " " || meta) { event.preventDefault(); copy(row); }
+    if (event.key === "Enter" || event.key === " " || meta) {
+      if (row.copy === undefined) {
+        if (!meta) event.preventDefault();
+        return;
+      }
+      event.preventDefault();
+      copy(row);
+    }
   };
+  const hasCopyable = view.groups.some(group => group.rows.some(row => row.copy !== undefined));
   return <div className="doan-insp-groups" role="group" aria-label="Styles" aria-busy={busy || undefined}>
     {view.groups.map(group => <section key={group.group} className="doan-insp-group" aria-label={group.title}>
       <h3 className="doan-insp-group-title">{group.title}</h3>
       {group.rows.map(row => <RowTip key={row.key} row={row} onEscape={onEscape}>
-        <button type="button" className="doan-insp-row" data-key={row.key} tabIndex={row.key === current ? 0 : -1} aria-label={row.spoken} aria-describedby={hint}
+        <button type="button" className="doan-insp-row" data-key={row.key} tabIndex={row.key === current ? 0 : -1} aria-label={row.spoken} aria-describedby={row.copy === undefined ? undefined : hint}
           ref={element => { if (element) nodes.current.set(row.key, element); else nodes.current.delete(row.key); }}
           onFocus={() => setActive(row.key)} onKeyDown={event => keydown(event, row)} onClick={() => copy(row)}>
           <span className="doan-insp-label">{row.label}</span>
-          <span className="doan-insp-value">{row.token === undefined ? <>{swatch(row)}<span className="doan-insp-text">{row.text}</span></>
+          <span className="doan-insp-value">{row.token === undefined ? <>{swatch(row)}<span className={row.mixed ? "doan-insp-text mixed" : "doan-insp-text"}>{row.text}</span></>
             : <code className="doan-code">{swatch(row)}<span>{row.token}</span></code>}</span>
         </button>
       </RowTip>)}
     </section>)}
-    <span className="sr-only" id={hint}>Press to copy</span>
+    {hasCopyable && <span className="sr-only" id={hint}>Press to copy</span>}
   </div>;
 }
 
@@ -289,7 +306,7 @@ function RowTip({ row, onEscape, children }: { row: RowView; onEscape(event: glo
     setLines(next.length > 0 ? next : null);
   }}>
     <TooltipTrigger asChild ref={node}>{children}</TooltipTrigger>
-    <TooltipContent side="bottom" align="start" className="doan-insp-tip" onEscapeKeyDown={onEscape}>{lines?.map((line, index) => <span key={index}>{line}</span>)}</TooltipContent>
+    <TooltipContent side="bottom" align="end" className="doan-insp-tip" onEscapeKeyDown={onEscape}>{lines?.map((line, index) => <span key={index}>{line}</span>)}</TooltipContent>
   </Tooltip>;
 }
 

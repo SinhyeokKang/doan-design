@@ -86,7 +86,8 @@ func TestSkillGuideActive(t *testing.T) {
 		at += i + len(p)
 	}
 	for _, parts := range [][]string{
-		{"`doan active --json`", "selection"},
+		{"`doan active --json`", "selection", "selections"},
+		{"A. ", "`selections`", "`html`/`text`"},
 		{"`selection`", "ask the user"},
 		{"`project_not_open`", "follow `error.nextSteps`", "another checkout or worktree", "not the path in the message"},
 		{"frame", "`doan ls`", "script"},
@@ -121,15 +122,6 @@ func TestSkillGuideHandoff(t *testing.T) {
 	} {
 		if !strings.Contains(skillBody, required) {
 			t.Errorf("missing handoff guidance: %s", required)
-		}
-	}
-}
-
-// Only the app's prompt teaches doan handoff and doan send: terminal agents cannot use them (ARCHITECTURE §7).
-func TestSkillGuideDoesNotTeachSend(t *testing.T) {
-	for _, word := range []string{"doan send", "doan handoff"} {
-		if strings.Contains(skillBody, word) {
-			t.Errorf("guide teaches `%s`", word)
 		}
 	}
 }
@@ -632,7 +624,7 @@ func TestSkillGuideExportCommand(t *testing.T) {
 }
 
 func TestSkillStorageChoicesAndCommitScope(t *testing.T) {
-	for _, text := range []string{"init --storage", "Include in Git", "Keep out of Git (this Mac only)", "`storage`", "`repo`", "`local`", "do not ignore the whole directory", "do not commit", "{repo, selection?}", "html, truncated?, text?", "to canvases", "`local_not_git`", "`local_exclude_failed`"} {
+	for _, text := range []string{"init --storage", "Include in Git", "Keep out of Git (this Mac only)", "`storage`", "`repo`", "`local`", "do not ignore the whole directory", "do not commit", "{repo, selection?, selections?, omitted?}", "html, truncated?, text?", "to canvases", "`local_not_git`", "`local_exclude_failed`"} {
 		if !strings.Contains(skillBody, text) {
 			t.Errorf("missing %s", text)
 		}
@@ -927,50 +919,27 @@ func TestSkillGuideCheckScope(t *testing.T) {
 	}
 }
 
-// An agent changes the sidebar sort only when the person asks (PRODUCT §5 item 10); the line says so, what it returns,
-// and the failures doan open does not have.
-func TestSkillGuideSortCommand(t *testing.T) {
-	var command []string
+// Sidebar order left the CLI: the guide sends the user to the Sort by menu or a Doan conversation, and never to
+// renaming files (PRODUCT §5 item 1).
+func TestSkillGuideSidebarOrder(t *testing.T) {
 	for _, l := range strings.Split(skillBody, "\n") {
-		if strings.HasPrefix(l, "- `doan sort ") {
-			command = append(command, l)
+		if fields := strings.Fields(strings.TrimPrefix(l, "- `doan ")); l != strings.TrimPrefix(l, "- `doan ") && len(fields) > 0 && fields[0] == "sort" {
+			t.Errorf("the guide still lists the retired sort command: %s", l)
 		}
 	}
-	if len(command) != 1 {
-		t.Fatalf("want one doan sort line, got %d", len(command))
-	}
-	for _, required := range []string{
-		"- `doan sort <.doan/ds, .doan/canvases or a folder in either> [name|name-desc|edited] --json`",
-		"Only when asked to change sidebar sort.",
-		// Without an order the command reads; an agent asked only for the current order must not set one.
-		"Omit order to read.",
-		"`{order, own}`",
-		// own is this folder's explicit setting; an agent read it as "applies only here" and as "subfolders have none" (U-052).
-		"Returns `{order, own}`; `own` false: inherited. Subfolders inherit unless set.",
-		// Sort never starts Doan and has its own failures, so it points at the reply, not at doan open's list.
-		"Needs Doan running. Never starts it. Follow `nextSteps`",
-		"(`folder_not_found`, exit 2; `not_ready`)",
-	} {
-		if !strings.Contains(command[0], required) {
-			t.Errorf("doan sort guidance is missing: %s", required)
+	var lines []string
+	for _, l := range strings.Split(skillBody, "\n") {
+		if strings.Contains(l, "Sort by") {
+			lines = append(lines, l)
 		}
 	}
-	for _, gone := range []string{"doan open", "app_launch_failed", "canvas_not_found"} {
-		if strings.Contains(command[0], gone) {
-			t.Errorf("doan sort guidance promises %s's failures", gone)
+	if len(lines) != 1 {
+		t.Fatalf("want one sidebar order line, got %d", len(lines))
+	}
+	for _, required := range []string{"Sort by menu", "Doan conversation", "Never rename canvas files to reorder them."} {
+		if !strings.Contains(lines[0], required) {
+			t.Errorf("sidebar order guidance is missing: %s", required)
 		}
-	}
-	// After a set, agents still read every subfolder back and padded the answer (U-068).
-	if !strings.Contains(command[0], "A successful set needs no read-back; confirm it in one line.") {
-		t.Error("doan sort guidance does not end a set with a one-line confirmation")
-	}
-	// It sent an agent back to read every subfolder after setting an order (U-068).
-	if strings.Contains(command[0], "read each") {
-		t.Error("doan sort guidance still asks to read each subfolder")
-	}
-	list := skillBody[strings.Index(skillBody, "## Commands"):]
-	if strings.Index(list, "- `doan sort ") > strings.Index(list, "- `doan skill`") {
-		t.Error("the sort line is outside the Commands list")
 	}
 }
 

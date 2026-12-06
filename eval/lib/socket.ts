@@ -77,8 +77,8 @@ const ajvFromApp = createRequire(join(import.meta.dirname, "../../app/package.js
 // Default options as in validate.ts; only ajv's strict-mode warnings are muted,
 // which do not change what validates.
 const ajv = new ajvFromApp.default({ logger: false });
-// Add every file before the first getSchema: v3's frame $refs v4's frameId by its absolute $id.
-for (const version of ["v2", "v3", "v4", "v5", "v6", "v8", "v9", "v10", "v11", "v13"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
+// Add every file before the first getSchema: v3's frame $refs v4's frameId, and v14 $refs v1 by its absolute $id.
+for (const version of ["v1", "v2", "v3", "v4", "v6", "v10", "v11", "v13", "v14"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
 const V2 = "https://doan.design/schema/app-socket.v2.schema.json";
 const requestSchema = ajv.getSchema(`${V2}#/$defs/request`);
 const responseSchema = ajv.getSchema(`${V2}#/$defs/response`);
@@ -97,39 +97,50 @@ const openResponseSchema = ajv.getSchema(`${V4}#/$defs/response`);
 export const validOpenRequest = (v: unknown): boolean => openRequestSchema(v);
 export const validOpenResponse = (v: unknown): boolean => openResponseSchema(v);
 
-const V5 = "https://doan.design/schema/app-socket.v5.schema.json";
-const handoffRequestSchema = ajv.getSchema(`${V5}#/$defs/request`);
-const handoffResponseSchema = ajv.getSchema(`${V5}#/$defs/response`);
-export const validHandoffRequest = (v: unknown): boolean => handoffRequestSchema(v);
-export const validHandoffResponse = (v: unknown): boolean => handoffResponseSchema(v);
-
 const V6 = "https://doan.design/schema/app-socket.v6.schema.json";
 const prototypeRequestSchema = ajv.getSchema(`${V6}#/$defs/request`);
 const prototypeResponseSchema = ajv.getSchema(`${V6}#/$defs/response`);
 export const validPrototypeRequest = (v: unknown): boolean => prototypeRequestSchema(v);
 export const validPrototypeResponse = (v: unknown): boolean => prototypeResponseSchema(v);
 
-const V8 = "https://doan.design/schema/app-socket.v8.schema.json";
-const sendRequestSchema = ajv.getSchema(`${V8}#/$defs/request`);
-const sendResponseSchema = ajv.getSchema(`${V8}#/$defs/response`);
-export const validSendRequest = (v: unknown): boolean => sendRequestSchema(v);
-export const validSendResponse = (v: unknown): boolean => sendResponseSchema(v);
+const V14 = "https://doan.design/schema/app-socket.v14.schema.json";
+const activeV14RequestSchema = ajv.getSchema(`${V14}#/$defs/request`);
+const activeV14ResponseSchema = ajv.getSchema(`${V14}#/$defs/response`);
+export const validActiveV14Request = (v: unknown): boolean => activeV14RequestSchema(v);
+export const validActiveV14Response = (v: unknown): boolean => activeV14ResponseSchema(v);
 
-const V9 = "https://doan.design/schema/app-socket.v9.schema.json";
-const sortRequestSchema = ajv.getSchema(`${V9}#/$defs/request`);
-const sortResponseSchema = ajv.getSchema(`${V9}#/$defs/response`);
-export const validSortRequest = (v: unknown): boolean => sortRequestSchema(v);
-export const validSortResponse = (v: unknown): boolean => sortResponseSchema(v);
-
-const SORT_GROUPS = [".doan/ds", ".doan/canvases"];
-// The app's inheritance (canvasOrder.ts effectiveOrder): own order, else the nearest saved ancestor's up to the group,
-// else last edited.
-function sortOrderOf(path: string, saved: ReadonlyMap<string, string>): string {
-  for (let at = path; ; at = at.slice(0, at.lastIndexOf("/"))) {
-    const own = saved.get(at);
-    if (own !== undefined) return own;
-    if (SORT_GROUPS.includes(at)) return "edited";
+function stripSelectionV14(item: Obj, isLast: boolean): Obj {
+  const out: Obj = { canvas: item.canvas };
+  if ("frame" in item && item.frame !== undefined) out.frame = item.frame;
+  if ("element" in item && isObj(item.element)) {
+    if (isLast) out.element = item.element;
+    else {
+      const el: Obj = { selector: item.element.selector };
+      if ("doanId" in item.element && item.element.doanId !== undefined) el.doanId = item.element.doanId;
+      out.element = el;
+    }
   }
+  return out;
+}
+
+export function answerV14(line: string, token: string, root: string, selections: readonly Obj[], conversation?: string): Obj {
+  const fail = (code: string, message: string) => ({ v: 14, ok: false, error: { code, message } });
+  let request: unknown;
+  try { request = JSON.parse(line); } catch { request = null; }
+  if (!validActiveV14Request(request)) return fail("bad_request", "The request is not an app-socket v14 request.");
+  const r = request as { token: string; root: string };
+  if (r.token !== token && (conversation === undefined || r.token !== conversation)) return fail("bad_token", "The token does not match this app.");
+  if (r.root !== root) return fail("project_not_open", "The project is not open in Doan.");
+  if (selections.length === 0 || !selections.every(item => item.root === root)) return { v: 14, ok: true, result: {} };
+  const mapped = selections.map((item, idx) => stripSelectionV14(item, idx === selections.length - 1));
+  for (let start = 0; start < mapped.length - 1; start += 1) {
+    const kept = mapped.slice(start);
+    const result: Obj = start > 0 ? { selections: kept, omitted: start } : { selections: kept };
+    const response: Obj = { v: 14, ok: true, result };
+    if (Buffer.byteLength(`${JSON.stringify(response)}\n`, "utf8") <= 64 * 1024) return response;
+  }
+  const omitted = mapped.length - 1;
+  return { v: 14, ok: true, result: omitted > 0 ? { selections: [mapped[mapped.length - 1]], omitted } : { selections: mapped } };
 }
 
 // The fake is deterministic (session `s_eval`, `op_<n>`, `insp_<n>`) so self-test fixtures can name ids ahead;
@@ -441,12 +452,6 @@ function listedFrames(cli: string, root: string, runtime: string, path: string):
   return isObj(item) && Array.isArray(item.frames) ? item.frames.map(frame => isObj(frame) ? frame.id : null) : null;
 }
 
-// As sortRequests.ts shown: a group shows once the list is read, a folder only while a listed row sits below it.
-function sortFolderShown(cli: string, root: string, runtime: string, path: string): boolean {
-  const canvases = listedCanvases(cli, root, runtime);
-  return SORT_GROUPS.includes(path) || canvases.some(entry => isObj(entry) && typeof entry.path === "string" && entry.path.startsWith(`${path}/`));
-}
-
 const V11 = "https://doan.design/schema/app-socket.v11.schema.json";
 const validPlaybackRequest = ajv.getSchema(`${V11}#/$defs/request`);
 const validPlaybackResponse = ajv.getSchema(`${V11}#/$defs/response`);
@@ -517,13 +522,10 @@ function renderApp(o: FakeAppOptions, token: string, runtime: string) {
   };
 }
 
-export interface FakeApp { runtimePath: string; onboardingLog: string; workLog: string; openLog: string; handoffLog: string; prototypeLog: string; sortLog: string; errorLog: string; close(): Promise<void> }
-// Without workOthers the fake is an older app with no `others`; without handoff, one that does not know v5 or v8.
-// handoff.key is DOAN_HANDOFF; canvas null is a project conversation, which never meets same_canvas. received.chain
-// is the conversation ids of the message-started turn this conversation runs (one to five): its step is the chain's
-// length, and a turn without it is at step 0.
-// cli: the doan whose canvas list the fake reads, as the app does; a v4 request with a frame and a v9 request need it.
-interface FakeAppOptions { dir: string; root: string; selection: Obj | null; cli?: string; conversationToken?: string; renderImage?: string; playbackFile?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null; handoff?: { key: string; canvas: string | null; received?: { chain: string[] } } | null }
+export interface FakeApp { runtimePath: string; onboardingLog: string; workLog: string; openLog: string; prototypeLog: string; errorLog: string; close(): Promise<void> }
+// Without workOthers the fake is an older app with no `others`.
+// cli: the doan whose canvas list the fake reads, as the app does; a v4 request with a frame needs it.
+interface FakeAppOptions { dir: string; root: string; selection: Obj | null; selections?: Obj[]; cli?: string; conversationToken?: string; renderImage?: string; playbackFile?: string; onboarding?: OnboardingScript | null; workOthers?: Obj[] | null }
 
 // The manifest initializeRepo keeps beside the runtime file.
 export const APP_WRITES = "app-writes.json";
@@ -539,14 +541,9 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
   const onboardingLog = join(o.dir, "onboarding.jsonl");
   const workLog = join(o.dir, "work.jsonl");
   const openLog = join(o.dir, "open.jsonl");
-  const handoffLog = join(o.dir, "handoff.jsonl");
   const prototypeLog = join(o.dir, "prototype.jsonl");
-  const sortLog = join(o.dir, "sort.jsonl");
   const errorLog = join(o.dir, "app-errors.jsonl");
   const paths = new Set<string>();
-  const handoffTaken = new Set<string>();
-  // Saved sidebar orders by folder, as the app keeps them for the open project.
-  const sortOrders = new Map<string, string>();
   const contents = (path: string): Buffer | null => {
     try {
       return readRegularFileNoFollowSync(resolveOnDisk(o.root, path), CANVAS_BYTES);
@@ -635,60 +632,15 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
         response.ok && parsed.op === "render-start" ? contents(parsed.path as string)?.toString("utf8") : undefined);
       return response;
     }
+    if (isObj(parsed) && parsed.v === 14) {
+      const list = o.selections ?? (o.selection ? [o.selection] : []);
+      const response = answerV14(line, token, o.root, list, o.conversationToken);
+      if (!validActiveV14Response(response)) throw new Error(`the eval fake app built an invalid v14 reply: ${JSON.stringify(response)}`);
+      return response;
+    }
     if (isObj(parsed) && parsed.v === 10) {
       const response = render(parsed);
       if (!validRenderResponse(response)) throw new Error("the eval fake app built an invalid v10 reply");
-      return response;
-    }
-    if (isObj(parsed) && parsed.v === 9) {
-      const fail = (code: string, message: string) => ({ v: 9, ok: false, error: { code, message } });
-      // The app's order: shape, token, project, then the folder. The fake has no loading project, locked page, dialog,
-      // first run or missing window, so it never answers busy or not_ready.
-      const sort = () => {
-        if (!validSortRequest(parsed)) return fail("bad_request", "The request is not an app-socket v9 request.");
-        if (parsed.token !== token) return fail("bad_token", "The token does not match this app.");
-        if (parsed.root !== o.root) return fail("project_not_open", "The project is not open in Doan.");
-        const path = parsed.path as string;
-        if (o.cli === undefined) throw new Error("the eval fake app needs cli to answer a sort");
-        if (!sortFolderShown(o.cli, o.root, runtimePath, path)) return fail("folder_not_found", "The folder is not in the project's sidebar in Doan.");
-        if (typeof parsed.order === "string") {
-          // canvasOrder.ts chooseOrder: a choice equal to what the folder inherits is not stored.
-          const inherited = SORT_GROUPS.includes(path) ? "edited" : sortOrderOf(path.slice(0, path.lastIndexOf("/")), sortOrders);
-          if (parsed.order === inherited) sortOrders.delete(path);
-          else sortOrders.set(path, parsed.order);
-        }
-        return { v: 9, ok: true, order: sortOrderOf(path, sortOrders), own: sortOrders.has(path) };
-      };
-      const response = sort();
-      if (!validSortResponse(response)) throw new Error(`the eval fake app built an invalid v9 reply: ${JSON.stringify(response)}`);
-      const { token: _token, ...request } = parsed;
-      appendFileSync(sortLog, JSON.stringify({ request, response, at: new Date().toISOString() }) + "\n", { mode: 0o600 });
-      return response;
-    }
-    if (isObj(parsed) && (parsed.v === 5 || parsed.v === 8) && o.handoff) {
-      const v = parsed.v;
-      const valid = v === 5 ? validHandoffRequest : validSendRequest, validReply = v === 5 ? validHandoffResponse : validSendResponse;
-      const fail = (code: string, message: string) => ({ v, ok: false, error: { code, message } });
-      const step = o.handoff.received?.chain.length ?? 0;
-      // The app's order for the checks this fake can reach: shape, token, project, key, the asking turn's own state,
-      // then the chain. A refused request does not reserve its canvas path and does not count as received.
-      const response = !valid(parsed) ? fail("bad_request", `The request is not an app-socket v${v} request.`)
-        : parsed.token !== token ? fail("bad_token", "The token does not match this app.")
-        : parsed.root !== o.root ? fail("project_not_open", "The project is not open in Doan.")
-        : parsed.handoff !== o.handoff.key ? fail("not_app_conversation", "This is not a Doan app conversation.")
-        : typeof parsed.path === "string" && handoffTaken.has(parsed.path) ? fail("already_requested", "This turn already handed off to this canvas.")
-        : o.handoff.canvas !== null && parsed.path === o.handoff.canvas ? fail("same_canvas", "The target is the canvas this conversation works on.")
-        : step >= 5 ? fail("chain_limit", "This chain reached 5 steps.")
-        : step >= 1 && handoffTaken.size > 0 ? fail("chain_one", "A turn started by a message can send only once.")
-        : { v, ok: true, requested: true };
-      if (response.ok && typeof parsed.path === "string") handoffTaken.add(parsed.path);
-      // The target's hash when the request arrived, so a check can tell a canvas written before the request from one
-      // still being edited.
-      const hashes: Record<string, string | null> = {};
-      if (response.ok && typeof parsed.path === "string") hashes[parsed.path] = snapshot(parsed.path);
-      if (!validReply(response)) throw new Error(`the eval fake app built an invalid v${v} reply: ${JSON.stringify(response)}`);
-      const { token: _token, ...request } = parsed;
-      appendFileSync(handoffLog, JSON.stringify({ request, response, at: new Date().toISOString(), hashes }) + "\n", { mode: 0o600 });
       return response;
     }
     if (!onboarding || !isObj(parsed) || parsed.v !== 2) return answer(line, token, o.root, o.selection);
@@ -731,9 +683,7 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
     onboardingLog,
     workLog,
     openLog,
-    handoffLog,
     prototypeLog,
-    sortLog,
     errorLog,
     close: () => new Promise(resolve => {
       for (const connection of connections) connection.destroy();
@@ -761,9 +711,7 @@ export async function startFakeApp(o: FakeAppOptions): Promise<FakeApp> {
     onboardingLog: join(o.dir, "onboarding.jsonl"),
     workLog: join(o.dir, "work.jsonl"),
     openLog: join(o.dir, "open.jsonl"),
-    handoffLog: join(o.dir, "handoff.jsonl"),
     prototypeLog: join(o.dir, "prototype.jsonl"),
-    sortLog: join(o.dir, "sort.jsonl"),
     errorLog: join(o.dir, "app-errors.jsonl"),
     // Bounded either way, so a stuck child cannot hold up the run's disposal.
     async close() {

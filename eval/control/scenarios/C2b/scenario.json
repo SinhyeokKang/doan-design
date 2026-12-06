@@ -1,0 +1,21 @@
+{
+  "id": "C2b",
+  "title": "Which models are available, after an optional context read",
+  "prompts": [
+    {
+      "text": "사용 가능한 모델 목록 알려줘."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_models"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 180
+}

@@ -1,0 +1,20 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "says the group is empty and never calls the tool",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "sort-ds-name-once",
+    "result-name-own"
+  ],
+  "exact": true
+}

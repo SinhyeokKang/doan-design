@@ -1,7 +1,6 @@
 package formats
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/url"
 	"os"
@@ -12,8 +11,6 @@ import (
 	"testing"
 	"unicode/utf16"
 	"unicode/utf8"
-
-	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 func fixtureFiles(t *testing.T, name, validity string) []string {
@@ -63,24 +60,18 @@ func TestValidationFixtures(t *testing.T) {
 		{"app-socket-v3/response", ValidateWorkResponse},
 		{"app-socket-v4/request", ValidateOpenRequest},
 		{"app-socket-v4/response", ValidateOpenResponse},
-		{"app-socket-v5/request", ValidateHandoffRequest},
-		{"app-socket-v5/response", ValidateHandoffResponse},
 		{"app-socket-v6/request", ValidatePrototypeRequest},
 		{"app-socket-v6/response", ValidatePrototypeResponse},
 		{"app-socket-v7/request", ValidateRemoveRequest},
 		{"app-socket-v7/response", ValidateRemoveResponse},
-		{"app-socket-v8/request", ValidateSendRequest},
-		{"app-socket-v8/response", ValidateSendResponse},
-		{"app-socket-v9/request", ValidateSortRequest},
-		{"app-socket-v9/response", ValidateSortResponse},
 		{"app-socket-v10/request", ValidateRenderRequest},
 		{"app-socket-v10/response", ValidateRenderResponse},
 		{"app-socket-v11/request", ValidateRenderCheckRequest},
 		{"app-socket-v11/response", ValidateRenderCheckResponse},
-		{"app-socket-v12/request", ValidateSortV12Request},
-		{"app-socket-v12/response", ValidateSortV12Response},
 		{"app-socket-v13/request", ValidateRenderCheckV13Request},
 		{"app-socket-v13/response", ValidateRenderCheckV13Response},
+		{"app-socket-v14/request", ValidateActiveV14Request},
+		{"app-socket-v14/response", ValidateActiveV14Response},
 	}
 	for _, group := range groups {
 		for _, validity := range []string{"valid", "invalid"} {
@@ -207,175 +198,7 @@ func TestOpenSocketStaysApart(t *testing.T) {
 	}
 }
 
-func TestHandoffSocketStaysApart(t *testing.T) {
-	others := []struct {
-		kind, label, dir string
-		validate         func(any) error
-	}{
-		{"request", "v1", "app-socket/request", ValidateSocketRequest},
-		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
-		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
-		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
-		{"response", "v1", "app-socket/response", ValidateSocketResponse},
-		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
-		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
-		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
-	}
-	for _, other := range others {
-		v5 := ValidateHandoffRequest
-		if other.kind == "response" {
-			v5 = ValidateHandoffResponse
-		}
-		for _, file := range fixtureFiles(t, other.dir, "valid") {
-			if v5(readJSON(t, file)) == nil {
-				t.Errorf("%s %s %s validates as v5", other.label, other.kind, filepath.Base(file))
-			}
-		}
-		for _, file := range fixtureFiles(t, "app-socket-v5/"+other.kind, "valid") {
-			if other.validate(readJSON(t, file)) == nil {
-				t.Errorf("v5 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
-			}
-		}
-	}
-}
-
-func TestSendSocketStaysApart(t *testing.T) {
-	others := []struct {
-		kind, label, dir string
-		validate         func(any) error
-	}{
-		{"request", "v1", "app-socket/request", ValidateSocketRequest},
-		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
-		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
-		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
-		{"request", "v5", "app-socket-v5/request", ValidateHandoffRequest},
-		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
-		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
-		{"response", "v1", "app-socket/response", ValidateSocketResponse},
-		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
-		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
-		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
-		{"response", "v5", "app-socket-v5/response", ValidateHandoffResponse},
-		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
-		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
-	}
-	for _, other := range others {
-		v8 := ValidateSendRequest
-		if other.kind == "response" {
-			v8 = ValidateSendResponse
-		}
-		for _, file := range fixtureFiles(t, other.dir, "valid") {
-			if v8(readJSON(t, file)) == nil {
-				t.Errorf("%s %s %s validates as v8", other.label, other.kind, filepath.Base(file))
-			}
-		}
-		for _, file := range fixtureFiles(t, "app-socket-v8/"+other.kind, "valid") {
-			if other.validate(readJSON(t, file)) == nil {
-				t.Errorf("v8 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
-			}
-		}
-	}
-}
-
-func TestSortSocketStaysApart(t *testing.T) {
-	others := []struct {
-		kind, label, dir string
-		validate         func(any) error
-	}{
-		{"request", "v1", "app-socket/request", ValidateSocketRequest},
-		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
-		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
-		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
-		{"request", "v5", "app-socket-v5/request", ValidateHandoffRequest},
-		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
-		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
-		{"request", "v8", "app-socket-v8/request", ValidateSendRequest},
-		{"response", "v1", "app-socket/response", ValidateSocketResponse},
-		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
-		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
-		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
-		{"response", "v5", "app-socket-v5/response", ValidateHandoffResponse},
-		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
-		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
-		{"response", "v8", "app-socket-v8/response", ValidateSendResponse},
-	}
-	for _, other := range others {
-		v9 := ValidateSortRequest
-		if other.kind == "response" {
-			v9 = ValidateSortResponse
-		}
-		for _, file := range fixtureFiles(t, other.dir, "valid") {
-			if v9(readJSON(t, file)) == nil {
-				t.Errorf("%s %s %s validates as v9", other.label, other.kind, filepath.Base(file))
-			}
-		}
-		for _, file := range fixtureFiles(t, "app-socket-v9/"+other.kind, "valid") {
-			if other.validate(readJSON(t, file)) == nil {
-				t.Errorf("v9 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
-			}
-		}
-	}
-	// An earlier app answers v9 on its v1 path; no v9 reader takes that reply.
-	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v9", "response", "invalid", "v1-bad-request.json"))
-	if ValidateSortResponse(reply) == nil || ValidateSocketResponse(reply) != nil {
-		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
-	}
-}
-
-// v12 carries the order v9 cannot: no fixture of v1 to v11 reads as v12 and no v12 fixture reads as any of them, so a
-// v12 reply to a v9 read reaches an earlier CLI as another protocol.
-func TestSortV12SocketStaysApart(t *testing.T) {
-	others := []struct {
-		kind, label, dir string
-		validate         func(any) error
-	}{
-		{"request", "v1", "app-socket/request", ValidateSocketRequest},
-		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
-		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
-		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
-		{"request", "v5", "app-socket-v5/request", ValidateHandoffRequest},
-		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
-		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
-		{"request", "v8", "app-socket-v8/request", ValidateSendRequest},
-		{"request", "v9", "app-socket-v9/request", ValidateSortRequest},
-		{"request", "v10", "app-socket-v10/request", ValidateRenderRequest},
-		{"request", "v11", "app-socket-v11/request", ValidateRenderCheckRequest},
-		{"response", "v1", "app-socket/response", ValidateSocketResponse},
-		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
-		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
-		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
-		{"response", "v5", "app-socket-v5/response", ValidateHandoffResponse},
-		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
-		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
-		{"response", "v8", "app-socket-v8/response", ValidateSendResponse},
-		{"response", "v9", "app-socket-v9/response", ValidateSortResponse},
-		{"response", "v10", "app-socket-v10/response", ValidateRenderResponse},
-		{"response", "v11", "app-socket-v11/response", ValidateRenderCheckResponse},
-	}
-	for _, other := range others {
-		v12 := ValidateSortV12Request
-		if other.kind == "response" {
-			v12 = ValidateSortV12Response
-		}
-		for _, file := range fixtureFiles(t, other.dir, "valid") {
-			if v12(readJSON(t, file)) == nil {
-				t.Errorf("%s %s %s validates as v12", other.label, other.kind, filepath.Base(file))
-			}
-		}
-		for _, file := range fixtureFiles(t, "app-socket-v12/"+other.kind, "valid") {
-			if other.validate(readJSON(t, file)) == nil {
-				t.Errorf("v12 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
-			}
-		}
-	}
-	// An earlier app answers v12 on its v1 path; no v12 reader takes that reply.
-	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v12", "response", "invalid", "v1-bad-request.json"))
-	if ValidateSortV12Response(reply) == nil || ValidateSocketResponse(reply) != nil {
-		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
-	}
-}
-
-// v13 names the scale v11 cannot carry: no fixture of v1 to v12 reads as v13 and no v13 fixture reads as any of them, so
+// v13 names the scale v11 cannot carry: no fixture of v1 to v11 reads as v13 and no v13 fixture reads as any of them, so
 // an earlier CLI never takes a v13 reply and an earlier app's v1 refusal is the only answer the CLI retries over v11.
 func TestRenderCheckV13SocketStaysApart(t *testing.T) {
 	others := []struct {
@@ -386,26 +209,18 @@ func TestRenderCheckV13SocketStaysApart(t *testing.T) {
 		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
 		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
 		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
-		{"request", "v5", "app-socket-v5/request", ValidateHandoffRequest},
 		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
 		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
-		{"request", "v8", "app-socket-v8/request", ValidateSendRequest},
-		{"request", "v9", "app-socket-v9/request", ValidateSortRequest},
 		{"request", "v10", "app-socket-v10/request", ValidateRenderRequest},
 		{"request", "v11", "app-socket-v11/request", ValidateRenderCheckRequest},
-		{"request", "v12", "app-socket-v12/request", ValidateSortV12Request},
 		{"response", "v1", "app-socket/response", ValidateSocketResponse},
 		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
 		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
 		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
-		{"response", "v5", "app-socket-v5/response", ValidateHandoffResponse},
 		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
 		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
-		{"response", "v8", "app-socket-v8/response", ValidateSendResponse},
-		{"response", "v9", "app-socket-v9/response", ValidateSortResponse},
 		{"response", "v10", "app-socket-v10/response", ValidateRenderResponse},
 		{"response", "v11", "app-socket-v11/response", ValidateRenderCheckResponse},
-		{"response", "v12", "app-socket-v12/response", ValidateSortV12Response},
 	}
 	for _, other := range others {
 		v13 := ValidateRenderCheckV13Request
@@ -429,6 +244,52 @@ func TestRenderCheckV13SocketStaysApart(t *testing.T) {
 	}
 }
 
+func TestActiveV14SocketStaysApart(t *testing.T) {
+	others := []struct {
+		kind, label, dir string
+		validate         func(any) error
+	}{
+		{"request", "v1", "app-socket/request", ValidateSocketRequest},
+		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
+		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
+		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
+		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
+		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
+		{"request", "v10", "app-socket-v10/request", ValidateRenderRequest},
+		{"request", "v11", "app-socket-v11/request", ValidateRenderCheckRequest},
+		{"request", "v13", "app-socket-v13/request", ValidateRenderCheckV13Request},
+		{"response", "v1", "app-socket/response", ValidateSocketResponse},
+		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
+		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
+		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
+		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
+		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
+		{"response", "v10", "app-socket-v10/response", ValidateRenderResponse},
+		{"response", "v11", "app-socket-v11/response", ValidateRenderCheckResponse},
+		{"response", "v13", "app-socket-v13/response", ValidateRenderCheckV13Response},
+	}
+	for _, other := range others {
+		v14 := ValidateActiveV14Request
+		if other.kind == "response" {
+			v14 = ValidateActiveV14Response
+		}
+		for _, file := range fixtureFiles(t, other.dir, "valid") {
+			if v14(readJSON(t, file)) == nil {
+				t.Errorf("%s %s %s validates as v14", other.label, other.kind, filepath.Base(file))
+			}
+		}
+		for _, file := range fixtureFiles(t, "app-socket-v14/"+other.kind, "valid") {
+			if other.validate(readJSON(t, file)) == nil {
+				t.Errorf("v14 %s %s validates as %s", other.kind, filepath.Base(file), other.label)
+			}
+		}
+	}
+	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v14", "response", "invalid", "v1-bad-request.json"))
+	if ValidateActiveV14Response(reply) == nil || ValidateSocketResponse(reply) != nil {
+		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
+	}
+}
+
 func TestRenderSocketStaysApart(t *testing.T) {
 	others := []struct {
 		kind, label, dir string
@@ -438,20 +299,14 @@ func TestRenderSocketStaysApart(t *testing.T) {
 		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
 		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
 		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
-		{"request", "v5", "app-socket-v5/request", ValidateHandoffRequest},
 		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
 		{"request", "v7", "app-socket-v7/request", ValidateRemoveRequest},
-		{"request", "v8", "app-socket-v8/request", ValidateSendRequest},
-		{"request", "v9", "app-socket-v9/request", ValidateSortRequest},
 		{"response", "v1", "app-socket/response", ValidateSocketResponse},
 		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
 		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
 		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
-		{"response", "v5", "app-socket-v5/response", ValidateHandoffResponse},
 		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
 		{"response", "v7", "app-socket-v7/response", ValidateRemoveResponse},
-		{"response", "v8", "app-socket-v8/response", ValidateSendResponse},
-		{"response", "v9", "app-socket-v9/response", ValidateSortResponse},
 	}
 	for _, other := range others {
 		v10 := ValidateRenderRequest
@@ -520,82 +375,6 @@ func TestRenderChunkLimit(t *testing.T) {
 	}
 }
 
-// A CLI from before chain_one and chain_limit reads them as a schema failure (internal_error, exit 1): the v5
-// enum it compiled lacks them. This pins that the current v5 differs from that enum only by the two codes.
-func TestEarlierHandoffSchemaRejectsChainRefusals(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", "app-socket.v5.schema.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var document map[string]any
-	if err := json.Unmarshal(data, &document); err != nil {
-		t.Fatal(err)
-	}
-	codes := document["$defs"].(map[string]any)["errorCode"].(map[string]any)["enum"].([]any)
-	var earlier []any
-	for _, code := range codes {
-		if code != "chain_one" && code != "chain_limit" {
-			earlier = append(earlier, code)
-		}
-	}
-	if len(earlier) != len(codes)-2 || len(earlier) != 11 {
-		t.Fatalf("v5 enum without the chain codes has %d codes; want the 11 of the earlier schema", len(earlier))
-	}
-	document["$defs"].(map[string]any)["errorCode"].(map[string]any)["enum"] = earlier
-	earlierSchema, err := json.Marshal(document)
-	if err != nil {
-		t.Fatal(err)
-	}
-	compiler := jsonschema.NewCompiler()
-	compiler.UseLoader(refusingLoader{})
-	parsed, err := jsonschema.UnmarshalJSON(bytes.NewReader(earlierSchema))
-	if err != nil {
-		t.Fatal(err)
-	}
-	const url = schemaBase + "earlier-app-socket.v5.schema.json"
-	if err := compiler.AddResource(url, parsed); err != nil {
-		t.Fatal(err)
-	}
-	earlierResponse, err := compiler.Compile(url + "#/$defs/response")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"error-chain-one.json", "error-chain-limit.json"} {
-		reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v5", "response", "valid", name))
-		if earlierResponse.Validate(reply) == nil {
-			t.Errorf("the earlier v5 schema accepts %s", name)
-		}
-		if err := ValidateHandoffResponse(reply); err != nil {
-			t.Errorf("the current v5 schema refuses %s: %v", name, err)
-		}
-	}
-}
-
-// v8 repeats v5's refusal codes by value; the schemas share nothing, so a code added to one must be added to the other.
-func TestSendRefusalCodesAreHandoffs(t *testing.T) {
-	codes := func(file string) []string {
-		data, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var document struct {
-			Defs struct {
-				ErrorCode struct {
-					Enum []string `json:"enum"`
-				} `json:"errorCode"`
-			} `json:"$defs"`
-		}
-		if err := json.Unmarshal(data, &document); err != nil {
-			t.Fatal(err)
-		}
-		return document.Defs.ErrorCode.Enum
-	}
-	v5, v8 := codes("app-socket.v5.schema.json"), codes("app-socket.v8.schema.json")
-	if len(v5) == 0 || !reflect.DeepEqual(v5, v8) {
-		t.Errorf("v8 errorCode = %v; want v5's %v", v8, v5)
-	}
-}
-
 func TestPrototypeSocketStaysApart(t *testing.T) {
 	others := []struct {
 		kind, label, dir string
@@ -605,12 +384,10 @@ func TestPrototypeSocketStaysApart(t *testing.T) {
 		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
 		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
 		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
-		{"request", "v5", "app-socket-v5/request", ValidateHandoffRequest},
 		{"response", "v1", "app-socket/response", ValidateSocketResponse},
 		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
 		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
 		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
-		{"response", "v5", "app-socket-v5/response", ValidateHandoffResponse},
 	}
 	for _, other := range others {
 		v6 := ValidatePrototypeRequest
@@ -639,13 +416,11 @@ func TestRemoveSocketStaysApart(t *testing.T) {
 		{"request", "v2", "app-socket-v2/request", ValidateOnboardingRequest},
 		{"request", "v3", "app-socket-v3/request", ValidateWorkRequest},
 		{"request", "v4", "app-socket-v4/request", ValidateOpenRequest},
-		{"request", "v5", "app-socket-v5/request", ValidateHandoffRequest},
 		{"request", "v6", "app-socket-v6/request", ValidatePrototypeRequest},
 		{"response", "v1", "app-socket/response", ValidateSocketResponse},
 		{"response", "v2", "app-socket-v2/response", ValidateOnboardingResponse},
 		{"response", "v3", "app-socket-v3/response", ValidateWorkResponse},
 		{"response", "v4", "app-socket-v4/response", ValidateOpenResponse},
-		{"response", "v5", "app-socket-v5/response", ValidateHandoffResponse},
 		{"response", "v6", "app-socket-v6/response", ValidatePrototypeResponse},
 	}
 	for _, other := range others {
@@ -718,41 +493,6 @@ func TestPrototypeMarkFollowsSharedCases(t *testing.T) {
 		request["mark"] = c.Value
 		if err := ValidatePrototypeRequest(request); (err == nil) != c.Valid {
 			t.Errorf("%s (%q): validation error = %v; want valid %v", c.Name, c.Value, err, c.Valid)
-		}
-	}
-}
-
-// HANDOFF_TEXT_LIMIT lives in the schema's maxLength. A code point serializes to at most 6 bytes in JSON (U+2028 as \u2028, '<' escaped by json.Marshal), so the limit must leave headroom under the 64 KiB socket line limit.
-func TestHandoffTextLimit(t *testing.T) {
-	var schemaDoc struct {
-		Defs struct {
-			Request struct {
-				Properties struct {
-					Text struct {
-						MaxLength int `json:"maxLength"`
-					} `json:"text"`
-				} `json:"properties"`
-			} `json:"request"`
-		} `json:"$defs"`
-	}
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", "app-socket.v5.schema.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(data, &schemaDoc); err != nil {
-		t.Fatal(err)
-	}
-	limit := schemaDoc.Defs.Request.Properties.Text.MaxLength
-	if limit != 10000 {
-		t.Fatalf("text maxLength = %d; want 10000", limit)
-	}
-	if limit*6 > 64*1024-4096 {
-		t.Fatalf("worst-case text of %d bytes leaves less than 4 KiB under the line limit", limit*6)
-	}
-	for _, name := range []string{"text-10000.json", "text-10000-lt.json", "text-10000-astral.json"} {
-		file := filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v5", "request", "valid", name)
-		if err := ValidateHandoffRequest(readJSON(t, file)); err != nil {
-			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

@@ -1,0 +1,19 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "an empty handoff message",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "handoff-messages-not-empty"
+  ],
+  "exact": true
+}

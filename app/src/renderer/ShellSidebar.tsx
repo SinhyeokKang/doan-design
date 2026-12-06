@@ -23,7 +23,7 @@ import { canvasStem } from "./canvasRowMessages";
 import type { CanvasChipComposer } from "./canvasChip";
 import { beginCanvasDrag, endCanvasDrag } from "./canvasChipDrag";
 import { canvasExportReason } from "./canvasRowMenu";
-import { markReadReason, readTargets } from "./sidebarRowActions";
+import { markReadState, readTargets } from "./sidebarRowActions";
 import { projectSlot, type SidebarSlot as Slot } from "./canvasNotice";
 import { settingsSectionsShown, type SettingsSection } from "./settingsSections";
 import { LOADING_DELAY_MS } from "./ConversationThread";
@@ -797,14 +797,17 @@ export function ShellSidebar(props: Props) {
   };
   // The project menu's Mark all as read for the worktree the menu shows, judged from the rows and conversation lists the
   // sidebar draws. Chosen, the targets are read again; a worktree switched since the menu opened is not this menu's.
-  const readReason = (entry: FolderEntry, saving: boolean) => markReadReason(readTargets(entry, props.conversations?.list(entry.path) ?? [], props.conversations?.seen ?? new Set()), saving);
-  const markReadItem = (markRead: NonNullable<Props["markRead"]>, root: string, reason: string | null, id: string) =>
-    <DropdownMenu.Item className={`doan-menu-item${reason ? " shell-menu-reasoned" : ""}`} aria-label={reason ? "Mark all as read" : undefined} aria-disabled={reason ? true : undefined} aria-describedby={reason ? id : undefined} onSelect={event => {
+  const readState = (entry: FolderEntry, saving: boolean) => markReadState(readTargets(entry, props.conversations?.list(entry.path) ?? [], props.conversations?.seen ?? new Set()), saving);
+  const markReadItem = (markRead: NonNullable<Props["markRead"]>, root: string, state: ReturnType<typeof markReadState>, id: string) => {
+    if (!state) return null;
+    const { reason } = state;
+    return <DropdownMenu.Item className={`doan-menu-item${reason ? " shell-menu-reasoned" : ""}`} aria-label={reason ? "Mark all as read" : undefined} aria-disabled={reason ? true : undefined} aria-describedby={reason ? id : undefined} onSelect={event => {
       if (reason) { event.preventDefault(); return; }
       const current = live.current, entry = current.cards.flatMap(card => card.rows).find(row => row.path === root);
       const targets = entry && root === menuRoot.current ? readTargets(entry, current.conversations?.list(root) ?? [], current.conversations?.seen ?? new Set()) : null;
       if (targets?.kind === "ready" && !current.markRead?.saving(root)) markRead.mark(root, targets.canvases, targets.conversations);
     }}><CheckCheck aria-hidden="true" />{reason ? <span className="shell-menu-text"><span>Mark all as read</span><small id={id} className="shell-menu-reason">{reason}</small></span> : "Mark all as read"}</DropdownMenu.Item>;
+  };
   // A group head's or folder row's Sort by menu, for the group directory or folder at `path`.
   const rowSort = (kind: "head" | "folder", project: string, key: string, path: string, sort: ShellProject["sort"]) => ({
     order: effectiveOrder(path, sort), open: menu?.kind === kind && menu.key === key, at: menu?.kind === kind && menu.key === key ? menu.at ?? null : null,
@@ -889,7 +892,7 @@ export function ShellSidebar(props: Props) {
                 })}
                 <DropdownMenu.Separator className="doan-menu-sep" />
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.overview(menuEntry.path))}><LayoutGrid />Overview</DropdownMenu.Item>
-                {props.markRead && projectMenu && markReadItem(props.markRead, menuEntry.path, readReason(menuEntry, props.markRead.saving(menuEntry.path)), `${descriptionPrefix}-${index}-read`)}
+                {props.markRead && projectMenu && markReadItem(props.markRead, menuEntry.path, readState(menuEntry, props.markRead.saving(menuEntry.path)), `${descriptionPrefix}-${index}-read`)}
                 <DropdownMenu.Item className="doan-menu-item" onSelect={() => run(() => void props.action("showInFinder", menuEntry.path))}><FolderOpen />Show in Finder</DropdownMenu.Item>
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.projectSettings(menuEntry.path))}><Settings />Project Settings</DropdownMenu.Item>
                 <DropdownMenu.Separator className="doan-menu-sep" />

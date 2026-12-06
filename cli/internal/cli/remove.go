@@ -1,7 +1,7 @@
 package cli
 
 // Remove asks the running Doan to take this folder's project group out of its list, as Remove from Doan does. Like
-// active and handoff it never starts the app, and it never writes userData itself: the app judges and removes.
+// active it never starts the app, and it never writes userData itself: the app judges and removes.
 func Remove(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if len(args) != 0 {
 		return Outcome{}, usageError("remove takes no positional arguments")

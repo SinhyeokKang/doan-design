@@ -197,6 +197,29 @@ export function escapeTarget<T>(entered: readonly T[], selectedIsFrame: boolean)
   return entered[entered.length - (selectedIsFrame ? 2 : 1)] ?? null;
 }
 
+// Shift-click toggling: removes `target` if already selected, otherwise replaces any selected ancestors or descendants
+// and appends `target` at the end, refusing when the result would exceed `cap`.
+export function toggleSelection<T>(
+  list: readonly T[],
+  target: T,
+  options: { contains: (ancestor: T, descendant: T) => boolean; cap: number },
+): { list: T[] } | { refused: "cap" } {
+  if (list.includes(target)) return { list: list.filter((item) => item !== target) };
+  const { cap } = options;
+  const kept = list.filter((item) => !options.contains(item, target) && !options.contains(target, item));
+  if (kept.length + 1 > cap) return { refused: "cap" };
+  return { list: [...kept, target] };
+}
+
+// The frame-stepping base for the next click: the selected node enclosing `hit`, or the last selected node.
+export function stepBase<T>(list: readonly T[], hit: T, contains: (ancestor: T, descendant: T) => boolean): T | null {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const item = list[i];
+    if (item !== undefined && contains(item, hit)) return item;
+  }
+  return list.at(-1) ?? null;
+}
+
 // A Select press on canvas text becomes a text drag once the pointer has moved `threshold` screen px from where it was
 // pressed (screen px, so the zoom does not change it), and stays one even back at its start.
 export type TextDragState = "press" | "drag";
@@ -283,6 +306,87 @@ export function elementTree(depths: readonly number[], selected: number, max: nu
   return { keep: [...chosen].sort((a, b) => a - b), truncated: true };
 }
 
+// One text node of a find block; `pre` keeps its spaces as they are (white-space pre, pre-wrap, break-spaces).
+export interface FindPiece { text: string; pre: boolean }
+// `spans` holds, for each UTF-16 unit of `text`, its piece index and the source [start, end) it came from, in threes.
+export interface FindText { text: string; spans: number[] }
+
+// What find compares: lowercased, NFC, a run of whitespace as one space (each kept in pre text), a non-breaking space
+// as a space. Each grapheme is folded alone, so a match mapped back never ends inside one (İ, ZWJ emoji, jamo).
+export function findText(pieces: readonly FindPiece[]): FindText {
+  const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+  let text = "";
+  const spans: number[] = [];
+  let space = false;
+  pieces.forEach((piece, at) => {
+    const source = piece.text;
+    // ASCII has no multi-unit grapheme except CRLF, which only whitespace handling sees.
+    const parts = /^[\x00-\x7f]*$/.test(source)
+      ? Array.from(source, (segment, index) => ({ segment, index }))
+      : Array.from(segmenter.segment(source), ({ segment, index }) => ({ segment, index }));
+    for (const { segment, index } of parts) {
+      const end = index + segment.length;
+      if (/^[ \t\n\r\f]+$/.test(segment)) {
+        if (space && !piece.pre) continue;
+        text += " ";
+        spans.push(at, index, end);
+        space = !piece.pre;
+        continue;
+      }
+      const folded = segment === "\u00a0" ? " " : segment.toLowerCase().normalize("NFC");
+      text += folded;
+      for (let i = 0; i < folded.length; i++) spans.push(at, index, end);
+      space = false;
+    }
+  });
+  return { text, spans };
+}
+
+// Non-overlapping matches of a findText-folded query, as [piece, offset] source positions, at most `max`.
+export function findMatches(found: FindText, query: string, max: number): { start: [number, number]; end: [number, number] }[] {
+  const matches: { start: [number, number]; end: [number, number] }[] = [];
+  if (query === "") return matches;
+  const { text, spans } = found;
+  for (let at = text.indexOf(query); at !== -1 && matches.length < max; at = text.indexOf(query, at + query.length)) {
+    const first = at * 3, last = (at + query.length - 1) * 3;
+    matches.push({ start: [spans[first] ?? 0, spans[first + 1] ?? 0], end: [spans[last] ?? 0, spans[last + 2] ?? 0] });
+  }
+  return matches;
+}
+
+// The part of a border box (viewport px) an `inset()` clip-path leaves, its rounded corners ignored; null for any other
+// shape or a value it cannot read (a calc(), an em), which then clips nothing find knows of.
+export function insetBox(clipPath: string, box: { x: number; y: number; width: number; height: number }): { x: number; y: number; width: number; height: number } | null {
+  const inner = /^inset\((.*)\)$/.exec(clipPath.trim())?.[1];
+  if (inner === undefined) return null;
+  const tokens = (inner.split(" round ")[0] ?? "").trim().split(/\s+/);
+  if (tokens.length < 1 || tokens.length > 4) return null;
+  // Written as margins: top, right, bottom, left, each side then read against the box's height or width.
+  const [t = "0", r = t, b = t, l = r] = tokens;
+  const sides: number[] = [];
+  for (const [i, token] of [t, r, b, l].entries()) {
+    const value = /^(-?\d*\.?\d+)(px|%)?$/.exec(token);
+    if (value === null || (value[2] === undefined && Number(value[1]) !== 0)) return null;
+    sides.push(value[2] === "%" ? Number(value[1]) / 100 * (i % 2 === 0 ? box.height : box.width) : Number(value[1]));
+  }
+  const [top = 0, right = 0, bottom = 0, left = 0] = sides;
+  const x = box.x + left, y = box.y + top;
+  return { x, y, width: Math.max(0, box.x + box.width - right - x), height: Math.max(0, box.y + box.height - bottom - y) };
+}
+
+// A text rect already cut by its ancestors (visibleRect), cut to the canvas viewport and to the boxes their inset()
+// clip-paths leave; gone at 1 px² or less, as a screen-reader-only label's is.
+export function findRectShown(rect: { x: number; y: number; width: number; height: number }, width: number, height: number, boxes: readonly { x: number; y: number; width: number; height: number }[] = []): { x: number; y: number; width: number; height: number } | null {
+  let left = Math.max(rect.x, 0), top = Math.max(rect.y, 0);
+  let right = Math.min(rect.x + rect.width, width), bottom = Math.min(rect.y + rect.height, height);
+  for (const box of boxes) {
+    left = Math.max(left, box.x); top = Math.max(top, box.y);
+    right = Math.min(right, box.x + box.width); bottom = Math.min(bottom, box.y + box.height);
+  }
+  if (right <= left || bottom <= top || (right - left) * (bottom - top) <= 1) return null;
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 interface CanvasLib {
   nextHeight: typeof nextHeight;
   documentHeight: typeof documentHeight;
@@ -298,11 +402,17 @@ interface CanvasLib {
   frameStep: typeof frameStep;
   contextStep: typeof contextStep;
   escapeTarget: typeof escapeTarget;
+  toggleSelection: typeof toggleSelection;
+  stepBase: typeof stepBase;
   textDragState: typeof textDragState;
   textBoundary: typeof textBoundary;
   nodeKind: typeof nodeKind;
   nodeLabel: typeof nodeLabel;
   elementTree: typeof elementTree;
+  findText: typeof findText;
+  findMatches: typeof findMatches;
+  findRectShown: typeof findRectShown;
+  insetBox: typeof insetBox;
 }
 
 // Report live canvas geometry and handle board selection, inspection and input in the sandboxed document.
@@ -324,6 +434,12 @@ export function canvasScript(lib: CanvasLib): void {
   const ANCHOR_RETRY_MS = 1000;
   // canvasMessage.ts's MAX_TREE_NODES.
   const MAX_TREE_NODES = 200;
+  // canvasMessage.ts's caps for a find answer and its query.
+  const MAX_FIND_MATCHES = 1000;
+  const MAX_FIND_RECTS = 20;
+  const MAX_FIND_QUERY = 1000;
+  // MAX_SELECTIONS of app/src/formats/types.ts.
+  const MAX_SELECTIONS = 32;
   // Each navigation is injected once, but a canvas re-running us must not
   // double every listener.
   const mark = Symbol.for("doan.canvas");
@@ -420,19 +536,24 @@ export function canvasScript(lib: CanvasLib): void {
     selector?: string;
     frame?: string;
   }
+  interface SelectedEntry {
+    el: Element;
+    anchor: Anchor;
+  }
   type Rect = { x: number; y: number; width: number; height: number };
   let seq = 0;
   // Hover and modifier freshness is independent of selection command validity.
   let hoverSeq = 0;
-  let selected: Element | null = null;
-  let anchor: Anchor | null = null;
-  let pending: Anchor | null = null;
+  let selectedList: SelectedEntry[] = [];
+  let pending: Anchor[] | null = null;
   let pendingTimer = false;
   let firstLayoutAt: number | null = null;
   let hoverEl: EventTarget | null = null;
   let alt = false;
   // ⌘ turns the hover to the direct target (a ⌘-click's); a click itself reads its own metaKey.
   let meta = false;
+  let shift = false;
+  let handMode = false;
   let hoverQueued = false;
   // When the last pointer activity was posted (performance.now()).
   let activityAt = -Infinity;
@@ -516,20 +637,31 @@ export function canvasScript(lib: CanvasLib): void {
     for (let node: Element | null = el; node !== null && !isRoot(node); node = node.parentElement) if (isFrame(node)) list.unshift(node);
     return list;
   };
-  // A framework may have swapped the selected node for an equal one; the anchor finds it again first.
-  const current = () => {
-    if (selected !== null && !selected.isConnected && anchor !== null) selected = resolve(anchor) ?? selected;
-    return selected !== null && selected.isConnected ? selected : null;
+  // A framework may have swapped a selected node for an equal one; the anchor finds it again first.
+  const currentList = (): Element[] => {
+    const connected: Element[] = [];
+    for (const entry of selectedList) {
+      if (!entry.el.isConnected) entry.el = resolve(entry.anchor) ?? entry.el;
+      if (entry.el.isConnected) connected.push(entry.el);
+    }
+    return connected;
   };
+  const current = (): Element | null => currentList().at(-1) ?? null;
   // html or body clears (null), and so does the own background of an element outside every frame that holds frames;
-  // ⌘ selects the node itself, otherwise the next frame level below what the selection already entered.
-  const selectTarget = (target: Element, direct: boolean): Element | null => {
+  // ⌘ selects the node itself, a plain click on a multi-selected node narrows to it without stepping in, otherwise
+  // the next frame level below the stepping base.
+  const selectTarget = (target: Element, direct: boolean, additive: boolean): Element | null => {
     if (isRoot(target)) return null;
     const frames = framesOf(target);
     if (frames.length === 0 && target.querySelector("[data-doan-frame]") !== null) return null;
     if (direct) return target;
-    const now = current();
-    return lib.frameStep(frames, now === null ? [] : framesOf(now)) ?? target;
+    const list = currentList();
+    if (!additive && list.length > 1) {
+      const hit = list.find((sel) => withinSelection(sel, target));
+      if (hit !== undefined) return hit;
+    }
+    const base = lib.stepBase(list, target, withinSelection);
+    return lib.frameStep(frames, base === null ? [] : framesOf(base)) ?? target;
   };
 
   const describe = (start: Element) => {
@@ -617,8 +749,7 @@ export function canvasScript(lib: CanvasLib): void {
   const anchors = lib.chipAnchors(documentToken, () => {
     // Anchor measurement can precede layout's recovery in the same frame.
     // Leave a missing node for layout to report as a lost selection.
-    current();
-    return { element: selected, seq };
+    return { element: current(), seq };
   });
 
   const resolve = (wanted: Anchor): Element | null => {
@@ -649,9 +780,13 @@ export function canvasScript(lib: CanvasLib): void {
   };
   const postHover = () => {
     const over = hoverEl;
-    const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" || selectionDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta);
-    const rect = el !== null && el !== selected ? rectOf(el) : null;
-    const frame = el === null ? undefined : listedFrame(el);
+    const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" || selectionDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta, shift);
+    const list = currentList();
+    // With several selected, Option hides hover and measures nothing over any selected node or its descendants.
+    const insideMultiMeasure = alt && list.length > 1 && over !== null && isElement(over) && list.some(sel => withinSelection(sel, over));
+    const selectedHit = el !== null && list.includes(el);
+    const rect = !insideMultiMeasure && el !== null && (shift || !selectedHit) ? rectOf(el) : null;
+    const frame = insideMultiMeasure || el === null ? undefined : listedFrame(el);
     const key = JSON.stringify(frame === undefined ? [hoverSeq, rect] : [hoverSeq, rect, frame]);
     if (key === lastHover) return;
     lastHover = key;
@@ -661,19 +796,27 @@ export function canvasScript(lib: CanvasLib): void {
   // The renderer command this selection answers. A click can take a queued command's seq before it arrives, so seq alone
   // cannot tell that click from the answer; clicks never carry it.
   type Answer = "select-anchor" | "select-parent";
-  const apply = (described: NonNullable<ReturnType<typeof describe>>, answer?: Answer) => {
-    selected = described.el;
-    anchor = described.anchor;
+  type Described = NonNullable<ReturnType<typeof describe>>;
+  const describeAll = (elements: readonly Element[]): Described[] => {
+    const described: Described[] = [];
+    for (const el of elements) {
+      const item = describe(el);
+      if (item !== null) described.push(item);
+    }
+    return described;
+  };
+  const applyList = (described: readonly Described[], answer?: Answer) => {
+    selectedList = described.map((item) => ({ el: item.el, anchor: item.anchor }));
     pending = null;
-    postSelection("select", answer === undefined ? { target: described.target } : { target: described.target, answer });
+    const targets = described.map((item) => item.target);
+    postSelection("select", answer === undefined ? { targets } : { targets, answer });
     postHover();
     anchors.schedule();
   };
 
   const drop = () => {
     endSelectionDrag(true, null, false);
-    selected = null;
-    anchor = null;
+    selectedList = [];
     pending = null;
     anchors.schedule();
   };
@@ -696,37 +839,69 @@ export function canvasScript(lib: CanvasLib): void {
   };
 
   // Human input raises seq so a renderer command already on its way loses.
-  const choose = (target: EventTarget | null, direct: boolean) => {
+  const choose = (target: EventTarget | null, direct: boolean, additive = false) => {
     if (!isElement(target)) return;
-    const next = selectTarget(target, direct);
+    const next = selectTarget(target, direct, additive);
     if (next === null) {
+      if (additive) return;
       drop();
       seq++;
       postSelection("clear", {});
       postHover();
       return;
     }
-    const described = describe(next);
-    if (described === null) return;
+    if (!additive) {
+      const described = describe(next);
+      if (described === null) return;
+      seq++;
+      applyList([described]);
+      return;
+    }
+    const result = lib.toggleSelection(currentList(), next, { contains: withinSelection, cap: MAX_SELECTIONS });
+    if ("refused" in result) {
+      seq++;
+      postSelection("select", { targets: [], refused: result.refused });
+      return;
+    }
+    if (result.list.length === 0) {
+      drop();
+      seq++;
+      postSelection("clear", {});
+      postHover();
+      return;
+    }
+    const described = describeAll(result.list);
+    if (described.length === 0) return;
     seq++;
-    apply(described);
+    applyList(described);
   };
 
-  // An anchor sent after a reload may name an element the canvas's own script has not drawn yet, so it is retried until
-  // 1 s after the first layout and the document's load, then answered with null.
+  // Anchors sent after a reload may name elements the canvas's own script has not drawn yet, so they are retried until
+  // 1 s after the first layout and the document's load, then answered with whichever were found (or empty/null).
   const tryPending = () => {
     if (pending === null) return;
-    const found = resolve(pending);
-    const described = found === null ? null : describe(found);
-    if (described !== null) {
-      apply(described, "select-anchor");
-      return;
+    const resolved: Element[] = [];
+    for (const wanted of pending) {
+      const found = resolve(wanted);
+      if (found !== null && !resolved.includes(found)) resolved.push(found);
+    }
+    if (resolved.length === pending.length) {
+      const described = describeAll(resolved);
+      if (described.length === pending.length) {
+        applyList(described, "select-anchor");
+        return;
+      }
     }
     const deadline = (firstLayoutAt ?? performance.now()) + ANCHOR_RETRY_MS;
     if (performance.now() >= deadline) {
       if (document.readyState !== "complete") return;
+      const described = describeAll(resolved);
+      if (described.length > 0) {
+        applyList(described, "select-anchor");
+        return;
+      }
       drop();
-      postSelection("select", { target: null, answer: "select-anchor" });
+      postSelection("select", { targets: [], answer: "select-anchor" });
       postHover();
       return;
     }
@@ -757,13 +932,29 @@ export function canvasScript(lib: CanvasLib): void {
     // `viewport` lets the renderer drop a layout measured before its last
     // resize of the iframe reached this document.
     const message: Record<string, unknown> = { type: "layout", document: documentToken, href: location.href, height: height.sent, viewport: innerHeight, frames: list, truncated, gotos };
-    if (selected !== null) {
-      // A framework may swap the node for an equal one; look once more by the
-      // same anchor before giving the selection up.
-      if (!selected.isConnected) selected = anchor === null ? null : resolve(anchor);
-      if (selected === null) anchor = null;
+    if (selectedList.length > 0) {
+      // A framework may swap a node for an equal one; look once more by the
+      // same anchor before giving it up.
+      const prevCount = selectedList.length;
+      const kept: SelectedEntry[] = [];
+      for (const entry of selectedList) {
+        const el = entry.el.isConnected ? entry.el : resolve(entry.anchor);
+        if (el !== null && el.isConnected) kept.push({ el, anchor: entry.anchor });
+      }
+      selectedList = kept;
+      if (selectedList.length > 0 && selectedList.length < prevCount) {
+        // Tell the renderer which nodes remain so its list and selectedRects stay index-aligned.
+        const described = describeAll(selectedList.map((entry) => entry.el));
+        selectedList = described.map((item) => ({ el: item.el, anchor: item.anchor }));
+        if (described.length > 0) {
+          const targets = described.map((item) => item.target);
+          // `answer` keeps the renderer from reading this as the person's click.
+          postSelection("select", { targets, answer: "kept" });
+        }
+      }
+      const rects = selectedList.map((entry) => rectOf(entry.el));
       message.seq = seq;
-      message.selected = selected === null ? null : rectOf(selected);
+      message.selectedRects = rects;
     }
     post(message);
     refreshText();
@@ -831,21 +1022,48 @@ export function canvasScript(lib: CanvasLib): void {
       if (picking !== null) post({ type: "pick-started", href: location.href, document: documentToken, pick: picking });
       return;
     }
+    const parseCommandAnchor = (raw: unknown): Anchor | null => {
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+      const rec = raw as Record<string, unknown>;
+      if (!optionalString(rec.frame) || !optionalString(rec.doanId) || !optionalString(rec.selector)) return null;
+      if (rec.frame === undefined && rec.doanId === undefined && rec.selector === undefined) return null;
+      const wanted: Anchor = {};
+      if (typeof rec.frame === "string") wanted.frame = rec.frame;
+      if (typeof rec.doanId === "string") wanted.doanId = rec.doanId;
+      if (typeof rec.selector === "string") wanted.selector = rec.selector;
+      return wanted;
+    };
+    let wantedAnchors: Anchor[] | null = null;
     if (type === "select-anchor") {
-      if (!optionalString(frame) || !optionalString(doanId) || !optionalString(selector)) return;
-      if (frame === undefined && doanId === undefined && selector === undefined) return;
+      if (data.anchors !== undefined) {
+        if (!Array.isArray(data.anchors) || data.anchors.length === 0 || data.anchors.length > MAX_SELECTIONS) return;
+        const parsed: Anchor[] = [];
+        for (const item of data.anchors) {
+          const itemAnchor = parseCommandAnchor(item);
+          if (itemAnchor === null) return;
+          parsed.push(itemAnchor);
+        }
+        wantedAnchors = parsed;
+      } else {
+        const single = parseCommandAnchor({ frame, doanId, selector });
+        if (single === null) return;
+        wantedAnchors = [single];
+      }
     } else if (type === "pick-frame" || type === "hover-frame") {
       if (typeof index !== "number" || !Number.isInteger(index) || typeof id !== "string") return;
+      if (type === "pick-frame" && data.shift !== undefined && typeof data.shift !== "boolean") return;
     } else if (type === "hover-alt") {
       if (typeof data.alt !== "boolean") return;
     } else if (type === "hover-meta") {
       if (typeof data.meta !== "boolean") return;
+    } else if (type === "hover-shift") {
+      if (typeof data.shift !== "boolean") return;
     } else if (type === "hover-hand") {
       if (typeof data.hand !== "boolean") return;
     } else if (type === "hover-at") {
       if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return;
     } else if (type !== "clear" && type !== "hover-leave" && type !== "select-parent") return;
-    if (type === "hover-alt" || type === "hover-meta" || type === "hover-hand" || type === "hover-leave" || type === "hover-at" || type === "hover-frame") {
+    if (type === "hover-alt" || type === "hover-meta" || type === "hover-shift" || type === "hover-hand" || type === "hover-leave" || type === "hover-at" || type === "hover-frame") {
       if (next <= hoverSeq) return;
       hoverSeq = next;
     } else {
@@ -859,8 +1077,12 @@ export function canvasScript(lib: CanvasLib): void {
     } else if (type === "hover-meta") {
       meta = data.meta === true;
       postHover();
+    } else if (type === "hover-shift") {
+      shift = data.shift === true;
+      postHover();
     } else if (type === "hover-hand") {
-      hand = cursorSheet(hand, data.hand === true, "grab");
+      handMode = data.hand === true;
+      hand = cursorSheet(hand, handMode, "grab");
     } else if (type === "hover-leave") {
       hoverEl = null;
       lastHover = "";
@@ -885,26 +1107,42 @@ export function canvasScript(lib: CanvasLib): void {
       const now = current();
       const next = now === null ? null : lib.escapeTarget(framesOf(now), isFrame(now));
       const described = next === null ? null : describe(next);
-      if (described !== null) { apply(described, "select-parent"); return; }
+      if (described !== null) { applyList([described], "select-parent"); return; }
       drop();
       postSelection("clear", { answer: "select-parent" });
       postHover();
-    } else if (type === "select-anchor") {
-      const wanted: Anchor = {};
-      if (typeof frame === "string") wanted.frame = frame;
-      if (typeof doanId === "string") wanted.doanId = doanId;
-      if (typeof selector === "string") wanted.selector = selector;
-      pending = wanted;
+    } else if (type === "select-anchor" && wantedAnchors !== null) {
+      pending = wantedAnchors;
       tryPending();
     } else if (typeof index === "number") {
       const el = document.querySelectorAll("[data-doan-frame]")[index];
-      const described = el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id ? null : describe(el);
-      if (described !== null) { apply(described); return; }
+      const matched = el !== undefined && lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) === id ? el : null;
+      if (matched !== null) {
+        if (data.shift === true) {
+          const result = lib.toggleSelection(currentList(), matched, { contains: withinSelection, cap: MAX_SELECTIONS });
+          if ("refused" in result) {
+            postSelection("select", { targets: [], refused: result.refused });
+            return;
+          }
+          if (result.list.length === 0) {
+            drop();
+            postSelection("clear", {});
+            postHover();
+            return;
+          }
+          const described = describeAll(result.list);
+          if (described.length > 0) { applyList(described); return; }
+        } else {
+          const described = describe(matched);
+          if (described !== null) { applyList([described]); return; }
+        }
+      }
       // The frame went before the command arrived: it still ends, with the selection kept, so its seq is answered.
-      const now = current();
-      const kept = now === null ? null : describe(now);
-      if (kept !== null) postSelection("select", { target: kept.target, answer: "kept" });
-      else postSelection("clear", { answer: "kept" });
+      const kept = describeAll(currentList());
+      if (kept.length > 0) {
+        const targets = kept.map((item) => item.target);
+        postSelection("select", { targets, answer: "kept" });
+      } else postSelection("clear", { answer: "kept" });
     }
   };
 
@@ -1008,6 +1246,214 @@ export function canvasScript(lib: CanvasLib): void {
     post({ type: "element-tree", href: location.href, document: documentToken, seq: next, viewport: innerHeight, nodes, truncated });
   };
 
+  // Find has its own seq, which no click, selection, hover or tree command moves, and names this document's token. It
+  // reads the document and changes nothing in it.
+  // rectOf's ancestor boxes, from `first` up: a text node's own parent clips it. Kept apart from rectOf, which
+  // viewerInspect.mjs extracts on its own.
+  const clipChain = (first: Element | null): ClipBox[] => {
+    const html = document.documentElement;
+    // body's overflow belongs to the viewport while html's is visible, and then body clips nothing.
+    const rootStyle = getComputedStyle(html);
+    const bodyClips = rootStyle.overflowX !== "visible" || rootStyle.overflowY !== "visible";
+    const links: ClipBox[] = [];
+    for (let node = first; node !== null && node !== html; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      const unclipped = node === document.body && !bodyClips;
+      const overflowX = unclipped ? "visible" : style.overflowX;
+      const overflowY = unclipped ? "visible" : style.overflowY;
+      let box = { x: 0, y: 0, width: 0, height: 0 };
+      if (overflowX !== "visible" || overflowY !== "visible") {
+        // The border box scaled back to layout px gives the transform's scale for the padding box's offsets.
+        const outer = node.getBoundingClientRect();
+        const width = "offsetWidth" in node && typeof node.offsetWidth === "number" ? node.offsetWidth : 0;
+        const height = "offsetHeight" in node && typeof node.offsetHeight === "number" ? node.offsetHeight : 0;
+        const sx = width ? outer.width / width : 1;
+        const sy = height ? outer.height / height : 1;
+        box = { x: outer.left + node.clientLeft * sx, y: outer.top + node.clientTop * sy, width: node.clientWidth * sx, height: node.clientHeight * sy };
+      }
+      links.push({ position: style.position, overflowX, overflowY, display: style.display, box });
+    }
+    return links;
+  };
+  let findSeq = 0;
+  const unsearched = "script, style, template, noscript, textarea, select";
+  const findCommand = (data: Record<string, unknown>) => {
+    const next = data.seq;
+    const query = data.query;
+    if (typeof next !== "number" || !Number.isSafeInteger(next) || data.document !== documentToken || next <= findSeq) return;
+    if (typeof query !== "string" || query.length > MAX_FIND_QUERY) return;
+    findSeq = next;
+    const wanted = lib.findText([{ text: query, pre: false }]).text;
+    const matches: Record<string, unknown>[] = [];
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- document.body is null in a document without one
+    if (wanted.trim() !== "" && document.body) {
+      const styles = new Map<Element, CSSStyleDeclaration>();
+      const styleOf = (el: Element) => {
+        let style = styles.get(el);
+        if (style === undefined) { style = getComputedStyle(el); styles.set(el, style); }
+        return style;
+      };
+      // clip hides what checkVisibility still calls visible (a screen-reader-only label); inset() clip-paths cut the rects
+      // below (insets).
+      const clipped = new Map<Element, boolean>();
+      // Iterative, so a deeply nested canvas cannot overflow the stack.
+      const isClipped = (el: Element): boolean => {
+        const unknown: Element[] = [];
+        let result = false;
+        for (let node: Element | null = el; node !== null; node = node.parentElement) {
+          const known = clipped.get(node);
+          if (known !== undefined) { result = known; break; }
+          unknown.push(node);
+        }
+        for (const node of unknown.reverse()) {
+          const style = styleOf(node);
+          result ||= style.clip !== "auto" && style.clip !== "" && (style.position === "absolute" || style.position === "fixed");
+          clipped.set(node, result);
+        }
+        return result;
+      };
+      const shown = new Map<Element, boolean>();
+      // The text's holder: through display: contents (no box, so checkVisibility() is false on it) to the nearest box;
+      // the text inherits its visibility from its own parent. checkVisibility() looks only at ancestors that skip their
+      // contents, so a holder that skips its own (closed details, content-visibility: hidden, until-found) is read here.
+      const isShown = (el: Element): boolean => {
+        let result = shown.get(el);
+        if (result === undefined) {
+          let box: Element | null = el;
+          while (box !== null && styleOf(box).display === "contents") box = box.parentElement;
+          result = box !== null && styleOf(el).visibility === "visible" && el.closest(unsearched) === null &&
+            (typeof box.checkVisibility !== "function" || box.checkVisibility({ opacityProperty: true, contentVisibilityAuto: true })) &&
+            styleOf(box).contentVisibility !== "hidden" && !(box.localName === "details" && !box.hasAttribute("open")) &&
+            !isClipped(el);
+          shown.set(el, result);
+        }
+        return result;
+      };
+      // A match never crosses the nearest box that is not inline: a block, an inline-block, a table cell.
+      const blockOf = (el: Element) => {
+        for (let node: Element | null = el; node !== null; node = node.parentElement) {
+          const display = styleOf(node).display;
+          if (display !== "inline" && display !== "contents") return node;
+        }
+        return document.documentElement;
+      };
+      // The boxes every inset() clip-path on an element or its ancestors leaves; a clip-path paints its whole subtree.
+      const insets = new Map<Element, Rect[]>();
+      const insetsOf = (el: Element): Rect[] => {
+        const unknown: Element[] = [];
+        let boxes: Rect[] = [];
+        for (let node: Element | null = el; node !== null; node = node.parentElement) {
+          const known = insets.get(node);
+          if (known !== undefined) { boxes = known; break; }
+          unknown.push(node);
+        }
+        for (const node of unknown.reverse()) {
+          const clipPath = styleOf(node).clipPath;
+          if (clipPath !== "none") {
+            const r = node.getBoundingClientRect();
+            const box = lib.insetBox(clipPath, { x: r.left, y: r.top, width: r.width, height: r.height });
+            if (box !== null) boxes = [...boxes, box];
+          }
+          insets.set(node, boxes);
+        }
+        return boxes;
+      };
+      const chains = new Map<Element, ClipBox[]>();
+      const counts = new Map<string, boolean>();
+      const unique = (attribute: AnchorAttribute, value: string) => {
+        const key = `${attribute}\n${value}`;
+        if (!counts.has(key)) counts.set(key, value.length <= MAX_STRING && byAttribute(attribute, value).length === 1);
+        return counts.get(key) === true;
+      };
+      const anchors = new Map<Element, { anchor: Record<string, string>; frame: string | null }>();
+      // The match's holder as select-anchor finds it; a holder whose selector does not fit gives way to its parent.
+      const anchorOf = (holder: Element) => {
+        let known = anchors.get(holder);
+        if (known !== undefined) return known;
+        let el: Element | null = holder;
+        let selector = "";
+        for (; el !== null; el = el.parentElement) {
+          const chain: ChainLink[] = [];
+          for (let node: Element | null = el; node !== null; node = node.parentElement) {
+            let indexOfType = 1;
+            for (let sibling = node.previousElementSibling; sibling !== null; sibling = sibling.previousElementSibling) {
+              if (sibling.localName === node.localName && sibling.namespaceURI === node.namespaceURI) indexOfType++;
+            }
+            const link: ChainLink = { tag: node.localName, indexOfType };
+            const doanId = node.getAttribute("data-doan-id");
+            if (doanId !== null) link.doanId = doanId;
+            const frameId = node.getAttribute("data-doan-frame");
+            if (frameId !== null) link.frameId = frameId;
+            chain.push(link);
+            if (isRoot(node)) break;
+          }
+          selector = lib.elementSelector(chain, unique);
+          if (selector.length <= MAX_SELECTOR) break;
+        }
+        const target = el ?? holder;
+        const anchor: Record<string, string> = { selector };
+        const doanId = target.getAttribute("data-doan-id");
+        if (doanId !== null && doanId.length <= MAX_STRING) anchor.doanId = doanId;
+        const frameId = target.getAttribute("data-doan-frame");
+        if (frameId !== null) anchor.frame = lib.clipText(frameId, MAX_STRING);
+        const frameEl = holder.closest("[data-doan-frame]");
+        known = { anchor, frame: frameEl === null ? null : lib.clipText(frameEl.getAttribute("data-doan-frame") ?? "", MAX_STRING) };
+        anchors.set(holder, known);
+        return known;
+      };
+      const add = (nodes: Text[], match: { start: [number, number]; end: [number, number] }) => {
+        const rects: Rect[] = [];
+        for (let i = match.start[0]; i <= match.end[0] && rects.length < MAX_FIND_RECTS; i++) {
+          const node = nodes[i];
+          const holder = node?.parentElement;
+          if (node === undefined || holder == null) continue;
+          const part = document.createRange();
+          part.setStart(node, i === match.start[0] ? match.start[1] : 0);
+          part.setEnd(node, i === match.end[0] ? match.end[1] : node.length);
+          let chain = chains.get(holder);
+          if (chain === undefined) { chain = clipChain(holder); chains.set(holder, chain); }
+          for (const r of Array.from(part.getClientRects())) {
+            // Static: a text node is never positioned, and its parent's own overflow clips it.
+            const rect = lib.findRectShown(lib.visibleRect({ x: r.left, y: r.top, width: r.width, height: r.height }, "static", chain), innerWidth, innerHeight, insetsOf(holder));
+            if (rect !== null) rects.push(rect);
+            if (rects.length === MAX_FIND_RECTS) break;
+          }
+        }
+        if (rects.length === 0) return;
+        const first = nodes[match.start[0]], last = nodes[match.end[0]];
+        if (first === undefined || last === undefined) return;
+        const range = document.createRange();
+        range.setStart(first, match.start[1]);
+        range.setEnd(last, match.end[1]);
+        const common = range.commonAncestorContainer;
+        const holder = isElement(common) ? common : common.parentElement;
+        if (holder === null) return;
+        matches.push({ rects, ...anchorOf(holder) });
+      };
+      let block: Element | null = null;
+      let nodes: Text[] = [];
+      let pieces: FindPiece[] = [];
+      const flush = () => {
+        if (nodes.length > 0 && matches.length < MAX_FIND_MATCHES) {
+          for (const match of lib.findMatches(lib.findText(pieces), wanted, MAX_FIND_MATCHES - matches.length)) add(nodes, match);
+        }
+        nodes = [];
+        pieces = [];
+      };
+      const walker = document.createTreeWalker(document.body, 4 /* NodeFilter.SHOW_TEXT */);
+      for (let node = walker.nextNode(); node !== null && matches.length < MAX_FIND_MATCHES; node = walker.nextNode()) {
+        const holder = node.parentElement;
+        if (!isText(node) || holder === null || !isShown(holder)) continue;
+        const own = blockOf(holder);
+        if (own !== block) { flush(); block = own; }
+        nodes.push(node);
+        pieces.push({ text: node.data, pre: /^(pre|pre-wrap|break-spaces)$/.test(styleOf(holder).whiteSpace) });
+      }
+      flush();
+    }
+    post({ type: "find", document: documentToken, seq: next, matches });
+  };
+
   addEventListener("message", (event: MessageEvent) => {
     if (event.source !== parent) return;
     const data: unknown = event.data;
@@ -1017,6 +1463,7 @@ export function canvasScript(lib: CanvasLib): void {
     else if (type === "clear-text" || type === "text-point" || type === "text-at" || type === "text-press" || type === "text-move" || type === "text-release" || type === "text-area" || type === "text-edge") textCommand(data as Record<string, unknown>);
     else if (type === "selection-drag-cancel" || type === "selection-drag-cursor") selectionDragCommand(data as Record<string, unknown>);
     else if (type === "element-tree") treeCommand(data as Record<string, unknown>);
+    else if (type === "find") findCommand(data as Record<string, unknown>);
     else command(data as Record<string, unknown>);
   });
 
@@ -1092,8 +1539,9 @@ export function canvasScript(lib: CanvasLib): void {
         } else if (type === "click" && picking !== null) {
           pickAt(event.target, event.shiftKey ? { x: event.clientX, y: event.clientY } : null);
         } else if (type === "click") {
+          if (event.shiftKey && (handMode || spaceHeld)) return;
           const target = event.target;
-          if (!isElement(target) || target.isConnected) choose(target, event.metaKey);
+          if (!isElement(target) || target.isConnected) choose(target, event.metaKey, event.shiftKey);
         }
       },
       { capture: true },
@@ -1105,12 +1553,14 @@ export function canvasScript(lib: CanvasLib): void {
   // A nested iframe has no script of ours; a click inside it only shows here
   // as focus moving into it.
   addEventListener("blur", () => {
-    // The ⌘ and ⌥ held on the way into a nested iframe, before the release below forgets them.
+    // The ⌘, ⇧ and ⌥ held on the way into a nested iframe, before the release below forgets them.
     const direct = meta;
+    const additive = shift;
     const usesCanvas = alt;
-    // ⌘ and ⌥ released while focus was elsewhere (⌘Tab) never come back as a keyup.
-    if (meta) {
+    // ⌘, ⇧ and ⌥ released while focus was elsewhere (⌘Tab) never come back as a keyup.
+    if (meta || shift) {
       meta = false;
+      shift = false;
       postHover();
     }
     if (alt) {
@@ -1138,7 +1588,7 @@ export function canvasScript(lib: CanvasLib): void {
       }
       if (usesCanvas) return;
       if (!active.isConnected) return;
-      choose(active, direct);
+      choose(active, direct, additive);
       // Focus goes back to this document, or the next press in the same nested frame moves no focus and goes unheard,
       // and a frame step would never reach the nested frame itself.
       if ("blur" in active && typeof active.blur === "function") active.blur();
@@ -1157,6 +1607,7 @@ export function canvasScript(lib: CanvasLib): void {
       if (alt !== event.altKey) postSelection("key", { key: "Alt", alt: event.altKey, seq: hoverSeq });
       alt = event.altKey;
       meta = event.metaKey;
+      shift = event.shiftKey;
       hoverEl = event.target;
       if (hoverQueued) return;
       hoverQueued = true;
@@ -1201,6 +1652,10 @@ export function canvasScript(lib: CanvasLib): void {
         meta = true;
         postHover();
       }
+      if (event.key === "Shift") {
+        shift = true;
+        postHover();
+      }
       if (toolKeyAllowed(event)) {
         // ⇧Space plays the prototype and never pans.
         if (event.code === "Space" && event.shiftKey) {
@@ -1242,6 +1697,10 @@ export function canvasScript(lib: CanvasLib): void {
       }
       if (event.key === "Meta") {
         meta = false;
+        postHover();
+      }
+      if (event.key === "Shift") {
+        shift = false;
         postHover();
       }
       if (event.key !== "Alt") return;
@@ -1602,8 +2061,9 @@ export function canvasScript(lib: CanvasLib): void {
         postText(false);
       }
       if (event.metaKey || event.altKey || event.shiftKey || picking !== null || spaceHeld) return;
-      const sel = pending === null ? current() : null;
-      const armed = sel !== null && isElement(event.target) && withinSelection(sel, event.target) && hasValidFrame(sel);
+      const list = pending === null ? currentList() : [];
+      const pressTarget = isElement(event.target) ? event.target : null;
+      const armed = list.length > 0 && pressTarget !== null && list.some((sel) => withinSelection(sel, pressTarget)) && list.some(hasValidFrame);
       const start = textStart(event, armed);
       if (start !== null) {
         rangePress = ++pressCount;
@@ -1698,8 +2158,9 @@ export function canvasScript(lib: CanvasLib): void {
       if (held || picking !== null || pending !== null) return;
       const target = event.target;
       if (!isElement(target) || !target.isConnected) return;
-      const step = lib.contextStep(current(), target, event.metaKey);
-      if (!step.keep) choose(target, step.direct);
+      const list = currentList();
+      const keep = list.some((sel) => lib.contextStep(sel, target, event.metaKey).keep);
+      if (!keep) choose(target, event.metaKey);
       if (current() === null) return;
       post({ type: "context", href: location.href, document: documentToken, seq, viewport: innerHeight });
     },
@@ -1723,7 +2184,7 @@ export function canvasScript(lib: CanvasLib): void {
 }
 
 export function canvasScriptSource(): string {
-  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, textDragState, textBoundary, nodeKind, nodeLabel, elementTree };
+  const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, toggleSelection, stepBase, textDragState, textBoundary, nodeKind, nodeLabel, elementTree, findText, findMatches, findRectShown, insetBox };
   return `(${canvasScript.toString()})({${Object.entries(lib).map(([name, fn]) => `${name}: ${fn.toString()}`).join(", ")}}); void 0;`;
 }
 

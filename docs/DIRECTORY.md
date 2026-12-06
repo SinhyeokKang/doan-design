@@ -19,7 +19,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 ## CLI (Go)
 
 - `cli/cmd/doan/`: the `doan` binary; `main` only calls `cli.Run`.
-- `cli/internal/cli/`: command dispatch, flags, envelopes and exit codes, command bodies, the embedded `doan skill` guide (`skill.md`), the app socket clients (`active`, `work`, `open`, `handoff`, `send`, `remove`, `onboarding`) and shell check session records.
+- `cli/internal/cli/`: command dispatch, flags, envelopes and exit codes, command bodies, the embedded `doan skill` guide (`skill.md`), the app socket clients (`active`, `work`, `open`, `remove`, `onboarding`) and shell check session records.
 - `cli/internal/designskill/`: the embedded design presets — `catalog.json`, `presets/`, `notices/` — and their loader; `SOURCES.md` maps upstream sources to presets and is not embedded.
 - `cli/internal/repo/`: repo discovery, config, storage mode, device-local source links, path resolution, canvas listing, the serving scope, read-only Git metadata, and the `git init` (with rollback) that `--git-init` runs.
 - `cli/internal/canvas/`: the pure HTML canvas model and CSS scanner. Its `testdata/` directory holds the CSS scanner golden fixture.
@@ -89,3 +89,4 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 
 - `eval/run.ts`: real rounds and `--self-test`; `eval/lib/`: workspace isolation, agent and judge commands, the fake app socket, checks and records, with tests and recorded agent-output `fixtures/`. The `fixtures/dispatch/` images are packaged render and play captures for the fake socket.
 - `eval/scenarios/<id>/`: one fixed scenario each (prompt, rubric, checks, fixtures); `_example` is self-test only; tests beside them cover scenario checks.
+- `eval/control/`: `/control-eval` runner (`run.ts`, `runner/` for the eval profile, app launch, turn driver and cleanup) and its pure modules with tests, `scenarios/C<n>/` (one fixed scenario each: `scenario.json`, rubric, checks) and scrubbed turn `fixtures/` for `--self-test`.

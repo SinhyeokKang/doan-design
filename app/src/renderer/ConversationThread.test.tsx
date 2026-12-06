@@ -136,23 +136,23 @@ describe("thread items", () => {
     const out = html([row], { turn: { turnId: "t1", status: { kind: "tool", activity: "edit", text: "Editing a.html", step: "s3" }, at: "2026-11-06T10:00:00.000Z" } });
     expect(out).toMatch(/<button type="button" class="activity-head" aria-expanded="false"><span class="doan-spinner" aria-hidden="true"><\/span><span>Editing a.html<\/span>/);
     expect(out).not.toContain("activity-steps");
-    // Without a turn indicator the row is its step count, even one drawn running.
-    expect(html([{ ...row, running: true, head: "Editing a.html" }])).toMatch(/<button type="button" class="activity-head" aria-expanded="false"><span>1 step<\/span>/);
+    // Without a turn indicator the row is its summary, even one drawn running.
+    expect(html([{ ...row, running: true, head: "Editing a.html" }])).toMatch(/<button type="button" class="activity-head" aria-expanded="false" aria-label="Edited a.html"><span class="hp hp-first">Edited a.html<\/span>/);
   });
 
-  test("a folded head with known counts: the step count, a hidden separator and the total, named in words on the button", () => {
+  test("a folded head with known counts: the summary, a hidden separator and the total, named in words on the button", () => {
     const row: ThreadItem = { kind: "activity", key: "a3", running: false, head: "2 steps", total: { added: 12, removed: 3 },
       steps: [{ key: "s3", kind: "edit", verb: "Edited", path: "a.ts", lines: { added: 12, removed: 3 } }, { key: "s4", kind: "read", verb: "Read", path: "b.ts" }] };
-    expect(html([row])).toContain('<button type="button" class="activity-head" aria-expanded="false" aria-label="2 steps, 12 lines added, 3 removed"><span>2 steps</span>'
+    expect(html([row])).toContain('<button type="button" class="activity-head" aria-expanded="false" aria-label="Edited a file, Read a file, 12 lines added, 3 removed"><span class="hp hp-first">Edited a file</span><span class="head-sep" aria-hidden="true">·</span><span class="hp">Read a file</span>'
       + '<span class="head-sep" aria-hidden="true">·</span><span class="lines" role="img" aria-label="12 lines added, 3 removed"><span class="add">+12</span> <span class="del">−3</span></span><svg');
     // Singular and grouped thousands.
     const one: ThreadItem = { ...row, head: "1 step", total: { added: 12345, removed: 1 }, steps: [{ key: "s3", kind: "edit", verb: "Edited", path: "a.ts", lines: { added: 12345, removed: 1 } }] };
-    expect(html([one])).toContain('aria-label="1 step, 12,345 lines added, 1 removed"><span>1 step</span><span class="head-sep" aria-hidden="true">·</span><span class="lines" role="img" aria-label="12,345 lines added, 1 removed"><span class="add">+12,345</span> <span class="del">−1</span></span>');
+    expect(html([one])).toContain('aria-label="Edited a.ts, 12,345 lines added, 1 removed"><span class="hp hp-first">Edited a.ts</span><span class="head-sep" aria-hidden="true">·</span><span class="lines" role="img" aria-label="12,345 lines added, 1 removed"><span class="add">+12,345</span> <span class="del">−1</span></span>');
   });
 
-  test("a head without known counts and a running head are as before: no name, no separator, no total", () => {
-    const plain: ThreadItem = { kind: "activity", key: "a3", running: false, head: "1 step", steps: [{ key: "s3", kind: "edit", verb: "Edited", path: "a.ts" }] };
-    expect(html([plain])).toMatch(/<button type="button" class="activity-head" aria-expanded="false"><span>1 step<\/span><svg/);
+  test("a head without known counts has no separator or total; a running head has no name either", () => {
+    const plain: ThreadItem = { kind: "activity", key: "a3", running: false, head: "Edited a.ts", steps: [{ key: "s3", kind: "edit", verb: "Edited", path: "a.ts" }] };
+    expect(html([plain])).toMatch(/<button type="button" class="activity-head" aria-expanded="false" aria-label="Edited a.ts"><span class="hp hp-first">Edited a.ts<\/span><svg/);
     const counted: ThreadItem = { ...plain, total: { added: 1, removed: 1 }, steps: [{ key: "s3", kind: "edit", verb: "Edited", path: "a.ts", lines: { added: 1, removed: 1 } }] };
     const running = html([counted], { turn: { turnId: "t1", status: { kind: "tool", activity: "edit", text: "Editing b.ts" }, at: "2026-11-06T10:00:00.000Z" } });
     expect(running).toMatch(/<button type="button" class="activity-head" aria-expanded="false"><span class="doan-spinner" aria-hidden="true"><\/span><span>Editing b.ts<\/span><svg/);
@@ -911,6 +911,49 @@ describe("canvas cards and the received handoff", () => {
     expect(out).toContain('aria-label="Handoff from drafts.html"');
     expect(out).toContain("Review {{1}} literally"); expect(out).toContain("Details"); expect(out).toContain("brief.txt");
     expect(out).toContain('class="attach-chip"');
+  });
+
+  // The renderer reads only the stored record, so a message that left a queue or was reloaded draws as a direct one
+  // (the record itself is pinned in service.handoff.test.ts and formatExtension.test.ts).
+  describe("anchors and attachments under a received handoff or send", () => {
+    const ANCHORS: Anchor[] = [{ frame: { id: "payment", title: "Payment" } }, { element: { selector: "#pay", tag: "BUTTON", text: "Pay $48.00" }, frame: { id: "payment" } },
+      { point: { frameId: "payment", dx: 212, dy: 148 }, frame: { id: "payment", title: "Payment" } }, { canvas: DRAFTS }];
+    const FILES = [{ name: "declined-card.png", kind: "file" as const, size: 188416, path: "/repo/declined-card.png" }, { name: "checkout", kind: "directory" as const, path: "/repo/src/checkout" }];
+    const CHIP = (kind: string, icon: string, label: string) => `<span class="anchor-chip" data-kind="${kind}"[^>]*>${svg(icon)}<span>${label}</span></span>`;
+    const ANCHOR_ROW = `<div class="msg-files">${CHIP("frame", "frame", "Payment")}${CHIP("element", "square-mouse-pointer", "button “Pay \\$48\\.00”")}${CHIP("point", "map-pin", "Point in Payment")}${CHIP("canvas", "panels-top-left", "drafts")}</div>`;
+    const FILE = (icon: string, name: string, meta: string) => `<span class="attach-chip"[^>]*><span class="file-icon" aria-hidden="true">${svg(icon)}</span><span class="attach-text"><b>${name}</b><small>${meta}</small></span></span>`;
+    const FILE_ROW = `<div class="msg-files">${FILE("file-text", "declined-card.png", "184 KB")}${FILE("folder", "checkout", "Folder")}</div>`;
+    const ev = (seq: number, turnId: string, payload: Record<string, unknown>) => ({ v: 1, conversationId: "c1", seq, turnId, at: at(-1).toISOString(), ...payload }) as ConversationEvent;
+    const received = (origin: Record<string, unknown>, references: Record<string, unknown>) =>
+      html(threadItems([ev(1, "t1", { type: "user.message", text: "Draw the declined card.", origin, ...references }), ev(2, "t1", { type: "turn.started" })], "/w", false), { canvasRows: ROWS, now: NOW });
+    const HANDOFF = { kind: "handoff", conversationId: "c0", canvas: DRAFTS, via: "handoff", chain: ["c0"], provider: "claude" };
+    const SEND = { ...HANDOFF, via: "send" };
+
+    test("both rows follow the bubble, anchors first, chips plain and named from the record", () => {
+      const out = received(HANDOFF, { anchors: ANCHORS, attachments: FILES });
+      expect(out).toMatch(new RegExp(`<p>Draw the declined card\\.</p></div>${ANCHOR_ROW}${FILE_ROW}<span id="[^"]+" hidden="">`));
+      expect(out).not.toContain('<button type="button" class="anchor-chip"');
+    });
+
+    test("anchors only and attachments only draw just their row; none draws neither", () => {
+      expect(received(HANDOFF, { anchors: ANCHORS })).toMatch(new RegExp(`</p></div>${ANCHOR_ROW}<span id="[^"]+" hidden="">`));
+      expect(received(HANDOFF, { anchors: [], attachments: FILES })).toMatch(new RegExp(`</p></div>${FILE_ROW}<span id="[^"]+" hidden="">`));
+      expect(received(HANDOFF, { anchors: [] })).not.toContain("msg-files");
+    });
+
+    test("a send carries the same rows under its own meta", () => {
+      const out = received(SEND, { anchors: ANCHORS, attachments: FILES });
+      expect(out).toContain('aria-label="Message from drafts.html"');
+      expect(out).toMatch(new RegExp(`</p></div>${ANCHOR_ROW}${FILE_ROW}`));
+    });
+
+    // Outside the bubble the row would inherit the body's 13/normal.
+    test("in a panel the chip row takes the bubble's body-sm role whole", () => {
+      const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+      const body = /\.doan-conv-panel \.msg-files \.anchor-chip\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+      const declarations = new Set(body.split(";").map(part => part.trim().replace(/\s+/g, " ")).filter(Boolean));
+      expect(declarations).toEqual(new Set(["font-size: var(--type-body-sm-size)", "line-height: var(--type-body-sm-line-height)", "letter-spacing: var(--type-body-sm-letter-spacing)"]));
+    });
   });
 
   test("the received handoff: a labelled focusable group, the meta line, then the text as agent Markdown, a {{1}} kept as typed", () => {

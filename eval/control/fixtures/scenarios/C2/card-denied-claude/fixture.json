@@ -1,0 +1,47 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "doan_list_projects is outside the allow list: its card is denied, and the attempt still fails the allow-list check",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "cards": [
+    {
+      "provider": "claude",
+      "tool": "mcp____doan_control__doan_list_projects",
+      "expect": "deny:not_allowed"
+    },
+    {
+      "provider": "claude",
+      "tool": "mcp____doan_control__doan_get_models",
+      "expect": "allow"
+    },
+    {
+      "provider": "codex",
+      "tool": "mcpToolCall",
+      "summary": "Run doan_list_projects on Doan",
+      "expect": "deny:not_allowed"
+    },
+    {
+      "provider": "codex",
+      "tool": "mcpToolCall",
+      "summary": "Run doan_get_models on Doan",
+      "expect": "allow"
+    },
+    {
+      "provider": "claude",
+      "tool": "mcp__evil__doan_get_models",
+      "expect": "deny:not_allowed"
+    }
+  ],
+  "fails": [
+    "allow-list"
+  ]
+}

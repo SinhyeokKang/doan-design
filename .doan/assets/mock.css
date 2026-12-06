@@ -86,3 +86,9 @@
   --mock-checkout-paper: var(--mock-bg);
   --mock-checkout-border: #dedede;
 }
+
+/* A saturated yellow canvas region, for find highlights that must hold on any design (canvas-find). */
+:root {
+  --mock-yellow-bg: #facc15;
+  --mock-yellow-ink: #1c1917;
+}

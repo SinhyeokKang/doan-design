@@ -90,9 +90,9 @@ function reset() {
   doan = {
     onFolders: on("folders"), onViewCommand: on("view"), onMenuCommand: on("menu"), onConversationEvent: on("conversation"), onConversationStage: on("stage"), onConversationTasks: on("tasks"), onConversationBoundary: on("boundary"), onConversationListChanged: on("conversationList"), listConversations: vi.fn(async () => []), readConversation: vi.fn(async () => ({ error: "not_found" })), onOpenAddProjects: on("openAddProjects"),
     onOpenSettingsPage: on("openSettingsPage"), onNotificationClick: on("notificationClick"),
-    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onControlRequest: vi.fn(() => () => {}), onControlCancelled: vi.fn(() => () => {}), controlDecision: vi.fn(async () => {}), onSortRequest: on("sortRequest"), answerSortRequest: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
+    onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(async () => []), onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => {}), onOpenRequest: on("openRequest"), onControlRequest: vi.fn(() => () => {}), onControlCancelled: vi.fn(() => () => {}), controlDecision: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
-    readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setMenuState: vi.fn(async () => {}),
+    readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setSidebarState: vi.fn(async () => {}), setMenuState: vi.fn(async () => {}),
     readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null),
     readShellActivity: vi.fn(async () => []), setSelection: vi.fn(async () => {}), showCanvas: vi.fn(async () => true), retryReadState: vi.fn(async () => null), onReadStateProblem: vi.fn(() => () => {}), onFoldersSaveFailed: vi.fn(() => () => {}), openSettings: vi.fn(async () => true),
   };
@@ -148,8 +148,10 @@ const bubble = () => find<BubbleProps>(BubbleAdd)[0]?.props;
 const HOST = { name: "the bubble's host" };
 const rowSummary = (patch: Record<string, unknown> = {}) => ({ conversationId: "c1", canvas: { path: rowA.path, id: "a" }, title: "Payment copy", owner: "doan", provider: "claude",
   fromHome: false, phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "", ...patch });
+// The list is what App reads; a patch naming only `selection` stands for a one-item list, as the controller keeps them.
+const withList = <T extends { selection?: unknown }>(state: T, patch: { selections?: unknown }) => ({ ...state, selections: patch.selections ?? (state.selection ? [state.selection] : []) });
 function canvas(patch: Record<string, unknown> = {}) {
-  harness.setState!({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowA.path, row: rowA }, shown: rowA.path, status: null, layout: LAYOUT, selection: SELECTION, ...patch });
+  harness.setState!(withList({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowA.path, row: rowA }, shown: rowA.path, status: null, layout: LAYOUT, selection: SELECTION, ...patch }, patch));
   render();
 }
 
@@ -233,7 +235,7 @@ test("a waiting chip is dropped when another canvas opens or the composer stops 
     reset();
     const { link } = await bubbleWithComposer({ panel: false });
     hook().onAdd();
-    harness.setState!({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowA.path, row: rowA }, shown: rowA.path, status: null, layout: LAYOUT, selection: SELECTION, ...change });
+    harness.setState!(withList({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowA.path, row: rowA }, shown: rowA.path, status: null, layout: LAYOUT, selection: SELECTION, ...change }, {}));
     render();
     expect(link.insert, JSON.stringify(change)).not.toHaveBeenCalled();
     expect(link.focus, JSON.stringify(change)).not.toHaveBeenCalled();
@@ -647,5 +649,158 @@ describe("board exports", () => {
       vi.advanceTimersByTime(1000);
       expect(lastToast()).toEqual(["Exporting “pay”"]);
     } finally { vi.useRealTimers(); }
+  });
+});
+
+describe("multi-target WebP export", () => {
+  const FRAME_A = { tag: "section", frame: { id: "sign-in", title: "Sign in" }, frameIndex: 0, path: [{ label: "sign-in", selector: '[data-doan-frame="sign-in"]' }] };
+  const FRAME_B = { tag: "section", frame: { id: "sign-up", title: "Sign up" }, frameIndex: 1, path: [{ label: "sign-up", selector: '[data-doan-frame="sign-up"]' }] };
+  const DIVIDER = { tag: "hr", frame: { id: "sign-up", title: "Sign up" }, frameIndex: 1, element: { doanId: "divider", selector: "#divider", html: "<hr>" }, path: [] };
+  const pending = <T,>() => { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; };
+  const reasons = () => Object.fromEntries(boardMenu()!.items.flat().map(item => [item.id, item.reason]));
+  const lastToast = () => harness.toast.show.mock.lastCall as unknown[] | undefined;
+
+  async function setupMulti(selections = [FRAME_A, FRAME_B, DIVIDER]) {
+    await bubbleWithComposer();
+    doan.revealExport = vi.fn(async () => {});
+    canvas({ selection: selections.at(-1), selections });
+    boardMenuHook().open({ x: 300, y: 200 }); render();
+  }
+
+  test("sends batch targets in chosen order, shows N-of-M progress after 1 s updating in place, and reveals on success", async () => {
+    vi.useFakeTimers();
+    try {
+      await setupMulti();
+      const reply = pending<unknown>();
+      doan.exportWebp = vi.fn(() => reply.promise);
+      expect(boardMenu()!.choose("webp")).toBeUndefined();
+      expect(doan.exportWebp).toHaveBeenCalledExactlyOnceWith({
+        root: "/w/a",
+        path: rowA.path,
+        targets: [
+          { anchor: { frame: "sign-in", selector: '[data-doan-frame="sign-in"]' }, tag: "section" },
+          { anchor: { frame: "sign-up", selector: '[data-doan-frame="sign-up"]' }, tag: "section" },
+          { anchor: { doanId: "divider", selector: "#divider" }, tag: "hr" },
+        ],
+      });
+      // Selection moves on before running starts: snapshots of names at the ask are kept.
+      canvas({ selection: FRAME_A, selections: [FRAME_A] });
+      listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp", progress: { index: 1, total: 3 } } as never); render();
+      expect(reasons().webp).toBe("Exporting");
+      vi.advanceTimersByTime(500);
+      listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp", progress: { index: 2, total: 3 } } as never); render();
+      expect(harness.toast.show).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(500);
+      expect(lastToast()).toEqual(["Exporting 2 of 3"]);
+      listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp", progress: { index: 3, total: 3 } } as never); render();
+      expect(lastToast()).toEqual(["Exporting 3 of 3"]);
+
+      reply.resolve({ kind: "done", items: [{ kind: "exported" }, { kind: "exported" }, { kind: "exported" }], reveal: "r-batch" });
+      await vi.advanceTimersByTimeAsync(0); render();
+      expect(reasons().webp).toBeNull();
+      expect(lastToast()?.slice(0, 2)).toEqual(["Exported 3 as WebP.", "Show in Finder"]);
+      (lastToast()![2] as () => void)();
+      expect(doan.revealExport).toHaveBeenCalledExactlyOnceWith("r-batch");
+    } finally { vi.useRealTimers(); }
+  });
+
+  test("toasts partial failures with Show in Finder, all-same failure without a button, cancelled with nothing, and broken IPC as failed", async () => {
+    await setupMulti();
+    doan.exportWebp = vi.fn(async () => ({
+      kind: "done",
+      items: [{ kind: "exported" }, { kind: "failed", reason: "tooLarge" }, { kind: "failed", reason: "empty" }],
+      reveal: "r-part",
+    }));
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(lastToast()?.slice(0, 2)).toEqual([
+      "Exported 1 of 3. Couldn’t export “Sign up”. It’s wider or taller than 8,191 px, the most a WebP image can hold at 2×. Couldn’t export “divider”. It has no size when the canvas file first opens. Export the frame that holds it instead.",
+      "Show in Finder",
+    ]);
+
+    doan.exportWebp = vi.fn(async () => ({
+      kind: "done",
+      items: [{ kind: "failed", reason: "renderFailed" }, { kind: "failed", reason: "renderFailed" }, { kind: "failed", reason: "renderFailed" }],
+    }));
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(lastToast()).toEqual(["Couldn’t export 3 as WebP. Doan couldn’t draw the canvas. Try again."]);
+
+    harness.toast.show.mockClear();
+    doan.exportWebp = vi.fn(async () => ({ kind: "cancelled" }));
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(harness.toast.show).not.toHaveBeenCalled();
+
+    doan.exportWebp = vi.fn(async () => { throw new Error("ipc"); });
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(lastToast()).toEqual(["Couldn’t export 3 as WebP. Try again."]);
+  });
+
+  test("a refused batch while another export runs preserves the running item state", async () => {
+    await setupMulti();
+    doan.exportWebp = vi.fn(() => new Promise(() => {}));
+    boardMenu()!.choose("webp");
+    listeners.boardExportRunning!({ root: "/w/a", path: rowA.path, kind: "webp", progress: { index: 1, total: 3 } } as never); render();
+    doan.exportWebp = vi.fn(async () => ({ kind: "refused", reason: "exporting" }));
+    boardMenu()!.choose("webp");
+    await flushAll();
+    expect(reasons().webp).toBe("Exporting");
+    expect(lastToast()).toEqual(["Couldn’t export 3 as WebP. Another export is running. Try again when it ends."]);
+  });
+});
+
+describe("multi-select Add to message and polite status", () => {
+  const FRAME_A = { tag: "section", frame: { id: "sign-in", title: "Sign in" }, frameIndex: 0, path: [{ label: "sign-in", selector: '[data-doan-frame="sign-in"]' }] };
+  const FRAME_B = { tag: "section", frame: { id: "sign-up", title: "Sign up" }, frameIndex: 1, path: [{ label: "sign-up", selector: '[data-doan-frame="sign-up"]' }] };
+  const NOTE = { tag: "p", element: { selector: "p.note", html: "<p>note</p>", text: "note" }, path: [{ label: "p", selector: "p.note" }] };
+
+  test("adds chippable targets in selection order via insertMany and toasts skipped notes", async () => {
+    const { link } = await bubbleWithComposer();
+    const insertMany = vi.fn(() => "inserted");
+    (link as Record<string, unknown>).insertMany = insertMany;
+    canvas({ selection: NOTE, selections: [FRAME_A, FRAME_B, NOTE] });
+    expect(bubble()!.enabled).toBe(true);
+    hook().onAdd(); render();
+    expect(insertMany).toHaveBeenCalledExactlyOnceWith([
+      { frame: { id: "sign-in", title: "Sign in" } },
+      { frame: { id: "sign-up", title: "Sign up" } },
+    ]);
+    expect(harness.toast.show).toHaveBeenCalledWith("1 of 3 selected wasn’t added. Only frames and what’s in them can go in a message.");
+  });
+
+  test("disables Add to message when all selected items are notes outside frames", async () => {
+    await bubbleWithComposer();
+    canvas({ selection: NOTE, selections: [NOTE, { ...NOTE, element: { selector: "p.note2", html: "<p>2</p>" } }] });
+    expect(bubble()!.enabled).toBe(false);
+    expect(bubble()!.reason).toBe(ADD_TO_MESSAGE_OUTSIDE_FRAMES);
+  });
+
+  test("does not focus a composing composer during multi Add to message", async () => {
+    const { link } = await bubbleWithComposer({ composing: true });
+    const insertMany = vi.fn(() => "pending");
+    (link as Record<string, unknown>).insertMany = insertMany;
+    canvas({ selection: FRAME_B, selections: [FRAME_A, FRAME_B] });
+    hook().onAdd(); render();
+    expect(insertMany).toHaveBeenCalledOnce();
+    expect(link.focus).not.toHaveBeenCalled();
+  });
+
+  test("announces 'N selected' in the polite status whenever the selection list changes, including same-count replacement", async () => {
+    await bubbleWithComposer();
+    const statusText = () => {
+      const live = all(tree).find(el => el.props["aria-live"] === "polite" && el.props.role === "status");
+      return typeof live?.props.children === "string" ? live.props.children : "";
+    };
+    const CHILD_A = { tag: "button", frame: { id: "sign-in", title: "Sign in" }, frameIndex: 0, element: { selector: "#cta", html: "<button>Go</button>", text: "Go" }, path: [{ label: "sign-in", selector: '[data-doan-frame="sign-in"]' }, { label: "button", selector: "#cta" }] };
+    canvas({ selection: FRAME_B, selections: [FRAME_A, FRAME_B] });
+    const first = statusText();
+    expect(first.trim()).toBe("2 selected");
+    // Shift-click replaces FRAME_A with its child (count stays 2): status must announce again (alternating nbsp).
+    canvas({ selection: CHILD_A, selections: [FRAME_B, CHILD_A] });
+    const second = statusText();
+    expect(second.trim()).toBe("2 selected");
+    expect(second).not.toBe(first);
   });
 });

@@ -1,5 +1,4 @@
-import type { SortAsk, SortResult } from "../main/sortRequests";
-import type { ShellProject } from "../restore/uiState";
+import type { ShellProject, SortOrder } from "../restore/uiState";
 import { chooseOrder, effectiveOrder } from "./canvasOrder";
 
 // A state whose latest value is known between renders: every change runs at once on the latest value and React gets the
@@ -18,12 +17,10 @@ export function withSort(project: ShellProject, change: (sort: ShellProject["sor
   return next ? { ...rest, sort: next } : rest;
 }
 
-// `doan sort` decided at one moment from one snapshot: nothing when expired, else the projects to store (null for a
-// read) and the answer, both from the same orders.
-export function sortRequestStep(projects: Readonly<Record<string, ShellProject>>, key: string, roots: readonly string[], request: SortAsk, now: number): { projects: Record<string, ShellProject> | null; result: SortResult } | null {
-  if (now >= request.expires) return null;
-  const saved = projects[key]?.sort, next = request.order === undefined ? saved : chooseOrder(saved, request.path, request.order);
-  const result: SortResult = { kind: "sorted", order: effectiveOrder(request.path, next), own: next !== undefined && Object.hasOwn(next, request.path) };
-  if (request.order === undefined) return { projects: null, result };
+// The control sort, decided at one moment from one snapshot: the projects to store and the answer, both from the same
+// orders, by the Sort by menu's chooseOrder rule.
+export function sortRequestStep(projects: Readonly<Record<string, ShellProject>>, key: string, roots: readonly string[], request: { path: string; order: SortOrder }): { projects: Record<string, ShellProject>; result: { order: SortOrder; own: boolean } } {
+  const next = chooseOrder(projects[key]?.sort, request.path, request.order);
+  const result = { order: effectiveOrder(request.path, next), own: next !== undefined && Object.hasOwn(next, request.path) };
   return { projects: { ...projects, [key]: withSort({ ...(projects[key] ?? { expanded: false }), roots: [...roots] }, () => next) }, result };
 }

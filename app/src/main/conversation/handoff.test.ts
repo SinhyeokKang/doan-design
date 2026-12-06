@@ -1,10 +1,11 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Canvas } from "./types";
-import { CHAIN_STEPS, HANDOFF_TEXT_LIMIT, canvasesAt, handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, latestConversation, missedHandoffs, nextOrigin, originLink, type HandoffAsker, type HandoffJudgement, type MissedInput, type SendCandidate } from "./handoff";
+import { CHAIN_STEPS, blankMessage, canvasRequestPath, canvasesAt, handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, heldReferences, latestConversation, missedHandoffs, nextOrigin, originLink, type HandoffAsker, type HandoffJudgement, type MissedInput, type SendCandidate } from "./handoff";
 
-// The request-time order, the judgement and the prompt condition (ARCHITECTURE §4 'Handoff over app-socket v5' 'Dispatch',
+// The request-time order, the judgement and the prompt condition (ARCHITECTURE §4 'Handoff' 'Dispatch',
 // §7 'Handoff').
 const source = { path: ".doan/canvases/a.html", id: "a" };
 const asker: HandoffAsker = { root: "/repo", canvas: source, running: true, step: 0, requested: [] };
@@ -300,21 +301,60 @@ describe("handoffGuidanceFor", () => {
   const doan = { owner: { kind: "doan" }, canvas: source };
   it("teaches a Doan-connected conversation's step-0 turn the person's guidance, steps 1 to 4 the received one, step 5 none", () => {
     for (const conversation of [doan, { owner: { kind: "doan" } }]) {
-      expect(handoffGuidanceFor(conversation, { step: 0 })).toBe("person");
-      expect(handoffGuidanceFor(conversation, { step: 0, permissionMode: "bypass" })).toBe("person");
-      for (const step of [1, 2, 3, 4]) expect(handoffGuidanceFor(conversation, { step }), String(step)).toBe("received");
-      expect(handoffGuidanceFor(conversation, { step: 5 })).toBeNull();
+      expect(handoffGuidanceFor(conversation, { step: 0, control: true })).toBe("person");
+      expect(handoffGuidanceFor(conversation, { step: 0, permissionMode: "bypass", control: true })).toBe("person");
+      for (const step of [1, 2, 3, 4]) expect(handoffGuidanceFor(conversation, { step, control: true }), String(step)).toBe("received");
+      expect(handoffGuidanceFor(conversation, { step: 5, control: true })).toBeNull();
     }
   });
   it("teaches nothing in Plan or to a legacy external conversation", () => {
-    expect(handoffGuidanceFor(doan, { step: 0, permissionMode: "plan" })).toBeNull();
-    expect(handoffGuidanceFor(doan, { step: 2, permissionMode: "plan" })).toBeNull();
-    expect(handoffGuidanceFor({ owner: { kind: "legacy-external" }, canvas: source }, { step: 0 })).toBeNull();
-    expect(handoffGuidanceFor({ owner: { kind: "legacy-external" } }, { step: 1 })).toBeNull();
+    expect(handoffGuidanceFor(doan, { step: 0, permissionMode: "plan", control: true })).toBeNull();
+    expect(handoffGuidanceFor(doan, { step: 2, permissionMode: "plan", control: true })).toBeNull();
+    expect(handoffGuidanceFor({ owner: { kind: "legacy-external" }, canvas: source }, { step: 0, control: true })).toBeNull();
+    expect(handoffGuidanceFor({ owner: { kind: "legacy-external" } }, { step: 1, control: true })).toBeNull();
+  });
+  it("teaches nothing to a runner without the control tools, at any step, on a canvas or the project", () => {
+    for (const conversation of [doan, { owner: { kind: "doan" } }]) {
+      for (const step of [0, 1, 4, 5]) expect(handoffGuidanceFor(conversation, { step, control: false }), String(step)).toBeNull();
+    }
   });
 });
 
-it("keeps HANDOFF_TEXT_LIMIT at the v5 schema's text maxLength", () => {
-  const schema = JSON.parse(readFileSync(join(__dirname, "../../../../schema/app-socket.v5.schema.json"), "utf8")) as { $defs: { request: { properties: { text: { maxLength: number } } } } };
-  expect(HANDOFF_TEXT_LIMIT).toBe(schema.$defs.request.properties.text.maxLength);
+describe("blankMessage", () => {
+  it("reads a message as blank exactly when /\\S/u finds nothing, U+FEFF included as white space and U+0085 not", () => {
+    for (const text of ["", " ", "\n\t", "\uFEFF", " \uFEFF\u00A0\u2028"]) expect(blankMessage(text), JSON.stringify(text)).toBe(true);
+    for (const text of ["a", " a ", "\uFEFFa", "\u200B", "\u0085"]) expect(blankMessage(text), JSON.stringify(text)).toBe(false);
+  });
 });
+
+describe("canvasRequestPath", () => {
+  it("reads a canvas path relative to the root, or absolute inside it, as the project-relative path the judgement compares", () => {
+    for (const path of [".doan/canvases/b.html", "./.doan/canvases/b.html", "/repo/.doan/canvases/b.html", "/repo/./.doan/canvases/x/../b.html"]) expect(canvasRequestPath("/repo", path), path).toBe(".doan/canvases/b.html");
+    expect(canvasRequestPath("/private/var/repo", "/var/repo/.doan/canvases/b.html")).toBe(".doan/canvases/b.html");
+  });
+  it("reads an absolute path through another spelling of the root, as the CLI's os.SameFile does, but resolves no link inside the project", () => {
+    const base = realpathSync(mkdtempSync(join(tmpdir(), "doan-request-path-"))), root = join(base, "repo"), alias = join(base, "alias");
+    try {
+      mkdirSync(join(root, ".doan/canvases"), { recursive: true }); symlinkSync(root, alias);
+      writeFileSync(join(root, ".doan/canvases/b.html"), ""); symlinkSync(join(root, ".doan/canvases/b.html"), join(root, ".doan/canvases/link.html"));
+      expect(canvasRequestPath(root, `${alias}/.doan/canvases/b.html`)).toBe(".doan/canvases/b.html");
+      expect(canvasRequestPath(root, `${alias}/.doan/canvases/new.html`)).toBe(".doan/canvases/new.html");
+      expect(canvasRequestPath(root, `${alias}/.doan/canvases/link.html`)).toBe(".doan/canvases/link.html");
+      expect(canvasRequestPath(root, `${base}/other/.doan/canvases/b.html`)).toBeNull();
+    } finally { rmSync(base, { recursive: true, force: true }); }
+  });
+  it("names nothing outside the root, outside .doan/canvases/, or not a listed canvas file", () => {
+    for (const path of ["/other/.doan/canvases/b.html", "../repo2/.doan/canvases/b.html", ".doan/ds/button.html", ".doan/canvases/b.htm", ".doan/canvases/.hidden/b.html", ".doan/canvases", "notes.md"]) expect(canvasRequestPath("/repo", path), path).toBeNull();
+  });
+});
+
+describe("heldReferences", () => {
+  it("releases a request's file references once, whichever end comes first or comes again", () => {
+    const dispose = vi.fn(), held = heldReferences("files", dispose);
+    expect(held.files).toBe("files");
+    expect(dispose).not.toHaveBeenCalled();
+    held.release(); held.release();
+    expect(dispose).toHaveBeenCalledTimes(1);
+  });
+});
+

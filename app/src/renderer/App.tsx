@@ -1,6 +1,6 @@
 import { ControlBatchDialog } from "./ControlBatchDialog";
-import type { ControlReceipt, ControlUiRequest } from "../main/controlOperations";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import type { ControlReceipt, ControlUiAction, ControlUiRequest } from "../main/controlOperations";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { ShellSidebar } from "./ShellSidebar";
 import { useBuddySelection } from "./buddySelection";
@@ -23,7 +23,7 @@ import type { TrashPlanReply, TrashReply } from "../main/canvasTrash";
 import type { ExportReply } from "../main/canvasExport";
 import type { AttachmentResult } from "../main/attachments";
 import { canvasExportReason, trashBlock } from "./canvasRowMenu";
-import { canvasChipTarget, type CanvasChipComposer, type CanvasChipScreen } from "./canvasChip";
+import { canvasChipTarget, chipTargets, type CanvasChipComposer, type CanvasChipScreen } from "./canvasChip";
 import { canvasDragging, chipComposer, onCanvasChips } from "./canvasChipDrag";
 import { canvasStem, exportProgress, exportToast, trashToast } from "./canvasRowMessages";
 import { CanvasTrashDialog, trashDialogView, type TrashMove } from "./CanvasTrashDialog";
@@ -32,9 +32,10 @@ import { deleteAvailability, deleteDialogView, deleteRefusalText, quoted } from 
 import { focusFieldEnd } from "./chipField";
 import { draftKey, EMPTY_DRAFT, existingMode, hasDraft, readOnlyDescription, readOnlyNotice } from "./dockedRules";
 import type { OpenAsk, OpenLinkResult, OpenResult } from "../main/deepLinks";
-import type { SortAsk, SortResult } from "../main/sortRequests";
 import { chooseOrder } from "./canvasOrder";
 import { sortRequestStep, updateLatest, withSort } from "./shellSort";
+import { sidebarRequestPlan, sidebarSnapshot } from "./sidebarControl";
+import type { SidebarSnapshot } from "../main/sidebarSnapshot";
 import type { ConversationHandoffNotice, HandoffMessageNotice, HandoffMultiNotice, HandoffNotice } from "../main/conversation/handoff";
 import type { MenuCommand, ViewCommand } from "../main/index";
 import { useControlFocusRecovery } from "./canvasControlFocus";
@@ -54,7 +55,7 @@ import { PrototypePlaying } from "./PrototypePlaying";
 import type { PlayRequest, PrototypePlaying as Playing } from "../main/prototype/ipc";
 import { dockedBuddy } from "./dockedBuddyShell";
 import { AlertIcon } from "./AlertIcon";
-import { noticeToast } from "./selection";
+import { noticeToast, skippedChipsToast } from "./selection";
 import { CanvasAgent } from "./CanvasAgent";
 import { workingCanvas, type WorkingCanvas } from "./agentIndicator";
 import { projectNames } from "./projectRow";
@@ -79,16 +80,18 @@ import { CanvasConversation, CanvasConversationTitle, canvasConversationTitle, s
 import { captureAvailability } from "./canvasCapture";
 import { canvasUnlistedText, DUPLICATE_CANVAS_TEXT, sidebarRowRequest } from "./canvasConversation";
 import { overlayOpen } from "./canvasTool";
+import { FindBar } from "./FindBar";
+import { findAllowed, findMenuAction, type FindAsk } from "./findRules";
 import { keptColumns, toggleUi, uiHidden, type UiColumns } from "./hideUi";
 import { canvasStrongestSignal, panelOpenFor, type CanvasSignal, type PanelArrival, type PanelFocus, type PanelTrigger } from "./rightPanelOpen";
 import { HANDOFF_WAIT_MS, handoffArrival, handoffGoneText, handoffMultiStep, handoffToastText, type HandoffScreen } from "./handoffView";
 import { ListedGrace, listedTitle } from "./canvasCardText";
-import { bubbleAddAvailability, PICKER_UNAVAILABLE, pickerAvailability, targetAnchor, type CanvasLoad, type Rect } from "./canvasPicker";
+import { ADD_TO_MESSAGE_CAPTURING, ADD_TO_MESSAGE_OUTSIDE_FRAMES, ADD_TO_MESSAGE_UNAVAILABLE, bubbleAddAvailability, PICKER_UNAVAILABLE, pickerAvailability, READ_ONLY_REASON, targetAnchor, type CanvasLoad, type Rect } from "./canvasPicker";
 import { bubbleItems } from "./bubbleItems";
 import { BubbleAdd } from "./BubbleAdd";
 import { BoardContextMenu, boardMenuLabel } from "./BoardContextMenu";
 import { boardMenuItems, type BoardMenuItemId } from "./boardMenu";
-import { boardExportKey, boardPrototypeRequest, boardPrototypeToast, boardTargetName, webpExportToast, webpRequest, type BoardExportKind } from "./boardExport";
+import { boardExportKey, boardPrototypeRequest, boardPrototypeToast, boardTargetName, webpBatchProgress, webpBatchRequest, webpBatchToast, webpExportToast, webpRequest, type BoardExportKind } from "./boardExport";
 import type { MenuPoint } from "./contextMenu";
 import type { DockedFieldLink } from "./DockedComposer";
 import type { LocateOutcome } from "./ConversationThread";
@@ -104,7 +107,7 @@ import { InspectorColumn, type ElementTreeSource } from "./InspectorPanel";
 import { refocusOnActivation } from "./activationFocus";
 import type { InspectorSelection } from "./inspectorReads";
 import type { ElementTreeMessage } from "./canvasMessage";
-import type { InspectRequest } from "../main/inspector";
+import type { InspectBatchRequest } from "../main/inspector";
 import { SIDEBAR_BOUNDS, sidebarToggleView, sidebarWidth, type SidebarToggleView } from "./sidebarSize";
 import { duplicateIdText } from "./canvasView";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
@@ -148,8 +151,11 @@ import type { PreferencesPatch, PreferencesSnapshot } from "../main/preferences"
 import { preferenceAfterPick, rememberChoice, rememberFast, rememberPermission, shouldTurnOffFast, withFastChanges, type ComposerChoice } from "./rememberChoice";
 
 // Each command names its handler; one App does not know does nothing.
-export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void }): void {
+export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void; find: (name: FindCommand) => void }): void {
   if (name === "home") to.home();
+  else if (name === "find") to.find("find");
+  else if (name === "findNext") to.find("findNext");
+  else if (name === "findPrevious") to.find("findPrevious");
   else if (name === "collapseAll") to.collapseAll();
   else if (name === "toggleSidebar") to.toggleSidebar();
   else if (name === "toggleUi") to.toggleUi();
@@ -157,6 +163,8 @@ export function menuCommand(name: MenuCommand | (string & {}), to: { home: () =>
   else if (name === "pickFromCanvas") to.pickFromCanvas();
   else if (name === "quickOpen") to.quickOpen();
 }
+
+type FindCommand = "find" | "findNext" | "findPrevious";
 
 // A focus move that waits (a pick's end) carries the intent it started with (POSTMORTEM 2026-10-23): it holds while
 // focus stays where the wait left it, and ends for good once focus goes anywhere else.
@@ -170,7 +178,7 @@ export class FocusIntent {
 
 // Add to message's chip while a folded panel unfolds: the composer (and canvas) it was pressed for, and the focus it
 // may still take.
-interface WaitingChip { anchor: Anchor; composer: string | null; panel: string | null; focus: FocusIntent }
+interface WaitingChip { anchors: Anchor[]; skipped: number; total: number; composer: string | null; panel: string | null; focus: FocusIntent }
 
 // Main replaces ui-state wholesale on each save, so every save carries Home's memory and none is sent before it was
 // read. No field when every group is open, as ui-state stores them.
@@ -275,6 +283,8 @@ export function validHistoryVisit(entries: readonly FolderEntry[], visit: Visit)
   return !!entry && entry.kind !== "notFound" && (entry.kind !== "list" || !visit.canvas || entry.canvases.some(row => row.path === visit.canvas));
 }
 
+// One identity, so the inspector's selection memo holds while nothing is applied.
+const NO_SELECTIONS: CanvasState["selections"] = [];
 const HEADER_SHOW_INSPECTOR = '.doan-canvas-head .doan-panel-show[data-panel-target="inspector"]';
 // The Overview's Conversations list and its open header menu, asked by role and name: the canvas page's panel shares
 // their classes, and a class rename would silently turn the check off.
@@ -343,6 +353,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Each name belongs to the request that registered it, so a refused request removes only its own.
   const boardExportNames = useRef(new Map<string, { name: string; owner: symbol }>());
   const boardExportTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const boardExportProgress = useRef(new Map<string, { text: string; shown: boolean }>());
   // `chooseSeq` is raised by File > Add Projects… to run Choose folder; the page mounts anew (`seq`) on each
   // opening.
   const [page, setPage] = useState<{ origin: AddPageOrigin; seq: number; chooseSeq: number } & AddPageReport>({ origin: { screen: "home" }, seq: 0, chooseSeq: 0, locked: false, choose: true });
@@ -428,7 +439,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Counts Quick Open picks of a project conversation that should focus the Overview's composer field.
   const [overviewComposerFocus, setOverviewComposerFocus] = useState(0);
   const [expanded, setExpanded] = useState<Record<string, string[]>>({});
-  // Written through updateShellProjects only, so `doan sort` decides from the latest projects between renders.
+  // Written through updateShellProjects only, so the control sort decides from the latest projects between renders.
   const [shellProjects, setShellProjects] = useState<Record<string, ShellProject>>({});
   const shellLatest = useRef(shellProjects);
   function updateShellProjects(change: (previous: Record<string, ShellProject>) => Record<string, ShellProject>) { return updateLatest(shellLatest, setShellProjects, change); }
@@ -642,6 +653,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Problem overlay (ARCHITECTURE §7): set by the render below, read by effects and listeners declared before it.
   // Whether a problem or reading overlay shows, whether it is a problem scene, and the body under it.
   const overlaidRef = useRef(false), sceneRef = useRef<{ key: string } | null>(null);
+  const [find, setFind] = useState<{ key: string; initial: string; ask: FindAsk } | null>(null);
+  const lastFind = useRef("");
   const bodyRef = useRef<"overview" | "canvas" | null>(null);
   // Whether an overlay showed at the last commit, so its going can hand focus on.
   const overlayCommitted = useRef(false);
@@ -690,8 +703,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const [restoreTick, setRestoreTick] = useState(0);
   useEffect(() => {
     if (!viewport.current || !board.current || !overlay.current || !dragLayer.current) return;
-    const sendSelection = (selection: Selection | null) => {
-      window.doan.setSelection(selection).catch((error: unknown) => console.error("selection:set failed", error));
+    const sendSelection = (selections: Selection[]) => {
+      window.doan.setSelection(selections).catch((error: unknown) => console.error("selection:set failed", error));
     };
     const instance = new CanvasController(viewport.current, board.current, overlay.current, canvasChanged, sendSelection, dragLayer.current, () => window.doan.pointer());
     controller.current = instance;
@@ -759,6 +772,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       onFocusLost: () => toolbarHandOff(() => pickerButton.current?.isConnected ? pickerButton.current : viewport.current),
     };
     instance.boardMenu = { open: at => setBoardMenuAt(at), close: () => setBoardMenuAt(null) };
+    instance.onToast = text => toast.show(text);
     instance.bubbleInspect = {
       onInspect: () => live.current.showBubbleInspector(),
       button: () => bubbleInspectButton.current,
@@ -779,7 +793,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // (POSTMORTEM 2026-11-17). Held in a ref, the stable hand stays out of every effect's dependencies.
   const activationFocus = useActivationFocus();
   const handFocus = useRef(activationFocus);
-  const inspectCall = useCallback((request: InspectRequest) => window.doan.inspect(request), []);
+  const inspectCall = useCallback((request: InspectBatchRequest) => window.doan.inspect(request), []);
   const elementTree = useMemo<ElementTreeSource>(() => ({
     request: () => controller.current?.requestElementTree() ?? false,
     subscribe: listener => { treeListener.current = listener; return () => { if (treeListener.current === listener) treeListener.current = null; }; },
@@ -1242,7 +1256,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     touchFolders(key, paths, open);
     updateShellProjects(previous => ({ ...previous, [key]: withOpenFolders({ ...(previous[key] ?? { expanded: false }), roots: group.rows.map(row => row.path) }, folders => withFolders(folders, paths, open)) }));
   };
-  // The Sort by menu's save path; `doan sort` writes the same through sortRequestStep.
+  // The Sort by menu's save path; doan_change_sidebar writes the same through sortRequestStep.
   const setShellSort = (key: string, path: string, order: SortOrder) => {
     const group = cards.find(card => card.key === key); if (!group) return;
     if (!memoryRead.current) shellTouched.current.sort.set(key, new Set(shellTouched.current.sort.get(key)).add(path));
@@ -1285,8 +1299,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // itself is not modal (POSTMORTEM 2026-10-25).
   const toastHeld = modal || (screen === "projectSettings" && projectSettings.locked);
   useLayoutEffect(() => { toast.setModal(toastHeld); }, [toastHeld]);
-  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, collapseAll: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, sortRequest: (_request: SortAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
-  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, collapseAll: () => collapseAllProjects(), playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, sortRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
+  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, collapseAll: () => {}, findCommand: (_name: FindCommand) => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
+  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, collapseAll: () => collapseAllProjects(), findCommand, playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
   const rememberFocus = () => { beforeModal.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
   const modalClosed = () => { focusAfterModal.current = true; };
   useEffect(() => {
@@ -1543,7 +1557,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   useEffect(() => window.doan.onPrototypeLastUsed(choice => live.current.prototypeLastUsed(choice)), []);
   // `doan open` requests: main sends them only once links are ready, and each is answered by its id.
   useEffect(() => window.doan.onOpenRequest(request => live.current.openCanvasRequest(request)), []);
-  useEffect(() => window.doan.onSortRequest(request => live.current.sortRequest(request)), []);
   useEffect(() => window.doan.onControlRequest(request => live.current.controlRequest(request)), []);
   useEffect(() => window.doan.onControlCancelled(id => {
     if (controlBatchRef.current?.request.id === id && !controlBatchRef.current.pending) { changeControlBatch(null); modalClosed(); }
@@ -1951,17 +1964,22 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The board menu's Export as WebP… and Export prototype…, as the canvas Export: main's panel and run, one reply, the
   // item unavailable from main's running event to the reply. A refusal because one already runs leaves that one's state.
   function exportBoard(kind: BoardExportKind) {
-    const open = state.open, target = state.selection;
+    const open = state.open;
+    const targets = state.selections;
+    const target = targets.at(-1) ?? null;
     if (!open || !target || locked()) return;
     const root = open.folder, path = open.row.path, key = boardExportKey(root, path, kind), name = boardTargetName(target);
     const prototype = kind === "prototype" ? boardPrototypeRequest(root, path, target) : null;
     if (kind === "prototype" && !prototype) return;
+    const batch = kind === "webp" && targets.length > 1 ? targets : null;
+    const batchNames = batch?.map(boardTargetName);
     const owner = Symbol(key);
-    if (!boardExportNames.current.has(key)) boardExportNames.current.set(key, { name, owner });
+    if (!batch && !boardExportNames.current.has(key)) boardExportNames.current.set(key, { name, owner });
     const done = (result: { text: string; reveal?: string } | null, stillRunning: boolean) => {
       if (boardExportNames.current.get(key)?.owner === owner) boardExportNames.current.delete(key);
       if (!stillRunning) {
         clearTimeout(boardExportTimers.current.get(key)); boardExportTimers.current.delete(key);
+        boardExportProgress.current.delete(key);
         setBoardExporting(previous => { if (!previous.has(key)) return previous; const next = new Set(previous); next.delete(key); return next; });
       }
       if (!result) return;
@@ -1972,6 +1990,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (prototype) {
       window.doan.exportBoardPrototype(prototype).then(reply => done(boardPrototypeToast(name, reply), reply.kind === "refused" && reply.reason === "exporting"),
         () => done(boardPrototypeToast(name, { kind: "failed", reason: "failed" }), false));
+    } else if (batch && batchNames) {
+      window.doan.exportWebp(webpBatchRequest(root, path, batch)).then(reply => done(webpBatchToast(batchNames, reply), reply.kind === "refused" && reply.reason === "exporting"),
+        () => done(webpBatchToast(batchNames, { kind: "failed", reason: "failed" }), false));
     } else {
       window.doan.exportWebp(webpRequest(root, path, target)).then(reply => done(webpExportToast(name, reply), reply.kind === "refused" && reply.reason === "exporting"),
         () => done(webpExportToast(name, { kind: "failed", reason: "failed" }), false));
@@ -1979,13 +2000,28 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }
   useEffect(() => {
     const timers = boardExportTimers.current;
-    const stop = window.doan.onBoardExportRunning(({ root, path, kind }) => {
+    const progressState = boardExportProgress.current;
+    const stop = window.doan.onBoardExportRunning(({ root, path, kind, progress }) => {
       const key = boardExportKey(root, path, kind);
-      setBoardExporting(previous => new Set(previous).add(key));
+      setBoardExporting(previous => previous.has(key) ? previous : new Set(previous).add(key));
+      if (progress) {
+        const text = webpBatchProgress(progress.index, progress.total);
+        const existing = progressState.get(key);
+        if (existing) {
+          existing.text = text;
+          if (existing.shown) live.current.toast.show(text);
+          return;
+        }
+        const entry = { text, shown: false };
+        progressState.set(key, entry);
+        clearTimeout(timers.get(key));
+        timers.set(key, setTimeout(() => { timers.delete(key); entry.shown = true; live.current.toast.show(entry.text); }, 1000));
+        return;
+      }
       clearTimeout(timers.get(key));
       timers.set(key, setTimeout(() => { timers.delete(key); live.current.toast.show(exportProgress(boardExportNames.current.get(key)?.name ?? canvasStem(path))); }, 1000));
     });
-    return () => { stop(); for (const timer of timers.values()) clearTimeout(timer); timers.clear(); };
+    return () => { stop(); for (const timer of timers.values()) clearTimeout(timer); timers.clear(); progressState.clear(); };
   }, []);
   // Focus that fell to the page while the save panel was open goes back to the button once, when main reports the run
   // or answers (POSTMORTEM 2026-11-03). Reads refs only, so the running listener may call it.
@@ -2046,6 +2082,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       toggleSidebar: () => live.current.toggleSidebar(),
       toggleUi: () => live.current.toggleHiddenUi(),
       collapseAll: () => live.current.collapseAll(),
+      find: name => live.current.findCommand(name),
     });
   }), []);
   const onPage = screen === "addProjects", onSettings = screen === "settings", onProjectSettings = screen === "projectSettings";
@@ -2206,9 +2243,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (!opened) { answer({ kind: "canvas_not_found" }); return; }
     answer({ kind: "opened", frame: request.frame === undefined ? "none" : decision.row.frames?.some(frame => frame.id === request.frame) ? "found" : "missing" });
   }
-  // `doan sort` applies the menu's choice to the project of `root`, whichever worktree shows. It moves nothing and closes no
-  // dialog. Before ui-state is read neither a read nor "same as the parent clears it" can be judged, so it is busy then.
-  // Decided, written and answered here from one snapshot at one moment (never in an updater React may rerun or delay).
   // App control never closes an unrelated modal or takes over a protected page.
   function controlRequest(request: ControlUiRequest, admitted = false): void {
     const page = openPage();
@@ -2224,9 +2258,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (action.kind === "read_view") {
       complete("completed", { screen: currentScreen.current, canvas: controller.current?.controlFacts() ?? null, protected: page.locked || !!modal || !!topDialog(),
         composer: shownComposer(), canvasComposerKey: canvasRun.current?.composerKey() ?? null, capturing: state.capturing, hiddenUi: canvasPageShown && uiHidden(shownColumns), panels: { sidebar: !sidebarHiddenRef.current, sidebarWidth: shownSidebar, inspector: inspectorPanel.open, inspectorWidth: shownInspector, conversation: rightPanelRef.current.open, conversationWidth: shownPanel, frameDrawer: playOpen },
-        projects: cards.map(card => ({ roots: card.rows.map(row => row.path), expanded: projectExpanded(shellRef.current[card.key] ?? { expanded: false, roots: card.rows.map(row => row.path) }, loadedRoot), folders: shellRef.current[card.key]?.folders ?? [] })),
         canBack: back !== null, canForward: forward !== null }); return;
     }
+    if (action.kind === "sidebar") { sidebarRequest(request, action, admitted, complete); return; }
     if (!memoryRead.current || page.locked || page.firstRun || modal || topDialog() || controlBatchRef.current || controlBuddyRef.current || controlDefaultsRef.current || controlConfigRef.current || controlConnectorDialogRef.current || controlAdd.current || controlCapture.current || controlRestore.current || controlRemoval.current ||
       (controlConnectionRef.current && !(action.kind === "connection" && action.action === "cancel") &&
         (action.kind === "connection" || controlConnectionStarted.current !== controlConnectionRef.current.id))) { complete("blocked", { reason: "ui_busy" }); return; }
@@ -2371,14 +2405,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       if (action.frameDrawer !== undefined) setPlayOpen(action.frameDrawer);
       complete("completed", { applied: action }); return;
     }
-    if (action.kind === "sidebar") {
-      const card = cards.find(card => card.rows.some(row => row.path === action.root));
-      if (!card) { complete("blocked", { reason: "project_not_open" }); return; }
-      if (action.expanded !== undefined && projectExpanded(shellRef.current[card.key] ?? { expanded: false, roots: card.rows.map(row => row.path) }, loadedRoot) !== action.expanded) discloseProject(card.key);
-      if (action.folders) setShellFolders(card.key, action.folders.paths, action.folders.open);
-      if (action.slot !== undefined) { void reorderProject(card.key, action.slot, "menu").then(moved => complete("completed", { moved })).catch(() => complete("failed")); return; }
-      complete("completed", { applied: action }); return;
-    }
     if (action.kind === "export") {
       const job = action.format === "html" ? window.doan.exportCanvas(action.root, action.path)
         : action.format === "prototype" && action.frame ? window.doan.exportBoardPrototype({ root: action.root, path: action.path, frame: action.frame })
@@ -2405,6 +2431,37 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       void job.then(result => complete(result === false || result === "failed" || result === "pageFailed" ? "blocked" : "completed", { result })).catch(() => complete("failed")); return;
     }
     void agentSignIn().control(action.provider, action.action, action.expectedGeneration).then(result => complete(result.status, result.data)).catch(() => complete("failed"));
+  }
+  // doan_change_sidebar by the person's sidebar rules: judged whole before anything changes (sidebarRequestPlan), then
+  // applied through the chevron, folder, Sort by, Move and Collapse all paths, sort decided from the latest snapshot.
+  function sidebarRequest(request: ControlUiRequest, action: Extract<ControlUiAction, { kind: "sidebar" }>, admitted: boolean, complete: (status: "blocked" | "completed" | "failed", data?: unknown) => void): void {
+    const page = openPage(), connection = controlConnectionRef.current;
+    const otherControl = !!(controlBatchRef.current || controlBuddyRef.current || controlDefaultsRef.current || controlConfigRef.current || controlConnectorDialogRef.current || controlAdd.current || controlCapture.current || controlRestore.current || controlRemoval.current ||
+      (connection && controlConnectionStarted.current !== connection.id));
+    const decision = sidebarRequestPlan(action, {
+      ready: memoryRead.current,
+      busy: currentScreen.current === "settings" ? "settings" : page.firstRun ? "first_run" : modal || topDialog() ? "dialog" : otherControl ? "control" : null,
+      lock: page.locked === "add_projects" || page.locked === "project_settings" ? page.locked : null,
+      cards, projects: shellLatest.current, loadedRoot, settled: cardsSettled(allEntriesRef.current), collapsible: canCollapseAll(cards, shellLatest.current, loadedRoot, collapseKeep),
+    });
+    if ("refused" in decision) { complete("blocked", { reason: decision.refused.code, ...(decision.refused.waitingFor ? { waitingFor: decision.refused.waitingFor } : {}) }); return; }
+    if (!admitted) {
+      void window.doan.controlDecision({ id: request.id, nonce: request.nonce, phase: "begin" }).then(accepted => { if (accepted) live.current.controlRequest(request, true); }).catch(() => complete("failed")); return;
+    }
+    const plan = decision.plan, card = cards.find(item => item.key === plan.key);
+    const data: Record<string, unknown> = {};
+    if (card && action.expanded !== undefined) { if (plan.disclose) discloseProject(card.key); data.expanded = action.expanded; }
+    if (card && plan.folders) { setShellFolders(card.key, plan.folders.paths, plan.folders.open); data.folders = plan.folders; }
+    if (card && plan.sort) {
+      const step = sortRequestStep(shellLatest.current, card.key, card.rows.map(row => row.path), plan.sort);
+      updateShellProjects(() => step.projects); Object.assign(data, step.result);
+    }
+    if (plan.collapseAll) { if (!collapseAllProjects()) { complete("blocked", { reason: "nothing_to_collapse" }); return; } data.collapsed = true; }
+    if (card && plan.slot !== undefined) {
+      if (plan.slot === null) data.moved = false;
+      else { void reorderProject(card.key, plan.slot, "menu").then(moved => complete("completed", { ...data, moved })).catch(() => complete("failed")); return; }
+    }
+    complete("completed", data);
   }
   // A cancelled confirmation returns focus without asking main to execute its fixed target set.
   function cancelControlBatch(): void {
@@ -2444,24 +2501,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     void window.doan.controlConfirmBatch({ id: current.request.id, nonce: current.request.nonce }).then(finish).catch(() => {
       finish(null); toast.show("Doan couldn’t finish this request. Check the conversation for its result.");
     });
-  }
-  function sortRequest(request: SortAsk) {
-    const now = Date.now();
-    if (now >= request.expires) return;
-    const answer = (result: SortResult) => void window.doan.answerSortRequest({ id: request.id, ...result }).catch(console.error);
-    if (!memoryRead.current) { answer({ kind: "busy", reason: "starting" }); return; }
-    const page = openPage();
-    if (page.locked) { answer({ kind: "busy", reason: page.locked }); return; }
-    if (page.firstRun) { answer({ kind: "busy", reason: "first_run" }); return; }
-    if (topDialog()) { answer({ kind: "busy", reason: "dialog" }); return; }
-    // Main checked the root against its own list; one this list does not have yet gets no answer, and main's wait ends busy.
-    const card = cards.find(item => item.rows.some(row => row.path === request.root));
-    if (!card) return;
-    const step = sortRequestStep(shellLatest.current, card.key, card.rows.map(row => row.path), request, now);
-    if (!step) return;
-    const next = step.projects;
-    if (next) updateShellProjects(() => next);
-    answer(step.result);
   }
   // A target the list does not name yet waits for that read up to HANDOFF_WAIT_MS; any choice of the person's meanwhile
   // turns the move into the toast (POSTMORTEM 2026-10-25, 2026-10-26). It never closes a dialog: the person did not ask for it.
@@ -2663,6 +2702,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The polite live region's text: the heading, when a scene shows or comes back from a read without taking focus.
   // Alternating a trailing no-break space makes the same heading read again.
   const [announcement, setAnnouncement] = useState<{ text: string; seq: number } | null>(null);
+  const [selectionStatus, setSelectionStatus] = useState<{ text: string; seq: number } | null>(null);
   // A sidebar drag and a composer coming or going change which rows drag and whether the board is shielded.
   const [, setChipsChanged] = useState(0);
   useEffect(() => onCanvasChips(() => setChipsChanged(n => n + 1)), []);
@@ -2736,16 +2776,47 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   };
   const canvasLoad: CanvasLoad = state.unlisted ? "unlisted" : state.status === null && state.layout ? "loaded" : state.status === "failed" ? "failed" : state.status === "noWidth" ? "noWidth" : "loading";
   const composerKey = canvasRun.current!.composerKey();
-  const composerChips = composerKey ? distinctTargets(overviewRun.current!.store.drafts.get(composerKey)?.segments ?? []) : 0;
+  const composerSegments = composerKey ? overviewRun.current!.store.drafts.get(composerKey)?.segments ?? [] : [];
+  const composerChips = distinctTargets(composerSegments);
   const pickerView = panelTarget !== null ? pickerAvailability(panelBlocked, canvasLoad, composerChips, panelReadOnly) : { enabled: false, reason: PICKER_UNAVAILABLE };
   const pickerReady = pickerView.enabled;
-  // The size bubble's Add to message makes the chip a pick of the selection would; the selection itself stays.
+  // The size bubble's Add to message makes the chip(s) a pick of the selection would; the selection itself stays.
+  const selectedList = state.selections;
   const bubbleAnchor = state.selection ? targetAnchor(state.selection) : null;
-  const bubbleAddView = bubbleAddAvailability({ capturing: state.capturing, anchor: bubbleAnchor, picker: pickerView, unlisted: panelTarget !== null && state.unlisted ? canvasUnlistedText(panelProject) : null });
+  const multiAdd = selectedList.length > 1
+    ? chipTargets(selectedList, { blocked: panelBlocked, capturing: state.capturing, picking: false, composing: false, segments: composerSegments })
+    : null;
+  const bubbleAddView: { enabled: boolean; reason: string | null; description?: string } = multiAdd === null
+    ? bubbleAddAvailability({ capturing: state.capturing, anchor: bubbleAnchor, picker: pickerView, unlisted: panelTarget !== null && state.unlisted ? canvasUnlistedText(panelProject) : null })
+    : state.capturing
+      ? { enabled: false, reason: ADD_TO_MESSAGE_CAPTURING }
+      : multiAdd.anchors.length === 0
+        ? { enabled: false, reason: ADD_TO_MESSAGE_OUTSIDE_FRAMES }
+        : panelTarget === null || canvasLoad !== "loaded"
+          ? { enabled: false, reason: panelTarget !== null && state.unlisted ? canvasUnlistedText(panelProject) : ADD_TO_MESSAGE_UNAVAILABLE }
+          : panelReadOnly
+            ? { enabled: false, reason: READ_ONLY_REASON, description: panelReadOnly.description }
+            : { enabled: multiAdd.reason === null, reason: multiAdd.reason };
   // Edit > Pick from Canvas follows the canvas toolbar's Picker: the canvas page, with the picker available (the
   // composer takes input and the canvas is loaded).
   const canvasPageShown = screen === "workspace" && !!state.open && shownOverview === null;
   const menuPicker = canvasPageShown && pickerReady;
+  // The find bar belongs to one canvas on the shown page: another canvas, leaving the page, a pick or capture mode closes
+  // it. The query is remembered for this run only.
+  const findHost = canvasPageShown && !overlaid && !state.picking && !state.capturing && state.open ? JSON.stringify([state.open.folder, state.open.canvas]) : null;
+  if (find !== null && find.key !== findHost) setFind(null);
+  function findCommand(name: FindCommand) {
+    const allowed = findAllowed({ canvasPage: canvasPageShown, covered: overlaidRef.current, modal: live.current.modal, overlay: overlayOpen(document), picking: state.picking, capturing: state.capturing });
+    const action = findMenuAction(name, { allowed, open: find !== null, remembered: lastFind.current });
+    if (action === null || findHost === null) return;
+    setFind(current => current === null || action.kind === "open"
+      ? { key: findHost, initial: lastFind.current, ask: { seq: (current?.ask.seq ?? 0) + 1, step: action.step } }
+      : { ...current, ask: { seq: current.ask.seq + 1, step: action.step } });
+  }
+  function closeFind() {
+    setFind(null);
+    viewport.current?.focus();
+  }
   // View > Hide UI reads Show UI while the canvas page's three columns are all folded.
   const shownColumns: UiColumns = { sidebar: !sidebarHidden, conversation: rightPanel.open, inspector: inspectorPanel.open };
   const menuUiHidden = canvasPageShown && uiHidden(shownColumns);
@@ -2836,24 +2907,28 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The selection's chip at the panel composer's caret, with the selection and `doan active` left as they are. A folded
   // panel's composer is inert until its unfold commits, so the chip waits for it (the layout effect after the inert one).
   function addToMessage() {
-    if (overlaidRef.current || !bubbleAddView.enabled || bubbleAnchor === null) return;
+    const anchors = multiAdd !== null ? multiAdd.anchors : bubbleAnchor !== null ? [bubbleAnchor] : [];
+    if (overlaidRef.current || !bubbleAddView.enabled || anchors.length === 0) return;
     waitingChip.current?.focus.end();
     waitingChip.current = null;
     const from = document.activeElement, field = composerLink.current?.element() ?? null;
     const focus = new FocusIntent(target => !target || target === from || target === document.body || target === field);
-    const pending: WaitingChip = { anchor: bubbleAnchor, composer: composerKey, panel: panelKey, focus };
+    const pending: WaitingChip = { anchors, skipped: multiAdd?.skipped ?? 0, total: selectedList.length, composer: composerKey, panel: panelKey, focus };
     if (!rightPanelRef.current.open && panelOpenFor({ kind: "picker" }, null).open === true) { waitingChip.current = pending; foldPanel(true, "content"); return; }
     insertAdd(pending);
   }
-  // Focus first, then the chip, for pickEnded's reason; a composing field gets the chip once the composition ends and no
-  // focus call. A chip for another canvas, another conversation or a composer that stopped taking input is dropped.
+  // Focus first, then the chip(s), for pickEnded's reason; a composing field gets them once the composition ends and no
+  // focus call. Chips for another canvas, another conversation or a composer that stopped taking input are dropped.
   function insertAdd(pending: WaitingChip) {
     const holds = pending.focus.holds();
     pending.focus.end();
     const link = composerLink.current;
     if (!link || pending.panel !== panelKey || pending.composer !== canvasRun.current!.composerKey() || panelBlocked !== null) return;
     if (holds && !link.composing()) link.focus();
-    link.insert(pending.anchor);
+    const result = pending.anchors.length === 1
+      ? link.insert(pending.anchors[0]!)
+      : link.insertMany(pending.anchors);
+    if (pending.skipped > 0 && (result === "inserted" || result === "pending")) toast.show(skippedChipsToast(pending.skipped, pending.total));
   }
   // The toolbar's Select and Hand cancel a pick, then switch (the controller); focus stays on the pressed tool.
   const chooseTool = (tool: CanvasState["tool"]) => {
@@ -2956,10 +3031,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const collapsible = !onSettings && canCollapseAll(cards, shellProjects, loadedRoot, collapseKeep);
   // App owns the fold state, so the View menu and ⌥L fold with the sidebar hidden too. Each fold is marked touched like
   // the chevron's, so a startup read that lands later does not undo it.
-  function collapseAllProjects() {
-    if (live.current.modal || onSettings) return;
+  function collapseAllProjects(): boolean {
+    if (live.current.modal || onSettings) return false;
     const projects = shellLatest.current;
-    if (!canCollapseAll(cards, projects, loadedRoot, collapseKeep)) return;
+    if (!canCollapseAll(cards, projects, loadedRoot, collapseKeep)) return false;
     const targets = collapseTargets(cards, projects, loadedRoot, collapseKeep);
     for (const target of targets) {
       if (target.project) touchFold(target.key);
@@ -2980,7 +3055,11 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       return next;
     });
     setCollapsedCount(count => count + 1);
+    return true;
   }
+  // The sidebar as drawn, for doan_get_context; sent only when it changes.
+  const sidebarFacts = JSON.stringify(sidebarSnapshot({ cards, projects: shellProjects, loadedRoot, settled: cardsSettled(allEntries), locked: pageLocked, settings: onSettings, collapsible }));
+  useEffect(() => { void window.doan.setSidebarState(JSON.parse(sidebarFacts) as SidebarSnapshot).catch(console.error); }, [sidebarFacts]);
   useEffect(() => {
     // The Project Settings page enables the menu as Settings does; its flag only names the page in `doan remove`'s busy
     // sentence. Under the overlay there are no canvas or Overview items (ARCHITECTURE §7 'Problem overlay').
@@ -3289,9 +3368,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }, [inspectorMotion, inspectorPanel.open]);
   const rendered = useMemo(() => state.open && state.layout ? { root: state.open.folder, path: state.open.canvas, frames: state.layout.frames } : undefined, [state.open?.folder, state.open?.canvas, state.layout]);
   // The inspector reads the selection the controller applied and published, never one only sent to the canvas.
-  const openFolder = state.open?.folder, openPath = state.open?.canvas, appliedSelection = state.unlisted ? null : state.selection;
-  const inspectorSelection = useMemo<InspectorSelection | null>(() => openFolder !== undefined && openPath !== undefined && appliedSelection !== null ? { canvas: { root: openFolder, path: openPath }, view: appliedSelection } : null,
-    [openFolder, openPath, appliedSelection]);
+  const openFolder = state.open?.folder, openPath = state.open?.canvas, appliedSelections = state.unlisted ? NO_SELECTIONS : state.selections;
+  const inspectorSelection = useMemo<InspectorSelection | null>(() => openFolder !== undefined && openPath !== undefined && appliedSelections.length > 0 ? { canvas: { root: openFolder, path: openPath }, views: appliedSelections } : null,
+    [openFolder, openPath, appliedSelections]);
   const run = homeRun.current;
   // Quick Open searches every listed project's conversations; a new map at each list change, so open results follow.
   const conversationLists = useMemo<ConversationLists>(() => new Map(entries.flatMap(entry => entry.kind === "list" ? [[entry.path, run.listState(entry.path)] as const] : [])),
@@ -3446,6 +3525,17 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     shownNotice.current = state.notice;
     if (message) toast.show(message);
   }, [state.notice]);
+  const selectionListKey = selectedList.map(item => `${item.frame?.id ?? ""}\0${item.element?.selector ?? item.path.at(-1)?.selector ?? ""}`).join("\n");
+  const previousSelection = useRef({ key: "", count: 0 });
+  useEffect(() => {
+    const prev = previousSelection.current;
+    const next = selectedList.length;
+    if (prev.key === selectionListKey) return;
+    previousSelection.current = { key: selectionListKey, count: next };
+    if (next > 1 || (prev.count > 1 && next === 1)) {
+      setSelectionStatus(current => ({ text: `${next} selected`, seq: (current?.seq ?? 0) + 1 }));
+    }
+  }, [selectionListKey, selectedList.length]);
   // Settings > Agents lists models for the project Home would start with.
   const modelRoot = defaultProject(entries, new Map(entries.flatMap(entry => entry.lastCommon ? [[entry.path, entry.lastCommon]] : [])), {
     current: composerMemory.current.root ? { root: composerMemory.current.root, name: composerMemory.current.root } : null, loaded: loadedRoot, lastRoot: homeMemory?.lastRoot ?? null }).root;
@@ -3527,12 +3617,15 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       agent={{ list: state.open ? run.listState(state.open.folder) : undefined, shown: canvasRun.current!.showing()?.conversationId ?? null, canvas: workingCanvas(state.open, state.unlisted, entry), buddy: buddySelection.shown, running: screen === "workspace" && overview === null, work, entries,
         conversationWork, frames: state.layout?.frames ?? null, onWork: target => controller.current?.setWork(target),
         onOpen: openRequest, onOpenSibling }}
+      findBar={find !== null && controller.current !== null ? <FindBar key={find.key} host={controller.current} initial={find.initial} ask={find.ask} frames={state.layout?.frames ?? []}
+        remember={query => { lastFind.current = query; }} close={closeFind} ended={() => setFind(null)} boardEscape={event => controller.current?.toolbarEscape(event)} /> : null}
       shield={screen === "workspace" && canvasDragging()} picking={picking} capturing={state.capturing} tool={state.tool} onTool={chooseTool} picker={{ enabled: pickerReady, reason: pickerView.reason, ...(pickerView.description ? { description: pickerView.description } : {}), onToggle: pickFromCanvas, button: pickerButton }} capture={capture} player={player} exporter={exporter} />
     {bubbleHost && <BubbleAdd host={bubbleHost} enabled={bubbleAddView.enabled} reason={bubbleAddView.reason} {...(bubbleAddView.description ? { description: bubbleAddView.description } : {})} button={bubbleAddButton}
-      items={bubbleItems({ play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits })}
+      items={bubbleItems({ count: selectedList.length, play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits })}
       inspectButton={bubbleInspectButton} focused={node => { inspectorShowFocused.current = node; }} onEscape={event => controller.current?.toolbarEscape(event)} />}
-    <BoardContextMenu open={boardMenuAt !== null && state.selection !== null} at={boardMenuAt} locked={!toolPage} label={state.selection ? boardMenuLabel(state.selection) : ""}
-      items={state.selection ? boardMenuItems(state.selection, { ...state, add: bubbleAddView, exporting: state.open
+    <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{selectionStatus ? `${selectionStatus.text}${selectionStatus.seq % 2 ? "" : "\u00a0"}` : ""}</span>
+    <BoardContextMenu open={boardMenuAt !== null && selectedList.length > 0} at={boardMenuAt} locked={!toolPage} label={selectedList.length > 0 ? boardMenuLabel(selectedList) : ""}
+      items={selectedList.length > 0 ? boardMenuItems(selectedList, { ...state, add: bubbleAddView, exporting: state.open
         ? { webp: boardExporting.has(boardExportKey(state.open.folder, state.open.row.path, "webp")), prototype: boardExporting.has(boardExportKey(state.open.folder, state.open.row.path, "prototype")) }
         : { webp: false, prototype: false } }) : []}
       setOpen={open => { if (open) return; setBoardMenuAt(null); controller.current?.boardMenuClosed(); }} returnFocus={() => viewport.current} choose={chooseBoardItem} />
@@ -3664,11 +3757,13 @@ export function CanvasLoading() {
 // The window draws one canvas pane, so the failure line's id is fixed.
 const CANVAS_FAILED_ID = "doan-canvas-failed";
 
-function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, view, command, covered, overlaid, zoomTo, onToolbarEscape, selectFrame, conversation, inspector, agent, shield, picking, capturing, tool, onTool, picker, capture, player, exporter }: {
+function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, view, command, covered, overlaid, zoomTo, onToolbarEscape, selectFrame, conversation, inspector, agent, findBar, shield, picking, capturing, tool, onTool, picker, capture, player, exporter }: {
   navigation: CanvasHeaderNavigation | null; viewport: RefObject<HTMLDivElement | null>; board: RefObject<HTMLDivElement | null>; overlay: RefObject<HTMLDivElement | null>; dragLayer: RefObject<HTMLDivElement | null>;
   // covered: the Overview or a problem's overlay is over the pane. overlaid: the overlay, which names the problem itself.
   state: CanvasState; view: CanvasViewStore; command: (name: ViewCommand) => void; covered: boolean; overlaid: boolean;
   zoomTo(scale: number): void; onToolbarEscape(event: KeyboardEvent): void; selectFrame(index: number, id: string): void; conversation: { open: boolean; show(): void; badge: CanvasSignal | null }; inspector: { open: boolean; fits: boolean; show(): void; focused(node: Element): void }; agent: AgentProps;
+  // Over the top column; App owns its state.
+  findBar: ReactNode;
   // A sidebar canvas row is dragged: the board takes no drop, and the canvas never sees the drag.
   shield: boolean;
   picking: boolean; capturing: boolean; tool: CanvasState["tool"]; onTool(tool: CanvasState["tool"]): void; picker: PickerTool; capture: CaptureTool; player: PlayTool; exporter: ExportTool;
@@ -3693,6 +3788,7 @@ function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, vi
       {state.error && !overlaid && <div className="doan-notice doan-panel" role="status"><AlertIcon /><span className="grow-text selectable">{state.error}</span></div>}
       {state.unlisted && <div className="doan-notice doan-panel" role="status"><AlertIcon /><span className="grow-text selectable">This page is not a listed canvas. Choose a canvas from the Sidebar.</span></div>}
     </CanvasAgent>
+    {findBar}
     {/* A canvas closed for a missing or not set up root leaves no message: the overlay names the problem. */}
     {state.status && (state.status !== "missing" || state.message) && <div className="canvas-status" role="status">
       {/* Through a reload its Retry started, the failure and the busy Retry stay; once the line goes, focus that was

@@ -1,4 +1,0 @@
-[
-  ["check", ".doan/ds/inputs/text-field.html", "--repo", "{{repo}}", "--json"],
-  ["sort", ".doan/ds", "name", "--repo", "{{repo}}", "--json"]
-]

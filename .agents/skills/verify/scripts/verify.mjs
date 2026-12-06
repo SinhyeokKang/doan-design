@@ -34,6 +34,7 @@ export function plan(flags) {
     ...(flags.includes("--eval") ? [
       node("eval-tests", ["--test", "eval/**/*.test.ts"]),
       node("eval-self-test", ["eval/run.ts", "--self-test"], /^self-test PASS \(/m),
+      node("control-eval-self-test", ["eval/control/run.ts", "--self-test"], /^self-test PASS \(/m),
     ] : []),
     npm("build", ["run", "build"]),
   ];

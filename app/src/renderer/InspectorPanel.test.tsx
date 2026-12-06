@@ -5,6 +5,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { InspectRow } from "../main/inspect";
 import { COPY_FAILED, INSPECTOR_EMPTY, INSPECTOR_FAILED, INSPECTOR_PANEL_ID, InspectorBody, InspectorColumn, InspectorPanel, selectionName, type ElementTreeSource } from "./InspectorPanel";
 import type { InspectorReadState } from "./inspectorReads";
+import { mergeInspectRows, rowDisplay } from "./inspectorRows";
 import type { SelectionView } from "./selection";
 import { TooltipProvider } from "./components/ui/tooltip";
 
@@ -38,7 +39,7 @@ describe("the panel's states", () => {
   });
 
   test("the same selection read again keeps its rows, marked busy", () => {
-    const markup = body(read({ kind: "reading", rows: ROWS }));
+    const markup = body(read({ kind: "reading", rows: rowDisplay(ROWS) }));
     expect(markup).toContain('role="group" aria-label="Styles" aria-busy="true"');
     expect(markup).toContain('aria-label="Height, 52px"');
     expect(markup).not.toContain("doan-insp-loading");
@@ -57,12 +58,12 @@ describe("the panel's states", () => {
   });
 
   test("rows that are all browser defaults leave the panel's no-styles line", () => {
-    expect(body(read({ kind: "rows", rows: [ROWS[0]!, ROWS[6]!] }))).toContain('<p class="doan-insp-none">The canvas sets no styles here.</p>');
+    expect(body(read({ kind: "rows", rows: rowDisplay([ROWS[0]!, ROWS[6]!]) }))).toContain('<p class="doan-insp-none">The canvas sets no styles here.</p>');
   });
 });
 
 describe("rows", () => {
-  const markup = body(read({ kind: "rows", rows: ROWS }));
+  const markup = body(read({ kind: "rows", rows: rowDisplay(ROWS) }));
 
   test("only what the canvas sets, grouped in the person's order, with no source captions", () => {
     expect([...markup.matchAll(/<h3 class="doan-insp-group-title">([^<]+)<\/h3>/g)].map(match => match[1])).toEqual(["Box", "Typography", "Colors"]);
@@ -100,7 +101,7 @@ describe("the head and the column", () => {
   });
 
   test("with a selection the title is its name in the conversation head's title-menu trigger, opening a tree", () => {
-    const markup = html(<InspectorPanel shown={true} onHide={vi.fn()} selection={{ canvas: { root: "/repo", path: "a.html" }, view: PAY }} document="d" inspect={() => new Promise(() => {})} tree={tree} onNotice={vi.fn()} onEscape={vi.fn()} />);
+    const markup = html(<InspectorPanel shown={true} onHide={vi.fn()} selection={{ canvas: { root: "/repo", path: "a.html" }, views: [PAY] }} document="d" inspect={() => new Promise(() => {})} tree={tree} onNotice={vi.fn()} onEscape={vi.fn()} />);
     expect(markup).toMatch(/<span class="ov-title-wrap doan-conv-title doan-insp-pick"><button type="button" class="ov-title doan-button" data-ui-size="sm" data-ui-variant="trigger" aria-haspopup="tree" aria-label="pay-button, element\. Elements in this frame"/);
     expect(markup).toMatch(/<span>pay-button<\/span><svg[^>]*lucide-chevron-down chev/);
   });
@@ -110,6 +111,33 @@ describe("the head and the column", () => {
     expect(selectionName({ tag: "section", frame: { id: "pay" }, path: [] })).toBe("pay");
     expect(selectionName(PAY)).toBe("pay-button");
     expect(selectionName({ tag: "div", element: { selector: "div", html: "<div>" }, path: [] })).toBe("div");
+  });
+
+  test("with multiple selections the head shows N selected without an element-menu trigger", () => {
+    const second: SelectionView = { tag: "div", frame: { id: "pay", title: "Payment" }, element: { selector: "#card", doanId: "card", html: "<div>" }, path: [] };
+    for (const shown of [true, false]) {
+      const markup = html(<InspectorPanel shown={shown} onHide={vi.fn()} selection={{ canvas: { root: "/repo", path: "a.html" }, views: [PAY, second] }} document="d" inspect={() => new Promise(() => {})} tree={tree} onNotice={vi.fn()} onEscape={vi.fn()} />);
+      expect(markup).toContain('<div class="doan-conv-head doan-insp-head panel-fade-head"><span class="doan-insp-title">2 selected</span>');
+      expect(markup).not.toContain('aria-haspopup="tree"');
+      expect(markup).not.toContain("lucide-chevron-down");
+    }
+  });
+
+  test("Mixed rows render subtle Mixed text, aria-label '<Label>, mixed', and no copy hint description", () => {
+    const merged = mergeInspectRows([
+      { ok: true, rows: [{ group: "box", label: "Padding", value: "20px", state: "hardcoded" }, { group: "box", label: "Gap", value: "12px", state: "token", token: "--space-3" }] },
+      { ok: true, rows: [{ group: "box", label: "Gap", value: "12px", state: "token", token: "--space-3" }] },
+    ]);
+    if (!merged.ok) throw new Error("expected merged view");
+    const markup = body(read({ kind: "rows", rows: merged.view }));
+    expect(markup).toContain('data-key="box:padding"');
+    expect(markup).toContain('aria-label="Padding, mixed"');
+    expect(markup).toContain('<span class="doan-insp-text mixed">Mixed</span>');
+    const padButton = markup.match(/<button type="button" class="doan-insp-row" data-key="box:padding"[^>]*>/)?.[0];
+    expect(padButton).toBeDefined();
+    expect(padButton).not.toContain("aria-describedby=");
+    const gapButton = markup.match(/<button type="button" class="doan-insp-row" data-key="box:gap"[^>]*>/)?.[0];
+    expect(gapButton).toContain("aria-describedby=");
   });
 
   test("folded or yielding, the column stays in the DOM, inert and hidden, with its resize handle", () => {
@@ -158,6 +186,7 @@ describe("styles", () => {
     const bodySm = /font-size: var\(--type-body-sm-size\); line-height: var\(--type-body-sm-line-height\); letter-spacing: var\(--type-body-sm-letter-spacing\);/;
     for (const selector of [".doan-insp-loading", ".doan-insp-failed", ".doan-insp-none"]) expect(css.match(new RegExp(`\\n\\${selector} \\{[^}]*\\}`))?.[0], selector).toMatch(bodySm);
     expect(css).toMatch(/\n\.doan-insp-title \{ flex: 1; min-width: 0; font:/);
+    expect(css).toContain(".doan-insp-text.mixed { color: var(--text-subtle); }");
     expect(css).not.toContain(".doan-insp-value .doan-code { font-variant-numeric: tabular-nums; }");
   });
 

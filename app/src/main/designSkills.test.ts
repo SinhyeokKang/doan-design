@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
-import { describe, expect, test } from "vitest";
+import { describe, expect, onTestFinished, test, vi } from "vitest";
 import { validateEnvelope } from "../formats/validate";
-import { DESIGN_SKILL_REFUSED, designSkillGetRequest, interpretGet, interpretList } from "./designSkills";
+import { createPresetMemo, fillWithin, DESIGN_SKILL_REFUSED, designSkillGetRequest, interpretGet, interpretList, type DesignSkillList, type DesignSkillReply } from "./designSkills";
 import type { CliRun } from "./folderState";
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`../../../schema/fixtures/cli-envelope/design-skill/${name}`, import.meta.url), "utf8"));
@@ -203,4 +203,64 @@ describe("designSkillGetRequest", () => {
 
 test("the refusal is an app failure in the CLI envelope", () => {
   expect(DESIGN_SKILL_REFUSED).toEqual({ v: 1, ok: false, error: { code: "request_refused", message: expect.any(String), nextSteps: [] } });
+});
+
+describe("createPresetMemo", () => {
+  const ok = (...ids: string[]): DesignSkillReply<DesignSkillList> => ({ v: 1, ok: true, result: { version: "1", presets: ids.map(id => ({ id, title: id, description: "", scope: "" })) } });
+  const failed: DesignSkillReply<DesignSkillList> = { v: 1, ok: false, error: { code: "cli_error", reason: "timeout", message: "x", nextSteps: [] } };
+  test("knows no preset until a list succeeds, then that list's ids", () => {
+    const memo = createPresetMemo();
+    expect(memo.known("clarify")).toBe(false);
+    expect(memo.remember(ok("clarify", "polish"))).toEqual(ok("clarify", "polish"));
+    expect([memo.known("clarify"), memo.known("polish"), memo.known("other")]).toEqual([true, true, false]);
+  });
+  test("keeps the last successful list through a failed one, and takes a later success whole", () => {
+    const memo = createPresetMemo();
+    memo.remember(ok("clarify"));
+    memo.remember(failed);
+    expect(memo.known("clarify")).toBe(true);
+    memo.remember(ok("polish"));
+    expect([memo.known("clarify"), memo.known("polish")]).toEqual([false, true]);
+  });
+  test("fill reads only while empty, once at a time, and never throws", async () => {
+    const memo = createPresetMemo();
+    let reads = 0;
+    const read = async () => { reads++; return ok("clarify"); };
+    await Promise.all([memo.fill(read), memo.fill(read)]);
+    expect(reads).toBe(1);
+    expect(memo.known("clarify")).toBe(true);
+    await memo.fill(read);
+    expect(reads).toBe(1);
+    const empty = createPresetMemo();
+    await expect(empty.fill(async () => { throw new Error("spawn"); })).resolves.toBeUndefined();
+    await empty.fill(async () => failed);
+    expect(empty.known("clarify")).toBe(false);
+    // A failed fill leaves it empty, so the next turn reads again.
+    await empty.fill(read);
+    expect(empty.known("clarify")).toBe(true);
+  });
+});
+
+describe("fillWithin", () => {
+  const ok: DesignSkillReply<DesignSkillList> = { v: 1, ok: true, result: { version: "1", presets: [{ id: "clarify", title: "Clarify copy", description: "", scope: "" }] } };
+  test("ends with a quick read, filled", async () => {
+    const memo = createPresetMemo();
+    await fillWithin(memo, async () => ok, 2_000);
+    expect(memo.known("clarify")).toBe(true);
+  });
+  test("ends at the cap while the read runs on, and the read still fills the memo", async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const memo = createPresetMemo();
+    let finish: (reply: DesignSkillReply<DesignSkillList>) => void = () => {};
+    let ended = false;
+    void fillWithin(memo, () => new Promise(resolve => { finish = resolve; }), 2_000).then(() => { ended = true; });
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(ended).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([ended, memo.known("clarify")]).toEqual([true, false]);
+    finish(ok);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(memo.known("clarify")).toBe(true);
+  });
 });

@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { beforeEach, expect, expectTypeOf, test, vi } from "vitest";
 import { ADD_PAGE_CHANNELS } from "../main/addPage";
 import { AUTH_CHANNELS } from "../main/agentAuth/ipc";
-import { BOARD_EXPORT_CHANNELS, type ExportReply, type WebpExportReply } from "../main/canvasExport";
+import { BOARD_EXPORT_CHANNELS, type ExportReply, type WebpBatchExportReply, type WebpBatchExportRequest, type WebpExportReply } from "../main/canvasExport";
 import { USAGE_CHANNELS } from "../main/agentAuth/usageIpc";
 import { conversationMethods, type ConversationMethod } from "../main/conversation/ipc";
 import type { ConversationBroadcast } from "../main/prototype/conversationScope";
@@ -10,7 +10,7 @@ import { DESIGN_SKILL_CHANNELS } from "../main/designSkills";
 import { MCP_CHANNELS } from "../main/mcpConnectors/ipc";
 import { ONBOARDING_CHANNELS } from "../main/onboarding/service";
 import { PROTOTYPE_CHANNELS } from "../main/prototype/ipc";
-import type { InspectRefused, InspectReply } from "../main/inspector";
+import type { InspectBatchReply, InspectRefused } from "../main/inspector";
 import type { DoanApi } from "./index";
 
 const mocks = vi.hoisted(() => ({
@@ -112,20 +112,20 @@ test("unsubscribes view commands", () => {
 
 test("sends the selection to main on its dedicated IPC channel", async () => {
   const selection = { root: "/repo", canvas: { path: ".doan/canvases/a.html" } };
-  await api.setSelection(selection);
-  await api.setSelection(null);
-  expect(mocks.invoke).toHaveBeenNthCalledWith(1, "selection:set", selection);
-  expect(mocks.invoke).toHaveBeenNthCalledWith(2, "selection:set", null);
+  await api.setSelection([selection]);
+  await api.setSelection([]);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(1, "selection:set", [selection]);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(2, "selection:set", []);
 });
 
 test("inspect sends the request to inspect:get as it is", async () => {
-  const request = { selector: "#a", canvas: { root: ROOT, path: ".doan/canvases/a.html" }, seq: 2 };
+  const request = { selectors: ["#a", "#b"], canvas: { root: ROOT, path: ".doan/canvases/a.html" }, seq: 2 };
   await api.inspect(request);
   expect(mocks.invoke).toHaveBeenCalledWith("inspect:get", request);
 });
 
 test("inspect's type includes the bare refusal main sends without an echo", () => {
-  expectTypeOf<Awaited<ReturnType<DoanApi["inspect"]>>>().toEqualTypeOf<InspectReply | InspectRefused>();
+  expectTypeOf<Awaited<ReturnType<DoanApi["inspect"]>>>().toEqualTypeOf<InspectBatchReply | InspectRefused>();
   expectTypeOf<InspectRefused>().toEqualTypeOf<{ ok: false; reason: "unavailable" }>();
 });
 
@@ -163,6 +163,8 @@ test("project remove, locate and reveal use fixed channels", async () => {
   expect(mocks.invoke).toHaveBeenLastCalledWith("folders:reveal", { path: ROOT });
   await api.setMenuState({ screen: "home", modal: false });
   expect(mocks.invoke).toHaveBeenLastCalledWith("menu:state", { screen: "home", modal: false });
+  await api.setSidebarState({ cards: [], reorderable: false, collapsible: false });
+  expect(mocks.invoke).toHaveBeenLastCalledWith("sidebar:state", { cards: [], reorderable: false, collapsible: false });
 });
 
 test("Open Project keeps its own channel next to Add Project", async () => {
@@ -694,20 +696,6 @@ test("doan open requests arrive on their own event and are answered by id throug
   expect(emitter.listenerCount("doan-open:request")).toBe(0);
 });
 
-// The renderer's sort handler answers each `doan sort` request by its id; the answer carries no free text.
-test("doan sort requests arrive on their own event and are answered by id through one invoke", async () => {
-  const requests = vi.fn(), stop = api.onSortRequest(requests);
-  const request = { id: "1", root: "/repo", path: ".doan/ds/inputs", order: "name" as const, expires: 1000 };
-  emitter.emit("doan-sort:request", {}, request);
-  expect(requests).toHaveBeenCalledWith(request);
-  await api.answerSortRequest({ id: "1", kind: "sorted", order: "name", own: true });
-  expect(mocks.invoke).toHaveBeenLastCalledWith("doan-sort:answer", { id: "1", kind: "sorted", order: "name", own: true });
-  await api.answerSortRequest({ id: "2", kind: "busy", reason: "starting" });
-  expect(mocks.invoke).toHaveBeenLastCalledWith("doan-sort:answer", { id: "2", kind: "busy", reason: "starting" });
-  stop();
-  expect(emitter.listenerCount("doan-sort:request")).toBe(0);
-});
-
 test("canvas trash and export use fixed channels and send only the row's root and path", async () => {
   await api.planCanvasTrash(ROOT, ".doan/canvases/a.html");
   expect(mocks.invoke).toHaveBeenLastCalledWith("canvas:trashPlan", { root: ROOT, path: ".doan/canvases/a.html" });
@@ -736,14 +724,18 @@ test("the board exports use fixed channels and pass the request as given", async
   expect(mocks.invoke).toHaveBeenLastCalledWith(BOARD_EXPORT_CHANNELS.webp, webp);
   await api.exportBoardPrototype({ root: ROOT, path: ".doan/canvases/a.html", frame: "home" });
   expect(mocks.invoke).toHaveBeenLastCalledWith(BOARD_EXPORT_CHANNELS.prototype, { root: ROOT, path: ".doan/canvases/a.html", frame: "home" });
-  expectTypeOf(api.exportWebp).returns.resolves.toEqualTypeOf<WebpExportReply>();
+  expectTypeOf(api.exportWebp(webp)).resolves.toEqualTypeOf<WebpExportReply>();
   expectTypeOf(api.exportBoardPrototype).returns.resolves.toEqualTypeOf<ExportReply>();
+  const batch: WebpBatchExportRequest = { root: ROOT, path: ".doan/canvases/a.html", targets: [{ anchor: { frame: "a" } }, { anchor: { frame: "b" } }] };
+  expectTypeOf(api.exportWebp(batch)).resolves.toEqualTypeOf<WebpBatchExportReply>();
+  await api.exportWebp(batch);
+  expect(mocks.invoke).toHaveBeenLastCalledWith(BOARD_EXPORT_CHANNELS.webp, batch);
 });
 
-test("onBoardExportRunning passes the running export and unsubscribes", () => {
+test("onBoardExportRunning passes the running export (including batch progress) and unsubscribes", () => {
   const listener = vi.fn();
   const stop = api.onBoardExportRunning(listener);
-  const running = { root: ROOT, path: ".doan/canvases/a.html", kind: "webp" };
+  const running = { root: ROOT, path: ".doan/canvases/a.html", kind: "webp", progress: { index: 2, total: 5 } };
   emitter.emit(BOARD_EXPORT_CHANNELS.running, {}, running);
   expect(listener).toHaveBeenCalledExactlyOnceWith(running);
   stop();

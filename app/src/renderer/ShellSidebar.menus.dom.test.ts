@@ -53,7 +53,7 @@ beforeAll(async () => {
               search={() => {}} toggle={() => count("toggled")} disclose={() => {}} toggleGroup={() => count("groupToggled")} setFolders={() => count("foldersSet")}
               worktree={() => {}} open={(_root, row) => { document.body.dataset.opened = row.path; }} overview={() => {}} action={() => {}} remove={async () => {}} projectSettings={() => {}}
               canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: () => {}, copyPath: () => {}, trash: () => {} }} goHome={() => count("home")}
-              markRead={{ saving: () => false, mark: root => { document.body.dataset.marked = root; } }}
+              markRead={{ saving: () => !!state.saving, mark: root => { document.body.dataset.marked = root; } }}
               collapseAll={{ collapsible: !!state.collapsible, collapsed: state.collapsed ?? 0, run: () => { count("collapseRuns"); setState(previous => ({ ...previous, collapsible: false, collapsed: (previous.collapsed ?? 0) + 1 })); } }} addProjects={() => count("added")}
               slots={state.slots} locked={state.locked} lockReason={state.locked ? "Settings is in the middle of a change." : null}
               sort={(key, path, order) => { document.body.dataset.sorted = key + " " + path + " " + order; setState(previous => ({ ...previous, sort: chooseOrder(previous.sort, path, order) })); }} />
@@ -117,7 +117,7 @@ test("group heads, the empty group's head included, and folder rows have a Sort 
 });
 
 test("the project menu closes when its card's selected worktree moves while it is open, and focus goes back to its button", { timeout: 60_000 }, async () => {
-  const frame = await probe({ second: true });
+  const frame = await probe({ second: true, saving: true });
   await frame.getByRole("button", { name: "demo menu" }).focus();
   await frame.page().keyboard.press("Enter");
   const menu = frame.getByRole("menu", { name: "demo menu" });
@@ -309,19 +309,22 @@ test("a sort leaves focus where it is when it was not on a sidebar row: a page f
 });
 
 test("an unavailable Mark all as read keeps its place after Overview, its 16px icon on the label's line and its reason 2px under it", { timeout: 60_000 }, async () => {
-  const frame = await probe();
+  const frame = await probe({ saving: true });
   await frame.getByRole("button", { name: "demo menu" }).focus();
   await frame.page().keyboard.press("Enter");
   const menu = frame.getByRole("menu", { name: "demo menu" });
   await menu.waitFor();
-  // The probe's worktree has nothing unread, so the item is unavailable with that reason.
+  // The probe's worktree has nothing unread, so only a save in flight keeps the item, unavailable with that reason.
   const read = await menu.locator('.doan-menu-item[aria-label="Mark all as read"]').evaluate(item => {
     const icon = item.querySelector(":scope > svg")!, label = item.querySelector(".shell-menu-text > span")!, reason = item.querySelector(".shell-menu-reason")!;
     const top = item.getBoundingClientRect().top, px = (el: Element) => getComputedStyle(el);
     return { disabled: item.getAttribute("aria-disabled"), previous: item.previousElementSibling?.textContent, icon: [[...icon.classList].includes("lucide-check-check"), px(icon).width, px(icon).height, px(icon).color, icon.getBoundingClientRect().top - top],
       label: [label.textContent, label.getBoundingClientRect().top - top, label.getBoundingClientRect().height], reason: [reason.textContent, reason.getBoundingClientRect().top - label.getBoundingClientRect().bottom, px(reason).fontSize, px(reason).lineHeight, px(reason).color] };
   });
-  expect(read).toEqual({ disabled: "true", previous: "Overview", icon: [true, "16px", "16px", "rgb(149, 149, 149)", 8], label: ["Mark all as read", 6, 20], reason: ["Nothing unread in this worktree.", 2, "12px", "16px", "rgb(95, 95, 95)"] });
+  expect(read).toEqual({ disabled: "true", previous: "Overview", icon: [true, "16px", "16px", "rgb(149, 149, 149)", 8], label: ["Mark all as read", 6, 20], reason: ["Saving read state…", 2, "12px", "16px", "rgb(95, 95, 95)"] });
+  // With nothing unread and no save in flight the item is not drawn.
+  await set(frame, { saving: false });
+  await expect.poll(() => menu.getByRole("menuitem", { name: "Mark all as read" }).count()).toBe(0);
 });
 
 // Behaviour the sidebar keeps however many rows it draws (PRODUCT §5 item 1): keyboard moves to rows out of view, the

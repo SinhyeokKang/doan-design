@@ -50,7 +50,7 @@ import { accessSync, constants as fsConstants, lstatSync, readFileSync, readlink
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { PrototypeRequest, PrototypeResponse, Selection } from "../formats/types";
+import { MAX_SELECTIONS, type PrototypeRequest, type PrototypeResponse, type Selection } from "../formats/types";
 import { validateSelection } from "../formats/validate";
 import { childOfTopFrame, frameNavigationAllowed, fromAppFrame, isCanvasFrame } from "./canvasFrame";
 import { editMenuInput, editMenuTemplate } from "./editMenu";
@@ -84,11 +84,11 @@ import { createFingerprints } from "./seenFingerprint";
 import { shownDocument } from "./seenProof";
 import { readSeen } from "./seenRecords";
 import { readGitSignal } from "./gitSignal";
-import { DESIGN_SKILL_CHANNELS, DESIGN_SKILL_REFUSED, designSkillGetRequest, interpretGet, interpretList } from "./designSkills";
+import { DESIGN_SKILL_CHANNELS, DESIGN_SKILL_REFUSED, designSkillGetRequest, fillWithin, interpretGet, interpretList, presetMemo } from "./designSkills";
 import { initOutcome, folderState, realHome } from "./folderState";
 import { revealTarget, type FolderEntry } from "./view";
 import { createWindowDebugger, type WindowDebugger } from "./windowDebugger";
-import { createInspector, parseInspectRequest, type InspectRefused, type InspectReply, type Inspector } from "./inspector";
+import { createInspector, parseInspectRequest, type InspectBatchReply, type InspectRefused, type Inspector } from "./inspector";
 import { CONVERSATION_RUNTIME, startRuntime, type Runtime } from "./runtime";
 import { menuState, SCREENS, updateMenu, type Screen } from "./menuState";
 import { electronUpdater, hasFeedConfig, releaseNotesUrl, UpdateService } from "./update/service";
@@ -115,7 +115,7 @@ import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
 import { linkTarget } from "./openLink";
 import { openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
-import { sortRequests } from "./sortRequests";
+import { sidebarSection } from "./sidebarSnapshot";
 import { applyWork, expireWork, nextWorkExpiry, retainWorkRoots, workItems, workItemsChanged, type WorkState } from "./workState";
 import { applyConversationWork, endConversationWork, type ConversationWork } from "./conversationWork";
 import { othersOnCanvas } from "./workOthers";
@@ -150,7 +150,7 @@ export type TokenCssChoice = { kind: "selected"; choiceId: string; path: string 
 
 export type ViewCommand = "zoomIn" | "zoomOut" | "actualSize" | "fit" | "zoomSelection" | "reload";
 // Menu items whose work belongs to the renderer's screen state.
-export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "toggleSidebar" | "toggleUi" | "collapseAll";
+export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "find" | "findNext" | "findPrevious" | "toggleSidebar" | "toggleUi" | "collapseAll";
 // What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project Settings,
 // which enables the menu as Settings does except Collapse All Projects (`collapsible`: the sidebar has a row to fold).
 export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean; collapsible?: boolean }
@@ -262,16 +262,6 @@ const openCanvasRequests = openRequests({
     showWindow(win);
   },
 });
-// `doan sort`: the renderer applies it on the sidebar menu's path; the window does not come forward (sortRequests.ts).
-const sortFolderRequests = sortRequests({
-  ready: openLinksReady,
-  entries: () => shell?.entries() ?? [],
-  ask(request) {
-    if (!win || win.isDestroyed() || win.webContents.isDestroyed()) return false;
-    win.webContents.send("doan-sort:request", request);
-    return true;
-  },
-});
 // Electron 45 delivers a launch URL before ready; restoring the renderer must finish before it is consumed.
 app.on("open-url", (event, url) => { event.preventDefault(); openLinks.receive(url); });
 // Every way Doan becomes the frontmost app (Dock, ⌘Tab, Spotlight, Mission Control) ends here; ⌘Tab emits no
@@ -297,11 +287,14 @@ const onboardingStarted = new Promise<OnboardingService>(resolve => { onboarding
 let conversationLists = new Map<string, readonly { path: string; rev?: number }[]>();
 let windowDebugger: WindowDebugger | undefined;
 let inspector: Inspector | undefined;
-// One selection app-wide; the socket answers it only for
+// One selection list app-wide; the socket answers it only for
 // its own project. Memory only, never written to disk.
-let selection: Selection | null = null;
+let selections: Selection[] = [];
+const clearSelection = (): void => { selections = []; };
 // The canvas page's canvas as read state accepted it (read-state:showing).
 let shownCanvas: { root: string; path: string } | null = null;
+// The main window's last sidebar snapshot, sanitized when read (sidebarSnapshot.ts); null until it reports one.
+let sidebarState: unknown = null;
 const documents = new DocumentBindings();
 // First run is open from a launch without a v1 completion record (the legacy `{}` is not one) until the session
 // reports completion. Settings and the menu wait for it.
@@ -333,6 +326,7 @@ let prototypeEntrySent: string | null = null;
 let conversationDraftStore: DraftStore | undefined;
 // Set once the attachment store exists: forget the draft attachments the closed prototype window still holds.
 let prototypeAttachmentsClosed: (owner: AttachmentOwner) => void = () => {};
+const PRESET_FILL_WAIT_MS = 2_000;
 const FULLSCREEN_EXIT_WAIT_MS = 2000;
 
 // Nothing is captured while the window is hidden (closed, or the app hidden with ⌘H). Tracked here because macOS
@@ -547,6 +541,10 @@ function setMenu(): void {
           { label: "Undo", accelerator: "CmdOrCtrl+Z", click: editHistory("undo") }, { label: "Redo", accelerator: "Shift+CmdOrCtrl+Z", click: editHistory("redo") }, { type: "separator" },
           { role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "pasteAndMatchStyle" }, { role: "delete" }, { role: "selectAll" },
           { type: "separator" },
+          { label: "Find…", accelerator: "CmdOrCtrl+F", enabled: enabled.find, click: command("find") },
+          { label: "Find Next", accelerator: "CmdOrCtrl+G", enabled: enabled.find, click: command("findNext") },
+          { label: "Find Previous", accelerator: "Shift+CmdOrCtrl+G", enabled: enabled.find, click: command("findPrevious") },
+          { type: "separator" },
           { label: "Pick from Canvas", accelerator: "CmdOrCtrl+L", enabled: enabled.pickFromCanvas, click: command("pickFromCanvas") },
           { type: "separator" },
           { label: "Speech", submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }] },
@@ -703,8 +701,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
-  window.webContents.on("did-navigate", () => { selection = null; shownCanvas = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -752,7 +750,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   window.on("closed", () => {
     void agentAuth?.ownerClosed(owner);
     cancelPendingHide();
-    if (win === window) win = undefined;
+    if (win === window) { win = undefined; sidebarState = null; }
     folderRequests.clear();
   });
   opaqueFallback.adopt(window);
@@ -907,7 +905,7 @@ async function start(): Promise<void> {
   // What main keeps for roots that left the list, by Remove, Locate, a vanished auto-registered worktree or an upward
   // re-root (shell.ts `left`): one place, so a store keyed by root is wired into all of them at once. `before`: the list before.
   function rootsLeft(paths: string[], before: FolderEntry[]): void {
-    if (selection && paths.includes(selection.root)) selection = null;
+    if (selections.some(item => paths.includes(item.root))) clearSelection();
     // Background work a done turn left in a removed project stops without asking, as on sign-out.
     conversations?.stopBackground(paths);
     prototype.controller.rootsRemoved(paths);
@@ -969,7 +967,6 @@ async function start(): Promise<void> {
     readyOpenLinks();
   });
   handle("doan-open:answer", undefined, (_event, value: unknown) => { openCanvasRequests.answer(value); });
-  handle("doan-sort:answer", undefined, (_event, value: unknown) => { sortFolderRequests.answer(value); });
   handle("control:decision", undefined, (_event, value: unknown) =>
     typeof value === "object" && value !== null && "phase" in value && value.phase === "confirm" && "receipt" in value && value.receipt === true
       ? controlOperations.confirmResult(value) : controlOperations.answer(value));
@@ -1009,7 +1006,7 @@ async function start(): Promise<void> {
   const cli = cliCommand(process.env, app.isPackaged, process.resourcesPath);
   // Read-only preset lookups through the bundled CLI: the page names an id, never a command or argument.
   handle(DESIGN_SKILL_CHANNELS.list, DESIGN_SKILL_REFUSED, async (_event, value: unknown) =>
-    value === undefined ? interpretList(await runDesignSkill(cli)) : DESIGN_SKILL_REFUSED);
+    value === undefined ? presetMemo.remember(interpretList(await runDesignSkill(cli))) : DESIGN_SKILL_REFUSED);
   handle(DESIGN_SKILL_CHANNELS.get, DESIGN_SKILL_REFUSED, async (_event, value: unknown) => {
     const id = designSkillGetRequest(value);
     return id === null ? DESIGN_SKILL_REFUSED : interpretGet(await runDesignSkill(cli, id), id);
@@ -1070,6 +1067,16 @@ async function start(): Promise<void> {
       const picked = await dialog.showSaveDialog(win, { defaultPath: name, filters });
       return picked.canceled || !picked.filePath ? null : picked.filePath;
     },
+    async chooseFolder(count) {
+      if (!win || win.isDestroyed()) return null;
+      const picked = await dialog.showOpenDialog(win, {
+        message: `Choose a folder for ${count} WebP images.`,
+        buttonLabel: "Export",
+        properties: ["openDirectory", "createDirectory"],
+      });
+      const path = picked.filePaths[0];
+      return picked.canceled || path === undefined ? null : path;
+    },
     running: running => send(BOARD_EXPORT_CHANNELS.running, running),
     render: renderTarget,
     run: (root, path, frame, output) => runExport(cli, root, path, output, { frame }),
@@ -1083,7 +1090,7 @@ async function start(): Promise<void> {
   // `doan active` is an extra; the app works without it, and the CLI then
   // reports that the app is not running.
   runtime = await startRuntime(userData, {
-    isOpen, selection: () => selection,
+    isOpen, selection: () => selections.at(-1) ?? null, selections: () => selections,
     work(request) { updateWork(applyWork(workState, request, Date.now())); },
     // Before the conversation service exists no turn runs, so every update is dropped.
     conversationWork(request) { updateConversationWork(applyConversationWork(conversationWork, request, conversations?.liveTurns() ?? new Map(), Date.now())); },
@@ -1096,12 +1103,8 @@ async function start(): Promise<void> {
     // The shell publishes the list synchronously, so the work state holds the root before the start's work applies.
     adopt(root, view) { ready.adopt(root, view); },
     open: request => openCanvasRequests.open(request),
-    sort: request => sortFolderRequests.sort(request),
     renderCheck: socketChecks.answer,
     render: request => socketRenders.answer(request),
-    // Before the conversation service exists no conversation holds a key.
-    handoff: request => conversations ? conversations.requestHandoff(request) : "not_app_conversation",
-    send: request => conversations ? conversations.requestSend(request) : "not_app_conversation",
     playPrototype,
     // Main judges and removes without asking the renderer; the window learns which roots went afterwards and tidies its
     // own state for them. The window does not come forward.
@@ -1377,7 +1380,9 @@ async function start(): Promise<void> {
     return linkedSources(entry?.kind === "list" ? entry.sources : undefined);
   };
   const prepareConversation: Prepare = async (request, stored, use, reusing) => {
-    const prepared = await prepareBase(request, stored, use, reusing);
+    // A run's events name a preset read only by an id the memo holds; filling it never fails a run and delays one by
+    // PRESET_FILL_WAIT_MS at most.
+    const [prepared] = await Promise.all([prepareBase(request, stored, use, reusing), use === "listing" ? undefined : fillWithin(presetMemo, async () => interpretList(await runDesignSkill(cli)), PRESET_FILL_WAIT_MS)]);
     // A source whose folder moved since the listing is left out until the next read; the others still go.
     const linked = use === "listing" ? [] : sources(request.root).filter(source => realOrNull(source.path) === source.path);
     return linked.length ? { ...prepared, sources: linked } : prepared;
@@ -1440,7 +1445,7 @@ async function start(): Promise<void> {
   const conversationService = new ConversationService(conversationStore, prepareConversation, openRunner, (event, deferNotice) => { broadcast({ channel: "conversation:event", value: event }); if (!deferNotice) notify.event(event); updates?.conversationsChanged(); starPrompt?.event(event); }, (root, canvas, start) => {
     const project = ready.entries().find(entry => entry.path === root);
     if (!project) throw new Error("project_not_open");
-    // Every new start, a handoff's or doan send's included, is refused while a source is unavailable; sends are not.
+    // Every new start, a handoff's or a canvas send's included, is refused while a source is unavailable; sends are not.
     if (start && project.kind === "list" && project.sources?.some(source => source.state !== "mapped")) throw new Error("project_not_open");
     if (canvas) {
       if (project.kind !== "list") throw new Error("canvas_not_found");
@@ -1504,7 +1509,7 @@ async function start(): Promise<void> {
       return shown ? { generation: shown.generation, fingerprint: shown.hash } : null;
     },
     inspect: (root, path, selector) => inspector?.inspect({ canvas: { root, path }, selector, seq: 0 }) ?? Promise.resolve({ ok: false, reason: "unavailable" }),
-    view: () => contextView(menuInputs, shownCanvas, selection) });
+    view: () => contextView(menuInputs, shownCanvas, selections), sidebar: () => sidebarSection(sidebarState, ready.entries()) });
   // A start, send or queue carries the sender's draft attachments, which main checks are that window's own and, once
   // accepted, takes from its draft (attachmentHandlers.ts).
   const carriesAttachments = (method: string): boolean => method === "start" || method === "send" || method === "queue";
@@ -1627,7 +1632,7 @@ async function start(): Promise<void> {
   // those roots is cleared in one place. The store reads its list before the first await.
   async function removeRoots(roots: readonly string[]): Promise<{ kind: "removed"; paths: string[] } | { kind: "unavailable" }> {
     const before = ready.entries();
-    if (selection && roots.includes(selection.root)) selection = null;
+    if (selections.some(item => roots.includes(item.root))) clearSelection();
     const removed = await ready.remove(roots);
     if (removed.paths.length === 0) return { kind: "unavailable" };
     rootsLeft(removed.paths, before);
@@ -1674,7 +1679,7 @@ async function start(): Promise<void> {
     }
     // The old row leaves the list, as on Remove.
     const before = ready.entries();
-    if (selection?.root === from) selection = null;
+    if (selections.some(item => item.root === from)) clearSelection();
     await ready.replace(from, judged.root);
     if (judged.root !== from) rootsLeft([from], before);
     return { kind: "located", root: judged.root };
@@ -1806,6 +1811,7 @@ async function start(): Promise<void> {
     if (kind === "prototype" && value.visible && !prototypeThumbnailRoot(value.root, prototype.controller.playing())) return;
     thumbs.visible(value.root, value.path, value.visible, kind);
   });
+  handle("sidebar:state", undefined, (event, value: unknown) => { if (fromWindow(event)) sidebarState = value; });
   handle("menu:state", undefined, (event, value: unknown) => {
     const next = parseMenuInputs(value);
     if (fromWindow(event) && next !== null) setMenuInputs(next);
@@ -1819,15 +1825,24 @@ async function start(): Promise<void> {
   // older selection the human no longer sees.
   handle("selection:set", undefined, (event, value: unknown) => {
     if (!fromWindow(event)) return;
-    selection = validateSelection(value) && isOpen(value.root) ? value : null;
+    if (!Array.isArray(value) || value.length === 0 || value.length > MAX_SELECTIONS) { clearSelection(); return; }
+    const validated: Selection[] = [];
+    let owner: string | null = null;
+    for (const item of value) {
+      if (!validateSelection(item) || !isOpen(item.root)) { clearSelection(); return; }
+      if (owner === null) owner = item.root;
+      else if (item.root !== owner) { clearSelection(); return; }
+      validated.push(item);
+    }
+    selections = validated;
   });
   // Main reads the shown canvas with CDP; values and token names are canvas text. A request refused for its sender or
   // shape has nothing to echo and gets a bare unavailable.
-  handle("inspect:get", { ok: false, reason: "unavailable" }, async (event, value: unknown): Promise<InspectReply | InspectRefused> => {
+  handle("inspect:get", { ok: false, reason: "unavailable" }, async (event, value: unknown): Promise<InspectBatchReply | InspectRefused> => {
     const request = parseInspectRequest(value);
     if (!fromWindow(event) || request === null) return { ok: false, reason: "unavailable" };
     const result = inspector ? await inspector.inspect(request) : { ok: false as const, reason: "unavailable" as const };
-    return { ...request, ...result };
+    return { ...request, ...result } as InspectBatchReply;
   });
 
   const command = cliCommand(process.env, app.isPackaged, process.resourcesPath);

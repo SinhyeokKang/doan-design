@@ -11,6 +11,7 @@ import { QUESTION_LIMITS } from "./question";
 import { CANVAS_ID } from "./replyAnchor";
 import { validStoredProvider, type ConversationOwner, type StoredProvider } from "../agentAuth/types";
 import { CHAIN_STEPS } from "./handoff";
+import { presetId } from "./commandAction";
 import { ACTIVITY_ACTIONS, FAILURE_CODES, FAST_UNUSED_REASONS, INTERRUPT_REASONS, TASK_STATUSES, type AttachmentRecord, type Canvas, type ConversationEvent, type EventPayload, type HandoffOrigin, type Runtime } from "./types";
 interface SessionBinding<R> { runtime: R; origin: "resumed" | "new" | "newDesign"; sessionId: string; configDir: string; cwd: string }
 export type ExternalSession = SessionBinding<Runtime>;
@@ -106,6 +107,8 @@ function readClaudeRunMode(m: ConversationMetadata): ConversationMetadata {
 function actionOf(value: unknown): string | null {
   return Object.entries(ACTIVITY_ACTIONS).find(([action]) => action === value)?.[1] ?? null;
 }
+// preset: an id only beside the preset action, and the preset action only with one.
+function presetFits(action: unknown, preset: unknown): boolean { return action === "preset" ? presetId(preset) : preset === undefined; }
 // read: an activity's action is checked only when written; a stored one this build cannot place reads as absent (readable).
 function payload(value: Record<string, unknown>, read = false): value is Record<string, unknown> & EventPayload {
   switch (value.type) {
@@ -128,7 +131,7 @@ function payload(value: Record<string, unknown>, read = false): value is Record<
     case "handoff.missed": case "canvas.drawn": return validCanvas(value.canvas);
     case "message.delta": case "message.done": return str(value.messageId) && str(value.text);
     case "activity": return ["edit", "read", "command", "other"].includes(String(value.kind)) && str(value.summary) && (value.path === undefined || str(value.path)) && (value.insideDesign === undefined || typeof value.insideDesign === "boolean") && (value.callId === undefined || bounded(value.callId, LIMITS.label)) &&
-      (value.action === undefined || read || actionOf(value.action) === value.kind);
+      (read || ((value.action === undefined || actionOf(value.action) === value.kind) && presetFits(value.action, value.preset)));
     // path takes an activity's own check: a narrower limit would end the turn on one long path.
     case "activity.result": return bounded(value.callId, LIMITS.label) && (value.path === undefined || str(value.path)) && object(value.lines) && count(value.lines.added) && count(value.lines.removed);
     case "permission.request": return str(value.requestId) && str(value.tool) && str(value.summary) && (value.reason === undefined || str(value.reason)) && Array.isArray(value.options) && value.options.length > 0 &&
@@ -185,10 +188,14 @@ function event(value: unknown, id: string, seq: number, read = false): value is 
   return object(value) && value.v === 1 && value.conversationId === id && value.seq === seq && validId(value.turnId) &&
     typeof value.at === "string" && Number.isFinite(Date.parse(value.at)) && payload(value, read);
 }
-// A later build's action, or one on another kind, is dropped so the step reads with its kind's words.
+// A later build's action, or one on another kind, is dropped with any preset id so the step reads with its kind's words;
+// so is a preset action whose id this build cannot keep.
 function readable(value: ConversationEvent): ConversationEvent {
-  if (value.type !== "activity" || value.action === undefined || actionOf(value.action) === value.kind) return value;
-  const { action: _unknown, ...rest } = value;
+  if (value.type !== "activity" || (value.action === undefined && value.preset === undefined)) return value;
+  const placed = value.action !== undefined && actionOf(value.action) === value.kind;
+  if (placed && presetFits(value.action, value.preset)) return value;
+  if (placed && value.action !== "preset") { const { preset: _preset, ...kept } = value; return kept; }
+  const { action: _action, preset: _preset, ...rest } = value;
   return rest;
 }
 // A deletion: every other entry stays as it was, so an archived conversation of the same canvas is not made current.

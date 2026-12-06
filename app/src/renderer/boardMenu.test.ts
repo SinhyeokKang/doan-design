@@ -18,17 +18,17 @@ const state = (over: Partial<BoardMenuState> = {}): BoardMenuState => ({
   add: { enabled: true, reason: null }, exporting: { webp: false, prototype: false }, ...over,
 });
 // Each group's ids with their reasons, as the menu lists them.
-const listed = (target: SelectionView, over: Partial<BoardMenuState> = {}) => boardMenuItems(target, state(over)).map(group => group.map(item => item.reason === null ? item.label : `${item.label} (${item.reason})`));
+const listed = (target: SelectionView, over: Partial<BoardMenuState> = {}) => boardMenuItems([target], state(over)).map(group => group.map(item => item.reason === null ? item.label : `${item.label} (${item.reason})`));
 
 describe("boardMenuItems", () => {
   test("an element has Add to message, Zoom to selection | Export as WebP…", () => {
     expect(listed(elementTarget(0))).toEqual([["Add to message", "Zoom to selection"], ["Export as WebP…"]]);
-    expect(boardMenuItems(elementTarget(0), state()).flat().map(item => item.id)).toEqual(["add", "zoom", "webp"]);
+    expect(boardMenuItems([elementTarget(0)], state()).flat().map(item => item.id)).toEqual(["add", "zoom", "webp"]);
   });
 
   test("a frame marked for prototyping adds Play prototype in its own group and Export prototype… after Export as WebP…", () => {
     expect(listed(frameTarget(0))).toEqual([["Add to message", "Zoom to selection"], ["Play prototype"], ["Export as WebP…", "Export prototype…"]]);
-    expect(boardMenuItems(frameTarget(0), state()).flat().map(item => item.id)).toEqual(["add", "zoom", "play", "webp", "prototype"]);
+    expect(boardMenuItems([frameTarget(0)], state()).flat().map(item => item.id)).toEqual(["add", "zoom", "play", "webp", "prototype"]);
   });
 
   test("an unmarked frame, or a frame whose index is not listed, has no prototype items", () => {
@@ -62,18 +62,52 @@ describe("boardMenuItems", () => {
 
   test("Zoom to selection is always available: the menu opens only with a selection", () => {
     for (const over of [{ capturing: true }, { add: { enabled: false, reason: "x" } }, { exporting: { webp: true, prototype: true } }]) {
-      expect(boardMenuItems(elementTarget(0), state(over))[0]![1]).toEqual({ id: "zoom", label: "Zoom to selection", reason: null });
+      expect(boardMenuItems([elementTarget(0)], state(over))[0]![1]).toEqual({ id: "zoom", label: "Zoom to selection", reason: null });
     }
+  });
+
+  test("several selected without a marked prototype frame omit Play prototype and Export prototype…, keeping Export as WebP… enabled", () => {
+    const multi = boardMenuItems([frameTarget(1), elementTarget(0)], state());
+    expect(multi.map(g => g.map(i => i.reason === null ? i.label : `${i.label} (${i.reason})`))).toEqual([
+      ["Add to message", "Zoom to selection"],
+      ["Export as WebP…"],
+    ]);
+  });
+
+  test("several selected with a marked prototype frame show Play prototype and Export prototype… disabled with their draft reasons", () => {
+    const multi = boardMenuItems([frameTarget(1), frameTarget(0), elementTarget(0)], state());
+    expect(multi.map(g => g.map(i => i.reason === null ? i.label : `${i.label} (${i.reason})`))).toEqual([
+      ["Add to message", "Zoom to selection"],
+      ["Play prototype (Select one prototype frame to play it.)"],
+      ["Export as WebP…", "Export prototype… (Select one prototype frame to export its prototype.)"],
+    ]);
+  });
+
+  test("several selected keep Export as WebP… subject to canvas export state (exporting, unlisted, unreadable)", () => {
+    const targets = [frameTarget(1), frameTarget(0), elementTarget(0)];
+    expect(boardMenuItems(targets, state({ exporting: { webp: true, prototype: false } }))[2]).toEqual([
+      { id: "webp", label: "Export as WebP…", reason: "Exporting" },
+      { id: "prototype", label: "Export prototype…", reason: "Select one prototype frame to export its prototype." },
+    ]);
+    expect(boardMenuItems(targets, state({ unlisted: true }))[2]).toEqual([
+      { id: "webp", label: "Export as WebP…", reason: "This page is not a listed canvas." },
+      { id: "prototype", label: "Export prototype…", reason: "This page is not a listed canvas." },
+    ]);
+    const broken = { folder: "/repo", canvas: row.path, row: { ...row, error: { code: "parse", message: "bad" } } } as CanvasState["open"];
+    expect(boardMenuItems([frameTarget(1), elementTarget(0)], state({ open: broken }))[1]).toEqual([
+      { id: "webp", label: "Export as WebP…", reason: "Can’t read this canvas." },
+    ]);
   });
 });
 
 describe("boardMenuLabel", () => {
-  test("names the target as the inspector's head does: a frame by its title or id, an element by its data-doan-id or tag", () => {
-    expect(boardMenuLabel(frameTarget(0))).toBe("Checkout menu");
-    expect(boardMenuLabel(frameTarget(1))).toBe("form menu");
-    expect(boardMenuLabel(elementTarget(0))).toBe("pay menu");
-    expect(boardMenuLabel({ tag: "button", element: { selector: "button", html: "<button>", text: "Sign in" }, path: [] })).toBe("button menu");
-    expect(boardMenuLabel({ tag: "div", element: { selector: "div", html: "<div>" }, path: [] })).toBe("div menu");
+  test("names the target as the inspector's head does: a frame by its title or id, an element by its data-doan-id or tag, or N selected", () => {
+    expect(boardMenuLabel([frameTarget(0)])).toBe("Checkout menu");
+    expect(boardMenuLabel([frameTarget(1)])).toBe("form menu");
+    expect(boardMenuLabel([elementTarget(0)])).toBe("pay menu");
+    expect(boardMenuLabel([{ tag: "button", element: { selector: "button", html: "<button>", text: "Sign in" }, path: [] }])).toBe("button menu");
+    expect(boardMenuLabel([{ tag: "div", element: { selector: "div", html: "<div>" }, path: [] }])).toBe("div menu");
+    expect(boardMenuLabel([frameTarget(0), frameTarget(1), elementTarget(0)])).toBe("3 selected menu");
   });
 });
 

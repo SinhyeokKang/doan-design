@@ -6,19 +6,19 @@ import { constants } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { assertRealState, realState } from "../app/runtime/real-state.ts";
-import { agentCommand, agentEnvironment, cliProvenance, isolateUserInstructions, killRunning, registeredCodexMcpServers, runProcess, readAgentTranscript } from "./lib/agent.ts";
-import { LOG_BYTES, readArtifact } from "./lib/artifact.ts";
+import { agentCommand, agentEnvironment, cliProvenance, killRunning, registeredCodexMcpServers, runProcess, readAgentTranscript } from "./lib/agent.ts";
+import { readArtifact } from "./lib/artifact.ts";
 import { parseArgs, type Agent, type Options } from "./lib/args.ts";
 import { readCallLog } from "./lib/call-log.ts";
 import { createContext, judgeMaterial, sh } from "./lib/context.ts";
-import { buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, judgeNeeded, parseJudgement, trimGuideBodies, type JudgeCell, type Judgement } from "./lib/judge.ts";
+import { buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeFor, judgeNeeded, parseJudgement, trimGuideBodies, type JudgeCell } from "./lib/judge.ts";
+import { hitLimit, runJudge } from "./lib/judge-run.ts";
 import { runLanes } from "./lib/lanes.ts";
 import { summary, type RoundMeta, type RunRecord } from "./lib/record.ts";
 import { loadScenario, renderPrompt, scenarioIds, selectIds, type LoadedScenario } from "./lib/scenario.ts";
 import type { Check, Checks } from "./lib/types.ts";
 import { fakeAppErrors } from "./lib/socket.ts";
-import { claudeFinal, lastErrorLine, usageLimitOf } from "./lib/usage-limit.ts";
-import { copyRepo, keepCodexSessions, keepOnboardingLog, outsideCodexSandbox, prepareWorkspace, type Workspace } from "./lib/workspace.ts";
+import { copyRepo, keepCodexSessions, keepOnboardingLog, prepareWorkspace, type Workspace } from "./lib/workspace.ts";
 
 const ROOT = dirname(import.meta.dirname);
 const SCENARIOS = join(ROOT, "eval/scenarios");
@@ -38,40 +38,6 @@ async function runChecks(scenario: LoadedScenario, ctx: ReturnType<typeof create
   }
 }
 
-
-// Whether a Claude or Codex process stopped at its usage limit, from the parts usageLimitOf reads; an unreadable log is no limit.
-function hitLimit(kind: Agent, exitCode: number | null, stdoutPath: string, stderrPath: string): boolean {
-  try {
-    const read = (path: string) => readArtifact(path, LOG_BYTES).toString("utf8");
-    return kind === "claude"
-      ? usageLimitOf({ kind, exitCode, finalEvent: claudeFinal(read(stdoutPath)) })
-      : usageLimitOf({ kind, exitCode, stderrTail: lastErrorLine(read(stderrPath)) });
-  } catch {
-    return false;
-  }
-}
-
-async function judge(agent: Agent, prompt: string, dir: string): Promise<{ judgement: Judgement | null | "usage_limit"; raw: string }> {
-  const judgeAgent = judgeFor(agent);
-  // The judge's Codex home holds links to the user's sign-in while the other lane's Codex agents run.
-  const cwd = outsideCodexSandbox("doan-eval-judge-");
-  try {
-    const outFile = join(dir, "judge-last-message.txt");
-    const { cmd, args } = judgeCommand(judgeAgent, prompt, outFile);
-    const env = isolateUserInstructions(judgeAgent, agentEnvironment(process.env), join(cwd, "codex-home"));
-    const stdoutPath = join(dir, "judge-stdout.log"), stderrPath = join(dir, "judge-stderr.log");
-    const result = await runProcess({ cmd, args, cwd, env, timeoutSec: 600, stdoutPath, stderrPath });
-    const bytes = existsSync(outFile) ? readArtifact(outFile, 1 << 20) : readArtifact(stdoutPath, LOG_BYTES);
-    const raw = bytes.toString("utf8");
-    // The Claude judge prints plain text, so its whole stdout is its result.
-    const limited = judgeAgent === "claude"
-      ? usageLimitOf({ kind: "claude", exitCode: result.code, finalEvent: { isError: result.code !== 0, text: readArtifact(stdoutPath, LOG_BYTES).toString("utf8") } })
-      : hitLimit("codex", result.code, stdoutPath, stderrPath);
-    return { judgement: limited ? "usage_limit" : result.timedOut ? null : parseJudgement(raw), raw };
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-}
 
 export interface RoundSetup { options: Options; cli: string; stub: string; meta: RoundMeta; out: string }
 
@@ -99,7 +65,7 @@ export async function realRun(setup: RoundSetup, scenario: LoadedScenario, agent
     // An unreadable record (an unfinished call log, say) fails the run; the process facts below still describe it.
     try {
       const evidence = readAgentTranscript(agent, dir, ws.env);
-      const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent, ...evidence, doanLog: ws.doanLog, cli: setup.cli, env: ws.env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, renderLog: ws.renderLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
+      const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent, ...evidence, doanLog: ws.doanLog, cli: setup.cli, env: ws.env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, prototypeLog: ws.prototypeLog, renderLog: ws.renderLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
       read = { evidence, ctx };
       checks = await runChecks(scenario, ctx);
     } catch (error) {
@@ -115,7 +81,7 @@ export async function realRun(setup: RoundSetup, scenario: LoadedScenario, agent
       // An agent can leave a repo git cannot read (deleted .git, say); that is a judge_error, not a lost round.
       try {
         const { changed, diff } = judgeMaterial(ws, ctx);
-        const judged = await judge(agent, buildJudgePrompt({ rubric: scenario.rubric, prompt, checks, changed, diff, ...evidence, transcript: trimGuideBodies(evidence.transcript), calls: ctx.calls }), dir);
+        const judged = await runJudge(agent, buildJudgePrompt({ rubric: scenario.rubric, prompt, checks, changed, diff, ...evidence, transcript: trimGuideBodies(evidence.transcript), calls: ctx.calls }), dir);
         judgement = judged.judgement;
         writeFileSync(join(dir, "judge.json"), JSON.stringify(judgement ?? { judge_error: true, raw: judged.raw }, null, 2) + "\n");
       } catch (error) {
@@ -191,7 +157,7 @@ export async function fixtureRun(setup: RoundSetup, scenario: LoadedScenario, ki
     }
     runCommands(join(scenario.dir, "fixtures", `${kind}.commands.json`));
     await ws.stopCanvasWatch();
-    const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent: "fixture", transcript, doanLog: ws.doanLog, cli: setup.cli, env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, handoffLog: ws.handoffLog, prototypeLog: ws.prototypeLog, renderLog: ws.renderLog, sortLog: ws.sortLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
+    const ctx = createContext({ repo: ws.repo, cwd: ws.cwd, agent: "fixture", transcript, doanLog: ws.doanLog, cli: setup.cli, env, seedCommit: ws.seedCommit, sourceChangedFiles: ws.sourceChangedFiles, gitDir: ws.gitDir, onboardingLog: ws.onboardingLog, workLog: ws.workLog, openLog: ws.openLog, prototypeLog: ws.prototypeLog, renderLog: ws.renderLog, appWrites: ws.appWrites, canvasLog: ws.canvasLog });
     const checks = [...await runChecks(scenario, ctx), ...fakeAppErrors(ws.appErrorLog)];
     writeFileSync(join(dir, "checks.json"), JSON.stringify(checks, null, 2) + "\n");
     // A fixed fake judge still goes through prompt building and parsing.

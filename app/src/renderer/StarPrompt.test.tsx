@@ -324,8 +324,8 @@ describe("styles", () => {
     return found[1]!.replace(/\s+/g, " ").trim();
   };
 
-  test("the card sits at the window's bottom left, 16 from both edges, 240 wide, on the toast's layer, opaque with no blur", () => {
-    expect(rule(".star-prompt")).toBe("position: absolute; left: var(--space-4); bottom: var(--space-4); z-index: 6; display: grid; gap: var(--space-3); width: 240px; padding: var(--space-3); background: var(--surface-popover); -webkit-backdrop-filter: none; backdrop-filter: none; overflow-wrap: anywhere;");
+  test("the card sits at the window's bottom left, 16 from both edges, 264 wide, on the toast's layer, opaque with no blur", () => {
+    expect(rule(".star-prompt")).toBe("position: absolute; left: var(--space-4); bottom: var(--space-4); z-index: 6; display: grid; gap: var(--space-3); width: 264px; padding: var(--space-3); background: var(--surface-popover); -webkit-backdrop-filter: none; backdrop-filter: none; overflow-wrap: anywhere;");
     expect(rule(".star-prompt-text")).toBe("font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing);");
     expect(rule(".star-prompt-actions")).toBe("display: grid; gap: var(--space-2);");
   });

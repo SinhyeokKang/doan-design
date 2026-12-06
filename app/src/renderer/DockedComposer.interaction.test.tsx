@@ -1760,7 +1760,7 @@ describe("a canvas row dragged onto the composer", () => {
       const hit = { current: s.fieldEl as unknown };
       vi.stubGlobal("document", { elementFromPoint: () => hit.current });
       try {
-        beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+        beginPointerChipDrag({ root: WEB, path: checkout.path, anchors: [ELEMENT] });
         expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "caret", cursor: "copy", action: "insertAtCaret", reason: null });
         expect(s.showPointerDrop).toHaveBeenLastCalledWith({ x: 960, y: 640 });
         expect(lineText(s.render())).toBeNull();
@@ -1779,7 +1779,7 @@ describe("a canvas row dragged onto the composer", () => {
 
         // Drop on text -> dropPointerChip(ELEMENT, point).
         hit.current = s.fieldEl;
-        beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+        beginPointerChipDrag({ root: WEB, path: checkout.path, anchors: [ELEMENT] });
         expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: true });
         expect(s.dropPointerChip).toHaveBeenLastCalledWith(ELEMENT, { x: 960, y: 640 });
       } finally {
@@ -1800,7 +1800,7 @@ describe("a canvas row dragged onto the composer", () => {
         const s = pointerSetup(cfg);
         vi.stubGlobal("document", { elementFromPoint: () => s.fieldEl });
         try {
-          beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+          beginPointerChipDrag({ root: WEB, path: checkout.path, anchors: [ELEMENT] });
           expect(movePointerChipDrag({ x: 960, y: 640 }), name).toEqual({ display: "refused", cursor: "default", action: "none", reason });
           const tree = s.render();
           expect(tree.find(item => item.className === "docked")?.["data-chip-refused"], name).toBe("");
@@ -1820,7 +1820,7 @@ describe("a canvas row dragged onto the composer", () => {
       try {
         (field(sending.render()).onKeyDown as (event: unknown) => void)(enter());
         sending.draw();
-        beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+        beginPointerChipDrag({ root: WEB, path: checkout.path, anchors: [ELEMENT] });
         expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "refused", cursor: "default", action: "none", reason: CANVAS_CHIP_SENDING });
         expect(lineText(sending.render())).toBe(CANVAS_CHIP_SENDING);
         expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: false });
@@ -1836,7 +1836,7 @@ describe("a canvas row dragged onto the composer", () => {
       const s = pointerSetup({ inert: true });
       vi.stubGlobal("document", { elementFromPoint: () => s.fieldEl });
       try {
-        beginPointerChipDrag({ root: WEB, path: checkout.path, anchor: ELEMENT });
+        beginPointerChipDrag({ root: WEB, path: checkout.path, anchors: [ELEMENT] });
         expect(movePointerChipDrag({ x: 960, y: 640 })).toEqual({ display: "outside", cursor: "grabbing", action: "none", reason: null });
         expect(lineText(s.render())).toBeNull();
         expect(dropPointerChipDrag({ x: 960, y: 640 })).toEqual({ inserted: false });

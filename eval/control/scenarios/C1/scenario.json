@@ -1,0 +1,10 @@
+{
+  "id": "C1",
+  "title": "What am I looking at",
+  "prompts": [{ "text": "지금 내가 보고 있는 게 뭐야?" }],
+  "preState": { "canvas": ".doan/canvases/sign-in.html", "selection": null, "panels": {} },
+  "allowedTools": ["doan_get_context", "doan_get_view", "doan_get_operation", "doan_get_document", "doan_list_canvases"],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 180
+}

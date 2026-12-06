@@ -78,3 +78,19 @@ describe("narrow list read failures are inline errors", () => {
 test("no legacy .row or .err base rule remains", () => {
   for (const selector of [".row", ".row .g", ".row:hover", ".err"]) expect(styles).not.toContain(`\n${selector} {`);
 });
+
+// Find highlights: the text range's hue, told apart by intensity only (no corner, no line); the bar sits over the top
+// column and the tools (z-index 3).
+describe("find highlights and the find bar", () => {
+  test("a match is a 20 % accent fill and the current match 55 %, with no edge", () => {
+    expect(rule(styles, ".find-hit")).toBe("position: absolute; background: color-mix(in srgb, var(--affordance-accent) 20%, transparent);");
+    expect(rule(styles, ".find-hit.current")).toBe("background: color-mix(in srgb, var(--affordance-accent) 55%, transparent);");
+  });
+  test("the highlight layer lies under the selection marks and takes no pointer", () => {
+    expect(rule(styles, ".find-hits")).toBe("position: absolute; inset: 0; z-index: -1; pointer-events: none;");
+  });
+  test("the bar floats 16 px in from the board's top end, 360 wide or the board less 32, over the top column", () => {
+    expect(rule(styles, ".doan-find")).toContain("z-index: 4;");
+    expect(rule(styles, ".doan-find")).toContain("width: min(360px, calc(100% - 2 * var(--space-4)));");
+  });
+});

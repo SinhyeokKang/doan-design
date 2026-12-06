@@ -5,12 +5,12 @@ import { scriptTokens } from "./script-tokens.ts";
 export { scriptTokens } from "./script-tokens.ts";
 
 // Mirror the CLI's flag set (cli/internal/cli/run.go, compared both ways by transcript.test.ts) with its arities.
-export const DOAN_VALUE_FLAGS: readonly string[] = ["repo", "storage", "token-css", "add-serve", "remove-serve", "source-folder", "source-remote", "source-name", "add-source", "remove-source", "frame", "note", "message", "session", "operation", "provider", "request", "path", "url", "destination", "doan-folder", "inspection", "o", "element", "viewport", "dx", "dy"];
+export const DOAN_VALUE_FLAGS: readonly string[] = ["repo", "storage", "token-css", "add-serve", "remove-serve", "source-folder", "source-remote", "source-name", "add-source", "remove-source", "frame", "note", "session", "operation", "provider", "request", "path", "url", "destination", "doan-folder", "inspection", "o", "element", "viewport", "dx", "dy"];
 export const DOAN_BOOLEAN_FLAGS: readonly string[] = ["json", "below", "clear-token-css", "clear-source", "spend-copilot-request", "initialize", "git-init", "force", "prototype", "webp", "render"];
 
 // The commands run.go dispatches (compared both ways by transcript.test.ts). A check that looks for a command names one
 // of these, so a renamed command fails that test instead of leaving an absence check that can never fail.
-export const DOAN_COMMANDS: readonly string[] = ["init", "config", "ls", "skill", "design-skill", "check", "work", "active", "onboarding", "open", "handoff", "send", "remove", "export", "sort", "render", "play"];
+export const DOAN_COMMANDS: readonly string[] = ["init", "config", "ls", "skill", "design-skill", "check", "work", "active", "onboarding", "open", "remove", "export", "render", "play"];
 
 // The flags each command takes besides json and repo (run.go's table, compared by transcript.test.ts); work takes its
 // flags only as `work update`, and onboarding takes json and its own flags, not repo.
@@ -19,8 +19,6 @@ export const DOAN_COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   config: ["storage", "git-init", "token-css", "clear-token-css", "add-serve", "remove-serve", "add-source", "source-folder", "source-remote", "source-name", "remove-source", "clear-source"],
   init: ["storage", "git-init", "token-css", "source-folder", "source-remote"],
   open: ["frame", "prototype"],
-  handoff: ["message"],
-  send: ["message"],
   "work update": ["frame", "note"],
   render: ["frame", "element", "prototype", "viewport"],
   play: ["frame", "viewport", "dx", "dy", "render"],

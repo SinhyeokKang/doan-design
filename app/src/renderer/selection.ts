@@ -6,7 +6,50 @@ import { sameDocument, type CanvasViewUpdate } from "./canvasView";
 // The rect stays in CanvasController so a pan or a scroll never re-renders React.
 export type SelectionView = Omit<SelectTarget, "rect">;
 
+export function lastSelection(items: readonly SelectionView[]): SelectionView | null {
+  return items.at(-1) ?? null;
+}
+
+export function unionRect(rects: readonly CanvasRect[]): CanvasRect | null {
+  if (rects.length === 0) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const rect of rects) {
+    if (rect.x < minX) minX = rect.x;
+    if (rect.y < minY) minY = rect.y;
+    if (rect.x + rect.width > maxX) maxX = rect.x + rect.width;
+    if (rect.y + rect.height > maxY) maxY = rect.y + rect.height;
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+export function escapeAction(count: number): "clear" | "select-parent" {
+  return count > 1 ? "clear" : "select-parent";
+}
+
+export type ReloadToast = "none" | "some" | "all";
+
+export function selectionAfterReload<T, U = T>(list: readonly T[], found: readonly U[]): { remaining: U[]; toast: ReloadToast } {
+  const remaining = [...found];
+  if (list.length === 0) return { remaining, toast: "none" };
+  if (remaining.length === 0) return { remaining, toast: "all" };
+  if (remaining.length < list.length) return { remaining, toast: "some" };
+  return { remaining, toast: "none" };
+}
+
 export const SELECTION_LOST = "The selection is no longer in the canvas.";
+export const SELECTION_CAP_TEXT = "You can select up to 32 at once. Shift-click a selected one to remove it.";
+
+export function selectionLostSomeText(lost: number, total: number): string {
+  return lost === 1
+    ? `1 of ${total} selected is no longer in the canvas.`
+    : `${lost} of ${total} selected are no longer in the canvas.`;
+}
+
+export function skippedChipsToast(skipped: number, total: number): string {
+  return skipped === 1
+    ? `1 of ${total} selected wasn’t added. Only frames and what’s in them can go in a message.`
+    : `${skipped} of ${total} selected weren’t added. Only frames and what’s in them can go in a message.`;
+}
 
 // A toast, not a board notice: as one it stayed indefinitely and competed with the agent notice at the top centre.
 export function noticeToast(previous: string, next: string): string | null {
@@ -33,14 +76,15 @@ export function acceptSelectionMessage(expected: Expectation, message: Selection
   if (message.seq < expected.seq) return "drop";
   if (message.type === "clear" || viewportCurrent(expected, message.viewport)) return "apply";
   if (message.type === "hover") return "drop";
-  return message.target === null ? "apply" : "applyWithoutRect";
+  if (message.refused !== undefined) return "apply";
+  return message.targets.length === 0 ? "apply" : "applyWithoutRect";
 }
 
-// undefined: nothing to apply. null: the script lost the element.
-export function selectedFromLayout(expected: Expectation, layout: LayoutMessage): CanvasRect | null | undefined {
-  if (layout.selected === undefined || layout.seq === undefined || layout.seq < expected.seq) return undefined;
-  if (layout.selected === null) return null;
-  return viewportCurrent(expected, layout.viewport) ? layout.selected : undefined;
+// undefined: nothing to apply. null: all selected elements were lost.
+export function selectedRectsFromLayout(expected: Expectation, layout: LayoutMessage): CanvasRect[] | null | undefined {
+  if (layout.selectedRects === undefined || layout.seq === undefined || layout.seq < expected.seq) return undefined;
+  if (layout.selectedRects.length === 0) return null;
+  return viewportCurrent(expected, layout.viewport) ? layout.selectedRects : undefined;
 }
 
 export type SelectionTrigger =
@@ -74,8 +118,8 @@ export function mainSelection(open: { folder: string; canvas: string; row: Pick<
 }
 
 // Without a selection or one being found, Esc and a blank click change nothing: no draft prompt, no preventDefault.
-export function shouldGuardEscape(selection: SelectionView | null, reanchor: AnchorRequest | null): boolean {
-  return selection !== null || reanchor !== null;
+export function shouldGuardEscape(selections: readonly SelectionView[], reanchor: readonly AnchorRequest[] | null): boolean {
+  return selections.length > 0 || (reanchor !== null && reanchor.length > 0);
 }
 
 export interface AnchorRequest {
@@ -91,6 +135,10 @@ export function anchorRequest(view: SelectionView): AnchorRequest {
   const own = view.path.at(-1);
   if (own) request.selector = own.selector;
   return request;
+}
+
+export function anchorRequests(views: readonly SelectionView[]): AnchorRequest[] {
+  return views.map(anchorRequest);
 }
 
 // Up to two decimals, trailing zeros dropped.

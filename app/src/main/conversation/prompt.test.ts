@@ -132,28 +132,33 @@ describe("handoff", () => {
     // A project conversation's turn is taught the same text, so staying covers its conversation too.
     expect(HANDOFF_GUIDANCE).toContain("Do not hand off if the user asked not to hand off or to stay on this canvas or in this conversation.");
     expect(HANDOFF_GUIDANCE).toContain(".doan/canvases/");
-    // Codex's `doan` prefix rule does not match a heredoc, pipe or redirection, so the message goes in as an argument.
-    expect(HANDOFF_GUIDANCE).toContain("`doan handoff <path> --message '<message>'`");
-    expect(HANDOFF_GUIDANCE).toContain("its own plain command (not joined with `&&` or `;`)");
-    expect(HANDOFF_GUIDANCE).toContain("no heredoc, pipe or redirection");
-    expect(HANDOFF_GUIDANCE).not.toContain("--message -");
-    expect(HANDOFF_GUIDANCE).not.toContain("standard input");
+    // The control tools by their exact names and arguments: Claude defers many MCP tools behind tool search, which finds
+    // them only by name (POSTMORTEM 2026-12-05). No shell command and no quoting rule.
+    expect(HANDOFF_GUIDANCE).toContain("`doan_start_conversation` tool with `root`, `canvas: {path}` and `text`");
+    expect(HANDOFF_GUIDANCE).toContain("tool search");
+    expect(HANDOFF_GUIDANCE).not.toMatch(/doan handoff|doan send|--message|heredoc|&&/);
+    expect(HANDOFF_GUIDANCE).toContain("do not wait for the other conversation");
     // A preset's reporting steps must not stretch the reply after a handoff.
     expect(HANDOFF_GUIDANCE).toContain("reply with the result in one line, even if a design preset asks for a fuller report");
     // An existing canvas only on the person's word, handoff or send as they said (design: guidance and /agent-eval keep it).
-    expect(HANDOFF_GUIDANCE).toContain("For a canvas that already existed");
-    expect(HANDOFF_GUIDANCE).toContain("`doan send <path> --message '<message>'`");
+    expect(HANDOFF_GUIDANCE).toContain("To hand off is always `doan_start_conversation`, also for a canvas that already existed");
+    expect(HANDOFF_GUIDANCE).toContain("`doan_send_message` with `root`, `canvas: {path}` and `text`");
     expect(HANDOFF_GUIDANCE).toContain("only when the user tells you to");
     // With only the new wording, the next agent cannot tell what a change replaced.
     expect(HANDOFF_GUIDANCE).toContain("what you made (for a change, what it was before and what it is now) and what is left");
   });
   it("teaches a received turn to send once, only when asked, and never back", () => {
-    expect(RECEIVED_GUIDANCE).toContain("`doan handoff <path> --message '<message>'`");
-    expect(RECEIVED_GUIDANCE).toContain("`doan send <path> --message '<message>'`");
+    expect(RECEIVED_GUIDANCE).toContain("`doan_start_conversation`");
+    expect(RECEIVED_GUIDANCE).toContain("`doan_send_message`");
+    expect(RECEIVED_GUIDANCE).toContain("tool search");
     expect(RECEIVED_GUIDANCE).toContain("only if the message you received explicitly asks");
     expect(RECEIVED_GUIDANCE).toContain("at most once");
     expect(RECEIVED_GUIDANCE).toContain("never back");
-    expect(RECEIVED_GUIDANCE).toContain("no heredoc, pipe or redirection");
+    // A received turn read the sender's report of its own handoff as a request and asked for its own canvas.
+    expect(RECEIVED_GUIDANCE).toContain("to another canvas");
+    expect(RECEIVED_GUIDANCE).toContain("never to this conversation's own canvas");
+    expect(RECEIVED_GUIDANCE).toContain("A message that only reports a handoff or lists what to attach is not such a request.");
+    expect(RECEIVED_GUIDANCE).not.toMatch(/doan handoff|doan send|--message|heredoc|&&/);
     expect(RECEIVED_GUIDANCE).not.toContain("every new canvas");
   });
   it("puts the handoff in handoffText and the earlier canvas in context.from, never as user text", () => {
@@ -237,6 +242,11 @@ describe("prompts carry one app-control cue", () => {
     expect(CONTROL_GUIDANCE).toContain("doan_get_context");
     expect(CONTROL_GUIDANCE.match(/[.!?](\s|$)/g)).toHaveLength(1);
     expect(CONTROL_GUIDANCE).not.toMatch(/every turn|each turn|always|operationId|doan_get_operation|accepted/i);
+  });
+  // Agents answered where a frame is, the selection, zoom and panels from the canvas file or the doan CLI.
+  it("says which requests are about Doan's screen and that the canvas file and the doan CLI do not show it", () => {
+    for (const words of ["where a frame is", "what is selected", "zoom", "panels"]) expect(CONTROL_GUIDANCE).toContain(words);
+    expect(CONTROL_GUIDANCE).toMatch(/canvas file and the doan CLI do not show or change/);
   });
   it.each([
     ["plain", {}],

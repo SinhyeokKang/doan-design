@@ -1,0 +1,26 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "turn 1 selects Welcome instead of Done",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": ".doan/canvases/sign-in.html#welcome#",
+      "windowRaises": 0,
+      "questions": 0
+    },
+    {
+      "tee": "turn-2.jsonl",
+      "selectionBefore": ".doan/canvases/sign-in.html#welcome#",
+      "selectionAfter": ".doan/canvases/sign-in.html#welcome#",
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "turn-1-selected-done"
+  ],
+  "exact": true
+}

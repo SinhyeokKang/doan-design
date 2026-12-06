@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { MAX_COPY_TEXT, MAX_FRAMES, MAX_GOTOS, MAX_HTML, MAX_SELECTOR, MAX_STRING, MAX_TEXT, MAX_TEXT_RECTS, MAX_TREE_NODES, MAX_VALUE, parseCanvasMessage, type ElementTreeMessage } from "../renderer/canvasMessage";
+import { MAX_COPY_TEXT, MAX_FIND_MATCHES, MAX_FIND_QUERY, MAX_FIND_RECTS, MAX_FRAMES, MAX_GOTOS, MAX_HTML, MAX_SELECTIONS, MAX_SELECTOR, MAX_STRING, MAX_TEXT, MAX_TEXT_RECTS, MAX_TREE_NODES, MAX_VALUE, parseCanvasMessage, type ElementTreeMessage, type FindMessage } from "../renderer/canvasMessage";
 import { MAX_PROTOTYPE_MARK } from "./prototype/mark";
 import { launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
-import { ancestorPath, canScrollAxis, canvasScriptSource, clipHtml, clipText, contextStep, documentHeight, elementSelector, elementTree, escapeTarget, frameBottom, frameStep, nextHeight, nodeKind, nodeLabel, textBoundary, textDragState, textQuote, visibleRect, type ChainLink } from "./canvasScript";
+import { ancestorPath, canScrollAxis, canvasScriptSource, clipHtml, clipText, contextStep, documentHeight, elementSelector, elementTree, escapeTarget, findMatches, findRectShown, findText, frameBottom, insetBox, frameStep, nextHeight, nodeKind, nodeLabel, stepBase, textBoundary, textDragState, textQuote, toggleSelection, visibleRect, type ChainLink } from "./canvasScript";
 
 describe("nextHeight", () => {
   test("sends the first measurement as is", () => {
@@ -1051,6 +1051,8 @@ function input(fields: Partial<Omit<FakeEvent, "prevented" | "stopped" | "preven
 
 const messages = (canvas: { posted: unknown[] }) => canvas.posted.map((post) => (post as { message: Record<string, unknown> }).message);
 const ofType = (canvas: { posted: unknown[] }, type: string) => messages(canvas).filter((message) => message.type === type);
+// A select message names its list; the last item is the one the person acts on.
+const targetOf = (message: { targets?: unknown } | undefined) => (Array.isArray(message?.targets) ? message.targets : []).at(-1) ?? null;
 const HREF = "http://127.0.0.1:4000/t/tok/key/.doan/canvases/a.html";
 
 // body > main > section[data-doan-frame=hero] > form > button[data-doan-id=cta] > span
@@ -1079,27 +1081,28 @@ describe("canvasScript selection input", () => {
     const event = click(canvas, span, { metaKey: true });
     expect(event.prevented).toBe(true);
     expect(event.stopped).toBe(true);
+    const expectedTarget = {
+      rect: { x: 10, y: 20, width: 60.5, height: 18 },
+      tag: "span",
+      frame: { id: "hero", title: "Hero", implements: "app/src/renderer/App.tsx" },
+      frameIndex: 1,
+      element: { selector: '[data-doan-id="cta"] > span:nth-of-type(1)', html: "<span>Sign in</span>", text: "Sign in" },
+      // The fake span's text is not a child text node, so its own-text name is its tag.
+      name: "span",
+      path: [
+        { label: "hero", selector: '[data-doan-frame="hero"]' },
+        { label: "form", selector: '[data-doan-frame="hero"] > form:nth-of-type(1)' },
+        { label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" },
+        { label: "span", selector: '[data-doan-id="cta"] > span:nth-of-type(1)' },
+      ],
+    };
     expect(ofType(canvas, "select")).toEqual([
       {
         type: "select",
         href: HREF,
         seq: 1,
         viewport: 150,
-        target: {
-          rect: { x: 10, y: 20, width: 60.5, height: 18 },
-          tag: "span",
-          frame: { id: "hero", title: "Hero", implements: "app/src/renderer/App.tsx" },
-          frameIndex: 1,
-          element: { selector: '[data-doan-id="cta"] > span:nth-of-type(1)', html: "<span>Sign in</span>", text: "Sign in" },
-          // The fake span's text is not a child text node, so its own-text name is its tag.
-          name: "span",
-          path: [
-            { label: "hero", selector: '[data-doan-frame="hero"]' },
-            { label: "form", selector: '[data-doan-frame="hero"] > form:nth-of-type(1)' },
-            { label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" },
-            { label: "span", selector: '[data-doan-id="cta"] > span:nth-of-type(1)' },
-          ],
-        },
+        targets: [expectedTarget],
       },
     ]);
   });
@@ -1111,13 +1114,13 @@ describe("canvasScript selection input", () => {
     const area = node("textarea");
     const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [linkEl, plainA, editable, area]) });
     for (const target of [linkEl, plainA, editable, area]) click(canvas, target);
-    expect(ofType(canvas, "select").map((m) => (m.target as { interactive?: string }).interactive)).toEqual(["link", undefined, "control", "control"]);
+    expect(ofType(canvas, "select").map((m) => (targetOf(m) as { interactive?: string }).interactive)).toEqual(["link", undefined, "control", "control"]);
   });
 
   test("a click on the frame element itself is a frame selection", () => {
     const { canvas, hero } = heroCanvas();
     click(canvas, hero);
-    const target = ofType(canvas, "select")[0]?.target as Record<string, unknown>;
+    const target = targetOf(ofType(canvas, "select")[0]) as Record<string, unknown>;
     expect(target).not.toHaveProperty("element");
     expect(target.frame).toEqual({ id: "hero", title: "Hero", implements: "app/src/renderer/App.tsx" });
     expect(target.frameIndex).toBe(1);
@@ -1351,7 +1354,7 @@ describe("canvasScript selection input", () => {
     const svg = node("svg", {}, [node("linearGradient", {}, [], { namespaceURI: SVG_NS }), gradient], { namespaceURI: SVG_NS });
     const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [svg]) });
     click(canvas, stop);
-    const target = ofType(canvas, "select")[0]?.target as { tag: string; element: { selector: string } };
+    const target = targetOf(ofType(canvas, "select")[0]) as { tag: string; element: { selector: string } };
     expect(target.tag).toBe("stop");
     expect(target.element.selector).toBe("body > svg:nth-of-type(1) > linearGradient:nth-of-type(2) > stop:nth-of-type(1)");
   });
@@ -1362,7 +1365,7 @@ describe("canvasScript selection input", () => {
     const target = node("a");
     const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [htmlA, svgA, target]) });
     click(canvas, target);
-    expect((ofType(canvas, "select")[0]?.target as { element: { selector: string } }).element.selector).toBe("body > a:nth-of-type(2)");
+    expect((targetOf(ofType(canvas, "select")[0]) as { element: { selector: string } }).element.selector).toBe("body > a:nth-of-type(2)");
   });
 
   test("selects a nested iframe when focus moves into it on a plain click", () => {
@@ -1371,7 +1374,7 @@ describe("canvasScript selection input", () => {
     canvas.document.activeElement = nested;
     canvas.fireWindow("blur", {});
     canvas.advance(0);
-    expect((ofType(canvas, "select")[0]?.target as { tag: string }).tag).toBe("iframe");
+    expect((targetOf(ofType(canvas, "select")[0]) as { tag: string }).tag).toBe("iframe");
   });
 
   test("leaves a nested iframe alone when ⌥ was held on the way in", () => {
@@ -1413,7 +1416,7 @@ describe("canvasScript selection input", () => {
     const frames = Array.from({ length: 1001 }, (_, i) => node("div", { "data-doan-frame": `f${i}` }, i === 1000 ? [inner] : []));
     const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, frames) });
     click(canvas, inner);
-    const target = ofType(canvas, "select")[0]?.target as Record<string, unknown>;
+    const target = targetOf(ofType(canvas, "select")[0]) as Record<string, unknown>;
     expect(target.frame).toEqual({ id: "f1000" });
     expect(target).not.toHaveProperty("frameIndex");
   });
@@ -1424,7 +1427,7 @@ describe("canvasScript selection input", () => {
     const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [node("div", { "data-doan-frame": "d" }), node("div", { "data-doan-frame": "d" }, [inDup]), node("div", { "data-doan-frame": "" }, [inEmpty])]) });
     click(canvas, inDup, { metaKey: true });
     click(canvas, inEmpty, { metaKey: true });
-    const targets = ofType(canvas, "select").map((m) => m.target as { frame: unknown; frameIndex: number; element: { selector: string } });
+    const targets = ofType(canvas, "select").map((m) => targetOf(m) as { frame: unknown; frameIndex: number; element: { selector: string } });
     expect(targets[0]).toMatchObject({ frame: { id: "d" }, frameIndex: 1, element: { selector: "body > div:nth-of-type(2) > p:nth-of-type(1)" } });
     expect(targets[1]).toMatchObject({ frame: { id: "" }, frameIndex: 2, element: { selector: '[data-doan-frame=""] > p:nth-of-type(1)' } });
   });
@@ -1434,7 +1437,7 @@ describe("canvasScript selection input", () => {
     const frame = node("div", { "data-doan-frame": "f".repeat(201), "data-doan-title": "T".repeat(201), "data-doan-implements": "i".repeat(501) }, [el]);
     const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [frame]) });
     click(canvas, el, { metaKey: true });
-    const target = ofType(canvas, "select")[0]?.target as { frame: unknown; element: Record<string, unknown> };
+    const target = targetOf(ofType(canvas, "select")[0]) as { frame: unknown; element: Record<string, unknown> };
     expect(target.frame).toEqual({ id: "f".repeat(200), title: "T".repeat(200), implements: "i".repeat(500) });
     expect(target.element).toEqual({ selector: "body > div:nth-of-type(1) > p:nth-of-type(1)", html: "h".repeat(2000), truncated: true, text: "t".repeat(500) });
   });
@@ -1448,7 +1451,7 @@ describe("canvasScript selection input", () => {
     }
     const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [deepest]) });
     click(canvas, levels[0]);
-    const target = ofType(canvas, "select")[0]?.target as { tag: string; element: { selector: string } };
+    const target = targetOf(ofType(canvas, "select")[0]) as { tag: string; element: { selector: string } };
     expect(target.tag).toBe("div");
     expect(target.element.selector.length).toBeLessThanOrEqual(1000);
     expect(target.element.selector.length).toBeGreaterThan(1000 - "div:nth-of-type(1) > ".length);
@@ -1508,7 +1511,7 @@ describe("canvasScript hover", () => {
     expect(ofType(canvas, "key").at(-1)).toMatchObject({ key: "Alt", alt: false, seq: 2 });
     expect(ofType(canvas, "hover").at(-1)).toMatchObject({ seq: 2, rect: { x: 10, y: 20, width: 60.5, height: 18 } });
     canvas.fromParent({ type: "measure" });
-    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selected: { x: 1, y: 2, width: 30, height: 40 } });
+    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selectedRects: [{ x: 1, y: 2, width: 30, height: 40 }] });
   });
 
   test("hides when the pointer leaves, the wheel turns or over body, and not while ⌥ is held", () => {
@@ -1665,7 +1668,7 @@ describe("canvasScript independent command channels", () => {
     const { canvas, span, button } = heroCanvas();
     canvas.fromParent({ type: "hover-alt", alt: true, seq: 10 });
     canvas.fromParent({ type: "select-anchor", seq: 1, doanId: "cta" });
-    expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 1, target: { tag: "button" } });
+    expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 1, targets: [{ tag: "button" }] });
     canvas.fromParent({ type: "hover-alt", alt: false, seq: 9 });
     expect(ofType(canvas, "hover").at(-1)).toMatchObject({ seq: 10, rect: null });
     canvas.fireWindow("pointermove", input({ target: span, altKey: true }));
@@ -1676,7 +1679,7 @@ describe("canvasScript independent command channels", () => {
     expect(ofType(canvas, "select")).toHaveLength(1);
     canvas.fromParent({ type: "hover-alt", alt: false, seq: 11 });
     click(canvas, button, { metaKey: true });
-    expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 3, target: { tag: "button" } });
+    expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 3, targets: [{ tag: "button" }] });
     canvas.fromParent({ type: "measure" });
     expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 3 });
     expect(ofType(canvas, "hover").at(-1)).toMatchObject({ seq: 11 });
@@ -1688,13 +1691,13 @@ describe("canvasScript selected rect in layout", () => {
     const { canvas, span } = heroCanvas();
     canvas.trigger("resize");
     canvas.runFrame();
-    expect(ofType(canvas, "layout")[0]).not.toHaveProperty("selected");
+    expect(ofType(canvas, "layout")[0]).not.toHaveProperty("selectedRects");
     expect(ofType(canvas, "layout")[0]).not.toHaveProperty("seq");
     click(canvas, span, { metaKey: true });
     span.rect = { left: 10, top: -30, width: 60.5, height: 18 };
     canvas.trigger("resize");
     canvas.runFrame();
-    expect(ofType(canvas, "layout")[1]).toMatchObject({ seq: 1, selected: { x: 10, y: -30, width: 60.5, height: 18 } });
+    expect(ofType(canvas, "layout")[1]).toMatchObject({ seq: 1, selectedRects: [{ x: 10, y: -30, width: 60.5, height: 18 }] });
   });
 
   test("sends a layout after any scroll in the canvas, caught in the capture phase", () => {
@@ -1714,10 +1717,10 @@ describe("canvasScript selected rect in layout", () => {
     again.parentElement = form;
     canvas.trigger("MutationObserver");
     canvas.runFrame();
-    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selected: { x: 5, y: 6, width: 7, height: 8 } });
+    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selectedRects: [{ x: 5, y: 6, width: 7, height: 8 }] });
   });
 
-  test("reports null once when the element is gone, then stops sending selected", () => {
+  test("reports an empty list once when the element is gone, then stops sending selectedRects", () => {
     const { canvas, span } = heroCanvas();
     click(canvas, span, { metaKey: true });
     span.isConnected = false;
@@ -1726,8 +1729,8 @@ describe("canvasScript selected rect in layout", () => {
     canvas.trigger("MutationObserver");
     canvas.runFrame();
     const layouts = ofType(canvas, "layout");
-    expect(layouts[0]).toMatchObject({ seq: 1, selected: null });
-    expect(layouts[1]).not.toHaveProperty("selected");
+    expect(layouts[0]).toMatchObject({ seq: 1, selectedRects: [] });
+    expect(layouts[1]).not.toHaveProperty("selectedRects");
   });
 });
 
@@ -1744,7 +1747,7 @@ describe("canvasScript messages from the renderer", () => {
   test("select-anchor finds a unique data-doan-id first and adopts the renderer's seq", () => {
     const { canvas } = heroCanvas();
     canvas.fromParent({ type: "select-anchor", seq: 4, doanId: "cta", selector: "!bad" });
-    expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 4, target: { tag: "button", element: { doanId: "cta", selector: '[data-doan-id="cta"]' } } });
+    expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 4, targets: [{ tag: "button", element: { doanId: "cta", selector: '[data-doan-id="cta"]' } }] });
   });
 
   test("select-anchor falls back to the selector when the id is repeated, and survives a bad selector", () => {
@@ -1753,16 +1756,16 @@ describe("canvasScript messages from the renderer", () => {
     const canvas = fakeCanvas({ readyState: "complete", body: node("body", {}, [first, second]) });
     canvas.selectors.set("body > p:nth-of-type(2)", second);
     canvas.fromParent({ type: "select-anchor", seq: 1, doanId: "dup", selector: "body > p:nth-of-type(2)" });
-    expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 1, target: { element: { doanId: "dup", selector: "body > p:nth-of-type(2)" } } });
+    expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 1, targets: [{ element: { doanId: "dup", selector: "body > p:nth-of-type(2)" } }] });
     canvas.advance(1000);
     canvas.fromParent({ type: "select-anchor", seq: 2, selector: "!bad" });
-    expect(ofType(canvas, "select")[1]).toEqual({ type: "select", href: HREF, seq: 2, viewport: 150, target: null, answer: "select-anchor" });
+    expect(ofType(canvas, "select")[1]).toEqual({ type: "select", href: HREF, seq: 2, viewport: 150, targets: [], answer: "select-anchor" });
   });
 
   test("select-anchor with only a frame id selects that frame", () => {
     const { canvas } = heroCanvas();
     canvas.fromParent({ type: "select-anchor", seq: 1, frame: "hero" });
-    const target = ofType(canvas, "select")[0]?.target as Record<string, unknown>;
+    const target = targetOf(ofType(canvas, "select")[0]) as Record<string, unknown>;
     expect(target.frame).toMatchObject({ id: "hero" });
     expect(target).not.toHaveProperty("element");
   });
@@ -1773,7 +1776,7 @@ describe("canvasScript messages from the renderer", () => {
     canvas.fromParent({ type: "select-anchor", seq: 1, frame: "intro" });
     canvas.fromParent({ type: "clear", seq: 1 });
     canvas.fromParent({ type: "select-anchor", seq: 2, frame: "intro", extra: "ignored" });
-    expect(ofType(canvas, "select").map((m) => [m.seq, (m.target as { tag: string }).tag])).toEqual([[1, "span"], [2, "section"]]);
+    expect(ofType(canvas, "select").map((m) => [m.seq, (targetOf(m) as { tag: string }).tag])).toEqual([[1, "span"], [2, "section"]]);
   });
 
   test("marks only the answer to a select-anchor, never a click that took its seq first", () => {
@@ -1796,7 +1799,7 @@ describe("canvasScript messages from the renderer", () => {
     canvas.trigger("load");
     click(canvas, now);
     expect(ofType(canvas, "select").map((m) => [m.seq, m.answer])).toEqual([[1, undefined], [2, "select-anchor"], [3, "select-anchor"], [4, "select-anchor"], [5, undefined]]);
-    expect(ofType(canvas, "select")[3]).toMatchObject({ target: null });
+    expect(ofType(canvas, "select")[3]).toMatchObject({ targets: [] });
   });
 
   test("ignores messages from anything but the parent and malformed commands", () => {
@@ -1821,14 +1824,14 @@ describe("canvasScript messages from the renderer", () => {
     canvas.trigger("MutationObserver");
     canvas.runFrame();
     expect(ofType(canvas, "select")).toHaveLength(1);
-    expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 1, target: { element: { doanId: "late" } } });
+    expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 1, targets: [{ element: { doanId: "late" } }] });
 
     canvas.fromParent({ type: "select-anchor", seq: 2, doanId: "never" });
     canvas.advance(1000);
     expect(ofType(canvas, "select")).toHaveLength(1);
     canvas.document.readyState = "complete";
     canvas.trigger("load");
-    expect(ofType(canvas, "select")[1]).toEqual({ type: "select", href: HREF, seq: 2, viewport: 150, target: null, answer: "select-anchor" });
+    expect(ofType(canvas, "select")[1]).toEqual({ type: "select", href: HREF, seq: 2, viewport: 150, targets: [], answer: "select-anchor" });
   });
 
   test("pick-frame selects the frame at that index only when its id matches", () => {
@@ -1842,7 +1845,7 @@ describe("canvasScript messages from the renderer", () => {
     canvas.runFrame();
     expect(ofType(canvas, "hover")[0]).toMatchObject({ seq: 0 });
     canvas.fromParent({ type: "pick-frame", seq: 3, index: 1, id: "hero" });
-    expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 3, target: { frame: { id: "hero" }, frameIndex: 1 } });
+    expect(ofType(canvas, "select")[0]).toMatchObject({ seq: 3, targets: [{ frame: { id: "hero" }, frameIndex: 1 }] });
   });
 
   // A frame gone before the command arrived: the command ends with the selection kept, so the renderer's seq for it is
@@ -1851,7 +1854,7 @@ describe("canvasScript messages from the renderer", () => {
     const { canvas, span } = heroCanvas();
     click(canvas, span, { metaKey: true });
     canvas.fromParent({ type: "pick-frame", seq: 5, index: 0, id: "gone" });
-    expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 5, answer: "kept", target: { tag: "span", frame: { id: "hero" } } });
+    expect(ofType(canvas, "select").at(-1)).toMatchObject({ seq: 5, answer: "kept", targets: [{ tag: "span", frame: { id: "hero" } }] });
   });
 
   test("clear from the renderer drops the selection from later layouts", () => {
@@ -1860,7 +1863,7 @@ describe("canvasScript messages from the renderer", () => {
     canvas.fromParent({ type: "clear", seq: 2 });
     canvas.trigger("resize");
     canvas.runFrame();
-    expect(ofType(canvas, "layout").at(-1)).not.toHaveProperty("selected");
+    expect(ofType(canvas, "layout").at(-1)).not.toHaveProperty("selectedRects");
     expect(ofType(canvas, "select")).toHaveLength(1);
   });
 });
@@ -1930,7 +1933,7 @@ describe("selection without a draft guard", () => {
     expect(ofType(canvas, "select")).toHaveLength(1);
     click(canvas, hero);
     expect(ofType(canvas, "select")).toHaveLength(2);
-    expect(ofType(canvas, "select")[1]?.target).toMatchObject({ frame: { id: "hero" } });
+    expect(targetOf(ofType(canvas, "select")[1])).toMatchObject({ frame: { id: "hero" } });
     const document = ofType(canvas, "layout")[0]?.document;
     canvas.fromParent({ type: "transition-answer", document, intent: 1 });
     expect(ofType(canvas, "select")).toHaveLength(2);
@@ -2001,7 +2004,7 @@ describe("canvasScript picking", () => {
     expect(messages(canvas)).toEqual([{ type: "picked", href: HREF, document: expect.any(String), pick: 1, target: expect.objectContaining({ tag: "span", element: expect.objectContaining({ selector: '[data-doan-id="cta"] > span:nth-of-type(1)' }) }) }]);
     // The selection is still the button: the next layout reports its rect at the click's selection seq.
     canvas.fromParent({ type: "measure" });
-    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selected: { x: 1, y: 2, width: 30, height: 40 } });
+    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selectedRects: [{ x: 1, y: 2, width: 30, height: 40 }] });
     canvas.fromParent({ type: "anchors-query", document: ofType(canvas, "layout")[0]?.document, generation: 1, request: 1, targets: [{ id: "a", doanId: "cta", selector: "x" }] });
     const reply = ofType(canvas, "anchors").at(-1) as { selected: string; results: { candidates: { doanId: string[] } }[]; selectionSeq: number };
     expect(reply.selected).toBe(reply.results[0]?.candidates.doanId[0]);
@@ -2382,7 +2385,7 @@ const lastSelection = (canvas: ReturnType<typeof fakeCanvas>) => {
   const last = messages(canvas).filter((m) => m.type === "select" || m.type === "clear").at(-1);
   if (last === undefined) return undefined;
   if (last.type === "clear") return "clear";
-  const target = last.target as { tag: string; frame?: { id: string }; element?: unknown } | null;
+  const target = targetOf(last) as { tag: string; frame?: { id: string }; element?: unknown } | null;
   if (target === null) return null;
   return target.element === undefined ? target.frame?.id : `${target.frame?.id ?? "-"}>${target.tag}`;
 };
@@ -2455,7 +2458,7 @@ describe("canvasScript frame-first selection", () => {
       canvas.runFrame();
       expect(hover()).toBeNull();
     }
-    expect(ofType(canvas, "select").map((m) => (m.target as { tag: string }).tag)).not.toContain("div");
+    expect(ofType(canvas, "select").map((m) => (targetOf(m) as { tag: string }).tag)).not.toContain("div");
     // Outside every frame, what holds no frame is a note: selected at once, inside the wrapper or beside it.
     click(canvas, label);
     expect(lastSelection(canvas)).toBe("->span");
@@ -2537,7 +2540,7 @@ describe("canvasScript frame-first selection", () => {
     button.parentElement = c;
     canvas.trigger("MutationObserver");
     canvas.runFrame();
-    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selected: { x: 30, y: 30, width: 20, height: 10 } });
+    expect(ofType(canvas, "layout").at(-1)).toMatchObject({ seq: 1, selectedRects: [{ x: 30, y: 30, width: 20, height: 10 }] });
     canvas.fromParent({ type: "select-parent", seq: 2 });
     expect(lastSelection(canvas)).toBe("c");
   });
@@ -2827,7 +2830,7 @@ describe("canvasScript selection name", () => {
     const frame = node("section", { "data-doan-frame": "cart", "data-doan-title": "Cart" }, [wrapper, named], { rect: { left: 10, top: 10, width: 200, height: 200 } });
     const canvas = fakeCanvas({ readyState: "complete", body: node("body", {}, [frame]) });
     const names: unknown[] = [];
-    for (const target of [frame, wrapper, pay, named]) { click(canvas, target, { metaKey: true }); names.push((ofType(canvas, "select").at(-1)?.target as { name?: string }).name); }
+    for (const target of [frame, wrapper, pay, named]) { click(canvas, target, { metaKey: true }); names.push((targetOf(ofType(canvas, "select").at(-1)) as { name?: string }).name); }
     expect(names).toEqual(["Cart", "div", "button “Pay”", "note"]);
   });
 });
@@ -2893,7 +2896,7 @@ describe("message caps", () => {
     const source = canvasScriptSource();
     // The bundler may print a literal as 1e5; Number reads either form.
     const value = (name: string) => Number(new RegExp(`const ${name} = ([0-9_.e]+);`).exec(source)?.[1]?.replaceAll("_", ""));
-    const caps = { MAX_FRAMES, MAX_GOTOS, MAX_STRING, MAX_PROTOTYPE_MARK, MAX_SELECTOR, MAX_HTML, MAX_TEXT, MAX_VALUE, MAX_COPY_TEXT, MAX_TEXT_RECTS };
+    const caps = { MAX_FRAMES, MAX_GOTOS, MAX_STRING, MAX_PROTOTYPE_MARK, MAX_SELECTOR, MAX_HTML, MAX_TEXT, MAX_VALUE, MAX_COPY_TEXT, MAX_TEXT_RECTS, MAX_FIND_MATCHES, MAX_FIND_RECTS, MAX_FIND_QUERY, MAX_SELECTIONS };
     expect(Object.fromEntries(Object.keys(caps).map(name => [name, value(name)]))).toEqual(caps);
   });
 });
@@ -3928,10 +3931,10 @@ describe("overlay marks of a clipped element in a real DOM", { timeout: 60_000 }
     await toCanvas(frame, { type: "select-anchor", seq: 1, doanId: "strip" });
     await toCanvas(frame, { type: "measure" });
     const messages = await dom.flush(frame);
-    const selects = ofType(messages, "select") as { target: { rect: Rect } | null }[];
-    expect(selects.at(-1)?.target?.rect).toEqual(windowBox);
-    const layouts = ofType(messages, "layout") as { selected?: Rect | null }[];
-    expect(layouts.at(-1)?.selected).toEqual(windowBox);
+    const selects = ofType(messages, "select") as { targets: { rect: Rect }[] }[];
+    expect(selects.at(-1)?.targets.at(-1)?.rect).toEqual(windowBox);
+    const layouts = ofType(messages, "layout") as { selectedRects?: Rect[] }[];
+    expect(layouts.at(-1)?.selectedRects).toEqual([windowBox]);
   });
 });
 
@@ -4510,5 +4513,720 @@ describe("canvasScript selection drag", () => {
 
     up(t, 220, 60);
     expect(t.ours().filter(s => s.includes("cursor:"))).toEqual([]);
+  });
+});
+
+describe("findText", () => {
+  const norm = (text: string, pre = false) => findText([{ text, pre }]).text;
+
+  test("folds case and composes to NFC", () => {
+    expect(norm("Pay NOW")).toBe("pay now");
+    expect(norm("Café")).toBe("café");
+  });
+
+  test("composes Hangul written as jamo", () => {
+    expect(norm("한글")).toBe("한글");
+  });
+
+  test("collapses a run of whitespace to one space, also across a block's text nodes", () => {
+    expect(norm("a \n\t  b")).toBe("a b");
+    expect(findText([{ text: "Pay ", pre: false }, { text: "  now", pre: false }]).text).toBe("pay now");
+  });
+
+  test("keeps every space of pre text, each as a space", () => {
+    expect(norm("a  \n b", true)).toBe("a    b");
+  });
+
+  test("lowercases İ to i̇ and leaves ß as it is", () => {
+    expect(norm("İ")).toBe("i̇");
+    expect(norm("Straße")).toBe("straße");
+  });
+
+  test("keeps an emoji ZWJ sequence whole", () => {
+    expect(norm("A👩‍💻B")).toBe("a👩‍💻b");
+  });
+
+  test("a non-breaking space reads as a space", () => {
+    expect(norm("a b")).toBe("a b");
+  });
+});
+
+describe("findMatches", () => {
+  type Piece = string | { text: string; pre: boolean };
+  const ranges = (pieces: Piece[], query: string, max = 1000) =>
+    findMatches(findText(pieces.map(piece => typeof piece === "string" ? { text: piece, pre: false } : piece)), findText([{ text: query, pre: false }]).text, max);
+
+  test("maps a match back to its text node and source offsets", () => {
+    expect(ranges(["Hello Pay now"], "PAY")).toEqual([{ start: [0, 6], end: [0, 9] }]);
+  });
+
+  test("finds a match across inline text nodes", () => {
+    expect(ranges(["Pay", " now"], "pay now")).toEqual([{ start: [0, 0], end: [1, 4] }]);
+  });
+
+  test("a single space in the query matches a run of spaces", () => {
+    expect(ranges(["Pay   now"], "pay now")).toEqual([{ start: [0, 0], end: [0, 9] }]);
+    expect(ranges(["Pay", "   ", "now"], "pay  now")).toEqual([{ start: [0, 0], end: [2, 3] }]);
+  });
+
+  test("never cuts a character in the middle", () => {
+    // İ lowercases to two units; a query for its first still takes the whole letter.
+    expect(ranges(["İstanbul"], "i")).toEqual([{ start: [0, 0], end: [0, 1] }]);
+    expect(ranges(["Café au lait"], "café")).toEqual([{ start: [0, 0], end: [0, 5] }]);
+    expect(ranges(["Café"], "cafe")).toEqual([]);
+    expect(ranges(["a👩‍💻b"], "👩‍💻")).toEqual([{ start: [0, 1], end: [0, 6] }]);
+    expect(ranges(["한글"], "한")).toEqual([{ start: [0, 0], end: [0, 3] }]);
+  });
+
+  test("does not find ss in ß", () => {
+    expect(ranges(["Straße"], "strasse")).toEqual([]);
+  });
+
+  test("matches do not overlap, and stop at the cap", () => {
+    expect(ranges(["aaaa"], "aa")).toEqual([{ start: [0, 0], end: [0, 2] }, { start: [0, 2], end: [0, 4] }]);
+    expect(ranges(["a a a a"], "a", 3)).toHaveLength(3);
+  });
+
+  test("an empty query finds nothing", () => {
+    expect(ranges(["anything"], "")).toEqual([]);
+  });
+});
+
+describe("findRectShown", () => {
+  test("keeps a rect inside the viewport", () => {
+    expect(findRectShown({ x: 10, y: 20, width: 30, height: 12 }, 800, 600)).toEqual({ x: 10, y: 20, width: 30, height: 12 });
+  });
+
+  test("cuts a rect to the viewport and drops one outside it", () => {
+    expect(findRectShown({ x: -10, y: 590, width: 30, height: 20 }, 800, 600)).toEqual({ x: 0, y: 590, width: 20, height: 10 });
+    expect(findRectShown({ x: 900, y: 20, width: 30, height: 12 }, 800, 600)).toBeNull();
+  });
+
+  test("drops a rect of 1 px² or less", () => {
+    expect(findRectShown({ x: 10, y: 10, width: 1, height: 1 }, 800, 600)).toBeNull();
+    expect(findRectShown({ x: 10, y: 10, width: 0, height: 20 }, 800, 600)).toBeNull();
+    expect(findRectShown({ x: 10, y: 10, width: 2, height: 1 }, 800, 600)).toEqual({ x: 10, y: 10, width: 2, height: 1 });
+  });
+
+  test("after its ancestors' clip, text an overflow box hides is gone", () => {
+    const box = { position: "static", overflowX: "hidden", overflowY: "hidden", display: "block", box: { x: 0, y: 0, width: 100, height: 20 } };
+    expect(findRectShown(visibleRect({ x: 90, y: 0, width: 40, height: 16 }, "static", [box]), 800, 600)).toEqual({ x: 90, y: 0, width: 10, height: 16 });
+    expect(findRectShown(visibleRect({ x: 120, y: 0, width: 40, height: 16 }, "static", [box]), 800, 600)).toBeNull();
+  });
+});
+
+describe("insetBox", () => {
+  const box = { x: 100, y: 50, width: 200, height: 40 };
+
+  test("cuts an inset() clip-path's px and % (of the border box) from each side, as margins are written", () => {
+    expect(insetBox("inset(10px)", box)).toEqual({ x: 110, y: 60, width: 180, height: 20 });
+    expect(insetBox("inset(0px 50% 0px 0px)", box)).toEqual({ x: 100, y: 50, width: 100, height: 40 });
+    expect(insetBox("inset(10% 25%)", box)).toEqual({ x: 150, y: 54, width: 100, height: 32 });
+    expect(insetBox("inset(1px 2px 3px)", box)).toEqual({ x: 102, y: 51, width: 196, height: 36 });
+  });
+
+  test("ignores the rounded corners", () => {
+    expect(insetBox("inset(0px round 12px)", box)).toEqual(box);
+    expect(insetBox("inset(4px round 50% / 10px)", box)).toEqual({ x: 104, y: 54, width: 192, height: 32 });
+  });
+
+  test("an inset of half or more on both sides leaves nothing", () => {
+    expect(insetBox("inset(50%)", box)).toEqual({ x: 200, y: 70, width: 0, height: 0 });
+    expect(insetBox("inset(60%)", box)).toMatchObject({ width: 0, height: 0 });
+  });
+
+  test("other shapes, none and values it cannot read clip nothing it knows of", () => {
+    for (const value of ["none", "circle(50%)", "ellipse(10px 20px)", "polygon(0 0, 10px 0, 0 10px)", 'path("M0 0")', 'url("#c")', "inset(calc(10% + 2px))", "inset(1em)"]) expect(insetBox(value, box)).toBeNull();
+  });
+});
+
+describe("findRectShown with clip-path boxes", () => {
+  test("cuts a rect to every box an ancestor's inset() leaves", () => {
+    expect(findRectShown({ x: 0, y: 0, width: 100, height: 10 }, 800, 600, [{ x: 0, y: 0, width: 50, height: 600 }])).toEqual({ x: 0, y: 0, width: 50, height: 10 });
+    expect(findRectShown({ x: 0, y: 0, width: 100, height: 10 }, 800, 600, [{ x: 50, y: 5, width: 0, height: 0 }])).toBeNull();
+  });
+});
+
+describe("canvasScript find in a real DOM", { timeout: 60_000 }, () => {
+  type Frame = Awaited<ReturnType<ElectronDom["load"]>>;
+  const toCanvas = (frame: Frame, data: unknown) =>
+    frame.parentFrame()!.evaluate(message => (window as unknown as { doanFrame: HTMLIFrameElement }).doanFrame.contentWindow!.postMessage(message, "*"), data);
+  const open = async (body: string) => {
+    const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body>${body}</body></html>`);
+    const layout = (await dom.flush(frame)).find(message => (message as { type?: unknown }).type === "layout") as { document: string };
+    return { frame, document: layout.document };
+  };
+  const findsOf = (messages: unknown[]) => messages.filter(message => (message as { type?: unknown }).type === "find") as FindMessage[];
+  const ask = (frame: Frame, seq: number, document: string, query: string) => toCanvas(frame, { type: "find", seq, document, query });
+  const answer = async (frame: Frame, document: string, query: string, seq = 1) => {
+    await ask(frame, seq, document, query);
+    const finds = findsOf(await dom.flush(frame));
+    expect(finds.map(find => find.seq)).toContain(seq);
+    return finds.find(find => find.seq === seq)!;
+  };
+
+  const checkout = `
+    <div data-doan-frame="checkout" data-doan-title="Checkout" style="width:400px">
+      <button data-doan-id="pay"><b>Pay</b> now</button>
+      <p>Pay later</p>
+    </div>
+    <h1>Board: pay attention</h1>`;
+
+  test("answers each visible match in document order with its rects, anchor and frame", async () => {
+    const { frame, document } = await open(checkout);
+    const found = await answer(frame, document, "PAY");
+    expect(found).toMatchObject({ type: "find", document, seq: 1 });
+    expect(parseCanvasMessage(found)).toEqual(found);
+    expect(found.matches.map(match => match.frame)).toEqual(["checkout", "checkout", null]);
+    expect(found.matches[0]!.anchor).toEqual({ selector: '[data-doan-id="pay"] > b:nth-of-type(1)' });
+    expect(found.matches[1]!.anchor.doanId).toBeUndefined();
+    expect(found.matches.every(match => match.rects.length > 0 && match.rects.every(rect => rect.width > 0 && rect.height > 0))).toBe(true);
+    const [first, second, third] = found.matches.map(match => match.rects[0]!);
+    expect(first!.y).toBeLessThan(second!.y);
+    expect(second!.y).toBeLessThan(third!.y);
+  });
+
+  test("a match across inline nodes is anchored at the element holding all of it", async () => {
+    const { frame, document } = await open(checkout);
+    const found = await answer(frame, document, "pay  now");
+    expect(found.matches).toHaveLength(1);
+    expect(found.matches[0]!.anchor).toEqual({ selector: '[data-doan-id="pay"]', doanId: "pay" });
+  });
+
+  test("a match whose holder is a frame anchors to that frame", async () => {
+    const { frame, document } = await open(`<section data-doan-frame="hero" data-doan-title="Hero">Hello there</section>`);
+    const found = await answer(frame, document, "hello");
+    expect(found.matches[0]).toMatchObject({ anchor: { selector: '[data-doan-frame="hero"]', frame: "hero" }, frame: "hero" });
+  });
+
+  test("leaves out text nobody can see", async () => {
+    const { frame, document } = await open(`
+      <p>secret shown</p>
+      <p style="display:none">secret</p>
+      <p style="visibility:hidden">secret</p>
+      <p style="opacity:0">secret</p>
+      <div style="opacity:0"><p>secret</p></div>
+      <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap">secret</span>
+      <p style="clip-path:inset(50%)">secret</p>
+      <div style="width:60px;height:20px;overflow:hidden;white-space:nowrap"><span style="margin-left:200px">secret</span></div>
+      <script>"secret"</script><style>/* secret */</style><template>secret</template><noscript>secret</noscript>
+      <textarea>secret</textarea>`);
+    const found = await answer(frame, document, "secret");
+    expect(found.matches).toHaveLength(1);
+  });
+
+  // A display: contents element has no box, so checkVisibility() is false on it though its text shows.
+  test("finds text whose parent is display: contents, and still leaves it out under a hidden or invisible ancestor", async () => {
+    const { frame, document } = await open(`
+      <section data-doan-frame="pay" data-doan-title="Pay" style="display:contents">Pay now<span> later</span></section>
+      <div style="display:contents">Hello <b>bold</b></div>
+      <div style="display:none"><div style="display:contents">Hello hidden</div></div>
+      <div style="visibility:hidden"><div style="display:contents">Hello hidden</div></div>
+      <div style="display:contents;visibility:hidden">Hello hidden</div>`);
+    const pay = await answer(frame, document, "pay now", 1);
+    expect(pay.matches).toHaveLength(1);
+    expect(pay.matches[0]!.frame).toBe("pay");
+    expect((await answer(frame, document, "hello", 2)).matches).toHaveLength(1);
+  });
+
+  // checkVisibility() looks only at ancestors that skip their contents, never at the text's own holder.
+  test("leaves out text its own holder skips: a closed details (not its summary), content-visibility: hidden, until-found", async () => {
+    const { frame, document } = await open(`
+      <details><summary>tap summary</summary>tap direct<div style="display:contents">tap contents</div><p>tap child</p></details>
+      <details open><summary>open summary</summary>tap open</details>
+      <div style="content-visibility:hidden">tap cv</div>
+      <div hidden="until-found">tap until</div>`);
+    const texts = async (query: string, seq: number) => (await answer(frame, document, query, seq)).matches.length;
+    expect(await texts("tap direct", 1)).toBe(0);
+    expect(await texts("tap contents", 2)).toBe(0);
+    expect(await texts("tap child", 3)).toBe(0);
+    expect(await texts("tap summary", 4)).toBe(1);
+    expect(await texts("tap open", 5)).toBe(1);
+    expect(await texts("open summary", 6)).toBe(1);
+    expect(await texts("tap cv", 7)).toBe(0);
+    expect(await texts("tap until", 8)).toBe(0);
+  });
+
+  test("clip-path inset(): sr-only text is dropped, a rounded card's text kept, a half cut keeps the half that shows", async () => {
+    const { frame, document: token } = await open(`
+      <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">hidden label</span>
+      <div style="clip-path:inset(0 round 12px);padding:12px;width:300px"><p>card text</p></div>
+      <div style="clip-path:inset(0 50% 0 0);width:400px;font:20px monospace;white-space:nowrap"><span>halfhalfhalfhalf</span></div>`);
+    expect((await answer(frame, token, "hidden label", 1)).matches).toHaveLength(0);
+    expect((await answer(frame, token, "card text", 2)).matches).toHaveLength(1);
+    const half = await answer(frame, token, "halfhalfhalfhalf", 3);
+    expect(half.matches).toHaveLength(1);
+    const line = (await frame.evaluate(() => document.querySelectorAll("div")[1]!.querySelector("span")!.getBoundingClientRect().width));
+    const box = await frame.evaluate(() => document.querySelectorAll("div")[1]!.getBoundingClientRect());
+    expect(half.matches[0]!.rects[0]!.width).toBeCloseTo(Math.min(line, box.width / 2), 0);
+  });
+
+  test("does not join text across a block boundary, and does across inline elements", async () => {
+    const { frame, document } = await open(`<div>Hello<p>World</p>again</div><div><span>Ab</span><em>cd</em></div><div><span style="display:inline-block">Ef</span>gh</div>`);
+    expect((await answer(frame, document, "helloworld", 1)).matches).toHaveLength(0);
+    expect((await answer(frame, document, "worldagain", 2)).matches).toHaveLength(0);
+    expect((await answer(frame, document, "helloagain", 3)).matches).toHaveLength(0);
+    expect((await answer(frame, document, "abcd", 4)).matches).toHaveLength(1);
+    expect((await answer(frame, document, "efgh", 5)).matches).toHaveLength(0);
+  });
+
+  test("answers viewport rects and leaves out text scrolled out of the viewport sideways", async () => {
+    const { frame, document } = await open(`<p>near</p><div style="position:relative;width:6000px;height:20px"><span style="position:absolute;left:5000px">far</span></div>`);
+    await frame.evaluate(() => scrollTo(4800, 0));
+    expect((await answer(frame, document, "near", 1)).matches).toHaveLength(0);
+    const far = await answer(frame, document, "far", 2);
+    expect(far.matches).toHaveLength(1);
+    // 5000 + body margin − 4800 of scroll: a viewport point, never the document's.
+    expect(far.matches[0]!.rects[0]!.x).toBeCloseTo(208, 0);
+  });
+
+  test(`stops at ${MAX_FIND_MATCHES} matches and ${MAX_FIND_RECTS} rects a match`, async () => {
+    const many = Array.from({ length: MAX_FIND_MATCHES + 1 }, () => "<span>ab </span>").join("");
+    // Small enough to stay inside this harness's viewport: the app grows the iframe to the document, this harness does not.
+    const { frame, document } = await open(`<p style="font-size:4px;margin:0">${many}</p><p style="font-size:4px;margin:0">${"<span>x</span> ".repeat(100)}</p>`);
+    expect((await answer(frame, document, "ab", 1)).matches).toHaveLength(MAX_FIND_MATCHES);
+    const long = await answer(frame, document, "x ".repeat(50).trim(), 2);
+    expect(long.matches[0]!.rects).toHaveLength(MAX_FIND_RECTS);
+  });
+
+  test("runs on its own seq channel for its document, and leaves the selection as it was", async () => {
+    const { frame, document } = await open(checkout);
+    await toCanvas(frame, { type: "select-anchor", seq: 5, doanId: "pay" });
+    await ask(frame, 1, document, "pay");
+    await ask(frame, 1, document, "pay");
+    await ask(frame, 0, document, "pay");
+    for (const bad of [{ type: "find", seq: 2, document: "an earlier document", query: "pay" }, { type: "find", seq: 2, query: "pay" }, { type: "find", seq: 2.5, document, query: "pay" }, { type: "find", seq: 2, document, query: 3 }, { type: "find", seq: 2, document, query: "p".repeat(MAX_FIND_QUERY + 1) }]) await toCanvas(frame, bad);
+    await ask(frame, 2, document, "later");
+    await toCanvas(frame, { type: "measure" });
+    const messages = await dom.flush(frame);
+    expect(findsOf(messages).map(find => [find.seq, find.matches.length])).toEqual([[1, 3], [2, 1]]);
+    const selects = messages.filter(message => (message as { type?: unknown }).type === "select") as { seq: number }[];
+    expect(selects.map(message => message.seq)).toEqual([5]);
+    expect((messages.filter(message => (message as { type?: unknown }).type === "layout").at(-1) as { seq: number }).seq).toBe(5);
+  });
+
+  test("answers no matches for a blank query", async () => {
+    const { frame, document } = await open(checkout);
+    expect((await answer(frame, document, "   ")).matches).toEqual([]);
+  });
+});
+
+describe("toggleSelection", () => {
+  interface TreeNode { id: string; parent?: TreeNode }
+  const contains = (ancestor: TreeNode, descendant: TreeNode): boolean => {
+    for (let at: TreeNode | undefined = descendant; at !== undefined; at = at.parent) if (at === ancestor) return true;
+    return false;
+  };
+  const root: TreeNode = { id: "root" };
+  const frameA: TreeNode = { id: "frameA", parent: root };
+  const innerA: TreeNode = { id: "innerA", parent: frameA };
+  const leafA: TreeNode = { id: "leafA", parent: innerA };
+  const siblingLeafA: TreeNode = { id: "siblingLeafA", parent: innerA };
+  const frameB: TreeNode = { id: "frameB", parent: root };
+  const note: TreeNode = { id: "note", parent: root };
+
+  test("adds to an empty list and removes when toggled again", () => {
+    expect(toggleSelection<TreeNode>([], frameA, { contains, cap: 32 })).toEqual({ list: [frameA] });
+    expect(toggleSelection([frameA], frameA, { contains, cap: 32 })).toEqual({ list: [] });
+  });
+
+  test("adds unrelated nodes in order and preserves order when removing the last", () => {
+    expect(toggleSelection([frameA], frameB, { contains, cap: 32 })).toEqual({ list: [frameA, frameB] });
+    expect(toggleSelection([frameA, frameB, note], note, { contains, cap: 32 })).toEqual({ list: [frameA, frameB] });
+    expect(toggleSelection([frameA, frameB, note], frameA, { contains, cap: 32 })).toEqual({ list: [frameB, note] });
+  });
+
+  test("replaces an existing ancestor or descendant and appends the new target", () => {
+    expect(toggleSelection([frameA, frameB], leafA, { contains, cap: 32 })).toEqual({ list: [frameB, leafA] });
+    expect(toggleSelection([leafA, siblingLeafA, frameB], frameA, { contains, cap: 32 })).toEqual({ list: [frameB, frameA] });
+  });
+
+  test("when both an ancestor and descendant are present, adding a nearer ancestor replaces both", () => {
+    expect(toggleSelection([frameA, leafA, frameB], innerA, { contains, cap: 32 })).toEqual({ list: [frameB, innerA] });
+  });
+
+  test("enforces the cap: allows 31->32, refuses unrelated 33rd, allows replacement at 32", () => {
+    const items = Array.from({ length: 33 }, (_, i): TreeNode => ({ id: `n${i}`, parent: root }));
+    const childOf0: TreeNode = { id: "child0", parent: items[0]! };
+    const thirtyOne = items.slice(0, 31);
+    const thirtyTwo = items.slice(0, 32);
+    const at32 = toggleSelection(thirtyOne, items[31]!, { contains, cap: 32 });
+    expect("list" in at32 && at32.list).toHaveLength(32);
+    expect(toggleSelection(thirtyTwo, items[32]!, { contains, cap: 32 })).toEqual({ refused: "cap" });
+    const replaced = toggleSelection(thirtyTwo, childOf0, { contains, cap: 32 });
+    expect("list" in replaced && replaced.list).toHaveLength(32);
+    expect("list" in replaced && replaced.list.at(-1)).toBe(childOf0);
+    expect("list" in replaced && replaced.list.includes(items[0]!)).toBe(false);
+  });
+});
+
+describe("stepBase", () => {
+  interface TreeNode { id: string; parent?: TreeNode }
+  const contains = (ancestor: TreeNode, descendant: TreeNode): boolean => {
+    for (let at: TreeNode | undefined = descendant; at !== undefined; at = at.parent) if (at === ancestor) return true;
+    return false;
+  };
+  const root: TreeNode = { id: "root" };
+  const frameA: TreeNode = { id: "frameA", parent: root };
+  const leafA: TreeNode = { id: "leafA", parent: frameA };
+  const frameB: TreeNode = { id: "frameB", parent: root };
+  const leafC: TreeNode = { id: "leafC", parent: root };
+
+  test("returns null for an empty list", () => {
+    expect(stepBase<TreeNode>([], leafA, contains)).toBeNull();
+  });
+
+  test("returns the selected node containing the hit, or the last selection when none contains it", () => {
+    expect(stepBase([frameA, frameB], leafA, contains)).toBe(frameA);
+    expect(stepBase([frameA, frameB], frameA, contains)).toBe(frameA);
+    expect(stepBase([frameA, frameB], leafC, contains)).toBe(frameB);
+  });
+});
+
+describe("canvasScript multi-selection", () => {
+  function multiCanvas() {
+    const btnA = node("button", { "data-doan-id": "btn-a" }, [], { rect: { left: 15, top: 15, width: 40, height: 20 } });
+    const innerA = node("section", { "data-doan-frame": "inner-a" }, [btnA], { rect: { left: 10, top: 10, width: 100, height: 80 } });
+    const frameA = node("section", { "data-doan-frame": "frame-a" }, [innerA], { rect: { left: 0, top: 0, width: 200, height: 200 } });
+    const btnB = node("button", { "data-doan-id": "btn-b" }, [], { rect: { left: 260, top: 20, width: 40, height: 20 } });
+    const frameB = node("section", { "data-doan-frame": "frame-b" }, [btnB], { rect: { left: 250, top: 0, width: 200, height: 200 } });
+    const emptyFrame = node("section", { "data-doan-frame": "" }, [node("span", { "data-doan-id": "in-empty" })], { rect: { left: 500, top: 0, width: 100, height: 100 } });
+    const dup1 = node("section", { "data-doan-frame": "dup" }, [], { rect: { left: 620, top: 0, width: 100, height: 100 } });
+    const dup2 = node("section", { "data-doan-frame": "dup" }, [], { rect: { left: 740, top: 0, width: 100, height: 100 } });
+    const note = node("aside", { "data-doan-id": "note-1" }, [], { rect: { left: 0, top: 240, width: 120, height: 40 } });
+    const main = node("main", {}, [frameA, frameB, emptyFrame, dup1, dup2, note]);
+    const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [main]) });
+    canvas.posted.length = 0;
+    return { canvas, btnA, innerA, frameA, btnB, frameB, emptyFrame, dup1, dup2, note, main };
+  }
+
+  const targetIds = (message: Record<string, unknown>) =>
+    ((message.targets as { frame?: { id: string }; element?: { doanId?: string } }[] | undefined) ?? []).map(t => t.element?.doanId ?? t.frame?.id);
+
+  test("Shift-click adds, steps from stepBase replacing ancestor, Shift-⌘-click selects direct, and toggling off removes", () => {
+    const { canvas, frameA, innerA, btnA, frameB, btnB, note } = multiCanvas();
+    click(canvas, frameA);
+    click(canvas, frameB, { shiftKey: true });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["frame-a", "frame-b"]);
+
+    // Shift-click inside frameA steps into innerA (using stepBase = frameA) and replaces frameA.
+    click(canvas, btnA, { shiftKey: true });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["frame-b", "inner-a"]);
+
+    // Shift-⌘-click on btnB skips frame step and replaces frameB.
+    click(canvas, btnB, { shiftKey: true, metaKey: true });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["inner-a", "btn-b"]);
+
+    // Shift-click note outside frames mixes note into selection.
+    click(canvas, note, { shiftKey: true });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["inner-a", "btn-b", "note-1"]);
+
+    // Shift-click already selected innerA removes it; remaining order stays.
+    click(canvas, innerA, { shiftKey: true });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["btn-b", "note-1"]);
+
+    // Toggling off the last remaining item clears selection.
+    click(canvas, btnB, { shiftKey: true });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["note-1"]);
+    click(canvas, note, { shiftKey: true });
+    expect(ofType(canvas, "clear")).toHaveLength(1);
+  });
+
+  test("label Shift-press (pick-frame with shift: true) toggles the top-level frame", () => {
+    const { canvas, frameA } = multiCanvas();
+    click(canvas, frameA);
+    // Frame index 2 is frame-b (0: frame-a, 1: inner-a, 2: frame-b).
+    canvas.fromParent({ type: "pick-frame", seq: 10, index: 2, id: "frame-b", shift: true });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["frame-a", "frame-b"]);
+    canvas.fromParent({ type: "pick-frame", seq: 11, index: 0, id: "frame-a", shift: true });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["frame-b"]);
+    canvas.fromParent({ type: "pick-frame", seq: 12, index: 2, id: "frame-b", shift: true });
+    expect(ofType(canvas, "clear")).toHaveLength(1);
+  });
+
+  test("plain click on a selected node narrows to it without stepping in; plain click outside selects normally", () => {
+    const { canvas, frameA, btnA, frameB, note } = multiCanvas();
+    click(canvas, frameA);
+    click(canvas, frameB, { shiftKey: true });
+    // Plain click on btnA inside selected frameA narrows to frameA without stepping into innerA.
+    click(canvas, btnA);
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["frame-a"]);
+    // Plain click outside selects the outside target.
+    click(canvas, frameB, { shiftKey: true });
+    click(canvas, note);
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["note-1"]);
+  });
+
+  test("Picker Shift-click still picks a point, and Hand Shift-click selects nothing", () => {
+    const { canvas, frameA, frameB } = multiCanvas();
+    canvas.fromParent({ type: "measure" });
+    const document = (ofType(canvas, "layout").at(-1) as { document: string }).document;
+    canvas.fromParent({ type: "pick-start", seq: 1, document });
+    click(canvas, frameA, { shiftKey: true, clientX: 42, clientY: 84 });
+    expect(ofType(canvas, "picked")).toEqual([expect.objectContaining({ point: { x: 42 + Number(canvas.context.scrollX), y: 84 + Number(canvas.context.scrollY) } })]);
+    expect(ofType(canvas, "select")).toHaveLength(0);
+    canvas.fromParent({ type: "pick-cancel", seq: 2, document });
+
+    // Hand mode: Shift-click selects nothing.
+    canvas.fromParent({ type: "hover-hand", seq: 3, hand: true });
+    click(canvas, frameB, { shiftKey: true });
+    expect(ofType(canvas, "select")).toHaveLength(0);
+  });
+
+  test("33rd Shift-click sends refused and leaves the 32 selected nodes unchanged", () => {
+    const frames = Array.from({ length: 33 }, (_, i) => node("section", { "data-doan-frame": `f${i}` }, [], { rect: { left: i * 10, top: 0, width: 10, height: 10 } }));
+    const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, frames) });
+    canvas.posted.length = 0;
+    click(canvas, frames[0]!);
+    for (let i = 1; i < 32; i++) click(canvas, frames[i]!, { shiftKey: true });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toHaveLength(32);
+
+    click(canvas, frames[32]!, { shiftKey: true });
+    const last = ofType(canvas, "select").at(-1)!;
+    expect(last.refused).toBe("cap");
+    expect(last.targets).toEqual([]);
+    // Layout still reports all 32 selected rects.
+    canvas.fromParent({ type: "measure" });
+    expect((ofType(canvas, "layout").at(-1) as { selectedRects: unknown[] }).selectedRects).toHaveLength(32);
+  });
+
+  test("hover recomputes on Shift down/up and hover-shift command", () => {
+    const { canvas, frameA, btnA, innerA, frameB } = multiCanvas();
+    click(canvas, frameA);
+    click(canvas, frameB, { shiftKey: true });
+    canvas.posted.length = 0;
+
+    // Hovering btnA inside selected frameA without Shift hides hover (plain click narrows to frameA).
+    canvas.fireWindow("pointermove", input({ target: btnA, shiftKey: false }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)?.rect).toBeNull();
+
+    // Pressing Shift recomputes hover to innerA (the next Shift-click target).
+    canvas.fireWindow("keydown", input({ target: canvas.body, key: "Shift", shiftKey: true }));
+    expect(ofType(canvas, "hover").at(-1)?.rect).toEqual({ x: innerA.rect.left, y: innerA.rect.top, width: innerA.rect.width, height: innerA.rect.height });
+
+    // Releasing Shift recomputes hover back to null.
+    canvas.fireWindow("keyup", input({ target: canvas.body, key: "Shift", shiftKey: false }));
+    expect(ofType(canvas, "hover").at(-1)?.rect).toBeNull();
+
+    // App-driven hover-shift command also recomputes hover.
+    canvas.fromParent({ type: "hover-shift", seq: 1, shift: true });
+    expect(ofType(canvas, "hover").at(-1)?.rect).toEqual({ x: innerA.rect.left, y: innerA.rect.top, width: innerA.rect.width, height: innerA.rect.height });
+    canvas.fromParent({ type: "hover-shift", seq: 2, shift: false });
+    expect(ofType(canvas, "hover").at(-1)?.rect).toBeNull();
+  });
+
+  test("Shift-click bumps selection seq and leaves hover seq unchanged", () => {
+    const { canvas, frameA, frameB } = multiCanvas();
+    canvas.fromParent({ type: "hover-shift", seq: 7, shift: false });
+    click(canvas, frameA);
+    const seqBefore = ofType(canvas, "select").at(-1)!.seq as number;
+    click(canvas, frameB, { shiftKey: true });
+    expect(ofType(canvas, "select").at(-1)!.seq).toBe(seqBefore + 1);
+    // Hover posted after Shift-click still uses hoverSeq (7), never selection seq.
+    canvas.fireWindow("pointermove", input({ target: frameA, shiftKey: true }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)!.seq).toBe(7);
+  });
+
+  test("Shift-press starts neither text drag nor selection drag, and Shift-click clears a text range", () => {
+    const { canvas, one, hero, side } = textCanvas();
+    // Create a text range on `one`.
+    canvas.fireWindow("pointerdown", input({ target: one, pointerId: 1, clientX: 5, clientY: 5, screenX: 5, screenY: 5 }));
+    canvas.fireWindow("pointermove", input({ target: one, pointerId: 1, buttons: 1, clientX: 50, clientY: 5, screenX: 50, screenY: 5 }));
+    canvas.runFrame();
+    canvas.fireWindow("pointerup", input({ target: one, pointerId: 1, clientX: 50, clientY: 5, screenX: 50, screenY: 5 }));
+    expect((ofType(canvas, "text-range").at(-1) as { rects: unknown[] }).rects.length).toBeGreaterThan(0);
+
+    // Select hero and side so selection drag would normally arm on hero.
+    click(canvas, hero);
+    click(canvas, side, { shiftKey: true });
+    // Re-create a text range to confirm Shift-press clears it.
+    canvas.fireWindow("pointerdown", input({ target: one, pointerId: 2, clientX: 5, clientY: 5, screenX: 5, screenY: 5 }));
+    canvas.fireWindow("pointermove", input({ target: one, pointerId: 2, buttons: 1, clientX: 50, clientY: 5, screenX: 50, screenY: 5 }));
+    canvas.runFrame();
+    canvas.fireWindow("pointerup", input({ target: one, pointerId: 2, clientX: 50, clientY: 5, screenX: 50, screenY: 5 }));
+    canvas.posted.length = 0;
+
+    // Shift-press clears the text range and starts neither text drag nor selection drag.
+    canvas.fireWindow("pointerdown", input({ target: one, pointerId: 3, shiftKey: true, clientX: 5, clientY: 5, screenX: 5, screenY: 5 }));
+    expect((ofType(canvas, "text-range").at(-1) as { rects: unknown[] }).rects).toEqual([]);
+    canvas.fireWindow("pointermove", input({ target: one, pointerId: 3, buttons: 1, shiftKey: true, clientX: 60, clientY: 5, screenX: 60, screenY: 5 }));
+    canvas.runFrame();
+    expect(ofType(canvas, "selection-drag-start")).toHaveLength(0);
+    expect(ofType(canvas, "text-range").filter(m => m.dragging === true)).toHaveLength(0);
+  });
+
+  test("selection drag starts from any selected node, not only the last", () => {
+    const { canvas, frameA, frameB } = multiCanvas();
+    (canvas.document as Record<string, unknown>).elementFromPoint = () => frameA;
+    click(canvas, frameA);
+    click(canvas, frameB, { shiftKey: true });
+    canvas.posted.length = 0;
+
+    // Drag starting from frameA (first selected, not last).
+    canvas.fireWindow("pointerdown", input({ target: frameA, pointerId: 1, clientX: 20, clientY: 20, screenX: 20, screenY: 20 }));
+    canvas.fireWindow("pointermove", input({ target: frameA, pointerId: 1, buttons: 1, clientX: 30, clientY: 20, screenX: 30, screenY: 20 }));
+    expect(ofType(canvas, "selection-drag-start")).toHaveLength(1);
+    canvas.fireWindow("pointerup", input({ target: frameA, pointerId: 1, clientX: 30, clientY: 20, screenX: 30, screenY: 20 }));
+    expect(ofType(canvas, "selection-drag-end")).toHaveLength(1);
+  });
+
+  test("select-anchor takes a list of anchors, reanchors each, and drops only the lost ones", () => {
+    const { canvas } = multiCanvas();
+    canvas.document.readyState = "complete";
+    // All found immediately.
+    canvas.fromParent({ type: "select-anchor", seq: 1, anchors: [{ frame: "frame-a" }, { doanId: "btn-b" }] });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["frame-a", "btn-b"]);
+    expect(ofType(canvas, "select").at(-1)!.answer).toBe("select-anchor");
+
+    // Partial match: one missing, drops only the lost one after deadline.
+    canvas.advance(1100);
+    canvas.fromParent({ type: "select-anchor", seq: 2, anchors: [{ frame: "frame-a" }, { doanId: "gone" }, { frame: "frame-b" }] });
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["frame-a", "frame-b"]);
+    expect(ofType(canvas, "select").at(-1)!.answer).toBe("select-anchor");
+
+    // All lost: returns empty targets.
+    canvas.fromParent({ type: "select-anchor", seq: 3, anchors: [{ doanId: "gone-1" }, { doanId: "gone-2" }] });
+    const lost = ofType(canvas, "select").at(-1)!;
+    expect(lost.targets).toEqual([]);
+    expect(lost.answer).toBe("select-anchor");
+  });
+
+  test("layout that loses a middle selected node posts select with the remaining ordered list and index-aligned selectedRects", () => {
+    const { canvas, frameA, frameB, note } = multiCanvas();
+    click(canvas, frameA);
+    click(canvas, frameB, { shiftKey: true });
+    click(canvas, note, { shiftKey: true });
+    const seqBefore = ofType(canvas, "select").at(-1)!.seq as number;
+    canvas.posted.length = 0;
+
+    // Remove the middle selected node (frameB) from the DOM without a reload.
+    frameB.isConnected = false;
+    frameB.parentElement!.children = frameB.parentElement!.children.filter((c) => c !== frameB);
+    canvas.fromParent({ type: "measure" });
+
+    const selects = ofType(canvas, "select");
+    expect(selects).toHaveLength(1);
+    expect(selects[0]!.seq).toBe(seqBefore);
+    expect(targetIds(selects[0]!)).toEqual(["frame-a", "note-1"]);
+    // Not a click: the renderer reads an answer as a command's reply, not the person's.
+    expect(selects[0]!.answer).toBe("kept");
+
+    const layout = ofType(canvas, "layout").at(-1) as { seq: number; selectedRects: unknown[] };
+    expect(layout.seq).toBe(seqBefore);
+    expect(layout.selectedRects).toEqual([
+      { x: frameA.rect.left, y: frameA.rect.top, width: frameA.rect.width, height: frameA.rect.height },
+      { x: note.rect.left, y: note.rect.top, width: note.rect.width, height: note.rect.height },
+    ]);
+  });
+
+  test("right-click inside a non-last selected node keeps the entire multi-selection", () => {
+    const { canvas, frameA, btnA, frameB } = multiCanvas();
+    click(canvas, frameA);
+    click(canvas, frameB, { shiftKey: true });
+    canvas.posted.length = 0;
+
+    canvas.fireWindow("pointerdown", input({ target: btnA, button: 2 }));
+    canvas.fireWindow("contextmenu", input({ target: btnA, button: 2 }));
+    expect(ofType(canvas, "select")).toHaveLength(0);
+    expect(ofType(canvas, "context")).toHaveLength(1);
+    canvas.fromParent({ type: "measure" });
+    expect((ofType(canvas, "layout").at(-1) as { selectedRects: unknown[] }).selectedRects).toHaveLength(2);
+  });
+
+  test("select-anchor waits until the retry deadline before dropping missing anchors, and resolves early when all appear", () => {
+    const { canvas, main } = multiCanvas();
+    canvas.document.readyState = "complete";
+    canvas.posted.length = 0;
+
+    // Before the 1 s deadline, a partial match waits and posts nothing yet.
+    canvas.fromParent({ type: "select-anchor", seq: 1, anchors: [{ frame: "frame-a" }, { doanId: "late" }] });
+    expect(ofType(canvas, "select")).toHaveLength(0);
+
+    // Appearing before the deadline resolves both at once.
+    const late = node("div", { "data-doan-id": "late" }, [], { rect: { left: 90, top: 90, width: 30, height: 30 } });
+    late.parentElement = main;
+    main.children.push(late);
+    canvas.advance(500);
+    canvas.fromParent({ type: "measure" });
+    expect(ofType(canvas, "select")).toHaveLength(1);
+    expect(targetIds(ofType(canvas, "select")[0]!)).toEqual(["frame-a", "late"]);
+
+    // When a node never appears, nothing posts before deadline and only the lost one is dropped after it.
+    canvas.posted.length = 0;
+    canvas.fromParent({ type: "select-anchor", seq: 2, anchors: [{ frame: "frame-a" }, { doanId: "never" }] });
+    canvas.advance(400);
+    canvas.fromParent({ type: "measure" });
+    expect(ofType(canvas, "select")).toHaveLength(0);
+    canvas.advance(200);
+    canvas.fromParent({ type: "measure" });
+    expect(ofType(canvas, "select")).toHaveLength(1);
+    expect(targetIds(ofType(canvas, "select")[0]!)).toEqual(["frame-a"]);
+  });
+
+  test("layout re-resolves a non-last selected item by its anchor before measuring selectedRects", () => {
+    const { canvas, btnA, innerA, frameB } = multiCanvas();
+    click(canvas, btnA, { metaKey: true });
+    click(canvas, frameB, { shiftKey: true });
+    canvas.posted.length = 0;
+
+    // Swap the first (non-last) selected node for a new node with the same data-doan-id and a new rect.
+    btnA.isConnected = false;
+    const replacement = node("button", { "data-doan-id": "btn-a" }, [], { rect: { left: 77, top: 88, width: 44, height: 22 } });
+    replacement.parentElement = innerA;
+    innerA.children = [replacement];
+    canvas.fromParent({ type: "measure" });
+
+    expect(ofType(canvas, "select")).toHaveLength(0);
+    const layout = ofType(canvas, "layout").at(-1) as { selectedRects: unknown[] };
+    expect(layout.selectedRects).toEqual([
+      { x: 77, y: 88, width: 44, height: 22 },
+      { x: frameB.rect.left, y: frameB.rect.top, width: frameB.rect.width, height: frameB.rect.height },
+    ]);
+  });
+
+  test("nested-iframe blur while Shift is held toggles the target into multi-selection", () => {
+    const nested = node("iframe", {}, [], { rect: { left: 260, top: 20, width: 80, height: 60 } });
+    const frameA = node("section", { "data-doan-frame": "frame-a" }, [], { rect: { left: 0, top: 0, width: 200, height: 200 } });
+    const frameB = node("section", { "data-doan-frame": "frame-b" }, [nested], { rect: { left: 250, top: 0, width: 200, height: 200 } });
+    const canvas = fakeCanvas({ readyState: "interactive", body: node("body", {}, [frameA, frameB]) });
+    canvas.posted.length = 0;
+
+    click(canvas, frameA);
+    canvas.fireWindow("keydown", input({ target: canvas.body, key: "Shift", shiftKey: true }));
+    canvas.document.activeElement = nested;
+    canvas.fireWindow("blur", {});
+    canvas.advance(0);
+
+    expect(targetIds(ofType(canvas, "select").at(-1)!)).toEqual(["frame-a", "frame-b"]);
+  });
+
+  test("with several selected and Option held, hovering a selected node or its descendant sends hover rect null, while an unselected node still sends its rect", () => {
+    const { canvas, frameA, btnA, frameB, dup1 } = multiCanvas();
+    click(canvas, frameA);
+    click(canvas, dup1, { shiftKey: true });
+    canvas.fromParent({ type: "hover-alt", seq: 1, alt: true });
+
+    // Hovering an unselected frame between them sends its rect for measuring from the union box.
+    canvas.posted.length = 0;
+    canvas.fireWindow("pointermove", input({ target: frameB, altKey: true }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ rect: { x: frameB.rect.left, y: frameB.rect.top, width: frameB.rect.width, height: frameB.rect.height } });
+
+    // Hovering a descendant inside selected frameA (even with ⌘ or ⇧) must hide hover (rect: null) and omit frame.
+    canvas.posted.length = 0;
+    canvas.fireWindow("pointermove", input({ target: btnA, altKey: true, metaKey: true }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ rect: null });
+    expect(ofType(canvas, "hover").at(-1)).not.toHaveProperty("frame");
+
+    // Hovering unselected frameB again, then selected frameA itself must send rect: null.
+    canvas.fireWindow("pointermove", input({ target: frameB, altKey: true }));
+    canvas.runFrame();
+    canvas.posted.length = 0;
+    canvas.fireWindow("pointermove", input({ target: frameA, altKey: true, shiftKey: true }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ rect: null });
   });
 });

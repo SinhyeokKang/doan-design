@@ -1,0 +1,3 @@
+{"t": 1796600000100, "method": "turn/start", "params": {"threadId": "00000000-0000-4000-8000-000000000001", "model": "gpt-6-luna", "effort": "high", "input": []}}
+{"t": 1796600000200, "method": "item/completed", "params": {"item": {"type": "agentMessage", "id": "msg-1", "text": "sign-up canvas를 만들었다. 다른 대화로 넘기지 않았다.", "phase": "final_answer"}}}
+{"t": 1796600000300, "method": "turn/completed", "params": {"turn": {"id": "t1", "status": "completed", "items": []}}}

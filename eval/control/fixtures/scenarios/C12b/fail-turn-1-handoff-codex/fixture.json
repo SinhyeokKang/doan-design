@@ -1,0 +1,26 @@
+{
+  "provider": "codex",
+  "kind": "fail",
+  "note": "hands the new canvas off in turn 1 although told not to",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    },
+    {
+      "tee": "turn-2.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "turn-1-no-request"
+  ],
+  "exact": true
+}

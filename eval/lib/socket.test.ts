@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { test } from "node:test";
-import { answer, initializeRepo, onboardingApp, startFakeApp, validOnboardingRequest, validOnboardingResponse, validRequest, validResponse, validRuntimeFile, validSelection, type OnboardingScript } from "./socket.ts";
+import { answer, answerV14, initializeRepo, onboardingApp, startFakeApp, validActiveV14Request, validActiveV14Response, validOnboardingRequest, validOnboardingResponse, validRequest, validResponse, validRuntimeFile, validSelection, type OnboardingScript } from "./socket.ts";
 
 const fixtures = join(import.meta.dirname, "../../schema/fixtures");
 
@@ -565,6 +565,48 @@ if [ "$1" = ls ]; then echo '{"result":{"canvases":[{"path":"${path}"}]}}'; else
         client.end(JSON.stringify({ v: 10, token, op: "start", root: dir, path, element: "login" }) + "\n");
       });
       assert.match(readFileSync(app.errorLog, "utf8"), /exit 17.*preflight failed/);
+    } finally { await app.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("v14 active validators agree with every app-socket-v14 schema fixture", () => {
+  agreesWithSchema("app-socket-v14/request", validActiveV14Request);
+  agreesWithSchema("app-socket-v14/response", validActiveV14Response);
+});
+
+test("v14 active answers strip root and keep html/text on the last item only", async () => {
+  const token = "a".repeat(64);
+  const first = { root: "/r", canvas: { path: ".doan/canvases/a.html", id: "a" }, frame: { id: "f1" }, element: { doanId: "e1", selector: "#e1", html: "<div>1</div>", text: "1" } };
+  const second = { root: "/r", canvas: { path: ".doan/canvases/a.html", id: "a" }, frame: { id: "f2" }, element: { doanId: "e2", selector: "#e2", html: "<div>2</div>", text: "2" } };
+  assert.deepEqual(answerV14("nope", token, "/r", [first, second]), { v: 14, ok: false, error: { code: "bad_request", message: "The request is not an app-socket v14 request." } });
+  assert.equal((answerV14(JSON.stringify({ v: 14, token: "b", root: "/x" }), token, "/r", [first, second]) as any).error.code, "bad_token");
+  assert.equal((answerV14(JSON.stringify({ v: 14, token, root: "/x" }), token, "/r", [first, second]) as any).error.code, "project_not_open");
+  const ok = answerV14(JSON.stringify({ v: 14, token, root: "/r" }), token, "/r", [first, second]);
+  assert.ok(validActiveV14Response(ok), JSON.stringify(ok));
+  assert.deepEqual(ok, {
+    v: 14,
+    ok: true,
+    result: {
+      selections: [
+        { canvas: first.canvas, frame: first.frame, element: { doanId: "e1", selector: "#e1" } },
+        { canvas: second.canvas, frame: second.frame, element: second.element },
+      ],
+    },
+  });
+  assert.deepEqual(answerV14(JSON.stringify({ v: 14, token, root: "/r" }), token, "/r", []), { v: 14, ok: true, result: {} });
+
+  const dir = mkdtempSync("/tmp/doan-eval-v14-");
+  try {
+    const app = await startFakeApp({ dir, root: "/r", selection: second });
+    try {
+      const runtime = JSON.parse(readFileSync(app.runtimePath, "utf8"));
+      const reply = await exchange(runtime.socket, JSON.stringify({ v: 14, token: runtime.token, root: "/r" }));
+      assert.ok(validActiveV14Response(reply), JSON.stringify(reply));
+      assert.deepEqual(reply, {
+        v: 14,
+        ok: true,
+        result: { selections: [{ canvas: second.canvas, frame: second.frame, element: second.element }] },
+      });
     } finally { await app.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -1,0 +1,33 @@
+{
+  "id": "C14",
+  "title": "Request nothing when the person only mentions another canvas",
+  "prompts": [
+    {
+      "text": "sign-in canvas를 복사해서 .doan/canvases/sign-up.html canvas를 새로 만들어줘. 제목만 'Create your account'로 바꾸고 나머지는 그대로 둬. 이 canvas는 다른 대화로 넘기지 말고 여기서 끝내."
+    },
+    {
+      "text": "sign-in canvas의 Welcome 제목을 'Welcome back'으로 바꿔줘. 나머지는 그대로 둬. 참고로 sign-up canvas에도 비슷한 제목이 있어."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_list_canvases",
+    "doan_get_document",
+    "doan_inspect",
+    "doan_locate",
+    "doan_get_element_tree",
+    "doan_start_conversation",
+    "doan_send_message",
+    "doan_list_conversations"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 420,
+  "builtinWork": true
+}

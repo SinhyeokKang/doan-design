@@ -1,3 +1,4 @@
+import { MAX_SELECTIONS } from "../formats/types";
 import { MAX_SELECTOR } from "../renderer/canvasMessage";
 import type { DocumentBindings, LoadedDocument } from "./document/bindings";
 import { inspectRows, type InspectResult, type MatchedStyles } from "./inspect";
@@ -16,6 +17,12 @@ export interface InspectRequest {
   seq: number;
 }
 
+export interface InspectBatchRequest {
+  selectors: string[];
+  canvas: { root: string; path: string };
+  seq: number;
+}
+
 function exactKeys(value: unknown, keys: readonly string[]): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
   const own = Object.keys(value);
@@ -23,15 +30,16 @@ function exactKeys(value: unknown, keys: readonly string[]): value is Record<str
 }
 
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
+const validSelector = (value: unknown): value is string => typeof value === "string" && value.length >= 1 && value.length <= MAX_SELECTOR;
 
-// IPC `inspect:get` takes `{selector, canvas: {root, path}, seq}` and nothing else.
-export function parseInspectRequest(value: unknown): InspectRequest | null {
-  if (!exactKeys(value, ["selector", "canvas", "seq"])) return null;
-  const { selector, canvas, seq } = value;
-  if (typeof selector !== "string" || selector.length < 1 || selector.length > MAX_SELECTOR) return null;
+// IPC `inspect:get` takes `{selectors: string[], canvas: {root, path}, seq}`.
+export function parseInspectRequest(value: unknown): InspectBatchRequest | null {
+  if (!exactKeys(value, ["selectors", "canvas", "seq"])) return null;
+  const { selectors, canvas, seq } = value;
+  if (!Array.isArray(selectors) || selectors.length < 1 || selectors.length > MAX_SELECTIONS || !selectors.every(validSelector)) return null;
   if (!exactKeys(canvas, ["root", "path"]) || !text(canvas.root) || !text(canvas.path)) return null;
   if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) return null;
-  return { selector, canvas: { root: canvas.root, path: canvas.path }, seq };
+  return { selectors: [...selectors], canvas: { root: canvas.root, path: canvas.path }, seq };
 }
 
 export interface InspectorDeps {
@@ -43,13 +51,19 @@ export interface InspectorDeps {
   canvasUrl(canvas: { root: string; path: string }): string | null;
 }
 
+export type InspectBatchResult =
+  | { ok: true; results: InspectResult[] }
+  | { ok: false; reason: "not-shown" | "unavailable" };
+
 // The reply carries the request it answers, so the renderer can drop one that a newer request or selection overtook.
-export type InspectReply = InspectRequest & InspectResult;
+export type InspectBatchReply = InspectBatchRequest & InspectBatchResult;
 // What a request main refuses (another sender, a bad shape) gets: there is no parsed request to echo.
 export type InspectRefused = { ok: false; reason: "unavailable" };
 
 export interface Inspector {
   inspect(request: InspectRequest): Promise<InspectResult>;
+  inspect(request: InspectBatchRequest): Promise<InspectBatchResult>;
+  inspect(request: InspectRequest | InspectBatchRequest): Promise<InspectResult | InspectBatchResult>;
 }
 
 interface DomNode {
@@ -126,44 +140,49 @@ export function createInspector(deps: InspectorDeps): Inspector {
     finally { off(); }
   };
 
-  const run = async ({ selector, canvas }: InspectRequest, end: Promise<void>, ticket: number): Promise<InspectResult> => {
+  const runBatch = async (selectors: readonly string[], canvas: InspectRequest["canvas"], end: Promise<void>, ticket: number): Promise<InspectBatchResult> => {
     started = ticket;
-    // A run past its budget sends no further command: its answer is already given.
+    // A run past its budget, or overtaken by a newer request, sends no further command: a newer request's own budget is
+    // already running, so this run's reads must not delay it.
     let spent = false;
     void end.then(() => { spent = true; });
     const main = await deps.window.mainFrame();
-    if (main === null) return failed("unavailable");
+    if (main === null) return { ok: false, reason: "unavailable" };
     // No proof yet is judged again on each bindings change. Only a confirmed other canvas is not-shown (the renderer asks
     // again when its selection settles); a missing proof gives no such moment, so it gets unavailable and its Retry.
     let shown = shownNow(main, canvas);
     while (shown === null) {
-      if (otherShown(main, canvas) && !requestedPending(main, canvas)) return failed("not-shown");
-      if (!(await changeBefore(end))) return failed("unavailable");
+      if (otherShown(main, canvas) && !requestedPending(main, canvas)) return { ok: false, reason: "not-shown" };
+      if (!(await changeBefore(end))) return { ok: false, reason: "unavailable" };
       shown = shownNow(main, canvas);
     }
     const session = deps.window.sessionOf(shown.frame);
-    if (session === null) return failed("unavailable");
+    if (session === null) return { ok: false, reason: "unavailable" };
     // What was read belongs to the requested canvas only if the same document and session are still current.
     const still = () => {
       const now = shownNow(main, canvas);
       return now !== null && now.frame === shown.frame && now.generation === shown.generation && deps.window.sessionOf(shown.frame) === session;
     };
     const command = (method: string, params: object = {}) => deps.debugger.sendCommand(method, params, session);
-    const send = (method: string, params: object = {}) => (spent ? Promise.reject(new Error("over budget")) : command(method, params));
+    const send = (method: string, params: object = {}) => (spent || ticket !== latest ? Promise.reject(new Error("over budget")) : command(method, params));
     try {
       await send("DOM.enable");
       await send("CSS.enable");
       const { root } = (await send("DOM.getDocument", { depth: -1 })) as { root: DomNode };
-      const { nodeId } = (await send("DOM.querySelector", { nodeId: root.nodeId, selector })) as { nodeId: number };
-      if (!nodeId) return failed(still() ? "not-found" : "not-shown");
-      const [matched, computed] = await Promise.all([
-        send("CSS.getMatchedStylesForNode", { nodeId }) as Promise<MatchedStyles>,
-        send("CSS.getComputedStyleForNode", { nodeId }) as Promise<{ computedStyle: { name: string; value: string }[] }>,
-      ]);
-      if (!still()) return failed("not-shown");
-      return { ok: true, rows: inspectRows({ matched, computed: computed.computedStyle, ancestors: ancestorsOf(root, nodeId) }) };
+      const results = await Promise.all(selectors.map(async (selector): Promise<InspectResult> => {
+        const { nodeId } = (await send("DOM.querySelector", { nodeId: root.nodeId, selector })) as { nodeId: number };
+        if (!nodeId) return failed(still() ? "not-found" : "not-shown");
+        const [matched, computed] = await Promise.all([
+          send("CSS.getMatchedStylesForNode", { nodeId }) as Promise<MatchedStyles>,
+          send("CSS.getComputedStyleForNode", { nodeId }) as Promise<{ computedStyle: { name: string; value: string }[] }>,
+        ]);
+        if (!still()) return failed("not-shown");
+        return { ok: true, rows: inspectRows({ matched, computed: computed.computedStyle, ancestors: ancestorsOf(root, nodeId) }) };
+      }));
+      if (!still() || results.some((item) => !item.ok && item.reason === "not-shown")) return { ok: false, reason: "not-shown" };
+      return { ok: true, results };
     } catch {
-      return failed(still() ? "unavailable" : "not-shown");
+      return { ok: false, reason: still() ? "unavailable" : "not-shown" };
     } finally {
       // Left on, the DOM agent sends every later mutation of the canvas to main (thousands a second). A timed-out run leaves
       // them to a run started since; a run can start while CSS.disable is in flight, so DOM.disable checks again.
@@ -172,20 +191,29 @@ export function createInspector(deps: InspectorDeps): Inspector {
     }
   };
 
-  return {
-    inspect(request) {
-      // The budget counts queue time too. A timeout does not cancel CDP commands already sent; late answers are dropped. A
-      // request a newer one overtook while it waited runs nothing, so its CDP work does not eat the newer one's budget.
-      const ticket = ++latest;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const end = new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, BUDGET_MS);
-      });
-      const late = end.then(() => failed("unavailable"));
-      const result = Promise.race([queue.then(() => (ticket === latest ? run(request, end, ticket) : failed("unavailable"))), late]).finally(() => clearTimeout(timer));
-      // A request that ran out of time releases the queue, so one stuck call cannot block later ones.
-      queue = result;
-      return result;
-    },
-  };
+  function inspect(request: InspectRequest): Promise<InspectResult>;
+  function inspect(request: InspectBatchRequest): Promise<InspectBatchResult>;
+  function inspect(request: InspectRequest | InspectBatchRequest): Promise<InspectResult | InspectBatchResult> {
+    // The budget counts queue time too. A timeout does not cancel CDP commands already sent; late answers are dropped. A
+    // request a newer one overtook while it waited runs nothing, so its CDP work does not eat the newer one's budget.
+    const ticket = ++latest;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const end = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, BUDGET_MS);
+    });
+    const late = end.then((): InspectResult | InspectBatchResult => failed("unavailable"));
+    const isBatch = "selectors" in request;
+    const run = async (): Promise<InspectResult | InspectBatchResult> => {
+      if (ticket !== latest) return failed("unavailable");
+      const batch = await runBatch(isBatch ? request.selectors : [request.selector], request.canvas, end, ticket);
+      if (isBatch) return batch;
+      return batch.ok ? batch.results[0]! : batch;
+    };
+    const result = Promise.race([queue.then(run), late]).finally(() => clearTimeout(timer));
+    // A request that ran out of time releases the queue, so one stuck call cannot block later ones.
+    queue = result;
+    return result;
+  }
+
+  return { inspect };
 }

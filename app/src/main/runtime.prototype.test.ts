@@ -8,17 +8,17 @@ import { answerLine, type RuntimeState } from "./runtime";
 import type { FolderState } from "./folderState";
 import type { CanvasRow, FolderEntry } from "./view";
 
-// answerLine checks schema, token and registered root in the v3–v5 order; answerCliPlay then judges readiness, first
+// answerLine checks schema, token and registered root in the v3 and v4 order; answerCliPlay then judges readiness, first
 // run and the list, and plays through the prototype controller.
 const token = "secret", root = "/repo", path = ".doan/canvases/a.html";
 const request: PrototypeRequest = { v: 6, token, root, path, frame: "checkout", mark: "390x844" };
 const fixtures = join(__dirname, "../../../schema/fixtures/app-socket-v6/request");
 const played: PrototypeResponse = { v: 6, ok: true, played: true };
 const state = (playPrototype: RuntimeState["playPrototype"] = () => played) => ({
-  isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
+  isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), selections: vi.fn(() => []), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
   onboarding: vi.fn(async (): Promise<OnboardingResponse> => ({ v: 2, ok: false, error: { code: "bad_request", message: "unused" } })),
   open: vi.fn(async (): Promise<OpenResponse> => ({ v: 4, ok: true, opened: true, frame: "none" })),
-  handoff: vi.fn(() => null), send: vi.fn(() => null), playPrototype: vi.fn(playPrototype), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), sort: async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), renderCheck: vi.fn(), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }),
+  playPrototype: vi.fn(playPrototype), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), sort: async () => ({ v: 9 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), renderCheck: vi.fn(), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }),
   roots: () => [root], readRoot: vi.fn(async (): Promise<FolderState> => ({ kind: "uninitialized" })), adopt: vi.fn(),
 });
 afterEach(() => { vi.restoreAllMocks(); });
@@ -58,20 +58,19 @@ test("a throwing play answers a v6 bad request without its error, and v6 starts 
   const service = state(() => { throw new Error("/Users/sam/secret path"); });
   vi.spyOn(console, "error").mockImplementation(() => {});
   expect(valid(await answerLine(JSON.stringify(request), token, service))).toEqual({ v: 6, ok: false, error: { code: "bad_request", message: "Doan could not handle this request." } });
-  for (const other of [service.work, service.conversationWork, service.onboarding, service.open, service.handoff, service.selection]) expect(other).not.toHaveBeenCalled();
+  for (const other of [service.work, service.conversationWork, service.onboarding, service.open, service.selection]) expect(other).not.toHaveBeenCalled();
 });
 
-test("v1 to v5 never reach the play and keep their own replies; an unknown version keeps the v1 refusal", async () => {
+test("v1 to v4 never reach the play and keep their own replies; an unknown version keeps the v1 refusal", async () => {
   const service = state();
   const versions = [
     { v: 1, token, root },
     { v: 2, token, op: "status", sessionId: "s", since: 0 },
     { v: 3, token, root, action: "start", path, session: "s1", provider: "claude" },
     { v: 4, token, root, path },
-    { v: 5, token, root, handoff: "a".repeat(64), path, text: "Go on." },
   ];
   for (const value of versions) expect(Reflect.get(await answerLine(JSON.stringify(value), token, service), "v"), String(value.v)).toBe(value.v);
-  expect(await answerLine(JSON.stringify({ ...request, v: 14 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  expect(await answerLine(JSON.stringify({ ...request, v: 15 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(await answerLine(JSON.stringify({ ...request, v: "6" }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(service.playPrototype).not.toHaveBeenCalled();
 });

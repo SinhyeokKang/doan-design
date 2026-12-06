@@ -1,3 +1,6 @@
+// ARCHITECTURE §3 'Caps'.
+export const MAX_SELECTIONS = 32;
+
 export interface SelectionElement {
   doanId?: string;
   selector: string;
@@ -5,6 +8,35 @@ export interface SelectionElement {
   text?: string;
   truncated?: boolean;
 }
+
+export interface SelectionSummaryElement {
+  doanId?: string;
+  selector: string;
+}
+
+export interface ActiveSelectionSummary {
+  canvas: { path: string; id?: string };
+  frame?: { id: string; title?: string };
+  element?: SelectionSummaryElement;
+}
+
+export interface ActiveSelectionLast {
+  canvas: { path: string; id?: string };
+  frame?: { id: string; title?: string };
+  element?: SelectionElement;
+}
+
+export type ActiveV14Selections = [...ActiveSelectionSummary[], ActiveSelectionLast];
+
+export interface ActiveV14Request {
+  v: 14;
+  token: string;
+  root: string;
+}
+
+export type ActiveV14Response =
+  | { v: 14; ok: true; result: { selections?: ActiveV14Selections; omitted?: number } }
+  | { v: 14; ok: false; error: { code: SocketErrorCode; message: string } };
 
 export interface RuntimeFile {
   v: 1;
@@ -176,23 +208,6 @@ export type OpenFrameResult = "found" | "missing" | "none";
 export type OpenErrorCode = "bad_request" | "bad_token" | "project_not_open" | "canvas_not_found" | "busy" | "not_ready";
 export type OpenResponse = { v: 4; ok: true; opened: true; frame: OpenFrameResult } | { v: 4; ok: false; error: { code: OpenErrorCode; message: string } };
 
-export type HandoffRequest = { v: 5; token: string; root: string; handoff: string; path: string; text: string };
-export type HandoffErrorCode =
-  | "bad_request"
-  | "bad_token"
-  | "project_not_open"
-  | "not_app_conversation"
-  | "root_mismatch"
-  | "not_running"
-  | "not_canvas_conversation"
-  | "plan_mode"
-  | "handoff_turn"
-  | "already_requested"
-  | "same_canvas"
-  | "chain_one"
-  | "chain_limit";
-export type HandoffResponse = { v: 5; ok: true; requested: true } | { v: 5; ok: false; error: { code: HandoffErrorCode; message: string } };
-
 export type PrototypeRequest = { v: 6; token: string; root: string; path: string; frame: string; mark: string };
 export type PrototypeErrorCode = "bad_request" | "bad_token" | "project_not_open" | "canvas_not_found" | "busy" | "not_ready";
 export type PrototypeResponse = { v: 6; ok: true; played: true } | { v: 6; ok: false; error: { code: PrototypeErrorCode; message: string } };
@@ -201,21 +216,6 @@ export type RemoveRequest = { v: 7; token: string; root: string };
 export type RemoveErrorCode = "bad_request" | "bad_token" | "project_not_open" | "busy" | "conversation_running";
 export type RemoveResponse = { v: 7; ok: true; removed: true; project: string; roots: string[] } | { v: 7; ok: false; error: { code: RemoveErrorCode; message: string } };
 
-export type SendRequest = { v: 8; token: string; root: string; handoff: string; path: string; text: string };
-export type SendErrorCode = HandoffErrorCode;
-export type SendResponse = { v: 8; ok: true; requested: true } | { v: 8; ok: false; error: { code: SendErrorCode; message: string } };
-
-export type SortOrder = "name" | "name-desc" | "edited";
-// v9 stays closed to name and edited; v12 also carries name-desc.
-export type SortV9Order = Exclude<SortOrder, "name-desc">;
-export type SortV9Request = { v: 9; token: string; root: string; path: string; order?: SortV9Order };
-export type SortV12Request = { v: 12; token: string; root: string; path: string; order?: SortOrder };
-export type SortRequest = SortV9Request | SortV12Request;
-export type SortErrorCode = "bad_request" | "bad_token" | "project_not_open" | "not_ready" | "busy" | "folder_not_found";
-type SortRefusal<V> = { v: V; ok: false; error: { code: SortErrorCode; message: string } };
-export type SortV9Response = { v: 9; ok: true; order: SortV9Order; own: boolean } | SortRefusal<9>;
-export type SortV12Response = { v: 12; ok: true; order: SortOrder; own: boolean } | SortRefusal<12>;
-export type SortResponse = SortV9Response | SortV12Response;
 
 type RenderTarget = { frame: string; element?: never } | { element: string; frame?: never };
 export type RenderStartRequest = { v: 10; token: string; op: "start"; root: string; path: string } & RenderTarget;

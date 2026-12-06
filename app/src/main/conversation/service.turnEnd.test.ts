@@ -9,6 +9,13 @@ import { BIND_GRACE_MS, SETTLE_MS } from "./project";
 import type { Provider } from "../agentAuth/types";
 import type { Canvas, EventPayload } from "./types";
 
+// A canvas-form control request (doan_start_conversation or doan_send_message) from runner `runner`'s conversation's current turn.
+function canvasRequest(h: { service: ConversationService; store: { read(id: string): readonly { type: string; turnId?: string }[] }; open: { mock: { calls: readonly (readonly [{ env: Record<string, string | undefined> }, ...unknown[]])[] } } }, runner: number, via: "handoff" | "send", path: string, text: string) {
+  const id = h.open.mock.calls[runner]![0].env.DOAN_CONVERSATION_ID!;
+  const turnId = h.store.read(id).filter(e => e.type === "turn.started").at(-1)!.turnId!;
+  return h.service.requestCanvas(id, turnId, { root: "/repo", path, text, via });
+}
+
 // What a send after a finished turn waits for, how its process is ended, what a Send now the agent never reported does, and the
 // background work a done turn leaves.
 const paths: string[] = [];
@@ -107,8 +114,7 @@ describe("a send after a project turn", () => {
   });
   it.each(["canvas", "project"] as const)("judges a %s turn's handoff a settle time after the group went, and a send fired at turn.done starts then", async kind => {
     fake(); const h = fixture({ listed: [{ path: ".doan/canvases/a.html", id: "a" }] }); const id = kind === "canvas" ? await h.startCanvas() : await h.startProject();
-    const key = h.open.mock.calls[0]![0].env.DOAN_HANDOFF!;
-    expect(h.service.requestHandoff({ root: "/repo", handoff: key, path: ".doan/canvases/b.html", text: "go on" })).toBeNull();
+    expect(canvasRequest(h, 0, "handoff", ".doan/canvases/b.html", "go on")).toBeNull();
     h.runs[0]!.emit({ type: "turn.done" });
     const sending = h.service.send(id, "next", []);
     h.runs[0]!.exited();
@@ -151,7 +157,7 @@ describe("ending a finished turn's process", () => {
   });
   it("a send waiting for a handoff's judgement ends the process before it waits", async () => {
     const h = fixture(); const id = await h.startProject();
-    expect(h.service.requestHandoff({ root: "/repo", handoff: h.open.mock.calls[0]![0].env.DOAN_HANDOFF!, path: ".doan/canvases/b.html", text: "go on" })).toBeNull();
+    expect(canvasRequest(h, 0, "handoff", ".doan/canvases/b.html", "go on")).toBeNull();
     h.runs[0]!.emit({ type: "turn.done" });
     const sending = h.service.send(id, "next", []).catch(() => {});
     await tick();
@@ -190,7 +196,7 @@ describe("a steered message the agent never reported (Claude)", () => {
   it("cancels a project turn's handoff whose held end is written after a project removal's Stop", async () => {
     const h = fixture(); const id = await h.startProject();
     const b = { path: ".doan/canvases/b.html", id: "b" };
-    expect(h.service.requestHandoff({ root: "/repo", handoff: h.open.mock.calls[0]![0].env.DOAN_HANDOFF!, path: b.path, text: "go on" })).toBeNull();
+    expect(canvasRequest(h, 0, "handoff", b.path, "go on")).toBeNull();
     const { itemId } = h.service.queue(id, { text: "also this", anchors: [] });
     h.service.sendNow(id, itemId).catch(() => {});
     await tick();

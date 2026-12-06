@@ -24,7 +24,7 @@ const elementSelection = (frameId: string | undefined, selector = "#cta"): Selec
 
 const readyState = (over: Partial<SelectionDragInput> = {}): SelectionDragInput => ({
   tool: "select",
-  selection: elementSelection("login"),
+  selections: [elementSelection("login")],
   picking: false,
   capturing: false,
   reanchor: false,
@@ -36,20 +36,20 @@ const readyState = (over: Partial<SelectionDragInput> = {}): SelectionDragInput 
 
 describe("canStartSelectionDrag", () => {
   it("allows Select with a selected frame or an element inside a frame", () => {
-    expect(canStartSelectionDrag(readyState({ selection: frameSelection("login") }))).toBe(true);
-    expect(canStartSelectionDrag(readyState({ selection: elementSelection("login") }))).toBe(true);
+    expect(canStartSelectionDrag(readyState({ selections: [frameSelection("login")] }))).toBe(true);
+    expect(canStartSelectionDrag(readyState({ selections: [elementSelection("login")] }))).toBe(true);
   });
 
   it("allows an element inside a nested frame", () => {
     const nested = elementSelection("inner-card", "[data-doan-frame='inner-card'] > .btn");
-    expect(canStartSelectionDrag(readyState({ selection: nested }))).toBe(true);
+    expect(canStartSelectionDrag(readyState({ selections: [nested] }))).toBe(true);
   });
 
   it("rejects empty selection, outside-frame selection, and empty frame id", () => {
-    expect(canStartSelectionDrag(readyState({ selection: null }))).toBe(false);
-    expect(canStartSelectionDrag(readyState({ selection: elementSelection(undefined) }))).toBe(false);
-    expect(canStartSelectionDrag(readyState({ selection: elementSelection("") }))).toBe(false);
-    expect(canStartSelectionDrag(readyState({ selection: frameSelection("") }))).toBe(false);
+    expect(canStartSelectionDrag(readyState({ selections: [] }))).toBe(false);
+    expect(canStartSelectionDrag(readyState({ selections: [elementSelection(undefined)] }))).toBe(false);
+    expect(canStartSelectionDrag(readyState({ selections: [elementSelection("")] }))).toBe(false);
+    expect(canStartSelectionDrag(readyState({ selections: [frameSelection("")] }))).toBe(false);
   });
 
   it.each<[string, Partial<SelectionDragInput>]>([
@@ -62,6 +62,12 @@ describe("canStartSelectionDrag", () => {
     ["Space held (panning)", { spaceHeld: true }],
   ])("rejects when %s", (_, over) => {
     expect(canStartSelectionDrag(readyState(over))).toBe(false);
+  });
+
+  it("allows a multi-selection when at least one item can be a chip, and rejects when none can", () => {
+    expect(canStartSelectionDrag(readyState({ selections: [frameSelection("login"), elementSelection(undefined)] }))).toBe(true);
+    expect(canStartSelectionDrag(readyState({ selections: [elementSelection(undefined), elementSelection("")] }))).toBe(false);
+    expect(canStartSelectionDrag(readyState({ selections: [] }))).toBe(false);
   });
 });
 

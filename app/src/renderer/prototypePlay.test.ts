@@ -12,9 +12,10 @@ const frameSelection = (index: number): SelectionView => ({ tag: "section", fram
 const elementSelection = (index: number): SelectionView => ({ tag: "button", frame: { id: frames[index]!.id }, frameIndex: index, element: { selector: "button", html: "<button>" }, path: [] });
 const layout = (list: CanvasFrameRect[]): CanvasState["layout"] => ({ type: "layout", href: "http://127.0.0.1/a.html", height: 100, viewport: 100, frames: list, truncated: false, gotos: [] });
 const open = { folder: "/repo", canvas: ".doan/canvases/a.html", row: { path: ".doan/canvases/a.html", id: "a", url: "http://127.0.0.1/a.html" } } as CanvasState["open"];
-const state = (over: Partial<PlayState> = {}): PlayState => ({
-  open, status: null, picking: false, capturing: false, selection: frameSelection(0), layout: layout(frames), ...over,
-});
+const state = (over: Partial<PlayState> = {}): PlayState => {
+  const selection = "selection" in over ? over.selection ?? null : frameSelection(0);
+  return { open, status: null, picking: false, capturing: false, selection, selections: selection === null ? [] : [selection], layout: layout(frames), ...over };
+};
 
 describe("playSelection", () => {
   test("names the selection's nearest frame by its id and layout index; an element is never the frame itself", () => {
@@ -58,6 +59,15 @@ describe("canvasPlayability", () => {
   test("leaves out frames whose id was cut", () => {
     const cut = layout([frame("x".repeat(200), { cut: true, prototype: "390x844" })]);
     expect(canvasPlayability(state({ layout: cut, selection: null }))).toEqual({ kind: "disabled", reason: PLAY_REASONS.none });
+  });
+
+  test("with several items selected, follows the 'Anything else' row and opens the drawer (never playing one frame)", () => {
+    const multi = state({ selection: frameSelection(0), selections: [frameSelection(0), frameSelection(4)] });
+    expect(canvasPlayability(multi)).toEqual({ kind: "drawer" });
+    expect(sizeBubblePlay(multi)).toBe(false);
+    expect(playRequest(multi)).toBeNull();
+    expect(playTooltip(multi)).toBe("Choose a prototype to play");
+    expect(canvasPlayability(state({ selection: frameSelection(0), selections: [frameSelection(0), frameSelection(2)], layout: layout([frame("cart")]) }))).toEqual({ kind: "disabled", reason: PLAY_REASONS.none });
   });
 });
 

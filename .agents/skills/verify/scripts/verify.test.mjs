@@ -27,6 +27,8 @@ test("static gates include runtime support and app lint without launching Electr
   assert.ok(!steps.some(s => s.name === "runtime" || s.args.includes("e2e")));
   assert.deepEqual(steps.find(s => s.name === "runtime-support").args, ["--test", "app/runtime/*.test.ts"]);
   assert.deepEqual(steps.find(s => s.name === "eval-self-test").args, ["eval/run.ts", "--self-test"]);
+  assert.deepEqual(steps.find(s => s.name === "control-eval-self-test").args, ["eval/control/run.ts", "--self-test"]);
+  assert.ok(!plan([]).some(s => s.name === "control-eval-self-test"));
   assert.throws(() => plan(["--runtime"]), /Unknown/);
   assert.throws(() => plan(["--skip-tests"]), /Unknown/);
 });
@@ -118,6 +120,7 @@ test("--shard passes Vitest's shard to app-test and runs every other step only i
     assert.deepEqual(planned[0].args, ["--prefix", "app", "test", "--", `--shard=${flags.at(-1)}`]);
   }
   assert.ok(plan(["--eval", "--shard", "1/3"]).some(s => s.name === "eval-self-test"));
+  assert.ok(plan(["--eval", "--shard", "1/3"]).some(s => s.name === "control-eval-self-test"));
 });
 
 test("--shard rejects a missing or out-of-range value", () => {

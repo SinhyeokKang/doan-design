@@ -24,7 +24,7 @@ import { Buddy, type BuddyHandle } from "./Doany";
 import { CLIPBOARD_TYPE } from "./chipField";
 import { useActivationFocus } from "./activationFocus";
 import { normalize, plainText, sameSegments, textSegments, toMessage, typedText, type FieldSegment } from "./anchorField";
-import { CANVAS_CHIP_SENDING, chipFieldTakes, homeRootChange, refreshCanvasSegments } from "./canvasChip";
+import { CANVAS_CHIP_SENDING, chipFieldTakes, chipFieldTakesMany, homeRootChange, refreshCanvasSegments } from "./canvasChip";
 import { useCanvasChipDrop } from "./canvasChipDrag";
 import { ANCHOR_LIMIT_TEXT } from "./canvasPicker";
 import { pressChip, useLocateNote, type CanvasChipPress } from "./ConversationThread";
@@ -474,8 +474,9 @@ export function HeroComposer(props: HeroComposerProps) {
 
   const drop = useComposerDrop({ blocked: () => sending, onFiles: files => addFiles(files, false), onNotice: text => setNotice(text === null ? null : { text, retry: false }) });
   // A chip taken while a start is out would stay in the field after the start clears it.
+  const chipState = () => ({ blocked: memory.current.sending ? CANVAS_CHIP_SENDING : null, capturing: false, picking: false, composing: field.current?.composing() ?? false, segments: memory.current.segments });
   const chipDrop = useCanvasChipDrop({ place: "home", root, field, onLimit: () => update({ chipNotice: ANCHOR_LIMIT_TEXT }),
-    takes: anchor => chipFieldTakes({ blocked: memory.current.sending ? CANVAS_CHIP_SENDING : null, capturing: false, picking: false, composing: field.current?.composing() ?? false, segments: memory.current.segments }, anchor) });
+    takes: anchor => chipFieldTakes(chipState(), anchor), takesMany: anchors => chipFieldTakesMany(chipState(), anchors) });
   const homeBox = useRef<HTMLDivElement | null>(null);
   const [missing, showMissing] = useLocateNote(() => field.current?.element() ?? null);
   const [missingAt, setMissingAt] = useState<{ chip: HTMLElement; left: number; top: number; text: string } | null>(null);

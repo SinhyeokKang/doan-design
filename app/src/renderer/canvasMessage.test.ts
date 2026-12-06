@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { MAX_PROTOTYPE_MARK } from "../main/prototype/mark";
 import type { LayoutMessage } from "./canvasMessage";
-import { MAX_COPY_TEXT, MAX_FRAMES, MAX_GOTOS, MAX_HREF, MAX_SELECTOR, MAX_STRING, MAX_TEXT_RECTS, MAX_TREE_NODES, acceptCanvasMessage, parseCanvasMessage } from "./canvasMessage";
+import { MAX_COPY_TEXT, MAX_FIND_COORD, MAX_FIND_MATCHES, MAX_FIND_RECTS, MAX_FRAMES, MAX_GOTOS, MAX_HREF, MAX_SELECTIONS, MAX_SELECTOR, MAX_STRING, MAX_TEXT_RECTS, MAX_TREE_NODES, acceptCanvasMessage, parseCanvasMessage } from "./canvasMessage";
 
 const frame = { id: "login", title: "Login", x: 0, y: 10, width: 375, height: 800 };
 const layout = (over: Record<string, unknown> = {}) => ({
@@ -29,6 +29,7 @@ describe("constants", () => {
   test("pin the limits ARCHITECTURE §3 fixes", () => {
     expect(MAX_FRAMES).toBe(1000);
     expect(MAX_STRING).toBe(200);
+    expect(MAX_SELECTIONS).toBe(32);
   });
 });
 
@@ -284,10 +285,10 @@ describe("parseCanvasMessage: press", () => {
 describe("parseCanvasMessage: kept answers and the selection name", () => {
   test("select and clear take the kept answer; select keeps the target's name", () => {
     const target = { rect: { x: 0, y: 0, width: 1, height: 1 }, tag: "div", path: [], name: "div" };
-    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target, answer: "kept" })).toMatchObject({ answer: "kept", target: { name: "div" } });
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, targets: [target], answer: "kept" })).toMatchObject({ answer: "kept", targets: [{ name: "div" }] });
     expect(parseCanvasMessage({ type: "clear", href: "x", seq: 2, viewport: 1, answer: "kept" })).toEqual({ type: "clear", href: "x", seq: 2, viewport: 1, answer: "kept" });
-    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target: { ...target, name: "n".repeat(MAX_STRING + 1) } })).toBeNull();
-    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target: { ...target, name: 3 } })).toBeNull();
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, targets: [{ ...target, name: "n".repeat(MAX_STRING + 1) }] })).toBeNull();
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, targets: [{ ...target, name: 3 }] })).toBeNull();
   });
 });
 
@@ -474,7 +475,7 @@ const target = (over: Record<string, unknown> = {}) => ({
   interactive: "link",
   ...over,
 });
-const select = (over: Record<string, unknown> = {}, targetOver: Record<string, unknown> = {}) => ({ type: "select", href: HREF, seq: 3, viewport: 150, target: target(targetOver), ...over });
+const select = (over: Record<string, unknown> = {}, targetOver: Record<string, unknown> = {}) => ({ type: "select", href: HREF, seq: 3, viewport: 150, targets: [target(targetOver)], ...over });
 const withElement = (over: Record<string, unknown>) => ({ element: { ...target().element, ...over } });
 
 describe("parseCanvasMessage: hover", () => {
@@ -514,27 +515,28 @@ describe("parseCanvasMessage: hover", () => {
 describe("parseCanvasMessage: select", () => {
   test("accepts a full target and copies only known keys", () => {
     const raw = select({ extra: 1 }, { extra: 1, frame: { ...target().frame, extra: 1 }, element: { ...target().element, extra: 1 }, path: [{ ...target().path[0], extra: 1 }] });
+    const expectedTarget = { ...target(), path: [target().path[0]] };
     expect(parseCanvasMessage(raw)).toEqual({
       type: "select",
       href: HREF,
       seq: 3,
       viewport: 150,
-      target: { ...target(), path: [target().path[0]] },
+      targets: [expectedTarget],
     });
   });
 
-  test("accepts a frame selection, a target without frame and a null target", () => {
+  test("accepts a frame selection, a target without frame and an empty list", () => {
     const { element: _element, ...frameOnly } = target({ interactive: undefined });
-    expect(parseCanvasMessage(select({ target: frameOnly }))).toMatchObject({ target: { frame: { id: "hero" }, path: target().path } });
+    expect(parseCanvasMessage(select({ targets: [frameOnly] }))).toMatchObject({ targets: [{ frame: { id: "hero" }, path: target().path }] });
     const { frame: _frame, frameIndex: _index, ...noFrame } = target();
-    expect(parseCanvasMessage(select({ target: noFrame }))).toHaveProperty("target.tag", "span");
-    expect(parseCanvasMessage(select({ target: null }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, target: null });
+    expect(parseCanvasMessage(select({ targets: [noFrame] }))).toHaveProperty("targets.0.tag", "span");
+    expect(parseCanvasMessage(select({ targets: [] }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, targets: [] });
   });
 
   test("keeps the command a selection answers, and drops a message naming any other", () => {
     expect(parseCanvasMessage(select())).not.toHaveProperty("answer");
     expect(parseCanvasMessage(select({ answer: "select-anchor" }))).toHaveProperty("answer", "select-anchor");
-    expect(parseCanvasMessage(select({ answer: "select-anchor", target: null }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, target: null, answer: "select-anchor" });
+    expect(parseCanvasMessage(select({ answer: "select-anchor", targets: [] }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, targets: [], answer: "select-anchor" });
     for (const answer of ["select-comment", "pick-frame", "clear", "", 1, null, true]) expect(parseCanvasMessage(select({ answer }))).toBeNull();
     expect(parseCanvasMessage({ type: "clear", href: HREF, seq: 3, viewport: 150, answer: "select-anchor" })).toEqual({ type: "clear", href: HREF, seq: 3, viewport: 150 });
   });
@@ -548,7 +550,7 @@ describe("parseCanvasMessage: select", () => {
 
   test("keeps an element without doanId, truncated or text", () => {
     const element = { selector: "body > p:nth-of-type(1)", html: "<p></p>" };
-    expect(parseCanvasMessage(select({}, { element }))).toHaveProperty("target.element", element);
+    expect(parseCanvasMessage(select({}, { element }))).toHaveProperty("targets.0.element", element);
   });
 
   test("drops the message when a string is over its cap", () => {
@@ -601,7 +603,9 @@ describe("parseCanvasMessage: select", () => {
       { rect: null },
     ];
     for (const fields of bad) expect(parseCanvasMessage(select({}, fields))).toBeNull();
-    expect(parseCanvasMessage(select({ target: undefined }))).toBeNull();
+    expect(parseCanvasMessage(select({ targets: undefined }))).toBeNull();
+    // The single `target` form is gone: a select names its list.
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 3, viewport: 150, target: target() })).toBeNull();
   });
 });
 
@@ -618,20 +622,24 @@ describe("parseCanvasMessage: clear and key", () => {
 });
 
 describe("parseCanvasMessage: layout selection", () => {
-  test("keeps seq and the selected rect or null", () => {
-    expect(parseCanvasMessage(layout({ seq: 2, selected: rect }))).toMatchObject({ seq: 2, selected: rect });
-    expect(parseCanvasMessage(layout({ seq: 2, selected: null }))).toMatchObject({ seq: 2, selected: null });
+  test("keeps seq and the selected rects, an empty list once all are lost", () => {
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: [rect] }))).toMatchObject({ seq: 2, selectedRects: [rect] });
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: [] }))).toMatchObject({ seq: 2, selectedRects: [] });
   });
 
-  test("rejects a selected rect without a seq, a bad rect or a bad seq", () => {
-    expect(parseCanvasMessage(layout({ selected: rect }))).toBeNull();
-    expect(parseCanvasMessage(layout({ seq: 1, selected: { ...rect, width: -1 } }))).toBeNull();
-    expect(parseCanvasMessage(layout({ seq: -1, selected: rect }))).toBeNull();
+  test("rejects selected rects without a seq, a bad rect or a bad seq", () => {
+    expect(parseCanvasMessage(layout({ selectedRects: [rect] }))).toBeNull();
+    expect(parseCanvasMessage(layout({ seq: 1, selectedRects: [{ ...rect, width: -1 }] }))).toBeNull();
+    expect(parseCanvasMessage(layout({ seq: -1, selectedRects: [rect] }))).toBeNull();
+  });
+
+  test("the layout's single `selected` form is gone", () => {
+    expect(parseCanvasMessage(layout({ seq: 2, selected: rect }))).not.toHaveProperty("selected");
   });
 
   test("leaves both out when the script has no selection", () => {
     const parsed = parseCanvasMessage(layout({ seq: 1 }));
-    expect(parsed).not.toHaveProperty("selected");
+    expect(parsed).not.toHaveProperty("selectedRects");
     expect(parsed).not.toHaveProperty("seq");
   });
 });
@@ -836,5 +844,125 @@ describe("parseCanvasMessage: selection-drag", () => {
     ]) {
       expect(parseCanvasMessage({ type: "selection-drag-end", document: "doc-1", ...bad }), JSON.stringify(bad)).toBeNull();
     }
+  });
+});
+
+describe("parseCanvasMessage: find", () => {
+  const rect = { x: 10, y: 20, width: 30, height: 12 };
+  const item = (over: Record<string, unknown> = {}) => ({ rects: [rect], anchor: { selector: '[data-doan-id="pay"]', doanId: "pay" }, frame: "checkout", ...over });
+  const find = (over: Record<string, unknown> = {}) => ({ type: "find", document: "doc-1", seq: 4, matches: [item()], ...over });
+
+  test("keeps each match's rects, anchor and frame, and nothing else", () => {
+    expect(parseCanvasMessage(find({ extra: 1, matches: [item({ extra: 1, anchor: { selector: "section", frame: "checkout", controlDocument: "doc-1" } })] }))).toEqual({
+      type: "find", document: "doc-1", seq: 4,
+      matches: [{ rects: [rect], anchor: { selector: "section", frame: "checkout" }, frame: "checkout" }],
+    });
+  });
+
+  test("a match outside every frame has frame null; no matches is a valid answer", () => {
+    expect(parseCanvasMessage(find({ matches: [item({ frame: null })] }))).toMatchObject({ matches: [{ frame: null }] });
+    expect(parseCanvasMessage(find({ matches: [] }))).toMatchObject({ matches: [] });
+  });
+
+  test(`cuts an answer over ${MAX_FIND_MATCHES} matches to the first ${MAX_FIND_MATCHES}`, () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => item({ rects: [{ ...rect, y: i }] }));
+    expect((parseCanvasMessage(find({ matches: many(MAX_FIND_MATCHES - 1) })) as { matches: unknown[] }).matches).toHaveLength(MAX_FIND_MATCHES - 1);
+    expect((parseCanvasMessage(find({ matches: many(MAX_FIND_MATCHES) })) as { matches: unknown[] }).matches).toHaveLength(MAX_FIND_MATCHES);
+    const cut = parseCanvasMessage(find({ matches: many(MAX_FIND_MATCHES + 1) })) as { matches: { rects: { y: number }[] }[] };
+    expect(cut.matches).toHaveLength(MAX_FIND_MATCHES);
+    expect(cut.matches.at(-1)!.rects[0]!.y).toBe(MAX_FIND_MATCHES - 1);
+  });
+
+  test(`cuts a match over ${MAX_FIND_RECTS} rects to the first ${MAX_FIND_RECTS}`, () => {
+    const rects = Array.from({ length: MAX_FIND_RECTS + 5 }, (_, i) => ({ ...rect, y: i }));
+    const parsed = parseCanvasMessage(find({ matches: [item({ rects })] })) as { matches: { rects: unknown[] }[] };
+    expect(parsed.matches[0]!.rects).toEqual(rects.slice(0, MAX_FIND_RECTS));
+  });
+
+  test(`drops a rect beyond ${MAX_FIND_COORD} px, and a match left with no rect`, () => {
+    const far = { ...rect, x: MAX_FIND_COORD + 1 };
+    const wide = { ...rect, width: MAX_FIND_COORD * 3 };
+    expect(parseCanvasMessage(find({ matches: [item({ rects: [far, rect] })] }))).toMatchObject({ matches: [{ rects: [rect] }] });
+    expect(parseCanvasMessage(find({ matches: [item({ rects: [wide, rect] })] }))).toMatchObject({ matches: [{ rects: [rect] }] });
+    expect(parseCanvasMessage(find({ matches: [item({ rects: [far] }), item()] }))).toMatchObject({ matches: [item()] });
+    expect(parseCanvasMessage(find({ matches: [item({ rects: [] })] }))).toMatchObject({ matches: [] });
+  });
+
+  test("rejects a malformed answer", () => {
+    const bad = [
+      find({ document: "" }),
+      find({ document: "x".repeat(MAX_STRING + 1) }),
+      find({ seq: -1 }),
+      find({ seq: 1.5 }),
+      find({ matches: "all" }),
+      find({ matches: [null] }),
+      find({ matches: [item({ rects: "r" })] }),
+      find({ matches: [item({ rects: [{ ...rect, width: -1 }] })] }),
+      find({ matches: [item({ rects: [{ ...rect, x: Number.NaN }] })] }),
+      find({ matches: [item({ anchor: null })] }),
+      find({ matches: [item({ anchor: { selector: "" } })] }),
+      find({ matches: [item({ anchor: { selector: "x".repeat(MAX_SELECTOR + 1) } })] }),
+      find({ matches: [item({ anchor: { selector: "p", doanId: 3 } })] }),
+      find({ matches: [item({ anchor: { selector: "p", doanId: "x".repeat(MAX_STRING + 1) } })] }),
+      find({ matches: [item({ anchor: { selector: "p", frame: "x".repeat(MAX_STRING + 1) } })] }),
+      find({ matches: [item({ frame: undefined })] }),
+      find({ matches: [item({ frame: 2 })] }),
+      find({ matches: [item({ frame: "x".repeat(MAX_STRING + 1) })] }),
+    ];
+    for (const message of bad) expect(parseCanvasMessage(message)).toBeNull();
+  });
+});
+
+describe("parseCanvasMessage: multi-select", () => {
+  test("accepts an ordered targets list up to MAX_SELECTIONS", () => {
+    const first = target({ tag: "section" });
+    const second = target({ tag: "button" });
+    const parsed = parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [first, second] });
+    expect(parsed).toEqual({
+      type: "select",
+      href: HREF,
+      seq: 4,
+      viewport: 150,
+      targets: [first, second],
+    });
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], answer: "select-anchor" })).toEqual({
+      type: "select",
+      href: HREF,
+      seq: 4,
+      viewport: 150,
+      targets: [],
+      answer: "select-anchor",
+    });
+    const atCap = Array.from({ length: MAX_SELECTIONS }, () => target());
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: atCap })).toMatchObject({ targets: atCap });
+  });
+
+  test("drops a select message with more than MAX_SELECTIONS targets or a malformed entry", () => {
+    const overCap = Array.from({ length: MAX_SELECTIONS + 1 }, () => target());
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: overCap })).toBeNull();
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [target(), { bad: true }] })).toBeNull();
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: "not-an-array" })).toBeNull();
+  });
+
+  test("accepts refused: 'cap' and drops any other refused value", () => {
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], refused: "cap" })).toEqual({
+      type: "select",
+      href: HREF,
+      seq: 4,
+      viewport: 150,
+      targets: [],
+      refused: "cap",
+    });
+    for (const refused of ["limit", "", 1, null, true]) {
+      expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], refused })).toBeNull();
+    }
+  });
+
+  test("accepts layout selectedRects up to MAX_SELECTIONS and rejects over cap or without seq", () => {
+    const rects = [rect, { x: 20, y: 30, width: 40, height: 50 }];
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: rects }))).toMatchObject({ seq: 2, selectedRects: rects });
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: Array(MAX_SELECTIONS).fill(rect) }))).toMatchObject({ seq: 2 });
+    expect(parseCanvasMessage(layout({ seq: 2, selectedRects: Array(MAX_SELECTIONS + 1).fill(rect) }))).toBeNull();
+    expect(parseCanvasMessage(layout({ selectedRects: rects }))).toBeNull();
   });
 });
