@@ -191,7 +191,9 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
         // forceReload: a skill added since this app-server's cache was filled is listed (the person or an agent just made it).
         skills: () => listed(async () => [...parseCodexSkills(await dispatcher.request("skills/list", { cwds: [input.cwd], forceReload: true })), ...allowedCommands("codex", input.installed)]), send: async () => { throw new Error("session_unavailable"); }, steer: async () => { throw new Error("not_running"); }, answer: () => false, stop: async () => { await group?.stop(); }, close: async () => { dispatcher.close(); await group?.stop(); } };
     }
-    const result = await judgedStep(dispatcher.request(resume ? "thread/resume" : "thread/start", { ...(resume ? { threadId: input.sessionId } : { cwd: input.cwd }), ...(internal ? { config: { mcp_servers: { [INTERNAL_CONTROL_SERVER]: internal } } } : {}) }), reply => { if (!resume) judge(codexThreadStart(reply)); });
+    // excludeTurns: thread/resume otherwise returns the whole history in one line, which a long conversation takes past
+    // the stdout line bound (measured at 48M characters for a 134 MB rollout); 0.158.0 takes it too.
+    const result = await judgedStep(dispatcher.request(resume ? "thread/resume" : "thread/start", { ...(resume ? { threadId: input.sessionId, excludeTurns: true } : { cwd: input.cwd }), ...(internal ? { config: { mcp_servers: { [INTERNAL_CONTROL_SERVER]: internal } } } : {}) }), reply => { if (!resume) judge(codexThreadStart(reply)); });
     if (!object(result) || !object(result.thread) || typeof result.thread.id !== "string" || !result.thread.id) throw new Error("session_unavailable");
     sessionId = result.thread.id;
     if (input.sessionId && sessionId !== input.sessionId) throw new Error("session_unavailable");

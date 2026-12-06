@@ -88,6 +88,9 @@ async function claudeRecordVerdict(directory: string, listed: Stats, name: strin
   } catch { return "unknown"; }
 }
 
+// The rollout's first line must end within this. A 0.173.0 header is about 28.5 KiB, nearly all base_instructions,
+// so instructions that grow several times over still read.
+export const CODEX_HEADER_BYTES = 1024 * 1024;
 // The rollout header's cli_version is the version that created the session and a resume never rewrites it, so it is
 // checked against a fixed floor, never against the installed version.
 export function codexSessionExists(config: string, id: string, cwd: string): boolean {
@@ -108,7 +111,7 @@ export function codexSessionExists(config: string, id: string, cwd: string): boo
     const path = matches.length === 1 ? matches[0] : undefined; if (!path) return false;
     const fd = openRegular(path);
     try {
-      const bytes = Buffer.alloc(65536); const count = readSync(fd, bytes, 0, bytes.length, 0);
+      const bytes = Buffer.alloc(CODEX_HEADER_BYTES); const count = readSync(fd, bytes, 0, bytes.length, 0);
       const end = bytes.subarray(0, count).indexOf(10); if (end < 0) return false;
       const raw: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, end)));
       return object(raw) && raw.type === "session_meta" && object(raw.payload) && raw.payload.id === id &&

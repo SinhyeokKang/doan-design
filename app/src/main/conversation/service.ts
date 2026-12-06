@@ -2748,5 +2748,16 @@ function replyText(questions: readonly Question[], answer: Extract<QuestionAnswe
     const given = answer.answers[question.id]!;
     return [...given.selected.map(n => question.options[n]!.label), ...(given.other ? [given.other] : [])].join(", ");
   };
-  return questions.length === 1 ? one(questions[0]!) : questions.map(question => `${question.question}\n${one(question)}`).join("\n\n");
+  if (questions.length === 1) return one(questions[0]!);
+  const answers = questions.map(one), text = (heads: string[]) => answers.map((given, n) => `${heads[n]}\n${given}`).join("\n\n");
+  const full = text(questions.map(question => question.question));
+  if (full.length <= LIMITS.text) return full;
+  // Each answer is bounded but four with their questions are not: the questions, which the agent has in full, are
+  // shortened evenly so every answer goes whole. Answers alone past the bound are still refused by the send.
+  const room = Math.max(1, Math.floor((LIMITS.text - text(questions.map(() => "")).length) / questions.length));
+  return text(questions.map(({ question }) => {
+    if (question.length <= room) return question;
+    const cut = /[\uD800-\uDBFF]/.test(question[room - 2] ?? "") ? room - 2 : room - 1;
+    return `${question.slice(0, cut)}…`;
+  }));
 }
