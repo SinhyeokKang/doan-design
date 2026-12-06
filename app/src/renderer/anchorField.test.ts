@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { combineQueued } from "../main/conversation/queue";
+import { LIMITS } from "../main/conversation/messageText";
 import type { Anchor } from "../main/conversation/types";
 import {
   canvasChipTip, chipAt, chipIcon, distinctTargets, FILLER, fromMessage, hardLine, hasContent, isLineStart, normalize, pasteFieldClipboard, plainText, sameSegments, sameTarget,
@@ -227,6 +228,18 @@ describe("pasteFieldClipboard", () => {
     const named = [text("Follow "), chip(flow), text(" near Payment with "), chip(ds)];
     expect(pasteFieldClipboard(raw, { scope: "canvas:b", root: ROOT }, [])).toEqual(named);
     expect(pasteFieldClipboard(raw, { scope: null, root: ROOT }, [])).toEqual(named);
+  });
+
+  // Main's validAnchor refuses these, which would refuse the whole send after the chip was drawn and counted.
+  test("a chip main would refuse is named, not inserted", () => {
+    const overlong: Anchor = { element: { selector: "x".repeat(LIMITS.selector + 1) } };
+    const extra = { frame: { id: "payment" }, extra: 1 } as Anchor;
+    const both = { element: { selector: "a" }, point: { dx: 1, dy: 2 } } as Anchor;
+    const badId: Anchor = { canvas: { path: ".doan/canvases/checkout-flow.html", id: "Not An Id" } };
+    for (const anchor of [overlong, extra, both, badId]) {
+      const pasted = pasteFieldClipboard(writeFieldClipboard("canvas:a", [text("See "), chip(anchor)], ROOT), { scope: "canvas:a", root: ROOT }, []);
+      expect(pasted?.every(segment => segment.kind === "text")).toBe(true);
+    }
   });
 
   test("a field of another root names canvas chips", () => {
