@@ -620,7 +620,7 @@ test("choosing another tab scrolls the list back to the top", () => {
   } finally { hooks.on = false; vi.unstubAllGlobals(); }
 });
 
-test("the drawer has one class whatever the tabs, and only its search field drops the sm size", () => {
+test("the drawer has one class whatever the tabs, and neither its search field nor the / list's carries the sm size", () => {
   hooks.on = true; hooks.states = []; hooks.refs = []; hooks.effects = [];
   try {
     for (const skills of [drawerSkills, [] as []]) {
@@ -635,7 +635,8 @@ test("the drawer has one class whatever the tabs, and only its search field drop
     }
   } finally { hooks.on = false; }
   const slash = renderToStaticMarkup(<TooltipProvider><SlashPresets view={presetListView(drawerReply, { project: "p", suggested: [], query: "", tab: null, slash: true })} query="" listId="l" highlight={0} onHighlight={() => {}} onChoose={() => {}} retry={IDLE_RETRY} onRetry={async () => false} /></TooltipProvider>);
-  expect(slash).toMatch(/<input class="doan-input" data-ui-size="sm"/);
+  expect(slash).toMatch(/<input class="doan-input" placeholder=/);
+  expect(slash).not.toContain("data-ui-size");
 });
 
 test("a tab row that vanishes with the content focus was in hands focus to the search box", () => {
