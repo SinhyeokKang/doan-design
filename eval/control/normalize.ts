@@ -93,7 +93,7 @@ const DENIED_TEXT = /^(Denied by the user|user cancelled|The user (doesn't want|
 const UNKNOWN_TOOL = /No such tool available/i;
 const SCHEMA_NOT_LOADED = /input schema was not in your prompt/i;
 
-function limitFromText(text: string): LimitSignal | null {
+export function limitFromText(text: string): LimitSignal | null {
   if (/usage limit|hit your limit|limit reached|out of (credits|usage)/i.test(text)) return { kind: "usage_limit", detail: clip(text) };
   if (/rate.?limit|too many requests|\b429\b/i.test(text)) return { kind: "rate_limit", detail: clip(text) };
   return null;

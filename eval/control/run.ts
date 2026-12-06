@@ -5,25 +5,63 @@ import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync, chmodSync
 import { constants, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
+import { killRunning } from "../lib/agent.ts";
 import { acquireLock, decideLock, observeLock, releaseLock, type LockRecord } from "./lock.ts";
 import type { Provider } from "./normalize.ts";
 import { judgeRecord } from "./judging.ts";
+import type { RealStateVerdict } from "./real-state.ts";
 import { controlScenarioIds, loadControlScenario } from "./scenario.ts";
 import { runSelfTest } from "./self-test.ts";
 import { Abort, refuseForeignSignalHandlers, RUNNER_SIGNAL } from "./runner/app.ts";
 import { mainCheckoutFrom, profilePaths, type ProfilePaths } from "./runner/config.ts";
 import { parseControlArgs, planRepeat } from "./runner/plan.ts";
 import { providerPath } from "./runner/toolpath.ts";
-import { keychainPrompt, preflight, runProblems, seedCommit, scenarioRun, skippedRun, summaryMarkdown, usageLimited, type RoundContext, type RunRecord } from "./runner/round.ts";
+import { beginRealStateWindow, keychainPrompt, preflight, runProblems, seedCommit, scenarioRun, skippedRun, summaryMarkdown, usageLimited, type RealStateWindow, type RoundContext, type RunRecord } from "./runner/round.ts";
 import { restoreSnapshot } from "./runner/snapshot.ts";
 
 const run = promisify(execFile);
 const ROOT = dirname(dirname(import.meta.dirname));
 const SCENARIOS = join(import.meta.dirname, "scenarios");
 
-let interrupted: "SIGINT" | "SIGTERM" | "SIGHUP" | null = null;
+type SignalName = "SIGINT" | "SIGTERM" | "SIGHUP";
+let interrupted: SignalName | null = null;
 let keychain = false;
-const signalCode = (signal: "SIGINT" | "SIGTERM" | "SIGHUP") => 128 + constants.signals[signal];
+const signalCode = (signal: SignalName) => 128 + constants.signals[signal];
+
+// First signal marks the round interrupted and kills running detached judge groups; second exits at once.
+export function createSignalHandler(deps: { killRunning: () => void; exit: (code: number) => void; onFirst: (signal: SignalName) => void }): (signal: SignalName) => void {
+  let first: SignalName | null = null;
+  return signal => {
+    if (first) { deps.exit(signalCode(first)); return; }
+    first = signal;
+    deps.onFirst(signal);
+    deps.killRunning();
+  };
+}
+
+// Acquire the lock before creating the round folder so a held lock or live app never leaves an empty folder behind.
+export async function prepareRoundDir(out: string, take: () => Promise<LockRecord>): Promise<LockRecord> {
+  if (existsSync(out)) throw new Error(`${out} already exists; pick another --round`);
+  const lock = await take();
+  mkdirSync(out, { recursive: true });
+  return lock;
+}
+
+export async function judgeWithRealState(
+  runJudgeFn: () => Promise<void>,
+  options: { abort: () => string | null; label: string; startWindow?: () => Promise<RealStateWindow> },
+): Promise<{ verdict: RealStateVerdict | null; problems: string[] }> {
+  if (options.abort()) return { verdict: null, problems: [] };
+  const win = await (options.startWindow ?? beginRealStateWindow)();
+  let verdict: RealStateVerdict | null = null;
+  try {
+    await runJudgeFn();
+  } finally {
+    verdict = await win.compare();
+  }
+  const problems = verdict.verdict === "fail" ? [`${options.label} (judge): real-state FAIL: ${verdict.reasons.join("; ")}`] : [];
+  return { verdict, problems };
+}
 
 // The path on PATH, not its link target: Claude's real file is named by version, not `claude`.
 async function which(name: string): Promise<string> {
@@ -76,14 +114,18 @@ async function main(): Promise<number> {
   const paths = profilePaths(mainCheckoutFrom(commonDir, ROOT));
   for (const path of [paths.profile, paths.home, paths.seed, paths.electron]) if (!existsSync(path)) throw new Error(`missing ${path} (see the control-eval skill, 'Requirements and hard rules')`);
   const out = join(ROOT, ".scratch/control-eval", options.round);
-  if (existsSync(out)) throw new Error(`${out} already exists; pick another --round`);
-  mkdirSync(out, { recursive: true });
-
-  const lock = await takeLock(paths);
+  const lock = await prepareRoundDir(out, () => takeLock(paths));
   const build = mkdtempSync(join(tmpdir(), "doan-control-eval-"));
   const problems: string[] = [];
   const records: RunRecord[] = [];
-  const keychainWatch = setInterval(() => { void keychainPrompt().then(found => { if (found) keychain = true; }, () => {}); }, 1_000);
+  const keychainWatch = setInterval(() => {
+    void keychainPrompt().then(found => {
+      if (found) {
+        keychain = true;
+        killRunning();
+      }
+    }, () => {});
+  }, 1_000);
   try {
     console.log("control-eval: building the app and the CLI from this checkout");
     await run("npm", ["--prefix", join(ROOT, "app"), "run", "build"], { cwd: ROOT, maxBuffer: 64 * 1024 * 1024, timeout: 600_000 });
@@ -113,7 +155,11 @@ async function main(): Promise<number> {
             ? skippedRun(scenario.id, agent, outcomes.length + 1, join(out, `${scenario.id}-${agent}`))
             : await scenarioRun(ctx, out, scenario, agent, outcomes.length + 1);
           if (usageLimited(record)) limited.add(agent);
-          if (options.judge && !record.aborted && !record.skipped) await judgeRecord(scenario, agent, record);
+          if (options.judge && !record.aborted && !record.skipped) {
+            const judged = await judgeWithRealState(() => judgeRecord(scenario, agent, record), { abort: ctx.abort, label: `${scenario.id}-${agent}` });
+            problems.push(...judged.problems);
+            if (judged.verdict?.verdict === "undetermined") console.log(`control-eval: judge real-state undetermined: ${judged.verdict.reasons.join("; ")}`);
+          }
           records.push(record);
           outcomes.push(record.outcome.outcome);
           console.log(`control-eval: ${scenario.id} ${agent}${outcomes.length > 1 ? ` (attempt ${outcomes.length})` : ""} -> ${record.outcome.outcome}${record.outcome.detail ? ` (${record.outcome.detail.slice(0, 160)})` : ""}; real-state ${record.realState?.verdict ?? "not compared"}`);
@@ -144,11 +190,13 @@ async function main(): Promise<number> {
 
 if (import.meta.main) {
   refuseForeignSignalHandlers();
+  const handleSignal = createSignalHandler({
+    killRunning,
+    exit: code => process.exit(code),
+    onFirst: signal => { interrupted = signal; },
+  });
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-    process.on(signal, Object.assign(() => {
-      if (interrupted) process.exit(signalCode(interrupted));
-      interrupted = signal;
-    }, { [RUNNER_SIGNAL]: true }));
+    process.on(signal, Object.assign(() => handleSignal(signal), { [RUNNER_SIGNAL]: true }));
   main().then(code => { process.exitCode = code; }, error => {
     console.error(`control-eval: ${(error as Error).message}`);
     process.exitCode = interrupted ? signalCode(interrupted) : 1;

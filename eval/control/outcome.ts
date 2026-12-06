@@ -13,6 +13,7 @@ export type TurnSignals = Pick<NormalizedTurn, "completed" | "limit" | "controlT
 // Real-state is not here: it judges the runner, is recorded beside the outcome, and the runner's exit code carries it.
 export interface RunSignals {
   signedOut: boolean;
+  usageLimited?: boolean;
   // A precondition the runner set up failed (the selection did not take): the run measured nothing.
   setupError: string | null;
   timedOut: boolean;
@@ -30,7 +31,7 @@ export function classifyOutcome(signals: RunSignals): Classified {
   const limit = signals.turns.find(turn => turn.limit !== null)?.limit ?? null;
   const result = (outcome: Outcome, detail: string): Classified => ({ outcome, detail, limit });
   if (signals.signedOut) return result("not_run", "signed_out");
-  if (signals.turns.some(turn => turn.limit !== null && !turn.completed)) return result("not_run", "usage_limit");
+  if (signals.usageLimited || signals.turns.some(turn => turn.limit !== null && !turn.completed)) return result("not_run", "usage_limit");
   if (signals.setupError !== null) return result("setup_error", signals.setupError);
   if (signals.turns.some(turn => turn.controlToolsAtInit)) return result("setup_error", "deferral is gone: control tools were already loaded at init");
   if (signals.timedOut) return result("timeout", "");
