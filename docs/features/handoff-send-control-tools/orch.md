@@ -102,3 +102,4 @@
 - P에 C11·C13·C15 재측정 follow-up(fix round 4의 id 기준 tee, judge 포함).
 - 리뷰 RF ⚪1·⚪2·⚪4는 반영하지 않는다(conductor 결정). 근거: 재측정에서 F 수정이 목표한 동작을 보였고, 설명·프롬프트를 다시 바꾸면 C11–C15와 R8e·R9c·R13b를 또 돌려야 한다. F worker release.
 - P C11·C13·C15 재측정(`control-eval-hsct-261206-3`, 기록 `bda83c533` 통합): tee가 대화 id를 가진다, C15 받은 턴 1개, 호출 기록에 받는 쪽 frame 없음, 정리 깨끗. C13 claude·C15 두 agent pass, C11 codex·C13 codex partial, C11 claude fail(rubric의 폭 서술이 모호, E fix round 5에서 rubric을 고친다). lead에게 초안 답을 물었다.
+- T13 최종: HEAD `963129d08`에서 `verify.mjs --eval` PASS. T14 grep: 남은 것은 의도한 것뿐(BACKLOG의 은퇴 근거, U-024·U-037·U-067 원 관찰, ARCHITECTURE의 v5·v8 → v1 bad_request 규칙과 옛 규칙 파일 정리). 초안 확인 답이 없어 초안은 `00-upcoming/`에 두고 PR 병합 조건으로 적는다.
