@@ -3499,7 +3499,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     shownNotice.current = state.notice;
     if (message) toast.show(message);
   }, [state.notice]);
-  const selectionListKey = selectedList.map(item => `${item.frame?.id ?? ""}\0${item.element?.selector ?? item.path.at(-1)?.selector ?? ""}`).join("\n");
+  const selectionListKey = selectedList.map(item => `${item.frame?.id ?? ""}\0${item.element?.selector ?? (Array.isArray(item.path) ? item.path.at(-1)?.selector : undefined) ?? ""}`).join("\n");
   const previousSelection = useRef({ key: "", count: 0 });
   useEffect(() => {
     const prev = previousSelection.current;
