@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { MAX_PROTOTYPE_MARK } from "../main/prototype/mark";
 import type { LayoutMessage } from "./canvasMessage";
-import { MAX_COPY_TEXT, MAX_FRAMES, MAX_GOTOS, MAX_HREF, MAX_SELECTOR, MAX_STRING, MAX_TEXT_RECTS, MAX_TREE_NODES, acceptCanvasMessage, parseCanvasMessage } from "./canvasMessage";
+import { MAX_COPY_TEXT, MAX_FIND_COORD, MAX_FIND_MATCHES, MAX_FIND_RECTS, MAX_FRAMES, MAX_GOTOS, MAX_HREF, MAX_SELECTOR, MAX_STRING, MAX_TEXT_RECTS, MAX_TREE_NODES, acceptCanvasMessage, parseCanvasMessage } from "./canvasMessage";
 
 const frame = { id: "login", title: "Login", x: 0, y: 10, width: 375, height: 800 };
 const layout = (over: Record<string, unknown> = {}) => ({
@@ -836,5 +836,71 @@ describe("parseCanvasMessage: selection-drag", () => {
     ]) {
       expect(parseCanvasMessage({ type: "selection-drag-end", document: "doc-1", ...bad }), JSON.stringify(bad)).toBeNull();
     }
+  });
+});
+
+describe("parseCanvasMessage: find", () => {
+  const rect = { x: 10, y: 20, width: 30, height: 12 };
+  const item = (over: Record<string, unknown> = {}) => ({ rects: [rect], anchor: { selector: '[data-doan-id="pay"]', doanId: "pay" }, frame: "checkout", ...over });
+  const find = (over: Record<string, unknown> = {}) => ({ type: "find", document: "doc-1", seq: 4, matches: [item()], ...over });
+
+  test("keeps each match's rects, anchor and frame, and nothing else", () => {
+    expect(parseCanvasMessage(find({ extra: 1, matches: [item({ extra: 1, anchor: { selector: "section", frame: "checkout", controlDocument: "doc-1" } })] }))).toEqual({
+      type: "find", document: "doc-1", seq: 4,
+      matches: [{ rects: [rect], anchor: { selector: "section", frame: "checkout" }, frame: "checkout" }],
+    });
+  });
+
+  test("a match outside every frame has frame null; no matches is a valid answer", () => {
+    expect(parseCanvasMessage(find({ matches: [item({ frame: null })] }))).toMatchObject({ matches: [{ frame: null }] });
+    expect(parseCanvasMessage(find({ matches: [] }))).toMatchObject({ matches: [] });
+  });
+
+  test(`cuts an answer over ${MAX_FIND_MATCHES} matches to the first ${MAX_FIND_MATCHES}`, () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => item({ rects: [{ ...rect, y: i }] }));
+    expect((parseCanvasMessage(find({ matches: many(MAX_FIND_MATCHES - 1) })) as { matches: unknown[] }).matches).toHaveLength(MAX_FIND_MATCHES - 1);
+    expect((parseCanvasMessage(find({ matches: many(MAX_FIND_MATCHES) })) as { matches: unknown[] }).matches).toHaveLength(MAX_FIND_MATCHES);
+    const cut = parseCanvasMessage(find({ matches: many(MAX_FIND_MATCHES + 1) })) as { matches: { rects: { y: number }[] }[] };
+    expect(cut.matches).toHaveLength(MAX_FIND_MATCHES);
+    expect(cut.matches.at(-1)!.rects[0]!.y).toBe(MAX_FIND_MATCHES - 1);
+  });
+
+  test(`cuts a match over ${MAX_FIND_RECTS} rects to the first ${MAX_FIND_RECTS}`, () => {
+    const rects = Array.from({ length: MAX_FIND_RECTS + 5 }, (_, i) => ({ ...rect, y: i }));
+    const parsed = parseCanvasMessage(find({ matches: [item({ rects })] })) as { matches: { rects: unknown[] }[] };
+    expect(parsed.matches[0]!.rects).toEqual(rects.slice(0, MAX_FIND_RECTS));
+  });
+
+  test(`drops a rect beyond ${MAX_FIND_COORD} px, and a match left with no rect`, () => {
+    const far = { ...rect, x: MAX_FIND_COORD + 1 };
+    const wide = { ...rect, width: MAX_FIND_COORD * 3 };
+    expect(parseCanvasMessage(find({ matches: [item({ rects: [far, rect] })] }))).toMatchObject({ matches: [{ rects: [rect] }] });
+    expect(parseCanvasMessage(find({ matches: [item({ rects: [wide, rect] })] }))).toMatchObject({ matches: [{ rects: [rect] }] });
+    expect(parseCanvasMessage(find({ matches: [item({ rects: [far] }), item()] }))).toMatchObject({ matches: [item()] });
+    expect(parseCanvasMessage(find({ matches: [item({ rects: [] })] }))).toMatchObject({ matches: [] });
+  });
+
+  test("rejects a malformed answer", () => {
+    const bad = [
+      find({ document: "" }),
+      find({ document: "x".repeat(MAX_STRING + 1) }),
+      find({ seq: -1 }),
+      find({ seq: 1.5 }),
+      find({ matches: "all" }),
+      find({ matches: [null] }),
+      find({ matches: [item({ rects: "r" })] }),
+      find({ matches: [item({ rects: [{ ...rect, width: -1 }] })] }),
+      find({ matches: [item({ rects: [{ ...rect, x: Number.NaN }] })] }),
+      find({ matches: [item({ anchor: null })] }),
+      find({ matches: [item({ anchor: { selector: "" } })] }),
+      find({ matches: [item({ anchor: { selector: "x".repeat(MAX_SELECTOR + 1) } })] }),
+      find({ matches: [item({ anchor: { selector: "p", doanId: 3 } })] }),
+      find({ matches: [item({ anchor: { selector: "p", doanId: "x".repeat(MAX_STRING + 1) } })] }),
+      find({ matches: [item({ anchor: { selector: "p", frame: "x".repeat(MAX_STRING + 1) } })] }),
+      find({ matches: [item({ frame: undefined })] }),
+      find({ matches: [item({ frame: 2 })] }),
+      find({ matches: [item({ frame: "x".repeat(MAX_STRING + 1) })] }),
+    ];
+    for (const message of bad) expect(parseCanvasMessage(message)).toBeNull();
   });
 });
