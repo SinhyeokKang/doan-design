@@ -102,11 +102,11 @@ describe("boardMenuItems", () => {
 
 describe("boardMenuLabel", () => {
   test("names the target as the inspector's head does: a frame by its title or id, an element by its data-doan-id or tag, or N selected", () => {
-    expect(boardMenuLabel(frameTarget(0))).toBe("Checkout menu");
-    expect(boardMenuLabel(frameTarget(1))).toBe("form menu");
-    expect(boardMenuLabel(elementTarget(0))).toBe("pay menu");
-    expect(boardMenuLabel({ tag: "button", element: { selector: "button", html: "<button>", text: "Sign in" }, path: [] })).toBe("button menu");
-    expect(boardMenuLabel({ tag: "div", element: { selector: "div", html: "<div>" }, path: [] })).toBe("div menu");
+    expect(boardMenuLabel([frameTarget(0)])).toBe("Checkout menu");
+    expect(boardMenuLabel([frameTarget(1)])).toBe("form menu");
+    expect(boardMenuLabel([elementTarget(0)])).toBe("pay menu");
+    expect(boardMenuLabel([{ tag: "button", element: { selector: "button", html: "<button>", text: "Sign in" }, path: [] }])).toBe("button menu");
+    expect(boardMenuLabel([{ tag: "div", element: { selector: "div", html: "<div>" }, path: [] }])).toBe("div menu");
     expect(boardMenuLabel([frameTarget(0), frameTarget(1), elementTarget(0)])).toBe("3 selected menu");
   });
 });

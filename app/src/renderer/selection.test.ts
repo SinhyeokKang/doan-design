@@ -174,10 +174,10 @@ describe("editableTarget", () => {
 
 describe("shouldGuardEscape", () => {
   test("guards only while a selection exists or is being found again", () => {
-    expect(shouldGuardEscape(null, null)).toBe(false);
-    expect(shouldGuardEscape(view, null)).toBe(true);
-    expect(shouldGuardEscape(null, { doanId: "cta", selector: '[data-doan-id="cta"]' })).toBe(true);
-    expect(shouldGuardEscape(null, {})).toBe(true);
+    expect(shouldGuardEscape([], null)).toBe(false);
+    expect(shouldGuardEscape([view], null)).toBe(true);
+    expect(shouldGuardEscape([], [{ doanId: "cta", selector: '[data-doan-id="cta"]' }])).toBe(true);
+    expect(shouldGuardEscape([], [{}])).toBe(true);
   });
 });
 
@@ -209,14 +209,12 @@ describe("selectionAfterReload", () => {
     expect(selectionAfterReload([a, b], [a, b])).toEqual({ remaining: [a, b], toast: "none" });
   });
 
-  test("returns some when only part of the selection was lost (filtered or positional nulls)", () => {
+  test("returns some when only part of the selection was lost", () => {
     expect(selectionAfterReload([a, b, c], [a, c])).toEqual({ remaining: [a, c], toast: "some" });
-    expect(selectionAfterReload([a, b, c], [a, null, c])).toEqual({ remaining: [a, c], toast: "some" });
   });
 
   test("returns all when every selected item was lost", () => {
     expect(selectionAfterReload([a, b], [])).toEqual({ remaining: [], toast: "all" });
-    expect(selectionAfterReload([a, b], [null, null])).toEqual({ remaining: [], toast: "all" });
   });
 });
 
@@ -229,9 +227,8 @@ describe("multi-select helpers", () => {
     ]);
   });
 
-  test("shouldGuardEscape accepts arrays and treats empty arrays as no selection", () => {
+  test("shouldGuardEscape treats empty lists as no selection", () => {
     expect(shouldGuardEscape([], [])).toBe(false);
-    expect(shouldGuardEscape([view], null)).toBe(true);
     expect(shouldGuardEscape([], [{ frame: "hero" }])).toBe(true);
   });
 

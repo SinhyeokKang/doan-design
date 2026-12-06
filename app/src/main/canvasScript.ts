@@ -202,10 +202,10 @@ export function escapeTarget<T>(entered: readonly T[], selectedIsFrame: boolean)
 export function toggleSelection<T>(
   list: readonly T[],
   target: T,
-  options: { contains: (ancestor: T, descendant: T) => boolean; cap?: number },
+  options: { contains: (ancestor: T, descendant: T) => boolean; cap: number },
 ): { list: T[] } | { refused: "cap" } {
   if (list.includes(target)) return { list: list.filter((item) => item !== target) };
-  const cap = options.cap ?? 32;
+  const { cap } = options;
   const kept = list.filter((item) => !options.contains(item, target) && !options.contains(target, item));
   if (kept.length + 1 > cap) return { refused: "cap" };
   return { list: [...kept, target] };
@@ -438,7 +438,7 @@ export function canvasScript(lib: CanvasLib): void {
   const MAX_FIND_MATCHES = 1000;
   const MAX_FIND_RECTS = 20;
   const MAX_FIND_QUERY = 1000;
-  // canvasMessage.ts's MAX_SELECTIONS.
+  // MAX_SELECTIONS of app/src/formats/types.ts.
   const MAX_SELECTIONS = 32;
   // Each navigation is injected once, but a canvas re-running us must not
   // double every listener.

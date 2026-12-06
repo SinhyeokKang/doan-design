@@ -28,8 +28,8 @@ export function escapeAction(count: number): "clear" | "select-parent" {
 
 export type ReloadToast = "none" | "some" | "all";
 
-export function selectionAfterReload<T, U = T>(list: readonly T[], found: readonly (U | null)[]): { remaining: U[]; toast: ReloadToast } {
-  const remaining = found.filter((item): item is U => item !== null);
+export function selectionAfterReload<T, U = T>(list: readonly T[], found: readonly U[]): { remaining: U[]; toast: ReloadToast } {
+  const remaining = [...found];
   if (list.length === 0) return { remaining, toast: "none" };
   if (remaining.length === 0) return { remaining, toast: "all" };
   if (remaining.length < list.length) return { remaining, toast: "some" };
@@ -118,13 +118,8 @@ export function mainSelection(open: { folder: string; canvas: string; row: Pick<
 }
 
 // Without a selection or one being found, Esc and a blank click change nothing: no draft prompt, no preventDefault.
-export function shouldGuardEscape(
-  selection: SelectionView | readonly SelectionView[] | null,
-  reanchor: AnchorRequest | readonly AnchorRequest[] | null,
-): boolean {
-  const hasSelection = Array.isArray(selection) ? selection.length > 0 : selection !== null;
-  const hasReanchor = Array.isArray(reanchor) ? reanchor.length > 0 : reanchor !== null;
-  return hasSelection || hasReanchor;
+export function shouldGuardEscape(selections: readonly SelectionView[], reanchor: readonly AnchorRequest[] | null): boolean {
+  return selections.length > 0 || (reanchor !== null && reanchor.length > 0);
 }
 
 export interface AnchorRequest {

@@ -892,7 +892,7 @@ export class CanvasController {
   // The clear raises the selection seq, so a select sent before it cannot bring the selection back, and the script
   // forgets the node its layouts would report again.
   private dropSelection(): void {
-    if (!shouldGuardEscape(this.state.selection, this.reanchor)) return;
+    if (!shouldGuardEscape(this.state.selections, this.reanchor)) return;
     this.transition(() => {
       this.sendCommand({ type: "clear" });
       this.clearSelection(false);
