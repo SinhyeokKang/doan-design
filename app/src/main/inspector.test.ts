@@ -27,6 +27,9 @@ test("parseInspectRequest accepts a 1 to 1,000 unit selector and refuses the sin
     { selectors: [3], canvas: CANVAS, seq: 1 },
     { selectors: ["a".repeat(1001)], canvas: CANVAS, seq: 1 },
     { selectors: ["#a"], canvas: CANVAS, seq: 1, extra: 1 },
+    // every() skips holes; the copy would hand undefined to DOM.querySelector (POSTMORTEM 2026-10-26).
+    // oxlint-disable-next-line no-sparse-arrays
+    { selectors: ["#a", , "#b"], canvas: CANVAS, seq: 1 },
   ];
   for (const value of bad) expect(parseInspectRequest(value), JSON.stringify(value)).toBeNull();
   // Astral characters count two units each.
@@ -270,7 +273,7 @@ test("a document replaced during the read is not-shown, not its rows or a failur
   for (const at of ["DOM.querySelector", "CSS.getComputedStyleForNode"]) {
     const { dbg, docs, inspector } = setup();
     show(dbg, docs, "S1", "loader");
-    dbg.during = { method: at, run: () => dbg.emit("message", {}, "Page.frameStartedNavigating", { frameId: "FRAME", loaderId: "next" }, "S1") };
+    dbg.during = { method: at, run: () => dbg.emit("message", {}, "Page.frameNavigated", { frame: { id: "FRAME", parentId: "MAIN", loaderId: "next", url: URL_A } }, "S1") };
     expect(await inspector.inspect(request()), at).toEqual({ ok: false, reason: "not-shown" });
   }
   // The same holds when the command fails because the document went away.

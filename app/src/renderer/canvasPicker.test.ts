@@ -85,6 +85,16 @@ describe("resolveChipTarget", () => {
     expect(resolveChipTarget({ frame: { id: "payment" } }, reply({ frame: [] }))).toEqual({ kind: "missing" });
   });
 
+  // POSTMORTEM 2026-11-19: what Locate centres on and outlines is the part the anchor's clipping ancestors show.
+  test("an element or a frame is cut to its clip; a point keeps its frame's own origin", () => {
+    const clipped = (candidates: ChipReply["candidates"]): ChipReply => ({ candidates,
+      rects: new Map([["n1", { x: 0, y: 20, width: 600, height: 40, clip: { x: 50, y: 0, width: 100, height: 50 } }]]) });
+    const shown = { x: 50, y: 20, width: 100, height: 30 };
+    expect(resolveChipTarget(element, clipped({ doanId: ["n1"] }))).toEqual({ kind: "node", node: "n1", rect: shown });
+    expect(resolveChipTarget({ frame: { id: "payment" } }, clipped({ frame: ["n1"] }))).toEqual({ kind: "node", node: "n1", rect: shown });
+    expect(resolveChipTarget({ frame: { id: "payment" }, point: { frameId: "payment", dx: 5, dy: 6 } }, clipped({ frame: ["n1"] }))).toEqual({ kind: "point", node: "n1", x: 5, y: 26 });
+  });
+
   test("a point at its frame's offset, missing once the frame is gone", () => {
     const point: Anchor = { frame: { id: "shipping" }, point: { frameId: "shipping", dx: 5, dy: 6 } };
     expect(resolveChipTarget(point, reply({ frame: ["f1"] }))).toEqual({ kind: "point", node: "f1", x: 15, y: 26 });

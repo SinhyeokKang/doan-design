@@ -77,7 +77,10 @@ test("document observer enables parent and child domains, joins cross-session ev
   dbg.emit("message", {}, "Page.frameNavigated", { frame: { id: "FRAME", parentId: "MAIN", loaderId: "loader", url: CANVAS } }, "S1");
   dbg.emit("message", {}, "Network.loadingFinished", { requestId: "request" });
   expect(docs.current("FRAME", CANVAS)?.generation).toBe("loader");
+  // A start keeps the shown document until a commit replaces it: a refused link starts and never commits.
   dbg.emit("message", {}, "Page.frameStartedNavigating", { frameId: "FRAME", loaderId: "new" }, "S1");
+  expect(docs.current("FRAME", CANVAS)?.generation).toBe("loader");
+  dbg.emit("message", {}, "Page.frameNavigated", { frame: { id: "FRAME", parentId: "MAIN", loaderId: "new", url: CANVAS } }, "S1");
   expect(docs.current("FRAME", CANVAS)).toBeNull();
   dbg.fail = "Network.enable";
   dbg.target("S2", "iframe", { id: "NEW", parentId: "MAIN", url: CANVAS });
@@ -182,6 +185,7 @@ for (const detached of [false, true]) {
       emit("Network.loadingFinished", { requestId: "request" }, "NEW");
       expect(docs.current("FRAME", CANVAS)?.generation).toBe("loader");
       emit("Page.frameStartedNavigating", { frameId: "FRAME", loaderId: "next" }, "NEW");
+      emit("Page.frameNavigated", { frame: { ...frame, loaderId: "next" } }, "NEW");
       expect(docs.current("FRAME", CANVAS)).toBeNull();
     });
   }
@@ -375,3 +379,25 @@ for (const reason of ["remove", undefined]) {
     expect(debuggerOf.sessionOf("ROOT")).toBe("LIVE");
   });
 }
+
+// Electron 45 sends frameStartedNavigating for a link will-frame-navigate refuses and then nothing more; a fragment
+// link sends no start at all. The shown canvas keeps its proof, and a late commit of the refused loader stays fenced.
+test("a navigation start that never commits keeps the shown document's proof", () => {
+  const docs = new DocumentBindings();
+  const dbg = new FakeDebugger();
+  createWindowDebugger(dbg, docs);
+  dbg.target("S1", "iframe");
+  const emit = (method: string, params: object, session?: string) => dbg.emit("message", {}, method, params, session);
+  docs.response({ marker: "m", root: "/repo", path: ".doan/canvases/a.html", hash: "hash", complete: true, stable: true });
+  emit("Network.responseReceived", { type: "Document", requestId: "request", frameId: "FRAME", loaderId: "loader", response: { headers: { "X-Doan-Response": "m" } } });
+  emit("Page.frameNavigated", { frame: { id: "FRAME", parentId: "MAIN", loaderId: "loader", url: CANVAS } }, "S1");
+  emit("Network.loadingFinished", { requestId: "request" });
+  emit("Page.frameStartedNavigating", { frameId: "FRAME", loaderId: "refused", navigationType: "differentDocument" }, "S1");
+  expect(docs.current("FRAME", CANVAS)?.generation).toBe("loader");
+  // A later reload starts again and its commit replaces the document.
+  emit("Page.frameStartedNavigating", { frameId: "FRAME", loaderId: "reload" }, "S1");
+  emit("Page.frameNavigated", { frame: { id: "FRAME", parentId: "MAIN", loaderId: "refused", url: "https://example.com/" } }, "S1");
+  expect(docs.current("FRAME", CANVAS)?.generation).toBe("loader");
+  emit("Page.frameNavigated", { frame: { id: "FRAME", parentId: "MAIN", loaderId: "reload", url: CANVAS } }, "S1");
+  expect(docs.current("FRAME", CANVAS)).toBeNull();
+});
