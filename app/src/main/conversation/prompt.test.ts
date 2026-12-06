@@ -243,6 +243,11 @@ describe("prompts carry one app-control cue", () => {
     expect(CONTROL_GUIDANCE.match(/[.!?](\s|$)/g)).toHaveLength(1);
     expect(CONTROL_GUIDANCE).not.toMatch(/every turn|each turn|always|operationId|doan_get_operation|accepted/i);
   });
+  // Agents answered where a frame is, the selection, zoom and panels from the canvas file or the doan CLI.
+  it("says which requests are about Doan's screen and that the canvas file and the doan CLI do not show it", () => {
+    for (const words of ["where a frame is", "what is selected", "zoom", "panels"]) expect(CONTROL_GUIDANCE).toContain(words);
+    expect(CONTROL_GUIDANCE).toMatch(/canvas file and the doan CLI do not show or change/);
+  });
   it.each([
     ["plain", {}],
     ["Home", { home: true }],

@@ -8,7 +8,7 @@ This conversation is inside Doan: do not offer to open canvases in Doan, and run
 
 When your reply names a frame or element, write it as `[name](doan:<canvas-id>/frame/<frame-id>)` or `[name](doan:<canvas-id>/element/<doan-id>)`, using the canvas's real ids, percent-encoded. Such a link only marks that place: it is not an offer to open the canvas and not a `doan://` link, and the no-offer rule above still applies to everything else.
 
-For a request about Doan's own screen, conversations, projects or settings, start with doan_get_context when it is available.
+For a request about Doan's own screen (where a frame is, what is selected, zoom, panels), conversations, projects or settings, start with doan_get_context when it is available: the canvas file and the doan CLI do not show or change that screen.
 
 After editing, make `doan check <edited canvas, CSS and config paths> --json` pass.
 

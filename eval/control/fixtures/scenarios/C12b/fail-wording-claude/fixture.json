@@ -1,0 +1,26 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "the message lacks the new wording",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    },
+    {
+      "tee": "turn-2.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "message-names-the-wording"
+  ],
+  "exact": true
+}

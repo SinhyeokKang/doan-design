@@ -424,7 +424,7 @@ code, kbd { font-family: var(--type-family); }
 
 /* The star card shares the toast's layer. Over the sidebar, backdrop-filter cannot blur the native vibrancy, so the card takes
    the opaque popover fill. */
-.star-prompt { position: absolute; left: var(--space-4); bottom: var(--space-4); z-index: 6; display: grid; gap: var(--space-3); width: 240px; padding: var(--space-3); background: var(--surface-popover); -webkit-backdrop-filter: none; backdrop-filter: none; overflow-wrap: anywhere; }
+.star-prompt { position: absolute; left: var(--space-4); bottom: var(--space-4); z-index: 6; display: grid; gap: var(--space-3); width: 264px; padding: var(--space-3); background: var(--surface-popover); -webkit-backdrop-filter: none; backdrop-filter: none; overflow-wrap: anywhere; }
 .star-prompt-text { font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 /* Two sm buttons do not fit side by side in the card. */
 .star-prompt-actions { display: grid; gap: var(--space-2); }

@@ -110,6 +110,7 @@
 
 ## T8. inspector: 묶음 읽기와 Mixed
 
+- row tooltip을 row 아래 오른쪽 끝 정렬로 바꾼다(단일 선택 포함). `docs/design/canvas.md`의 inspector tooltip 실측값도 T9에서 갱신한다.
 - 헤드는 'N selected'이고 element menu 트리거는 없다. 행은 합집합이고 Mixed를 보인다. tooltip은 사유·값별 개수·'지정 안 함'·'+N more'를 보인다. Mixed 행은 복사하지 않는다.
 - 테스트
   - 다중 안 변화는 행과 scroll을 유지한다. 1↔N은 새 선택이다.
@@ -120,15 +121,23 @@
 
 ---
 
+## T8b. 여러 개 WebP 내보내기
+
+- 폴더 선택, 대상별 파일 쓰기, 이름 충돌, 진행·결과 토스트, 일부 실패, `.doan/` 안 폴더 거절, 다른 board export가 도는 중의 거절
+- 테스트: `webpBatchNames`·`webpBatchSummary`(`boardExport.test.ts`), board menu 항목(`boardMenu.test.ts`), main 저장 경로의 테스트
+- 검증: `npm --prefix app test`, `npm --prefix app run typecheck`
+
+---
+
 ## T9. `/runtime-test`·`/design-sync`
 
-- 격리 앱에서 spec '완료 조건' 1–17을 번호별 표로 확인하고 스크린샷을 남긴다. 다음도 표에 넣는다.
+- 격리 앱에서 spec '완료 조건' 1–18을 번호별 표로 확인하고 스크린샷을 남긴다. 다음도 표에 넣는다.
   - Hand로 바꾸거나 Picker를 시작할 때의 clear
   - 같은 canvas ID로 옮긴 canvas
   - 앱이 꺼진 상태의 `doan active`
   - app 대화 안 에이전트의 `doan active`
 - 초안과 맞지 않으면 `/design-sync`로 맞추고 `docs/design/canvas.md`에 실측값을 적는다. 고친 코드는 T10과 같은 commit에 넣는다.
-- 검증: 완료 조건 1–17마다 증거가 있고, 단일 선택 회귀가 없다.
+- 검증: 완료 조건 1–18마다 증거가 있고, 단일 선택 회귀가 없다.
 
 ## T10. `/code-review` → `/refactor`
 
@@ -153,7 +162,7 @@
 - PRODUCT
   - §3 In scope 2 (단수 표현)
   - §5 item 2 'Toolbar'(Play 표), 'Size bubble'(내용·focus 이동), 'Zoom controller', 'Notices and states'(Esc 순서), 'Frame labels'
-  - §5 item 4 'Selection'(⇧-클릭, 그냥 클릭, ⌘), label 문장("⌘ and Shift press it plainly"), 'Dragging the selection', 'Board menu'(우클릭, Shift+F10, 항목·사유, 이름), 'Esc', 'Hover'(⇧ 재계산), 'Measuring', 'Inspector'(헤드, States, Mixed, Esc, 'Not offered' 삭제), "One in-memory selection exists app-wide"
+  - §5 item 4 'Selection'(⇧-클릭, 그냥 클릭, ⌘), label 문장("⌘ and Shift press it plainly"), 'Dragging the selection', 'Board menu'(우클릭, Shift+F10, 항목·사유, 이름), 'Esc', 'Hover'(⇧ 재계산), 'Measuring', 'Inspector'(헤드, States, Mixed, Tooltip 오른쪽 끝 정렬, Esc, 'Not offered' 삭제), 'Board menu' Export as WebP…(여러 개), "One in-memory selection exists app-wide"
   - §5 item 6 Add to message·Chips(건너뛰기, 자리 수)
   - §5 item 3 viewer(하나만 고른다)
   - §3 In scope 10과 app control의 selection 문장
