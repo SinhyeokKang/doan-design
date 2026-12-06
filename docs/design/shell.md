@@ -390,14 +390,14 @@ Reference: `.doan/canvases/01-shell/github-star-prompt.html` (frames `card`, `pl
 
 | Element | Measured contract | Reason |
 |---|---|---|
-| Card | `.star-prompt.doan-floating`, absolute, left and bottom 16 from the window on Home and the canvas page with the sidebar shown or hidden, at 1238 × 780 and 960 × 600; 240 wide whatever the sidebar's width; 150 high with the words on two lines, 262 with the failure line; 12 padding and gap; 24 corner, transparent 1 px border; opaque `--surface-popover` (white) with no backdrop filter; z-index 6 | The toast's layer and inset at the other corner, so neither moves the other. Over the sidebar column a blur has no effect, so the card is opaque everywhere. |
+| Card | `.star-prompt.doan-floating`, absolute, left and bottom 16 from the window on Home and the canvas page with the sidebar shown or hidden, at 1238 × 780 and 960 × 600; 264 wide whatever the sidebar's width; 150 high with the words on two lines, 242 with the failure line; 12 padding and gap; 24 corner, transparent 1 px border; opaque `--surface-popover` (white) with no backdrop filter; z-index 6 | The toast's layer and inset at the other corner, so neither moves the other. Over the sidebar column a blur has no effect, so the card is opaque everywhere. |
 | Shadow | `--shadow-floating`: rgba(0,0,0,.06) 0 0 0 1px, rgba(0,0,0,.14) 0 8px 24px −4px, rgba(0,0,0,.06) 0 2px 6px | Shared with toasts: surfaces that float on their own over the content. |
-| Words | `.star-prompt-text` body-sm 14/20, standard ink, 214 × 40 | |
-| Buttons | Stacked full width (214 × 32), 8 apart: Star on GitHub ↗ `prominent` sm (black, white text), the dismiss button `subtle` sm (rgb(245,245,246)); 6/16 padding, 34 corner, label-sm 14/20 500. Keyboard focus: the shared 2 px black ring at a 2 px offset | Two sm buttons do not fit side by side in the card. |
-| Failure line | About's line: `settings-msg error selectable`, danger ink rgb(100,23,35), 14/20, 16 px alert icon, 6 gap, 100 high at 214; the address a selectable `.star-prompt-url` span at the end with no period; between the words and the buttons | The buttons under the pointer stay where they were. |
+| Words | `.star-prompt-text` body-sm 14/20, standard ink, 238 × 40 | |
+| Buttons | Stacked full width (238 × 32), 8 apart: Star on GitHub ↗ `prominent` sm (black, white text), the dismiss button `subtle` sm (rgb(245,245,246)); 6/16 padding, 34 corner, label-sm 14/20 500. Keyboard focus: the shared 2 px black ring at a 2 px offset | Two sm buttons do not fit side by side in the card. |
+| Failure line | About's line: `settings-msg error selectable`, danger ink rgb(100,23,35), 14/20, 16 px alert icon, 6 gap, 80 high at 238; the address a selectable `.star-prompt-url` span at the end with no period; between the words and the buttons | The buttons under the pointer stay where they were. |
 | Motion | Enter: `transition: opacity, translate` 0.22s `cubic-bezier(.23,1,.32,1)` from `@starting-style` opacity 0, 8 px down. Leave: `data-closing` (inert) runs opacity 1 → 0 and translate none → 4 px over 120 ms `ease`, then the element goes (it was gone by 2 s). Reduced motion: `transition-property: opacity` only. A capture snapshot hides the card at once (no transition) | The draft's motion frame loops the same values (`sp-demo`: 220 ms with `--ease-enter`, 120 ms with `--ease-state`, 8 px and 4 px). |
 | Roles | Region "Doan on GitHub"; buttons "Star on GitHub ↗" and "Not now" / "Don’t ask again" (CDP AX tree); an `sr-only` `role="status"` inside the card holds the words once the card has appeared, and after a failed open the words followed by the failure line | The words are read once as the card appears, and the failure once when it is added; a region added with its words already in it is not read. |
-| Canvas tools at 960 × 600 | Sidebar hidden: the card (16,434–256,584) covers the start of the tools row (205.5,522–434.5,572) | Accepted in the draft: rare, and dismissing the card frees the row. |
+| Canvas tools at 960 × 600 | Sidebar hidden: the card (16,434–280,584) covers the start of the tools row (205.5,522–434.5,572) | Accepted in the draft: rare, and dismissing the card frees the row. |
 
 ### Documented differences from the draft
 
@@ -407,7 +407,7 @@ Reference: `.doan/canvases/01-shell/github-star-prompt.html` (frames `card`, `pl
 ### Not verified
 
 - The enter motion's first frame (only the declared transition and `@starting-style` rule were read).
-- The sidebar at its 180 and 360 widths (the card is positioned against the window and was 240 wide at the default width and with the sidebar hidden).
+- The sidebar at its 180 and 360 widths (the card is positioned against the window and was 264 wide at the default width).
 
 ### Regression pointers
 
