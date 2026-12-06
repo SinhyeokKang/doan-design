@@ -82,7 +82,10 @@ export class DocumentBindings {
     }
     this.changed();
   }
-  start(frame: string, loader = ""): void { this.retire(frame); this.bounded(this.pending, frame, loader); this.changed(); }
+  start(frame: string): void { this.retire(frame); this.bounded(this.pending, frame, ""); this.changed(); }
+  // A started navigation keeps the shown document until its commit replaces it: a refused one never commits. The pending
+  // loader only fences a late commit of an earlier navigation.
+  navigating(frame: string, loader: string): void { this.bounded(this.pending, frame, loader); }
   commit(value: unknown): void {
     if (!object(value) || typeof value.id !== "string" || typeof value.parentId !== "string" || typeof value.loaderId !== "string" || typeof value.url !== "string") return;
     const pending = this.pending.get(value.id);

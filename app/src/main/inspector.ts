@@ -35,11 +35,13 @@ const validSelector = (value: unknown): value is string => typeof value === "str
 // IPC `inspect:get` takes `{selectors: string[], canvas: {root, path}, seq}`.
 export function parseInspectRequest(value: unknown): InspectBatchRequest | null {
   if (!exactKeys(value, ["selectors", "canvas", "seq"])) return null;
-  const { selectors, canvas, seq } = value;
-  if (!Array.isArray(selectors) || selectors.length < 1 || selectors.length > MAX_SELECTIONS || !selectors.every(validSelector)) return null;
+  const { canvas, seq } = value;
+  // Copied before checking: every() skips a sparse array's holes, which the copy turns into undefined.
+  const selectors: unknown[] | null = Array.isArray(value.selectors) ? [...value.selectors] : null;
+  if (selectors === null || selectors.length < 1 || selectors.length > MAX_SELECTIONS || !selectors.every(validSelector)) return null;
   if (!exactKeys(canvas, ["root", "path"]) || !text(canvas.root) || !text(canvas.path)) return null;
   if (typeof seq !== "number" || !Number.isSafeInteger(seq) || seq < 0) return null;
-  return { selectors: [...selectors], canvas: { root: canvas.root, path: canvas.path }, seq };
+  return { selectors, canvas: { root: canvas.root, path: canvas.path }, seq };
 }
 
 export interface InspectorDeps {
