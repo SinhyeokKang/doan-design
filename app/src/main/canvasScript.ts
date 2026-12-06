@@ -809,8 +809,7 @@ export function canvasScript(lib: CanvasLib): void {
     selectedList = described.map((item) => ({ el: item.el, anchor: item.anchor }));
     pending = null;
     const targets = described.map((item) => item.target);
-    const target = targets.at(-1) ?? null;
-    postSelection("select", answer === undefined ? { targets, target } : { targets, target, answer });
+    postSelection("select", answer === undefined ? { targets } : { targets, answer });
     postHover();
     anchors.schedule();
   };
@@ -861,7 +860,7 @@ export function canvasScript(lib: CanvasLib): void {
     const result = lib.toggleSelection(currentList(), next, { contains: withinSelection, cap: MAX_SELECTIONS });
     if ("refused" in result) {
       seq++;
-      postSelection("select", { targets: [], target: null, refused: result.refused });
+      postSelection("select", { targets: [], refused: result.refused });
       return;
     }
     if (result.list.length === 0) {
@@ -902,7 +901,7 @@ export function canvasScript(lib: CanvasLib): void {
         return;
       }
       drop();
-      postSelection("select", { targets: [], target: null, answer: "select-anchor" });
+      postSelection("select", { targets: [], answer: "select-anchor" });
       postHover();
       return;
     }
@@ -950,7 +949,7 @@ export function canvasScript(lib: CanvasLib): void {
         if (described.length > 0) {
           const targets = described.map((item) => item.target);
           // `answer` keeps the renderer from reading this as the person's click.
-          postSelection("select", { targets, target: targets.at(-1) ?? null, answer: "kept" });
+          postSelection("select", { targets, answer: "kept" });
         }
       }
       const rects = selectedList.map((entry) => rectOf(entry.el));
@@ -1123,7 +1122,7 @@ export function canvasScript(lib: CanvasLib): void {
         if (data.shift === true) {
           const result = lib.toggleSelection(currentList(), matched, { contains: withinSelection, cap: MAX_SELECTIONS });
           if ("refused" in result) {
-            postSelection("select", { targets: [], target: null, refused: result.refused });
+            postSelection("select", { targets: [], refused: result.refused });
             return;
           }
           if (result.list.length === 0) {
@@ -1143,7 +1142,7 @@ export function canvasScript(lib: CanvasLib): void {
       const kept = describeAll(currentList());
       if (kept.length > 0) {
         const targets = kept.map((item) => item.target);
-        postSelection("select", { targets, target: targets.at(-1) ?? null, answer: "kept" });
+        postSelection("select", { targets, answer: "kept" });
       } else postSelection("clear", { answer: "kept" });
     }
   };

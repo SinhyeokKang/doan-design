@@ -77,7 +77,7 @@ export function acceptSelectionMessage(expected: Expectation, message: Selection
   if (message.type === "clear" || viewportCurrent(expected, message.viewport)) return "apply";
   if (message.type === "hover") return "drop";
   if (message.refused !== undefined) return "apply";
-  return message.target === null ? "apply" : "applyWithoutRect";
+  return message.targets.length === 0 ? "apply" : "applyWithoutRect";
 }
 
 // undefined: nothing to apply. null: the script lost the element.

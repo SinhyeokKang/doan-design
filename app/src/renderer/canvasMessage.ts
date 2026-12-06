@@ -127,8 +127,6 @@ export interface SelectMessage extends SelectionMessageBase {
   type: "select";
   // Ordered selection list (≤ MAX_SELECTIONS); empty when select-anchor found none or when refused.
   targets: SelectTarget[];
-  // Compatibility alias for the last selected target (targets.at(-1) ?? null).
-  target: SelectTarget | null;
   // Absent for a click, which can share the seq of a command the script then drops.
   answer?: SelectionAnswer;
   // Set when a Shift-click would exceed MAX_SELECTIONS; the selection itself is unchanged.
@@ -318,21 +316,16 @@ function parseSelectionMessage(data: Record<string, unknown>): SelectionMessage 
       const marked = answer === undefined ? base : { ...base, answer };
       if (data.refused !== undefined) {
         if (data.refused !== "cap") return null;
-        return { type, ...marked, targets: [], target: null, refused: "cap" };
+        return { type, ...marked, targets: [], refused: "cap" };
       }
-      if (data.targets !== undefined) {
-        if (!Array.isArray(data.targets) || data.targets.length > MAX_SELECTIONS) return null;
-        const targets: SelectTarget[] = [];
-        for (const raw of data.targets) {
-          const parsed = parseTarget(raw);
-          if (parsed === null) return null;
-          targets.push(parsed);
-        }
-        return { type, ...marked, targets, target: targets.at(-1) ?? null };
+      if (!Array.isArray(data.targets) || data.targets.length > MAX_SELECTIONS) return null;
+      const targets: SelectTarget[] = [];
+      for (const raw of data.targets) {
+        const parsed = parseTarget(raw);
+        if (parsed === null) return null;
+        targets.push(parsed);
       }
-      if (data.target === null) return { type, ...marked, targets: [], target: null };
-      const target = parseTarget(data.target);
-      return target === null ? null : { type, ...marked, targets: [target], target };
+      return { type, ...marked, targets };
     }
     default: return null;
   }

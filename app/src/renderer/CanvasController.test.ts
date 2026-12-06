@@ -246,7 +246,8 @@ function selectionHarness() {
   const receive = (data: Record<string, unknown>, frame = current()) => host.dispatchEvent(Object.assign(new Event("message"), { data: { href: row.url, viewport: 150, ...data }, origin: "null", source: frame.contentWindow }));
   const layout = (over: Record<string, unknown> = {}) => receive({ type: "layout", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }], truncated: false, ...over });
   const target = { rect: { x: 10, y: 20, width: 60, height: 18 }, tag: "span", frame: { id: "hero" }, frameIndex: 1, element: { doanId: "cta", selector: '[data-doan-id="cta"]', html: "<span>x</span>" }, path: [{ label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" }] };
-  const select = (seq: number, over: Record<string, unknown> = {}) => receive({ type: "select", seq, target, ...over });
+  // `target` stands for the one-item `targets` list; null for the empty one.
+  const select = (seq: number, { target: one = target, ...rest }: Record<string, unknown> = {}) => receive({ type: "select", seq, targets: one === null ? [] : [one], ...rest });
   const key = (name: string) => host.dispatchEvent(Object.assign(new Event("keydown"), { key: name }));
   // Frame labels share the hover and selected class names; they have their own helpers.
   const markOf = (kind: string) => marks.find((mark) => mark.className.split(" ").includes(kind) && !mark.className.startsWith("frame-label"));
@@ -1163,7 +1164,7 @@ describe("Option-hover measurement", () => {
       h.key("Alt");
       hover(h);
       expect(measuring(h)).toBe(false);
-      h.receive({ type: "select", seq: 1, answer: "select-anchor", target: null });
+      h.receive({ type: "select", seq: 1, answer: "select-anchor", targets: [] });
       expect(h.state().selection).toBeNull();
       hover(h);
       expect(measuring(h)).toBe(false);
@@ -9128,7 +9129,7 @@ describe("board menu", () => {
     const labelled = () => { const h = harness(); h.layout({ document: "d1", frames: FRAMES }); return h; };
     const hit = (h: H, at: number) => h.marks.find(mark => mark.className === "frame-labels")!.children[at]! as unknown as EventTarget;
     const picks = (h: H) => posted(h).filter(message => message.type === "pick-frame");
-    const frameAnswer = (h: H, index: number) => { const pick = picks(h).at(-1)!; h.receive({ type: "select", seq: pick.seq, target: { rect: { x: 0, y: 100, width: 200, height: 120 }, tag: "section", frame: { id: FRAMES[index]!.id }, frameIndex: index, path: [] } }); };
+    const frameAnswer = (h: H, index: number) => { const pick = picks(h).at(-1)!; h.receive({ type: "select", seq: pick.seq, targets: [{ rect: { x: 0, y: 100, width: 200, height: 120 }, tag: "section", frame: { id: FRAMES[index]!.id }, frameIndex: index, path: [] }] }); };
 
     it("a right-click or Ctrl-click selects the frame, then opens its menu at the pointer without asking main", async () => {
       const h = labelled();
@@ -9927,7 +9928,7 @@ describe("multi-select", () => {
   it("draws per-item outlines plus union box outline and one multi bubble with count and accessible name", () => {
     const h = selectionHarness();
     try {
-      h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
       expect(h.state().selections).toHaveLength(2);
       expect(h.state().selection?.frame?.id).toBe("sign-up");
       expect(h.send).toHaveBeenLastCalledWith([
@@ -9951,8 +9952,8 @@ describe("multi-select", () => {
     const toasts: string[] = [];
     h.controller.onToast = text => toasts.push(text);
     try {
-      h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
-      h.receive({ type: "select", seq: 2, targets: [], target: null, refused: "cap" });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+      h.receive({ type: "select", seq: 2, targets: [], refused: "cap" });
       expect(h.state().selections).toHaveLength(2);
       expect(toasts).toEqual(["You can select up to 32 at once. Shift-click a selected one to remove it."]);
     } finally { h.controller.dispose(); }
@@ -9962,7 +9963,7 @@ describe("multi-select", () => {
     const h = selectionHarness();
     try {
       h.layout({ document: "doc1" });
-      h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
       h.layout({ document: "doc2" });
       const posted = h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>);
       expect(posted.find(m => m.type === "select-anchor")).toEqual({
@@ -9974,12 +9975,12 @@ describe("multi-select", () => {
         ],
       });
       // Partial loss: only targetA survived
-      h.receive({ type: "select", seq: 1, answer: "select-anchor", targets: [targetA], target: targetA });
+      h.receive({ type: "select", seq: 1, answer: "select-anchor", targets: [targetA] });
       expect(h.state().selections).toHaveLength(1);
       expect(h.state().notice).toBe("1 of 2 selected is no longer in the canvas.");
       // Full loss on next reload
       h.layout({ document: "doc3" });
-      h.receive({ type: "select", seq: 1, answer: "select-anchor", targets: [], target: null });
+      h.receive({ type: "select", seq: 1, answer: "select-anchor", targets: [] });
       expect(h.state().selections).toEqual([]);
       expect(h.state().notice).toBe("The selection is no longer in the canvas.");
     } finally { h.controller.dispose(); }
@@ -9991,7 +9992,7 @@ describe("multi-select", () => {
     h.controller.bubbleAdd = { host: vi.fn(), onAdd: vi.fn(), button: () => button as unknown as HTMLElement, onFocusLost: vi.fn() };
     h.viewport.focus.mockImplementation(() => { h.doc.activeElement = h.viewport; });
     try {
-      h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
       h.doc.activeElement = button;
       h.viewport.focus.mockClear();
       h.key("Escape");
@@ -10027,7 +10028,7 @@ describe("multi-select", () => {
     const h = selectionHarness();
     try {
       h.layout({ document: "doc-1" });
-      h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
       const facts = h.controller.controlFacts();
       expect(facts.selections).toHaveLength(2);
       expect(facts.selections[0]?.frame?.id).toBe("sign-in");
@@ -10046,13 +10047,13 @@ describe("multi-select", () => {
       const h = selectionHarness();
       try {
         vi.setSystemTime(1_000_000);
-        h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+        h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
         await flush();
         h.pointer.mockClear();
         h.viewport.focus.mockClear();
         const clickedAt = h.controller.personMovedAt();
         vi.setSystemTime(1_010_000);
-        h.receive({ type: "select", seq: 1, answer: "kept", targets: [targetA], target: targetA });
+        h.receive({ type: "select", seq: 1, answer: "kept", targets: [targetA] });
         await flush();
         expect(h.state().selections).toHaveLength(1);
         expect(h.controller.personMovedAt()).toBe(clickedAt);
@@ -10065,14 +10066,14 @@ describe("multi-select", () => {
       const h = selectionHarness();
       try {
         h.layout({ document: "doc-1" });
-        h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+        h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
         const result = h.controller.controlSelection({ root: "/repo", path: h.row.path, document: "doc-1" }, { kind: "select", anchor: { selector: "#late" } });
         const command = h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>).filter(message => message.type === "select-anchor").at(-1)!;
         let settled = false; void result.then(() => { settled = true; });
-        h.receive({ type: "select", seq: command.seq, answer: "kept", targets: [targetA], target: targetA });
+        h.receive({ type: "select", seq: command.seq, answer: "kept", targets: [targetA] });
         await Promise.resolve();
         expect(settled).toBe(false);
-        h.receive({ type: "select", seq: command.seq, answer: "select-anchor", targets: [targetB], target: targetB });
+        h.receive({ type: "select", seq: command.seq, answer: "select-anchor", targets: [targetB] });
         await expect(result).resolves.toMatchObject({ outcome: "selected" });
       } finally { h.controller.dispose(); }
     });
@@ -10081,7 +10082,7 @@ describe("multi-select", () => {
   it("applies measuring class only to the union box outline, never to individual selected marks", () => {
     const h = selectionHarness();
     try {
-      h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
       h.receive({ type: "hover", seq: 1, rect: { x: 330, y: 60, width: 200, height: 280 } });
       h.key("Alt");
       const union = h.markOf("selected")!;
@@ -10099,12 +10100,12 @@ describe("multi-select", () => {
     const h = selectionHarness();
     try {
       h.layout({ document: "doc1" });
-      h.receive({ type: "select", seq: 1, targets: [targetA, targetB], target: targetB });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
       // Reload starts reanchor at seq 1.
       h.layout({ document: "doc2" });
       // Before reanchor answers, user triggers selectElement (seq 2).
       h.controller.selectElement({ frame: "sign-in", selector: '[data-doan-frame="sign-in"]' });
-      h.receive({ type: "select", seq: 2, answer: "select-anchor", targets: [targetA], target: targetA });
+      h.receive({ type: "select", seq: 2, answer: "select-anchor", targets: [targetA] });
       expect(h.state().selections).toHaveLength(1);
       expect(h.state().notice).toBe("");
     } finally { h.controller.dispose(); }

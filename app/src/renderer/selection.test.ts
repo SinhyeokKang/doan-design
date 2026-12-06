@@ -15,7 +15,7 @@ const view: SelectionView = {
   interactive: "control",
 };
 const selectTarget: SelectTarget = { rect, ...view };
-const select = (over: Partial<SelectMessage> = {}): SelectMessage => ({ type: "select", href: HREF, seq: 5, viewport: 150, targets: [selectTarget], target: selectTarget, ...over });
+const select = (over: Partial<SelectMessage> = {}): SelectMessage => ({ type: "select", href: HREF, seq: 5, viewport: 150, targets: [selectTarget], ...over });
 const layout = (over: Partial<LayoutMessage> = {}): LayoutMessage => ({ type: "layout", href: HREF, height: 900, viewport: 150, frames: [], truncated: false, gotos: [], seq: 5, selected: rect, ...over });
 
 describe("acceptSelectionMessage", () => {
@@ -44,7 +44,7 @@ describe("acceptSelectionMessage", () => {
     expect(acceptSelectionMessage(expected, hover({ viewport: 152 }))).toBe("drop");
     expect(acceptSelectionMessage(expected, hover({ viewport: 151 }))).toBe("apply");
     expect(acceptSelectionMessage(expected, select({ viewport: 900 }))).toBe("applyWithoutRect");
-    expect(acceptSelectionMessage(expected, select({ viewport: 900, target: null }))).toBe("apply");
+    expect(acceptSelectionMessage(expected, select({ viewport: 900, targets: [] }))).toBe("apply");
   });
 
   test("never drops a clear for its viewport or a key for its seq or viewport", () => {
@@ -244,7 +244,7 @@ describe("multi-select helpers", () => {
   });
 
   test("acceptSelectionMessage applies refused cap even when the viewport differs", () => {
-    expect(acceptSelectionMessage(expected, { type: "select", href: HREF, seq: 5, viewport: 900, targets: [], target: null, refused: "cap" })).toBe("apply");
+    expect(acceptSelectionMessage(expected, { type: "select", href: HREF, seq: 5, viewport: 900, targets: [], refused: "cap" })).toBe("apply");
   });
 });
 

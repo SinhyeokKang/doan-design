@@ -285,10 +285,10 @@ describe("parseCanvasMessage: press", () => {
 describe("parseCanvasMessage: kept answers and the selection name", () => {
   test("select and clear take the kept answer; select keeps the target's name", () => {
     const target = { rect: { x: 0, y: 0, width: 1, height: 1 }, tag: "div", path: [], name: "div" };
-    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target, answer: "kept" })).toMatchObject({ answer: "kept", target: { name: "div" } });
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, targets: [target], answer: "kept" })).toMatchObject({ answer: "kept", targets: [{ name: "div" }] });
     expect(parseCanvasMessage({ type: "clear", href: "x", seq: 2, viewport: 1, answer: "kept" })).toEqual({ type: "clear", href: "x", seq: 2, viewport: 1, answer: "kept" });
-    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target: { ...target, name: "n".repeat(MAX_STRING + 1) } })).toBeNull();
-    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, target: { ...target, name: 3 } })).toBeNull();
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, targets: [{ ...target, name: "n".repeat(MAX_STRING + 1) }] })).toBeNull();
+    expect(parseCanvasMessage({ type: "select", href: "x", seq: 2, viewport: 1, targets: [{ ...target, name: 3 }] })).toBeNull();
   });
 });
 
@@ -475,7 +475,7 @@ const target = (over: Record<string, unknown> = {}) => ({
   interactive: "link",
   ...over,
 });
-const select = (over: Record<string, unknown> = {}, targetOver: Record<string, unknown> = {}) => ({ type: "select", href: HREF, seq: 3, viewport: 150, target: target(targetOver), ...over });
+const select = (over: Record<string, unknown> = {}, targetOver: Record<string, unknown> = {}) => ({ type: "select", href: HREF, seq: 3, viewport: 150, targets: [target(targetOver)], ...over });
 const withElement = (over: Record<string, unknown>) => ({ element: { ...target().element, ...over } });
 
 describe("parseCanvasMessage: hover", () => {
@@ -522,22 +522,21 @@ describe("parseCanvasMessage: select", () => {
       seq: 3,
       viewport: 150,
       targets: [expectedTarget],
-      target: expectedTarget,
     });
   });
 
-  test("accepts a frame selection, a target without frame and a null target", () => {
+  test("accepts a frame selection, a target without frame and an empty list", () => {
     const { element: _element, ...frameOnly } = target({ interactive: undefined });
-    expect(parseCanvasMessage(select({ target: frameOnly }))).toMatchObject({ target: { frame: { id: "hero" }, path: target().path } });
+    expect(parseCanvasMessage(select({ targets: [frameOnly] }))).toMatchObject({ targets: [{ frame: { id: "hero" }, path: target().path }] });
     const { frame: _frame, frameIndex: _index, ...noFrame } = target();
-    expect(parseCanvasMessage(select({ target: noFrame }))).toHaveProperty("target.tag", "span");
-    expect(parseCanvasMessage(select({ target: null }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, targets: [], target: null });
+    expect(parseCanvasMessage(select({ targets: [noFrame] }))).toHaveProperty("targets.0.tag", "span");
+    expect(parseCanvasMessage(select({ targets: [] }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, targets: [] });
   });
 
   test("keeps the command a selection answers, and drops a message naming any other", () => {
     expect(parseCanvasMessage(select())).not.toHaveProperty("answer");
     expect(parseCanvasMessage(select({ answer: "select-anchor" }))).toHaveProperty("answer", "select-anchor");
-    expect(parseCanvasMessage(select({ answer: "select-anchor", target: null }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, targets: [], target: null, answer: "select-anchor" });
+    expect(parseCanvasMessage(select({ answer: "select-anchor", targets: [] }))).toEqual({ type: "select", href: HREF, seq: 3, viewport: 150, targets: [], answer: "select-anchor" });
     for (const answer of ["select-comment", "pick-frame", "clear", "", 1, null, true]) expect(parseCanvasMessage(select({ answer }))).toBeNull();
     expect(parseCanvasMessage({ type: "clear", href: HREF, seq: 3, viewport: 150, answer: "select-anchor" })).toEqual({ type: "clear", href: HREF, seq: 3, viewport: 150 });
   });
@@ -551,7 +550,7 @@ describe("parseCanvasMessage: select", () => {
 
   test("keeps an element without doanId, truncated or text", () => {
     const element = { selector: "body > p:nth-of-type(1)", html: "<p></p>" };
-    expect(parseCanvasMessage(select({}, { element }))).toHaveProperty("target.element", element);
+    expect(parseCanvasMessage(select({}, { element }))).toHaveProperty("targets.0.element", element);
   });
 
   test("drops the message when a string is over its cap", () => {
@@ -604,7 +603,9 @@ describe("parseCanvasMessage: select", () => {
       { rect: null },
     ];
     for (const fields of bad) expect(parseCanvasMessage(select({}, fields))).toBeNull();
-    expect(parseCanvasMessage(select({ target: undefined }))).toBeNull();
+    expect(parseCanvasMessage(select({ targets: undefined }))).toBeNull();
+    // The single `target` form is gone: a select names its list.
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 3, viewport: 150, target: target() })).toBeNull();
   });
 });
 
@@ -909,7 +910,7 @@ describe("parseCanvasMessage: find", () => {
 });
 
 describe("parseCanvasMessage: multi-select", () => {
-  test("accepts an ordered targets list up to MAX_SELECTIONS and sets target to the last item", () => {
+  test("accepts an ordered targets list up to MAX_SELECTIONS", () => {
     const first = target({ tag: "section" });
     const second = target({ tag: "button" });
     const parsed = parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [first, second] });
@@ -919,7 +920,6 @@ describe("parseCanvasMessage: multi-select", () => {
       seq: 4,
       viewport: 150,
       targets: [first, second],
-      target: second,
     });
     expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], answer: "select-anchor" })).toEqual({
       type: "select",
@@ -927,11 +927,10 @@ describe("parseCanvasMessage: multi-select", () => {
       seq: 4,
       viewport: 150,
       targets: [],
-      target: null,
       answer: "select-anchor",
     });
     const atCap = Array.from({ length: MAX_SELECTIONS }, () => target());
-    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: atCap })).toMatchObject({ targets: atCap, target: atCap.at(-1) });
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: atCap })).toMatchObject({ targets: atCap });
   });
 
   test("drops a select message with more than MAX_SELECTIONS targets or a malformed entry", () => {
@@ -942,17 +941,16 @@ describe("parseCanvasMessage: multi-select", () => {
   });
 
   test("accepts refused: 'cap' and drops any other refused value", () => {
-    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], target: null, refused: "cap" })).toEqual({
+    expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], refused: "cap" })).toEqual({
       type: "select",
       href: HREF,
       seq: 4,
       viewport: 150,
       targets: [],
-      target: null,
       refused: "cap",
     });
     for (const refused of ["limit", "", 1, null, true]) {
-      expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], target: null, refused })).toBeNull();
+      expect(parseCanvasMessage({ type: "select", href: HREF, seq: 4, viewport: 150, targets: [], refused })).toBeNull();
     }
   });
 
