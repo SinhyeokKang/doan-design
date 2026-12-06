@@ -61,7 +61,7 @@ export function createWindowDebugger(dbg: DebuggerLike, documents: DocumentBindi
           }
         }
       }
-      if (method === "Page.frameStartedNavigating" && typeof value.frameId === "string") documents.navigating(value.frameId, typeof value.loaderId === "string" ? value.loaderId : "");
+      if (method === "Page.frameStartedNavigating" && typeof value.frameId === "string") documents.start(value.frameId, typeof value.loaderId === "string" ? value.loaderId : "");
       // A parent-session swap transfers ownership to the OOPIF; the document still exists.
       if (method === "Page.frameDetached" && value.reason !== "swap" && typeof value.frameId === "string") {
         documents.start(value.frameId);

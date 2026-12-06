@@ -273,7 +273,7 @@ test("a document replaced during the read is not-shown, not its rows or a failur
   for (const at of ["DOM.querySelector", "CSS.getComputedStyleForNode"]) {
     const { dbg, docs, inspector } = setup();
     show(dbg, docs, "S1", "loader");
-    dbg.during = { method: at, run: () => dbg.emit("message", {}, "Page.frameNavigated", { frame: { id: "FRAME", parentId: "MAIN", loaderId: "next", url: URL_A } }, "S1") };
+    dbg.during = { method: at, run: () => dbg.emit("message", {}, "Page.frameStartedNavigating", { frameId: "FRAME", loaderId: "next" }, "S1") };
     expect(await inspector.inspect(request()), at).toEqual({ ok: false, reason: "not-shown" });
   }
   // The same holds when the command fails because the document went away.
