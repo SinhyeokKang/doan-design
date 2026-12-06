@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { escapeStep, OPEN_OVERLAY, overlayOpen, toolShortcut, type ShortcutEvent } from "./canvasTool";
+import { escapeStep, FIND_BAR, inFindBar, OPEN_OVERLAY, overlayOpen, toolShortcut, type ShortcutEvent } from "./canvasTool";
 import { drawn, drawnDocument, NOTHING_OPEN, OPEN_SURFACES } from "./drawnTarget.test-support";
 
 const press = (code: string, over: Partial<ShortcutEvent> = {}): ShortcutEvent => ({ type: "keydown", code, key: "", repeat: false, isComposing: false, keyCode: 0, defaultPrevented: false, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, target: null, ...over });
@@ -22,6 +22,22 @@ describe("overlayOpen", () => {
     for (const part of OPEN_OVERLAY.split(",").map(item => item.trim())) {
       expect(OPEN_SURFACES.some(([, chain]) => drawnDocument(chain).querySelector(part) !== null), part).toBe(true);
     }
+  });
+});
+
+// Following waits while focus is in the find bar (PRODUCT §5 item 2 'Following'); the bar is no overlay, so the canvas
+// keeps its copy, hover and drags meanwhile.
+describe("inFindBar", () => {
+  const inside = (selector: string) => ({ closest: (asked: string) => asked === selector ? {} : null });
+  test("is true for a node inside the find bar, false elsewhere and for no node", () => {
+    expect(inFindBar(inside(FIND_BAR))).toBe(true);
+    expect(inFindBar(inside(".doan-canvas-tools"))).toBe(false);
+    expect(inFindBar(null)).toBe(false);
+    expect(inFindBar({})).toBe(false);
+  });
+
+  test("the find bar is not an open overlay", () => {
+    expect(OPEN_OVERLAY.split(",").map(part => part.trim())).not.toContain(FIND_BAR);
   });
 });
 

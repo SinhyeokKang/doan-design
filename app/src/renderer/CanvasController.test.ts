@@ -9790,6 +9790,63 @@ describe("find in canvas", () => {
     } finally { h.controller.dispose(); }
   });
 
+  describe("highlights", () => {
+    // Shown highlights in drawing order: screen px boxes, the current match marked.
+    const hits = (h: H) => h.marks.filter(mark => mark.className.split(" ").includes("find-hit") && !mark.hidden && mark.isConnected)
+      .map(mark => ({ current: mark.className.split(" ").includes("current"), left: mark.style.left, top: mark.style.top, width: mark.style.width, height: mark.style.height }));
+    const box = (h: H, rect: { x: number; y: number; width: number; height: number }) => {
+      const view = h.controller.currentView();
+      return { left: `${view.x + rect.x * view.scale}px`, top: `${view.y + rect.y * view.scale}px`, width: `${rect.width * view.scale}px`, height: `${rect.height * view.scale}px` };
+    };
+
+    it("draws every match on screen at screen px outside the board transform, the current one marked and last", () => {
+      const h = harness();
+      try {
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20), match(40, { rects: [{ x: 10, y: 40, width: 40, height: 12 }, { x: 10, y: 54, width: 20, height: 12 }] })]);
+        expect(hits(h)).toEqual([
+          { current: false, ...box(h, { x: 10, y: 40, width: 40, height: 12 }) },
+          { current: false, ...box(h, { x: 10, y: 54, width: 20, height: 12 }) },
+          { current: true, ...box(h, { x: 10, y: 20, width: 40, height: 12 }) },
+        ]);
+        h.controller.findStep(1, SAFE);
+        expect(hits(h).filter(hit => hit.current)).toEqual([
+          { current: true, ...box(h, { x: 10, y: 40, width: 40, height: 12 }) },
+          { current: true, ...box(h, { x: 10, y: 54, width: 20, height: 12 }) },
+        ]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("follows a pan, keeps at least 6 px around the match's centre, and leaves out boxes off the area", () => {
+      const h = harness();
+      try {
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20, { rects: [{ x: 10, y: 20, width: 2, height: 1 }] }), match(20000)]);
+        const view = h.controller.currentView();
+        const centre = { x: view.x + 11 * view.scale, y: view.y + 20.5 * view.scale };
+        expect(hits(h)).toEqual([{ current: true, left: `${centre.x - 3}px`, top: `${centre.y - 3}px`, width: "6px", height: "6px" }]);
+        h.controller.wheel({ dx: 10, dy: 20, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+        expect(hits(h)).toEqual([{ current: true, left: `${centre.x - 13}px`, top: `${centre.y - 23}px`, width: "6px", height: "6px" }]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("clearing the find, or an answer with no match, takes every highlight away", () => {
+      const h = harness();
+      try {
+        h.controller.find("pay", SAFE);
+        answer(h, [match(20), match(40)]);
+        expect(hits(h)).toHaveLength(2);
+        h.controller.clearFind();
+        expect(hits(h)).toEqual([]);
+        h.controller.find("zzz", SAFE);
+        answer(h, [match(20)]);
+        h.controller.find("zzzz", SAFE);
+        answer(h, []);
+        expect(hits(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
   describe("following", () => {
     const FRAMES = [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }, { id: "far", x: 0, y: 2000, width: 100, height: 100 }, { id: "farther", x: 0, y: 4000, width: 100, height: 100 }];
     const setWork = (h: H, frame: string) =>
@@ -9811,6 +9868,27 @@ describe("find in canvas", () => {
         vi.advanceTimersByTime(5000);
         setWork(h, "far");
         expect(h.controller.currentView()).toEqual(before);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("does not take the view while focus is in the find bar, rested or not, and follows once it leaves", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(0);
+      const h = selectionHarness();
+      try {
+        h.layout({ document: "doc", frames: FRAMES });
+        h.controller.setWork({ root: "/repo", path: h.row.path, work: null, keys: [] });
+        setWork(h, "intro");
+        h.doc.activeElement = { closest: (selector: string) => selector === ".doan-find" ? {} : null };
+        vi.advanceTimersByTime(5000);
+        const before = h.controller.currentView();
+        setWork(h, "far");
+        vi.advanceTimersByTime(10000);
+        expect(h.controller.currentView()).toEqual(before);
+        h.doc.activeElement = null;
+        vi.advanceTimersByTime(10000);
+        setWork(h, "farther");
+        expect(h.controller.currentView()).not.toEqual(before);
       } finally { h.controller.dispose(); }
     });
   });
