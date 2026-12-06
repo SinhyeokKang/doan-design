@@ -910,6 +910,16 @@ test("control connector addition requires the person's URL submission and curren
   expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: "cancelled" }));
 });
 
+test("a connector addition whose admission fails to answer closes the busy dialog as cancelled", async () => {
+  const begin = vi.fn(async () => { throw new Error("reloaded"); }), finish = vi.fn();
+  await settle({ control: { id: "add", action: { kind: "connector_add", url: "https://new.example.com/mcp" }, begin, confirm: vi.fn(async () => true), waiting: vi.fn(), finish } });
+  (all(tree).find(element => element.type === "form")!.props.onSubmit as (event: { preventDefault(): void }) => void)({ preventDefault: () => {} });
+  await settle();
+  expect(api.addMcpServer).not.toHaveBeenCalled();
+  expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: "cancelled" }));
+  expect(all(tree).find(element => element.type === "input")).toBeUndefined();
+});
+
 test("pending connector preparation settles once on replacement and departure", () => {
   watch.snapshot = null;
   const make = (id: string) => ({ id, action: { kind: "connector_add" as const }, confirm: vi.fn(async () => true), waiting: vi.fn(), begin: vi.fn(async () => true), finish: vi.fn() });

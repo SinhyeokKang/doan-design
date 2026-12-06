@@ -125,7 +125,8 @@ export function sameDocument(a: string, b: string): boolean {
   return key !== null && key === documentKey(b);
 }
 
-// `href` comes from the canvas and may be forged; it only picks which listed canvas is marked as open.
+// `href` comes from the canvas and may be forged: the controller takes the row as open only once main reports the iframe
+// committed it (`markShown`).
 export function canvasAtHref(canvases: readonly CanvasRow[], href: string): CanvasRow | undefined {
   return canvases.find((row) => sameDocument(row.url, href));
 }
