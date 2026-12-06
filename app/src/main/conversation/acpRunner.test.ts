@@ -21,6 +21,12 @@ import grok from "./fixtures/acp-grok.json";
 import copilot from "./fixtures/acp-copilot.json";
 import antigravity from "./fixtures/acp-antigravity.json";
 
+// An attachment read held open by a test, to stop a send while it prepares its prompt.
+const reads = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined }));
+vi.mock("node:fs/promises", async original => {
+  const real = await original<typeof import("node:fs/promises")>();
+  return { ...real, open: async (...args: Parameters<typeof real.open>) => { await reads.gate; return real.open(...args); } };
+});
 const SERVER = join(__dirname, "fixtures", "fake-acp-server.cjs");
 const SESSION = grok.sessionNew.sessionId;
 const SESSION_OF = { copilot: copilot.turn[0]!.params!.sessionId };
@@ -421,6 +427,21 @@ it("adds verified images up to 50 MB as ACP image blocks for Antigravity only", 
   }
   expect(prompts.antigravity).toEqual([{ type: "text", text: "hi" }, { type: "image", mimeType: "image/png", data: png.toString("base64") }]);
   expect(prompts.grok).toEqual([{ type: "text", text: "hi" }]);
+});
+it.each(["stop", "close"] as const)("sends no prompt after a %s that lands while Antigravity attachments are read", async how => {
+  const dir = temp("doan-acp-images-"), small = join(dir, "a.png");
+  writeFileSync(small, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]));
+  const log = logFile(), events: EventPayload[] = [];
+  const runner = await openAcp({ ...input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log } }), runtime: "antigravity" }, e => events.push(e), () => {}, () => {});
+  let release!: () => void; reads.gate = new Promise(resolve => { release = resolve; });
+  try {
+    const sent = runner.send("hi", "turn-1", [{ name: "a.png", size: 9, kind: "image", path: small }]);
+    const stopped = runner[how]();
+    release(); await sent; await stopped;
+  } finally { release(); reads.gate = undefined; }
+  expect(logged(log).map(r => r.method)).not.toContain("session/prompt");
+  expect(logged(log).map(r => r.method)).not.toContain("session/cancel");
+  expect(events.at(-1)).toEqual({ type: "interrupted", reason: how === "stop" ? "user" : "appQuit" });
 });
 it("sends no image block to an Antigravity server that does not take images", async () => {
   const dir = temp("doan-acp-images-"), small = join(dir, "a.png");
