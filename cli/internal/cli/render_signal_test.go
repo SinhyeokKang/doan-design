@@ -15,7 +15,7 @@ import (
 
 func TestRenderSignalCleanup(t *testing.T) {
 	if os.Getenv("DOAN_TEST_RENDER_CHILD") == "1" {
-		base, e := renderBase()
+		base, e := renderBase(os.TempDir())
 		if e != nil {
 			t.Fatal(e)
 		}

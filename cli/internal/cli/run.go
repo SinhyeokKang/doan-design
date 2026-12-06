@@ -31,7 +31,9 @@ type Context struct {
 	Input                     io.Reader
 	// RuntimePath and Dial reach the app; Run fills them so bodies never read the environment or open sockets.
 	RuntimePath string
-	Dial        func(socket string, deadline time.Time) (net.Conn, error)
+	// TempDir is the OS temporary directory, read once by Run for render and play.
+	TempDir string
+	Dial    func(socket string, deadline time.Time) (net.Conn, error)
 	// RuntimeExplicit, Executable, Launch and Sleep let only onboarding start (in the background) and open (in front) open the app this CLI is bundled in.
 	RuntimeExplicit bool
 	Executable      func() (string, error)
@@ -401,7 +403,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 							o, failure = Remove(ctx, f, pos[1:])
 						}
 					case "render", "play":
-						o, failure = runRenderCheck(ctx, cmd, f, pos[1:])
+						ctx.TempDir = os.TempDir()
+						if ctx.RuntimePath, failure = runtimePath(); failure == nil {
+							o, failure = runRenderCheck(ctx, cmd, f, pos[1:])
+						}
 					case "export":
 						// --webp asks the running app; v10 takes a conversation's token, so an app conversation may export too.
 						if f.WebP {
