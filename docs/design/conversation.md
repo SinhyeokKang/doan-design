@@ -213,7 +213,7 @@ Regression pointers: `handoffView.test.ts` (`handoffMetaView`, `handoffNameTip`)
 
 ### Received anchors and attachments
 
-Reference: `.doan/canvases/00-upcoming/received-message-attachments.html` (frames `received-anchors`, `received-files`, `received-both`, `received-send`; `received-plain` is the bubble above). Measured at 1238 × 780 in the canvas panel at 347: the draft copied into a fixture repo `acme-web` as `checkout.html` with a listed `drafts.html` source, read in the app's canvas iframe; the receiving conversations came from main's replaced `conversation:list` and `conversation:read` handlers with a `user.message` carrying `origin` (`via: "handoff"`, and `via: "send"` mid-conversation, the record a queued send leaves), `anchors` and `attachments`. Computed styles, boxes and the CDP accessibility tree. No provider signed in.
+Reference: `.doan/canvases/04-conversation/received-message-attachments.html` (frames `received-anchors`, `received-files`, `received-both`, `received-send`; `received-plain` is the bubble above). Measured at 1238 × 780 in the canvas panel at 347: the draft copied into a fixture repo `acme-web` as `checkout.html` with a listed `drafts.html` source, read in the app's canvas iframe; the receiving conversations came from main's replaced `conversation:list` and `conversation:read` handlers with a `user.message` carrying `origin` (`via: "handoff"`, and `via: "send"` mid-conversation, the record a queued send leaves), `anchors` and `attachments`. Computed styles, boxes and the CDP accessibility tree. No provider signed in.
 
 | Element | Measured contract | Reason |
 |---|---|---|
