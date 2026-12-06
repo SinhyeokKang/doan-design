@@ -3,6 +3,7 @@ import { toolCalls } from "./transcript.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CONTROL_JUDGE_LIMITS, CONTROL_LAYERS, buildControlJudgePrompt, buildJudgePrompt, checkList, finalResult, fixtureProblem, judgeCommand, judgeFor, judgeNeeded, parseJudgement, trimGuideBodies, truncate } from "./judge.ts";
+import { judgeEnvironment } from "./judge-run.ts";
 
 const passing = [{ id: "a", pass: true, detail: "" }];
 const failing = [{ id: "a", pass: true, detail: "" }, { id: "b", pass: false, detail: "x" }];
@@ -64,11 +65,20 @@ test("long text is cut and says so", () => {
   assert.ok(!prompt.includes("d".repeat(11)));
 });
 
-test("the other family judges, at low effort", () => {
+test("the other family judges, at low effort, with MCP isolation", () => {
   assert.equal(judgeFor("claude"), "codex");
   assert.equal(judgeFor("codex"), "claude");
-  assert.deepEqual(judgeCommand("claude", "P", "/o"), { cmd: "claude", args: ["-p", "--model", "claude-sonnet-5-5", "--effort", "low", "--tools", "", "--", "P"] });
+  assert.deepEqual(judgeCommand("claude", "P", "/o"), { cmd: "claude", args: ["-p", "--model", "claude-sonnet-5-5", "--effort", "low", "--tools", "", "--strict-mcp-config", "--", "P"] });
   assert.deepEqual(judgeCommand("codex", "P", "/o"), { cmd: "codex", args: ["exec", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="low"', "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", "/o", "P"] });
+  assert.deepEqual(judgeCommand("codex", "P", "/o", ["figma", "doan"]), { cmd: "codex", args: ["exec", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="low"', "--sandbox", "read-only", "--skip-git-repo-check", "-c", "mcp_servers.doan.enabled=false", "--output-last-message", "/o", "P"] });
+});
+
+test("judgeEnvironment isolates user instructions, strips conversation identity and overrides DOAN_RUNTIME", () => {
+  const env = judgeEnvironment("claude", { PATH: "/usr/bin", DOAN_APP_CONVERSATION: "1", DOAN_CONVERSATION_ID: "c1", DOAN_RUNTIME: "/real/runtime.json" }, "/tmp/judge-cwd");
+  assert.equal(env.CLAUDE_CODE_DISABLE_CLAUDE_MDS, "1");
+  assert.equal(env.DOAN_APP_CONVERSATION, undefined);
+  assert.equal(env.DOAN_CONVERSATION_ID, undefined);
+  assert.equal(env.DOAN_RUNTIME, "/tmp/judge-cwd/runtime.json");
 });
 
 test("checks.ts output must be a list of well-formed checks", () => {

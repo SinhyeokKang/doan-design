@@ -312,3 +312,104 @@ test("the real round's receiving conversation is attributed by its id, whatever 
   assert.deepEqual(callerTurnFiles(files, "claude", caller), ["claude-63489--0adb9a69-f22d-4527-9c11-c33946f81a5e.jsonl"]);
   assert.deepEqual(startedConversationFiles(files, "claude", caller, new Set()), [receiver]);
 });
+
+test("shouldStopProvider verifies process start time against session start and tee timestamp", async () => {
+  const { shouldStopProvider } = await import("./tee.ts");
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/opt/claude/2.1.0", processStartedAtMs: 100_000, recordedAtMs: 100_500, sessionStartedAt: 100_200 }), true);
+  // PID reused after the tee's first line.
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/opt/claude/2.1.0", processStartedAtMs: 105_000, recordedAtMs: 100_500, sessionStartedAt: 100_200 }), false);
+  // Pre-existing provider session started before the eval session.
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/opt/claude/2.1.0", processStartedAtMs: 90_000, recordedAtMs: 100_500, sessionStartedAt: 100_200 }), false);
+  // Missing start time or tee time: refuse to guess and kill.
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/opt/claude/2.1.0", processStartedAtMs: undefined, recordedAtMs: 100_500, sessionStartedAt: 100_200 }), false);
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/opt/claude/2.1.0", processStartedAtMs: 100_000, recordedAtMs: null, sessionStartedAt: 100_200 }), false);
+  // Unrelated command name.
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/bin/sleep", processStartedAtMs: 100_000, recordedAtMs: 100_500, sessionStartedAt: 100_200 }), false);
+});
+
+test("createTeeLineDecoder preserves multibyte Korean characters split across stdout chunks", async () => {
+  const { StringDecoder } = await import("node:string_decoder");
+  const { createTeeLineDecoder } = await import("./tee.ts");
+  const lines: string[] = [];
+  const feed = createTeeLineDecoder(StringDecoder, text => { lines.push(text); });
+  const payload = JSON.stringify({ text: "지금 내가 보고 있는 게 뭐야?" }) + "\n";
+  const bytes = Buffer.from(payload, "utf8");
+  // Split right inside the 3-byte UTF-8 sequence of '지'.
+  const cut = bytes.indexOf(Buffer.from("지", "utf8")) + 1;
+  feed.write(bytes.subarray(0, cut));
+  feed.write(bytes.subarray(cut));
+  feed.end();
+  assert.deepEqual(lines, [payload.trimEnd()]);
+  assert.ok(!lines[0]!.includes("\uFFFD"));
+});
+
+test("real-state window captures userAppPid at start only, never lowering a mid-run Doan.app launch to undetermined", async () => {
+  const { beginRealStateWindow } = await import("./round.ts");
+  let call = 0;
+  const userApps = async () => (++call === 1 ? [] : [999]);
+  const snap = (val: string) => ({ "userData:ui-state.json": val });
+  let reads = 0;
+  const win = await beginRealStateWindow({
+    realState: async () => (++reads === 1 ? snap("a") : snap("b")),
+    keychainDump: async () => "",
+    userApps,
+    observeSubjects: async () => ({ "userData:ui-state.json": [{ path: "/u", mtimeMs: Date.now() }] }),
+  });
+  assert.equal(win.userAppPid, null);
+  const verdict = await win.compare();
+  assert.equal(verdict.verdict, "fail");
+});
+
+test("prepareRoundDir takes the lock before creating the round directory", async () => {
+  const { prepareRoundDir } = await import("../run.ts");
+  const root = await mkdtemp(join(tmpdir(), "doan-control-round-"));
+  const out = join(root, "round-1");
+  try {
+    await assert.rejects(prepareRoundDir(out, async () => { throw new Error("held"); }), /held/);
+    await assert.rejects(stat(out), { code: "ENOENT" });
+    const lock = await prepareRoundDir(out, async () => ({ pid: 1, startedAt: 1 }));
+    assert.deepEqual(lock, { pid: 1, startedAt: 1 });
+    assert.equal((await stat(out)).isDirectory(), true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("judgeWithRealState skips on abort and reports a judge real-state FAIL as a problem", async () => {
+  const { judgeWithRealState } = await import("../run.ts");
+  let called = false;
+  const skipped = await judgeWithRealState(
+    async () => { called = true; },
+    { abort: () => "interrupted by SIGINT", label: "C1-claude" },
+  );
+  assert.equal(called, false);
+  assert.deepEqual(skipped.problems, []);
+
+  const failed = await judgeWithRealState(
+    async () => { called = true; },
+    {
+      abort: () => null,
+      label: "C1-claude",
+      startWindow: async () => ({
+        userAppPid: null,
+        compare: async () => ({ verdict: "fail", reasons: ["userData:ui-state.json changed"] }),
+      }),
+    },
+  );
+  assert.equal(called, true);
+  assert.match(failed.problems.join("\n"), /C1-claude \(judge\): real-state FAIL/);
+});
+
+test("control-eval signal handler calls killRunning so a detached judge is stopped and later spawns are refused", async () => {
+  const { createSignalHandler } = await import("../run.ts");
+  let killed = 0, exited: number | null = null, signalSeen: string | null = null;
+  const onSignal = createSignalHandler({
+    killRunning: () => { killed++; },
+    exit: code => { exited = code; },
+    onFirst: sig => { signalSeen = sig; },
+  });
+  onSignal("SIGINT");
+  assert.equal(signalSeen, "SIGINT");
+  assert.equal(killed, 1);
+  assert.equal(exited, null);
+  onSignal("SIGINT");
+  assert.equal(exited, 130);
+});

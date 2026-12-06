@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { runSetupError, runSignedOut, runTimedOut, signedOutError, type RunFacts } from "./classify.ts";
+import { runSetupError, runSignedOut, runTimedOut, runUsageLimited, signedOutError, type RunFacts } from "./classify.ts";
 import { turnTeeStarted } from "./tee.ts";
 
 const claudeInit = JSON.stringify({ t: 1, dir: "out", frame: { type: "system", subtype: "init", model: "claude-haiku-5-5", tools: ["ToolSearch"] } });
@@ -52,6 +52,14 @@ test("a failed turn whose failure is a sign-in error is signed_out", () => {
   assert.equal(runSignedOut([{ failed: "not_logged_in: Please run /login" }]), true);
   assert.equal(runSignedOut([{ failed: "process_exited" }, { failed: null }]), false);
   assert.equal(runSignedOut([]), false);
+});
+
+test("a failed turn with a rate_limited error or a normalized limit signal is usage_limit", () => {
+  assert.equal(runUsageLimited([{ failed: "rate_limited: You've hit your usage limit" }]), true);
+  assert.equal(runUsageLimited([{ failed: "rate_limited" }]), true);
+  assert.equal(runUsageLimited([{ failed: "process_exited", normalized: { limit: { kind: "usage_limit", detail: "x" } } }]), true);
+  assert.equal(runUsageLimited([{ failed: null, normalized: { limit: { kind: "usage_limit", detail: "x" } } }]), false);
+  assert.equal(runUsageLimited([{ failed: "process_exited", normalized: { limit: null } }]), false);
 });
 
 test("a timed-out turn stays a timeout: the turns it cut short are not missing turns", () => {
