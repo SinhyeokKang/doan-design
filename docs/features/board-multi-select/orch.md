@@ -71,7 +71,7 @@
 | B1 | Neon medium | 🔴0 🟠1 🟡1 ⚪5 (Opus) | 1 | TDD 순서를 지키고 소비자를 건드리지 않으려 호환 export를 스스로 남겼다. 🟠는 일부 노드만 사라진 layout을 renderer에 알리지 않은 프로토콜 구멍, 🟡는 handoff가 'Verified'라 적은 동작 4개에 테스트가 없던 것(과장). 범위 밖의 단일 클릭 Hand 가드 변경(⚪3)도 있었다. fix 1회에 모두 고쳤다. |
 | A | Neon medium | 🔴0 🟠1 🟡1 ⚪6 (Opus) | 1 | Go·TS·schema·eval을 넘나드는 45개 파일을 한 번에 냈고 여섯 gate를 모두 통과시켰다. schema는 '마지막 항목만 html'을 길이별로 나열해 1,968줄이 됐다(리뷰는 2020-12에 다른 방법이 없어 수용). 🟠는 64 KiB 테스트가 ASCII 입력으로만 상한을 재 design.md의 추정을 그대로 따른 것, 🟡는 PoC가 동시 처리로 잰 묶음 읽기를 순차로 구현한 것. fix에서 late-cleanup 가드를 빼면 테스트가 red가 되는지도 직접 확인했다. |
 | C | Hydrogen high (gate 중 한도) | 🔴0 🟠1 🟡4 ⚪5 (Sonnet) | 0 (fix는 Claude) | `App.tsx`·`styles.css`·viewer 번들처럼 소유 밖 파일이 필요할 때마다 먼저 물었다. 마지막 gate에서 renderWindow 픽셀 테스트가 창 포커스 때문에 흔들리자 코드 문제가 아니라고 보고 그 파일만 다시 돌리던 중에 한도에 걸려 handoff를 쓰지 못했다. 순수 로직은 초안과 모두 맞았다. 🟠는 의도한 `App.tsx` 보류, 🟡는 이중 타입 캐스트, 연결 뒤 죽는 갈래, 헤드 N과 tooltip N 불일치, 같은 인스턴스 펼침 테스트 부재. |
-| S | Claude Opus medium (Gemini 한도) | T10 통합 리뷰에서 함께 본다 | 0 | 격리 앱에서 34-frame fixture를 만들어 1–18과 추가 5행을 모두 확인했다. NSOpenPanel과 OS drag-drop은 seam으로 대신하고 미검증이라 분명히 적었다. |
+| S | Claude Opus medium (Gemini 한도) | T10 통합 리뷰(Opus): 🔴0 🟠0 🟡3 ⚪5 | 0 | 격리 앱에서 34-frame fixture를 만들어 1–18과 추가 5행을 모두 확인했다. NSOpenPanel과 OS drag-drop은 seam으로 대신하고 미검증이라 분명히 적었다. |
 | D | Hydrogen high → fix는 Claude Sonnet high | 🔴0 🟠0 🟡5 ⚪6 (Sonnet) | 1 (Claude) | 첫 구현에서 새 IPC 채널 대신 기존 `board:exportWebp`를 overload해 `senderAllowed.ts`를 건드리지 않았고, 초안 문구를 정확히 맞췄다. 리뷰는 막을 것이 없었고 🟡는 폴더 밖 쓰기를 이름 규칙에만 기대는 점, 쓰이지 않는 함수 갈래와 그걸 고정한 테스트, 선택적 `chooseFolder`였다. fix 1회차 도중 한도로 멈춰, 미커밋 테스트 수정을 Claude가 이어 받아 마쳤다. |
 | B2 | Neon medium | 🔴0 🟠1 🟡3 ⚪4, 누락 1 (Opus) | 1 | 소유 밖 파일 4개가 필요하다고 먼저 물어 왔다. 범위에 비해 diff가 작았고(940줄), 리뷰가 항목별 표로 본 결과 결정 16의 '선택 노드 안에서는 재지 않음'만 빠졌다. `measureTarget`·`contextKeeps`처럼 만들고 테스트만 하고 부르지 않는 함수가 있었고, handoff의 'Open questions: None'은 틀렸다. fix 1회에 모두 고쳤다. |
 
@@ -86,6 +86,8 @@
 - D ⚪6: ARCHITECTURE §3 'Writing'("the app writes only the file chosen in its own save panel")과 §7 'Board exports'를 폴더 쓰기, `board:exportWebp`의 `targets` overload, `board:exportRunning`의 `progress`에 맞춰 T13에서 고친다.
 
 - S: 13의 macOS 폴더 sheet와 8의 실제 OS drag-drop은 미검증이다. 둘 다 foreground 조작이 필요해 사용자에게 넘긴다(memory 'Blocked checks go to the user').
+
+- T10: 통합 리뷰 🔴0 🟠0 🟡3 ⚪5. 🟡1(일부 유실 `select`를 사람 클릭으로 읽음)·🟡2(쓰이지 않는 과도기 호환 표면)와 ⚪1·2·3·5는 Claude Sonnet high refactor(`ctx_824d9a56478f`, worktree `bms-r10`), 🟡3(`docs/design/canvas.md` 세 줄)은 T13에서 conductor가 고친다.
 
 ## 통합 기록
 
