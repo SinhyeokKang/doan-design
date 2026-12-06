@@ -1,5 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createConnection } from "node:net";
@@ -61,4 +62,16 @@ it("keeps a runner's connection across turns, judges each call by the turn then 
   authority.revokeRunner("r");
   await closed;
   expect(calls).toBe(2);
+});
+
+// will-quit removes the socket directory synchronously right after starting close (ARCHITECTURE §4 'Cleanup').
+it("removes its socket file before close yields, even with a connection still open", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "doan-control-"));
+  cleanup.push(() => rm(dir, { recursive: true, force: true }));
+  const transport = await startControlTransport(join(dir, "control.sock"), new ControlAuthority(), () => {});
+  const socket = createConnection(transport.socket); await once(socket, "connect");
+  await new Promise<void>(resolve => setImmediate(resolve));
+  const closing = transport.close();
+  expect(existsSync(transport.socket)).toBe(false);
+  await closing;
 });

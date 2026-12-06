@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { canvasKind } from "../formats/canvasPath";
 import { thumbnailGarbage, thumbnailKey, thumbnailStale, tokenSignature, type ThumbnailMeta, type TokenFile } from "./thumbnailCache";
 import { initialThumbnailQueue, thumbnailQueue, type ThumbnailQueueEvent } from "./thumbnailQueue";
-import type { WindowKind } from "./senderAllowed";
+import type { AttachmentOwner } from "./attachmentHandlers";
 import type { Capturer } from "./thumbnailWindow";
 import type { CanvasRow, FolderEntry } from "./view";
 
@@ -26,10 +26,10 @@ export interface ThumbnailDeps {
 
 export interface Thumbnails {
   // `viewer` is the window asking; a canvas counts as visible while any window shows it.
-  get(root: string, path: string, visible: boolean, viewer: WindowKind): Promise<ThumbnailReply>;
-  visible(root: string, path: string, visible: boolean, viewer: WindowKind): void;
+  get(root: string, path: string, visible: boolean, viewer: AttachmentOwner): Promise<ThumbnailReply>;
+  visible(root: string, path: string, visible: boolean, viewer: AttachmentOwner): void;
   // A closed window reports nothing more, so what it showed stops counting as visible.
-  viewerClosed(viewer: WindowKind): void;
+  viewerClosed(viewer: AttachmentOwner): void;
   // Every folder update: forgets canvases that left the list, re-checks a folder whose served files changed or only the
   // rows whose revision moved, and cleans the cache once per start (`trim`, then `sweep`).
   entriesChanged(entries: readonly FolderEntry[]): void;
@@ -112,9 +112,9 @@ export function createThumbnails(deps: ThumbnailDeps): Thumbnails {
   // What the cache file, or the attempt now running or last failed, describes.
   const basis = new Map<string, ThumbnailMeta>();
   // The windows showing each key. A visibility update can arrive while get is awaiting the cache.
-  const visibility = new Map<string, Set<WindowKind>>();
-  const see = (key: string, viewer: WindowKind, visible: boolean): boolean => {
-    const viewers = visibility.get(key) ?? new Set<WindowKind>();
+  const visibility = new Map<string, Set<AttachmentOwner>>();
+  const see = (key: string, viewer: AttachmentOwner, visible: boolean): boolean => {
+    const viewers = visibility.get(key) ?? new Set<AttachmentOwner>();
     if (visible) viewers.add(viewer); else viewers.delete(viewer);
     if (viewers.size > 0) visibility.set(key, viewers); else visibility.delete(key);
     return viewers.size > 0;
