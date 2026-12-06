@@ -327,6 +327,7 @@ export interface CloneDeps extends ProjectDeps {
   git(): Promise<{ git: string; env: Record<string, string> } | null>;
   setupSeparate?: () => Promise<ProjectOutcome>;
   run?: (request: CloneRequest) => Promise<CloneResult>;
+  aside?: string;
 }
 // A recorded leftover counts as removed only when it is confirmed absent; an unreadable path may still be there.
 export async function leftoverPresent(path: string): Promise<boolean> {
@@ -335,11 +336,11 @@ export async function leftoverPresent(path: string): Promise<boolean> {
 
 export type CheckoutOutcome = { ok: true; path: string } | Extract<ProjectOutcome, { ok: false }> | { ok: false; cancelled: true };
 // The download alone: the published checkout, registered and set up by nobody. The window checks it as a picked folder.
-export async function cloneCheckout(url: string, destination: string, signal: AbortSignal, deps: Pick<CloneDeps, "git" | "run">, commit?: () => boolean): Promise<CheckoutOutcome> {
+export async function cloneCheckout(url: string, destination: string, signal: AbortSignal, deps: Pick<CloneDeps, "git" | "run" | "aside">, commit?: () => boolean): Promise<CheckoutOutcome> {
   const located = await deps.git();
   if (located === null) return { ok: false, code: "git_missing" };
   if (signal.aborted) return { ok: false, cancelled: true };
-  const result = await (deps.run ?? runClone)({ git: located.git, url, destination, env: located.env, signal, ...(commit ? { commit } : {}) });
+  const result = await (deps.run ?? runClone)({ git: located.git, url, destination, env: located.env, signal, ...(commit ? { commit } : {}), ...(deps.aside ? { aside: deps.aside } : {}) });
   if (result.kind === "cancelled") return { ok: false, cancelled: true };
   if (result.kind === "failed") return result.code === "cleanup_failed" ? { ok: false, code: result.code, leftovers: result.leftovers } : { ok: false, code: result.code };
   return { ok: true, path: result.destination };

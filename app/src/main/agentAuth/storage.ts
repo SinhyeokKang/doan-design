@@ -33,8 +33,11 @@ export class AuthStorage {
     if (profile !== provider && !(profile.startsWith(`${provider}-`) && validAuthId(profile))) throw new StorageError("write_failed", "invalid profile");
     const dir = join(this.root, "profiles", profile); mkdirSync(dir, { recursive: true, mode: 0o700 }); return dir;
   }
+  // A retired profile is a fenced agent's writable tree: it leaves the profiles directory before it is removed (clearFolder).
   removeProfile(provider: Provider, profile: string): void {
-    try { rmSync(this.profileDir(provider, profile), { recursive: true, force: true }); } catch (error) { throw new StorageError("delete_failed", message(error)); }
+    const aside = join(this.root, `.planted-${randomUUID()}`);
+    try { renameSync(this.profileDir(provider, profile), aside); rmSync(aside, { recursive: true, force: true }); }
+    catch (error) { throw new StorageError("delete_failed", message(error)); }
   }
   // Profiles that may still hold a login no stored connection owns: a staged replacement before it commits or after
   // its cleanup failed, and a replaced profile until its logout succeeds. Damage is never read as "nothing pending".

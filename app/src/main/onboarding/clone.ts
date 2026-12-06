@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { chmod, mkdir, mkdtemp, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { drainOutput, OwnedGroup } from "../conversation/process";
@@ -93,6 +94,20 @@ export interface CloneRequest {
   // Called once the clone sits at its destination: true takes it (no cancel applies after this), false means a cancel
   // came first.
   commit?: () => boolean;
+  // A directory no fenced agent can write (agent-auth/tmp): a tree to remove is moved there first.
+  aside?: string;
+}
+
+// A Full-access agent can write in the destination's parent and swap a folder of the tree for a link while a removal walks
+// it, so the tree is moved aside first (POSTMORTEM 2026-11-26). There a failed removal leaves nothing the person must
+// remove: Doan clears its temporary directory at a later start. A move across volumes fails, and the tree is removed in place.
+async function remove(path: string, aside: string | undefined): Promise<string[]> {
+  if (aside) {
+    const moved = join(aside, `clone-${randomUUID()}`);
+    const away = await mkdir(aside, { recursive: true, mode: 0o700 }).then(() => rename(path, moved)).then(() => true, () => false);
+    if (away) { await rm(moved, { recursive: true, force: true }).catch(() => {}); return []; }
+  }
+  return rm(path, { recursive: true, force: true }).then(() => [], () => [path]);
 }
 
 // Clones beside the destination, then claims it with an exclusive mkdir and renames over that empty directory. The rename
@@ -104,7 +119,7 @@ export async function runClone(request: CloneRequest): Promise<CloneResult> {
   catch { return { kind: "failed", code: "clone_failed" }; }
   // Every path that could not be removed is reported, so the user learns all of them at once.
   const cleanup = async (result: CloneResult, path = temp, also: string[] = []): Promise<CloneResult> => {
-    const leftovers = [...await rm(path, { recursive: true, force: true }).then(() => [], () => [path]), ...also];
+    const leftovers = [...await remove(path, request.aside), ...also];
     return leftovers.length > 0 ? { kind: "failed", code: "cleanup_failed", leftovers } : result;
   };
   const cancelled: CloneResult = { kind: "cancelled" };
