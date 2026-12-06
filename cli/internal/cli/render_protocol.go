@@ -17,6 +17,8 @@ type checkClient struct {
 	end     time.Time
 	ctx     Context
 	command string
+	// root is the folder the request names, which project_not_open reports in the CLI's own words.
+	root string
 	// The job's socket version: 13 for a render, which names its scale, until an earlier app refuses it; 11 for play.
 	v int
 }
@@ -34,6 +36,7 @@ func (c checkClient) failure(code, message string) *Error {
 		steps = []string{"Ask the user to update Doan and the CLI to matching versions"}
 	case "project_not_open":
 		steps = notOpenSteps(", then run the command again")
+		message = notOpenMessage(c.root)
 	case "busy":
 		steps = []string{"Try again after the current operation finishes"}
 	case "canvas_not_found":
