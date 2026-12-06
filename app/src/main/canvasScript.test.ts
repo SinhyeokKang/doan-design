@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MAX_COPY_TEXT, MAX_FIND_MATCHES, MAX_FIND_QUERY, MAX_FIND_RECTS, MAX_FRAMES, MAX_GOTOS, MAX_HTML, MAX_SELECTOR, MAX_STRING, MAX_TEXT, MAX_TEXT_RECTS, MAX_TREE_NODES, MAX_VALUE, parseCanvasMessage, type ElementTreeMessage, type FindMessage } from "../renderer/canvasMessage";
 import { MAX_PROTOTYPE_MARK } from "./prototype/mark";
 import { launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
-import { ancestorPath, canScrollAxis, canvasScriptSource, clipHtml, clipText, contextStep, documentHeight, elementSelector, elementTree, escapeTarget, findMatches, findRectShown, findText, frameBottom, frameStep, nextHeight, nodeKind, nodeLabel, textBoundary, textDragState, textQuote, visibleRect, type ChainLink } from "./canvasScript";
+import { ancestorPath, canScrollAxis, canvasScriptSource, clipHtml, clipText, contextStep, documentHeight, elementSelector, elementTree, escapeTarget, findMatches, findRectShown, findText, frameBottom, insetBox, frameStep, nextHeight, nodeKind, nodeLabel, textBoundary, textDragState, textQuote, visibleRect, type ChainLink } from "./canvasScript";
 
 describe("nextHeight", () => {
   test("sends the first measurement as is", () => {
@@ -4612,6 +4612,38 @@ describe("findRectShown", () => {
   });
 });
 
+describe("insetBox", () => {
+  const box = { x: 100, y: 50, width: 200, height: 40 };
+
+  test("cuts an inset() clip-path's px and % (of the border box) from each side, as margins are written", () => {
+    expect(insetBox("inset(10px)", box)).toEqual({ x: 110, y: 60, width: 180, height: 20 });
+    expect(insetBox("inset(0px 50% 0px 0px)", box)).toEqual({ x: 100, y: 50, width: 100, height: 40 });
+    expect(insetBox("inset(10% 25%)", box)).toEqual({ x: 150, y: 54, width: 100, height: 32 });
+    expect(insetBox("inset(1px 2px 3px)", box)).toEqual({ x: 102, y: 51, width: 196, height: 36 });
+  });
+
+  test("ignores the rounded corners", () => {
+    expect(insetBox("inset(0px round 12px)", box)).toEqual(box);
+    expect(insetBox("inset(4px round 50% / 10px)", box)).toEqual({ x: 104, y: 54, width: 192, height: 32 });
+  });
+
+  test("an inset of half or more on both sides leaves nothing", () => {
+    expect(insetBox("inset(50%)", box)).toEqual({ x: 200, y: 70, width: 0, height: 0 });
+    expect(insetBox("inset(60%)", box)).toMatchObject({ width: 0, height: 0 });
+  });
+
+  test("other shapes, none and values it cannot read clip nothing it knows of", () => {
+    for (const value of ["none", "circle(50%)", "ellipse(10px 20px)", "polygon(0 0, 10px 0, 0 10px)", 'path("M0 0")', 'url("#c")', "inset(calc(10% + 2px))", "inset(1em)"]) expect(insetBox(value, box)).toBeNull();
+  });
+});
+
+describe("findRectShown with clip-path boxes", () => {
+  test("cuts a rect to every box an ancestor's inset() leaves", () => {
+    expect(findRectShown({ x: 0, y: 0, width: 100, height: 10 }, 800, 600, [{ x: 0, y: 0, width: 50, height: 600 }])).toEqual({ x: 0, y: 0, width: 50, height: 10 });
+    expect(findRectShown({ x: 0, y: 0, width: 100, height: 10 }, 800, 600, [{ x: 50, y: 5, width: 0, height: 0 }])).toBeNull();
+  });
+});
+
 describe("canvasScript find in a real DOM", { timeout: 60_000 }, () => {
   type Frame = Awaited<ReturnType<ElectronDom["load"]>>;
   const toCanvas = (frame: Frame, data: unknown) =>
@@ -4678,6 +4710,20 @@ describe("canvasScript find in a real DOM", { timeout: 60_000 }, () => {
       <textarea>secret</textarea>`);
     const found = await answer(frame, document, "secret");
     expect(found.matches).toHaveLength(1);
+  });
+
+  test("clip-path inset(): sr-only text is dropped, a rounded card's text kept, a half cut keeps the half that shows", async () => {
+    const { frame, document } = await open(`
+      <span style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap">hidden label</span>
+      <div style="clip-path:inset(0 round 12px);padding:12px;width:300px"><p>card text</p></div>
+      <div style="clip-path:inset(0 50% 0 0);width:400px;font:20px monospace;white-space:nowrap"><span>halfhalfhalfhalf</span></div>`);
+    expect((await answer(frame, document, "hidden label", 1)).matches).toHaveLength(0);
+    expect((await answer(frame, document, "card text", 2)).matches).toHaveLength(1);
+    const half = await answer(frame, document, "halfhalfhalfhalf", 3);
+    expect(half.matches).toHaveLength(1);
+    const line = (await frame.evaluate(() => document.querySelectorAll("div")[1]!.querySelector("span")!.getBoundingClientRect().width));
+    const box = await frame.evaluate(() => document.querySelectorAll("div")[1]!.getBoundingClientRect());
+    expect(half.matches[0]!.rects[0]!.width).toBeCloseTo(Math.min(line, box.width / 2), 0);
   });
 
   test("does not join text across a block boundary, and does across inline elements", async () => {
