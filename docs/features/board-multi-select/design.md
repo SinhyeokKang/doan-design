@@ -162,14 +162,21 @@ T0에서 확인한다. 결과가 초안에 영향을 주면 T1 앞에 반영한�
 
 ## 초안
 
-- `.doan/canvases/00-upcoming/board-multi-select.html`(`/design-draft`)에 다음 상태를 그린다.
-  - 여러 outline과 묶음 박스(박스를 선으로 그릴지 포함), 여러 개일 때 bubble
-  - inspector의 'N selected', Mixed 행과 tooltip('지정 안 함', '+N more')
-  - Measuring, board menu의 비활성 사유와 접근성 이름
-  - 토스트: 33번째 거절, chip 건너뜀, reload로 일부·모두 잃음
-  - 드래그 ghost 'N items'
-- 구현 뒤에는 `03-canvas/`로 옮긴다(docs/DIRECTORY.md).
-- canvas ID와 frame ID는 초안을 그린 뒤 여기에 적는다.
+- 경로는 `.doan/canvases/00-upcoming/board-multi-select.html`, canvas ID는 `board-multi-select`, 폭은 1600이다. 구현 뒤에는 `03-canvas/`로 옮긴다(docs/DIRECTORY.md).
+- frame
+  - `multi-selection`: 떨어진 top-level frame 두 개를 고른 상태다. 노드마다 outline을 그리고 묶음 박스 아래에 bubble 하나를 둔다. 묶음 박스 선은 두 안(선 없음, 얇은 선)으로 그린다. 비교용으로 단일 선택 bubble을 shipped 그대로 그린다.
+  - `shift-hover`: ⇧를 누른 채 hover할 때 더할 대상과 뺄 대상을 보여 준다. 부모·자식 대체 전후도 그린다.
+  - `bubble-states`: 여러 개일 때 bubble의 기본, Add to message 비활성과 사유, focus ring, inspector가 양보한 상태(Show inspector 비활성)
+  - `inspector-mixed`: 'N selected' 헤드, 같은 값과 Mixed 행, Mixed tooltip(값별 개수, 'Not set', '+N more'), Reading styles, 읽기 실패와 Retry
+  - `measuring-union`: Option을 누른 채 묶음 박스부터 사이 frame까지 잰다. 선택된 노드 위에서는 재지 않는다.
+  - `board-menu-multi`: 여러 개일 때 board menu의 항목과 비활성 사유, 접근성 이름
+  - `drag-ghost`: 'N items' ghost를 composer로 끈다. 놓은 뒤 chip이 들어간 결과와 건너뜀 토스트를 그린다.
+  - `toasts`: 33번째 거절, chip 건너뜀, reload로 일부·모두 잃음, polite status 문구
+- 문구의 단수·복수형
+  - chip 건너뜀: "1 of 4 selected wasn’t added. Only frames and what’s in them can go in a message." / "2 of 4 selected weren’t added. Only frames and what’s in them can go in a message."
+  - reload로 일부 잃음: "2 of 5 selected are no longer in the canvas." / "1 of 5 selected is no longer in the canvas."
+- 미정(사용자 질문): 선택 안에 prototype으로 표시한 frame이 하나도 없을 때 board menu에 Play prototype과 Export prototype…을 보일지. 초안 `board-menu-multi`는 표시한 frame이 섞인 경우를 그렸다.
+- polite status의 'Selection cleared'처럼 결정에 없는 문구는 그리지 않았다.
 
 ## 한계
 
