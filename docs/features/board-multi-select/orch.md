@@ -1,0 +1,55 @@
+# 보드 다중 선택 — orch
+
+- 계획: [tasks.md](./tasks.md), 결정: [spec.md](./spec.md)·[design.md](./design.md)
+- 시작 hash: `8f7fadc4b` (develop `42fe0ffa0` canvas-find #541 위)
+- 통합 branch: `feat/board-multi-select` (lead가 만들었다). PR은 develop 대상, 병합하지 않는다.
+- T1(초안)은 끝났다. `.doan/canvases/00-upcoming/board-multi-select.html`은 사용자가 확정했고, 다시 그리지 않고 `/design-sync`에 쓴다.
+
+## 모델 교차 (사용자 지시)
+
+구현 batch는 Gemini 워커(Antigravity, agent id `antigravity`)가 한다. Neon은 effort medium까지, Hydrogen은 high까지다. conductor(Claude)는 batch 계획·리뷰·통합을 하고, 리뷰와 Gemini가 두 번 실패한 batch에만 Claude 워커를 쓴다. batch마다 구현 모델, 리뷰 지적 수(심각도별), fix 회차, 눈에 띈 점을 아래 'Gemini 기록'에 적고 PR 본문에도 옮긴다.
+
+모델 id(`agy models`): `gemini-4-neon-medium`, `gemini-4-hydrogen-high`. `--effort`도 같은 값으로 넘기고 `launch.effective`를 확인한다.
+
+## 결정 로그
+
+- conductor 판단 — T0 PoC도 Gemini(Hydrogen high)에게 준다. 앱을 띄워 재는 단계라 판단보다 단계가 많다. 사용자가 Gemini의 작업을 보고 싶어 한다.
+- conductor 판단 — T0과 A를 함께 시작한다. A의 schema·CLI·eval은 PoC와 무관하다. PoC 3(묶음 inspector 읽기)이 어긋나면 A에 fix를 보낸다.
+- conductor 판단 — batch 사이 계약: preload `setSelection(selections: Selection[])`(빈 배열이 clear)와 묶음 inspector 요청 `selectors: string[]`(1–32)은 A가 만들고, B2·C가 쓴다. 상한 32는 한 곳에서 export해 쓴다(ARCHITECTURE 'Caps').
+- conductor 판단 — wave 3에서 `App.tsx`는 D만 고친다. C가 `App.tsx`를 고쳐야 하면 deferred로 남긴다(같은 파일 병렬 금지).
+- conductor 판단 — 리뷰는 batch마다 Claude 워커가 `/code-review`로 한다(Opus medium, C·D는 Sonnet high). T10은 이 리뷰들과 S 뒤 통합 리뷰로 채운다.
+- conductor 판단 — T11(agent-eval·control-eval 부분 회차), T12(`/verify --eval`), T13(문서 승격·초안 이동·feature 디렉터리 삭제)은 conductor가 한다. 측정·게이트·문서라서 batch 코드가 아니다.
+
+## Batch 표
+
+| batch | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
+|---|---|---|---|---|---|---|
+| P0 | T0 | `.scratch/runtime-test/board-multi-select-poc/`만(시험 코드는 커밋하지 않는다) | — | Hydrogen high: 실제 앱 측정, 단계가 많다 | 측정 JSON, design.md 'PoC 의존' 1–3 판정 | 대기 |
+| A | T2, T3 #12, T5 | `schema/**`, `cli/**`(skill.md 포함), `eval/lib/**`, `app/src/formats/**`, `app/src/main/{runtime,inspector,senderAllowed,controlTools,controlOperations}.ts`, `app/src/main/index.ts`의 `selection:set`·`inspect:get` 부분, `app/src/main/conversation/prompt.ts`, `app/src/preload/index.ts` | — | Neon medium: 프로토콜 버전·credential·CLI 하위 호환이 걸린 cross-component | `go test ./...`, `go vet ./...`, `npm --prefix app test`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test` | 대기 |
+| B1 | T3 #1·2·10, T4 | `app/src/main/canvasScript.ts`(+test), `app/src/renderer/canvasMessage.ts`(+test), `app/src/renderer/selection.ts`(+test) | P0 | Neon medium: canvas script 이벤트·seq 경쟁, postmortem 함정이 많다 | `npm --prefix app test`, typecheck, lint | 대기 |
+| B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 대기 |
+| C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 대기 |
+| D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 대기 |
+| S | T9 | 고친 코드(design-sync 범위), `docs/design/canvas.md` | A–D 통합 | Neon medium: 실제 앱 확인과 실측 맞추기 | spec 완료 조건 1–18 표·스크린샷, 단일 선택 회귀 없음 | 대기 |
+
+리뷰: A·B1·B2·S → Claude Opus medium, C·D → Claude Sonnet high. 🔴/🟠 0까지 owner에게 fix를 보낸다.
+
+## 파일 겹침과 순서
+
+- wave 1(병렬): P0, A
+- wave 2: B1 (P0 결과 뒤, A와 파일이 겹치지 않는다)
+- wave 3: B2 (A·B1 통합 뒤, `App.tsx`·`CanvasController.ts`·`boardMenu.ts`)
+- wave 4(병렬): C, D (B2 통합 뒤, `App.tsx`는 D만)
+- wave 5: S → T10 통합 리뷰 → T11 → T12 → T13
+
+모든 tasks.md 항목이 한 행에 있다: T0→P0, T1 완료, T2→A, T3 #1·2·10→B1, #3·4·5·8·9·11→B2, #6·7→C, #12→A, #13→D, T4→B1, T5→A, T6·T7→B2, T8→C, T8b→D, T9→S, T10→리뷰, T11·T12·T13→conductor.
+
+## Gemini 기록
+
+| batch | 구현 모델 | 리뷰 지적(🔴/🟠/🟡/⚪) | fix 회차 | 눈에 띈 점 |
+|---|---|---|---|---|
+
+## 통합 기록
+
+| batch | 통합 hash | 비고 |
+|---|---|---|
