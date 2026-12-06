@@ -14,6 +14,9 @@
 
 ## 결정 로그
 
+- conductor 판단 — polite status는 spec 결정 11대로 목록이 바뀔 때마다 'N selected'를 읽는다. 개수가 같은 대체(결정 4)도 읽는다. 초안 `toasts`의 주석 "whenever the count changes"는 T13에서 결정에 맞춘다(B2 리뷰 🟡3).
+- conductor 판단 — B2 fix 1회차에서 `canvasScript.ts`를 B2 소유에 더했다. 선택 노드·자손 위 Option 측정 숨김은 노드 관계를 아는 canvas script에서만 판정할 수 있다. B1은 통합이 끝났다.
+
 - conductor 판단 — B2가 물어 와 `chipField.ts`·`ComposerParts.tsx`·`DockedComposer.tsx`(여러 chip 한 번의 ⌘Z, multi-drop)와 `frameLabels.ts`(선택된 label 모두 강조)를 B2 소유에 더했다. 다른 batch가 이 파일을 쓰지 않는다.
 
 - 사용자 확정 — `doan active` v14 응답이 64 KiB를 넘으면 가장 먼저 고른 항목부터 빼고 마지막 항목은 남기며, 뺀 개수를 `omitted`로 싣는다(A 리뷰 🟠1). design.md '형식 변경'에 반영했다.
@@ -35,7 +38,7 @@
 | P0 | T0 | `.scratch/runtime-test/board-multi-select-poc/`만(시험 코드는 커밋하지 않는다) | — | Hydrogen high: 실제 앱 측정, 단계가 많다 | 측정 JSON, design.md 'PoC 의존' 1–3 판정 | 완료 — 세 항목 통과, worktree 제거 |
 | A | T2, T3 #12, T5 | `schema/**`, `cli/**`(skill.md 포함), `eval/lib/**`, `app/src/formats/**`, `app/src/main/{runtime,inspector,senderAllowed,controlTools,controlOperations}.ts`, `app/src/main/index.ts`의 `selection:set`·`inspect:get` 부분, `app/src/main/conversation/prompt.ts`, `app/src/preload/index.ts` | — | Neon medium: 프로토콜 버전·credential·CLI 하위 호환이 걸린 cross-component | `go test ./...`, `go vet ./...`, `npm --prefix app test`, `node --test 'eval/**/*.test.ts'`, `node eval/run.ts --self-test` | 통합 완료 (fix 1회) |
 | B1 | T3 #1·2·10, T4 | `app/src/main/canvasScript.ts`(+test), `app/src/renderer/canvasMessage.ts`(+test), `app/src/renderer/selection.ts`(+test) | P0 | Neon medium: canvas script 이벤트·seq 경쟁, postmortem 함정이 많다 | `npm --prefix app test`, typecheck, lint | 통합 완료 (fix 1회) |
-| B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 구현 완료(36c9d9481, d704fd937, 01cfd50e6) → Opus 리뷰 중 (`ctx_47a37988f6d1`) |
+| B2 | T3 #3·4·5·8·9·11, T6, T7 | `CanvasController.ts`, `App.tsx`, `bubbleItems.ts`, `BubbleAdd.tsx`, `boardMenu.ts`, `BoardContextMenu.tsx`(export 제외), `measure.ts`, `zoomControl.ts`, `prototypePlay.ts`, `canvasChip.ts`, `canvasChipDrag.ts`, `selectionDrag.ts`와 그 테스트 | A, B1 | Neon medium: renderer 전반, 상태 경쟁과 undo | `npm --prefix app test`, typecheck, lint | 리뷰 🔴0 🟠1 🟡3 ⚪4(누락 1) → fix 1회차 중 (`ctx_f9d548234751`) |
 | C | T3 #6·7, T8 | `InspectorPanel.tsx`, `inspectorRows.ts`, `inspectorReads.ts`와 그 테스트 (`App.tsx` 금지) | A, B2 | Hydrogen high: 합치기 규칙이 명확하고 단계가 많다 | `npm --prefix app test`, typecheck | 대기 |
 | D | T3 #13, T8b | `boardExport.ts`, `BoardContextMenu.tsx` export 부분, `boardMenu.ts` webp 항목, `app/src/main/canvasExport.ts`와 main의 저장 IPC, `App.tsx` | B2 | Hydrogen high: 규칙이 정해진 파일 쓰기·토스트 | `npm --prefix app test`, typecheck | 대기 |
 | S | T9 | 고친 코드(design-sync 범위), `docs/design/canvas.md` | A–D 통합 | Neon medium: 실제 앱 확인과 실측 맞추기 | spec 완료 조건 1–18 표·스크린샷, 단일 선택 회귀 없음 | 대기 |
