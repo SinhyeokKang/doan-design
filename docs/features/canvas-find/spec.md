@@ -26,7 +26,7 @@
 1. **열기**
    - 캔버스 페이지에서는 포커스가 어디에 있든(보드, 대화 입력란, 사이드바) ⌘F나 Edit > Find…가 찾기 막대를 연다(사용자 결정). 입력란에 포커스가 가고, 마지막 검색어가 있으면 그 글이 선택된 채로 바로 찾는다(사용자 결정: 앱 실행 중 기억). 이미 열려 있으면 입력란의 글을 모두 선택한다.
    - 다음 상황에서는 ⌘F·⌘G가 아무것도 하지 않는다: 캔버스 페이지가 아닐 때, modal(Quick Open 포함)·메뉴·popover가 열려 있을 때, first run, page lock, pick·capture 모드.
-2. **자리**: 막대는 보드 영역의 오른쪽 위에 떠 있다. 바깥을 눌러도 닫히지 않는다. 정확한 모양과 좁은 폭의 처리는 초안(T1)에서 정한다.
+2. **자리**: 막대는 보드 영역의 오른쪽 위에 떠 있다. 바깥을 눌러도 닫히지 않는다. 정확한 모양과 좁은 폭의 처리는 초안(T1)에서 정한다. agent 작업 notice와 canvas notice는 출시된 자리에 그대로 있고, 막대와 겹치면 막대가 위에서 notice를 가린다(사용자 결정). 가려진 notice의 버튼은 막대가 열린 동안 포인터로 누를 수 없다(받아들인 한계).
 3. **찾는 대상**: 보이는 텍스트만 찾는다(사용자 결정).
    - 대상은 문서의 일반 텍스트 노드다. canvas text range의 경계와 같다.
    - 제외: `<template>`, `<head>`, `<script>`, `<style>`, `<noscript>` 안의 글. `display:none`, `visibility:hidden`, opacity 0인 요소. `clip`·`clip-path`로 가려졌거나 그려진 면적이 1px 이하인 글(sr-only 패턴). 조상의 overflow가 잘라 내 그려지지 않는 부분. 문서 viewport 밖으로 스크롤된 부분.
@@ -67,7 +67,7 @@
    - 다시 찾은 뒤
    - 좁은 보드(약 360px): 막대가 보드 폭에서 32px를 뺀 폭으로 줄고, 입력란이 먼저 줄어든다.
    - Hide UI
-   - forced colours: 강조는 `Highlight` 반투명 채움이고 현재 일치에는 `Highlight` 외곽선을 더한다. 막대는 시스템 색이다.
+   - forced colours: 강조는 `Highlight` 반투명 채움이고 현재 일치에는 3px `Highlight` 외곽선을 더한다(overlay가 글자색을 바꿀 수 없어서 둔 예외, 사용자 결정). 막대는 시스템 색이고, 포커스된 입력란 테두리는 `Highlight`다.
 10. **키보드와 접근성**
     - 막대는 `role="search"`이고, 입력란은 `type="search"`에 이름 "Find in canvas", placeholder "Find in canvas"다.
     - 버튼 이름은 "Previous match", "Next match", "Close find"이고, tooltip에 단축키가 보인다. 이전·다음을 쓸 수 없을 때는 `aria-disabled`이고, tooltip과 `aria-describedby`가 이유를 보인다(입력이 비면 "Type text to find.", 일치가 없으면 "No results."). ⌘Return은 tooltip에 적지 않는다(사용자 결정).

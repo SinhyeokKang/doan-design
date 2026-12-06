@@ -97,7 +97,7 @@
 
 ## T9. 문서 승격과 정리
 
-- spec '바뀌는 결정'의 PRODUCT·ARCHITECTURE와 DESIGN·`docs/design/`을 고친다(영어). DESIGN 'Accent places'의 step 9 fill 줄에 찾기 강조(일치와 현재 일치)를 더한다. 미확인 항목은 BACKLOG에 적는다.
+- spec '바뀌는 결정'의 PRODUCT·ARCHITECTURE와 DESIGN·`docs/design/`을 고친다(영어). DESIGN 'Accent places'의 step 9 fill 줄에 찾기 강조(일치와 현재 일치)를 더한다. `docs/design/canvas.md` 'No overlap'에 예외를 적는다: 찾기 막대는 top column의 notice와 겹칠 수 있고 그 위에 그려진다. 미확인 항목은 BACKLOG에 적는다.
 - 초안을 `03-canvas/`로 옮기고 `doan ls`·`doan check`로 확인한다.
 - `docs/features/canvas-find/`를 지운다.
 - 검증: `doan check` 0 errors, `rg -n 'features/canvas-find|00-upcoming/canvas-find' docs .doan` → 0

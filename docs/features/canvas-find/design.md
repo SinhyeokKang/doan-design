@@ -95,16 +95,14 @@
   - `forced-colors`: forced colours에서 막대와 강조(`Highlight` 채움, 시스템 색)
   - `menus`: Edit 메뉴의 Find…(⌘F), Find Next(⌘G), Find Previous(⇧⌘G). 캔버스 페이지에서 켜지고 다른 곳에서 꺼진다. 메뉴 구조는 `app/src/main/index.ts`에서 그대로 옮긴다
 - lead 결정(초안 검토 뒤)
-  - 막대가 열려 있으면 top column은 폭과 상관없이 항상 막대 아래 8px(보드 위에서 74px)에 놓인다. 받아들인 한계: 그 자리의 notice가 Fit 안쪽 여백(80px)을 넘어, 막대가 열린 동안 맞춘 캔버스의 위쪽을 최대 34px 가린다.
+  - top column(agent 작업 notice, canvas notice)은 출시된 자리(보드 위에서 28px)를 지킨다(사용자 결정). 막대와 겹치면 막대가 위에 그려져 notice를 가린다. 사람이 쓰려고 연 막대이기 때문이다. 쌓는 순서는 막대(z-index 4)가 top column과 toolbar(3) 위다. 받아들인 한계: 가려진 notice의 Open 같은 버튼은 막대가 열린 동안 포인터로 누를 수 없다. Tab으로는 닿고, status는 이미 읽혔고, Esc나 Close find로 막대를 닫으면 다시 보인다. 작업 중 notice에는 버튼이 없어 글만 가려진다.
   - 이전·다음의 불가 이유는 입력이 비었을 때 "Type text to find.", 결과가 없을 때 "No results."이고, tooltip과 `aria-describedby`로 보인다.
   - 메뉴 자리(Select All 다음, Find 세 줄을 한 그룹으로)를 받아들였다.
 - 사용자 결정(초안 검토)
-  - 막대: 입력란은 md(40px), 이전·다음·닫기는 캔버스 헤더와 같은 32×32 `doan-icon-button`(아이콘 16px)이다(사용자 결정). 막대는 약 400px 폭으로 400×50이다(입력란 40 + 안쪽 여백 4×2 + 테두리 1×2). 순서는 입력란(search glyph), 개수, 이전, 다음, 닫기다. 닫기 왼쪽의 세로 구분선은 없다(사용자 결정).
+  - 막대: 입력란은 md(40px), 이전·다음·닫기는 캔버스 헤더와 같은 32×32 `doan-icon-button`(아이콘 16px)이다(사용자 결정). 이전·다음 아이콘은 lucide `arrow-up`·`arrow-down`(16px)이다(사용자 결정). 세 버튼 사이 간격은 0이라 붙어 있고, 입력란·개수와 버튼 묶음 사이는 2px다(사용자 결정). 막대는 약 400px 폭으로 400×50이다(입력란 40 + 안쪽 여백 4×2 + 테두리 1×2). 순서는 입력란(search glyph), 개수, 이전, 다음, 닫기다. 닫기 왼쪽의 세로 구분선은 없다(사용자 결정).
   - 강조는 canvas text range(`styles.css` `.text-range > .text-rect`, 30%)와 같은 색의 채움이고, 현재 일치는 진하기로만 구분한다. 모서리와 선은 없다(사용자 결정). 다른 일치는 `color-mix(in srgb, var(--affordance-accent) 20%, transparent)`, 현재 일치는 55%다. 55%는 밝은·어두운·노란 영역에서 25%·100%·400% 모두 다른 일치와 뚜렷이 다르고, 글자도 읽힌다. 일치(20%)는 나란히 보면 text range(30%)보다 옅지만, 따로 보면 text range로 볼 수 있다(받아들인 한계). accent 색 영역에서는 text range처럼 채움이 거의 보이지 않는다(받아들인 한계). 최소 크기는 6px다. accent를 쓰므로 승격 때 DESIGN 'Accent places'(step 9 fill)에 이 자리를 더한다.
-  - forced colours: 일치는 `forced-color-adjust: none`으로 `Highlight` 35% 채움을 두고, 현재 일치는 같은 채움에 3px `Highlight` 외곽선을 더한다. overlay는 canvas 글자색을 바꿀 수 없어 `HighlightText`를 쓸 수 없고, 꽉 찬 `Highlight`는 글자를 가린다.
+  - forced colours(사용자 결정): 일치는 `forced-color-adjust: none`으로 `Highlight` 35% 채움을 두고, 현재 일치는 같은 채움에 3px `Highlight` 외곽선을 더한다. '선 없음'의 예외다. 포커스된 입력란 테두리는 `Highlight`다. overlay는 canvas 글자색을 바꿀 수 없어 `HighlightText`를 쓸 수 없고, 꽉 찬 `Highlight`는 글자를 가린다.
   - 보드가 432px(막대 400 + 양쪽 16)보다 좁으면 막대 폭은 보드 폭 −32이고, 입력란이 먼저 줄어든다. 버튼은 줄지 않는다.
   - Select 버튼을 없앤다. ⌘Return은 ⌘-click(direct) 규칙으로 현재 일치의 요소를 선택한다. Hand이거나 frame 밖 일치면 ⌘Return은 아무것도 하지 않고 이유도 보이지 않는다. 다른 tooltip에 ⌘Return을 적지 않는다.
   - 개수 칸은 "3 / 12", 일치가 없으면 "0 / 0", 전체가 99를 넘으면 "3 / 99+"다. 내부 상한은 1,000개 그대로다. `role="status"`는 문장으로 읽는다("3 of 12, in Checkout", "No results", "3 of more than 99").
-- 사용자 결정 대기
-  - forced colours에서 포커스된 입력란 테두리를 `Highlight`로 그리는 것
-- 지킬 것: 출시된 chrome(헤더, toolbar, notice 열, inspector, 대화 패널, tooltip, `ds/`의 버튼과 입력란)을 그대로 옮긴다. Light only, Accent places, 색 띠 금지, tokens first, 'No overlap'. 아이콘은 앱이 이미 쓰는 lucide(search, chevron-up·down, x). UI 문구는 영어이고 spec에서 정한 문구를 쓴다.
+- 지킬 것: 출시된 chrome(헤더, toolbar, notice 열, inspector, 대화 패널, tooltip, `ds/`의 버튼과 입력란)을 그대로 옮긴다. Light only, Accent places, 색 띠 금지, tokens first, 'No overlap'. 아이콘은 lucide search, arrow-up·down, x. UI 문구는 영어이고 spec에서 정한 문구를 쓴다.
