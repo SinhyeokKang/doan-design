@@ -172,6 +172,9 @@ const createPopup = ({ button, panel, items, onOpen, onPick }) => {
     popup = next;
     if (next.focus === "list") focusActive();
   });
+  panel.addEventListener("mousedown", (event) => {
+    if (items().some(node => node.contains(event.target) && itemDisabled(node))) event.preventDefault();
+  });
   panel.addEventListener("focusin", (event) => {
     const nodes = items();
     const index = nodes.indexOf(event.target);
@@ -687,6 +690,7 @@ canvas.addEventListener("load", () => {
   const first = !canvasLoaded;
   canvasLoaded = true;
   if (first && inspector.initialReady()) return;
+  if (inspector.consumeReload()) return;
   panTold = false;
   releaseInput();
   inspector.reload();
@@ -1330,8 +1334,11 @@ function drawLabels(left, top) {
 const inspector = mountViewerInspector(canvas, board, () => drawerPopup.isOpen() || zoomPopup.isOpen() || playPopup.isOpen(), (state) => {
   selection = state;
   drawSelection();
-}, () => {
-  if (panTold && canvas.contentWindow) canvas.contentWindow.postMessage({ type: "pan", pan: true }, "*");
+}, (reloading) => {
+  if (reloading) {
+    panTold = false;
+    releaseInput();
+  } else if (panTold && canvas.contentWindow) canvas.contentWindow.postMessage({ type: "pan", pan: true }, "*");
 });
 mounted = true;
 refresh();

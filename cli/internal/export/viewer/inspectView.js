@@ -466,10 +466,10 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
       if (canvas.contentWindow && event.source === canvas.contentWindow && event.origin === "null" && isRecord(event.data)) {
         if (event.data.type === "inspect-listen") {
           if (listened || acknowledged) {
+            onListen?.(true);
             mode(false, "reload");
             listened = true;
             reloadHandled = true;
-            onListen?.();
             return;
           }
           listened = true;
@@ -477,7 +477,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
           areaKey = "";
           syncArea();
           if (labelFrame !== null) command("inspect-label-hover", { frame: labelFrame });
-          onListen?.();
+          onListen?.(false);
           return;
         }
       }
@@ -541,8 +541,13 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
       if (ready) reloadHandled = false;
       return ready;
     },
+    consumeReload() {
+      if (!reloadHandled) return false;
+      reloadHandled = false;
+      return true;
+    },
     reload() {
-      if (reloadHandled) { reloadHandled = false; return; }
+      reloadHandled = false;
       mode(false, "reload");
     },
     menuOpen() { return !menu.hidden; },

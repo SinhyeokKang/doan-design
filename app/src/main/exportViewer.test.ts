@@ -1472,7 +1472,7 @@ describe("tool wiring", () => {
   test("the canvas adopts a grab sheet while the board pans and removes only its own", () => {
     class FakeSheet { text = ""; replaceSync(text: string) { this.text = text; } }
     const listeners = new Map<string, (event: unknown) => void>();
-    const parent = {};
+    const parent = { postMessage() {} };
     const own = new FakeSheet();
     const document = {
       readyState: "loading", adoptedStyleSheets: [own] as FakeSheet[],
@@ -3353,8 +3353,9 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     expect(await item.evaluate(el => ({ active: document.activeElement === el, highlighted: el.hasAttribute("data-highlighted") }))).toEqual({ active: false, highlighted: false });
     await item.click({ force: true });
     expect(await zoomMenu.isVisible()).toBe(true);
-    expect(await item.evaluate(el => document.activeElement === el)).toBe(false);
+    expect(await frame.evaluate(() => document.activeElement?.getAttribute("role") === "menuitem" && document.activeElement.textContent?.includes("100%"))).toBe(true);
     await keyboard.press("Escape");
+    expect(await zoomMenu.isHidden()).toBe(true);
 
     // Once a selection exists, the item becomes enabled, uses standard ink and participates in focus.
     await selectDirect(frame, '[data-doan-frame="cart"]');
@@ -6407,8 +6408,10 @@ describe("slow-loading canvas before iframe load", { timeout: 60_000 }, () => {
     const dir = await mkdtemp(join(tmpdir(), "doan-slow-viewer-"));
     const slowResponses: ServerResponse[] = [];
     const reloadResponses: ServerResponse[] = [];
+    const spaceResponses: ServerResponse[] = [];
     let slowRequested = false;
     let reloadRequested = false;
+    let spaceRequested = false;
     let viewerHtml = "";
     const server = createServer((req, res) => {
       const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
@@ -6425,6 +6428,11 @@ describe("slow-loading canvas before iframe load", { timeout: 60_000 }, () => {
       if (path === "/slow-reload.png") {
         reloadRequested = true;
         reloadResponses.push(res);
+        return;
+      }
+      if (path === "/slow-space.png") {
+        spaceRequested = true;
+        spaceResponses.push(res);
         return;
       }
       res.writeHead(404);
@@ -6468,9 +6476,26 @@ app.whenReady().then(() => {
       // Select click before canvas load must select the frame, not drop the click or trigger the canvas button.
       await page.locator("#board").press("Shift+Digit0");
       const button = page.frameLocator("#canvas").getByRole("button");
-      const box = (await button.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      const clickButton = async () => {
+        // Wait for out-of-process iframe compositing after data-pan flips before dispatching the click.
+        type PointerView = Window & { doanPointer?: EventTarget | null };
+        await button.evaluate(el => {
+          const view = el.ownerDocument.defaultView as PointerView;
+          if (!("doanPointer" in view)) view.addEventListener("pointermove", event => { if (event.isTrusted) view.doanPointer = event.target; }, true);
+          view.doanPointer = null;
+        });
+        const targetBox = (await button.boundingBox())!;
+        let nudge = 0;
+        await expect.poll(async () => {
+          await page.mouse.move(targetBox.x + targetBox.width / 2 + (nudge++ % 2), targetBox.y + targetBox.height / 2);
+          return button.evaluate(el => {
+            const pointer = (el.ownerDocument.defaultView as PointerView).doanPointer;
+            return pointer instanceof Node && el.contains(pointer);
+          });
+        }, { timeout: 5000 }).toBe(true);
+        await page.mouse.click(targetBox.x + targetBox.width / 2, targetBox.y + targetBox.height / 2);
+      };
+      await clickButton();
       await page.locator("#selection-box").waitFor({ timeout: 5000 });
       expect(await page.locator("#selected-mark").isVisible()).toBe(true);
       expect(await button.textContent()).toBe("Buy");
@@ -6491,8 +6516,7 @@ app.whenReady().then(() => {
 
       // Switch back to Select, select Cart again, then finish the slow image load: initial load must keep the selection.
       await page.locator('[data-tool="select"]').click();
-      const box2 = (await button.boundingBox())!;
-      await page.mouse.click(box2.x + box2.width / 2, box2.y + box2.height / 2);
+      await clickButton();
       await page.locator("#selection-box").waitFor({ timeout: 5000 });
       expect(await page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads)).toBe(0);
 
@@ -6513,16 +6537,36 @@ app.whenReady().then(() => {
       await expect.poll(() => reloadRequested, { timeout: 15_000 }).toBe(true);
       await page.locator("#selection-box").waitFor({ state: "hidden", timeout: 5000 });
       expect(await page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads)).toBe(1);
-      const box3 = (await button.boundingBox())!;
-      await page.mouse.click(box3.x + box3.width / 2, box3.y + box3.height / 2);
+      await clickButton();
       await page.locator("#selection-box").waitFor({ timeout: 5000 });
       reloadResponses[0]!.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
       reloadResponses[0]!.end(png);
       await expect.poll(() => page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads), { timeout: 5000 }).toBe(2);
       expect(await page.locator("#selection-box").isVisible()).toBe(true);
       expect(await page.locator("#selected-mark").isVisible()).toBe(true);
+
+      // Space held during a reload through load, then released, still leaves Select working on the new canvas.
+      await page.locator("#board").focus();
+      await page.keyboard.down("Space");
+      try {
+        await expect.poll(() => page.locator("#board").getAttribute("data-pan")).toBe("");
+        const spaceCanvas = await page.evaluate(() => (document.getElementById("canvas") as HTMLIFrameElement).srcdoc.replace(/\/slow-reload\.png/g, "/slow-space.png"));
+        await page.evaluate(next => { (document.getElementById("canvas") as HTMLIFrameElement).srcdoc = next; }, spaceCanvas);
+        await expect.poll(() => spaceRequested, { timeout: 15_000 }).toBe(true);
+        await page.locator("#selection-box").waitFor({ state: "hidden", timeout: 5000 });
+        spaceResponses[0]!.writeHead(200, { "content-type": "image/png", "cache-control": "no-store" });
+        spaceResponses[0]!.end(png);
+        await expect.poll(() => page.evaluate(() => (window as Window & { canvasLoads?: number }).canvasLoads), { timeout: 5000 }).toBe(3);
+      } finally {
+        await page.keyboard.up("Space");
+      }
+      expect(await page.locator("#board").getAttribute("data-pan")).toBeNull();
+      await clickButton();
+      await page.locator("#selection-box").waitFor({ timeout: 5000 });
+      expect(await button.textContent()).toBe("Buy");
+      expect(await page.locator("#selection-box").isVisible()).toBe(true);
     } finally {
-      for (const res of [...slowResponses, ...reloadResponses]) if (!res.writableEnded) res.destroy();
+      for (const res of [...slowResponses, ...reloadResponses, ...spaceResponses]) if (!res.writableEnded) res.destroy();
       server.closeAllConnections?.();
       server.close();
       await closeElectron(app ?? null, dir, 25_000);

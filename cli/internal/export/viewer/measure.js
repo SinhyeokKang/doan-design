@@ -11,7 +11,7 @@
 // forever) is why the height comes from lib.js `documentHeight`/`frameBottom`/`nextHeight`
 // unchanged.
 
-const post = (message) => parent.postMessage?.(message, "*");
+const post = (message) => parent.postMessage(message, "*");
 const inspection = canvasInspection(post);
 
 // The canvas is a srcdoc document here, unlike in the app, so it gets the prototype page's handling
