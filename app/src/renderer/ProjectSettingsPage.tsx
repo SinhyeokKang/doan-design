@@ -231,7 +231,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
       const current = config$.current;
       if (!current || request.root !== active.root || projectConfigState(current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "config_changed" } }, active); return; }
       controlWriting.current = true;
-      const accepted = await active.begin();
+      const accepted = await active.begin().catch(() => false);
       if (!accepted || !live.current || controlActive.current !== active || !config$.current || projectConfigState(config$.current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "request_expired_or_changed" } }, active); return; }
     }
     const stale = generation.current, before = config$.current?.storage;

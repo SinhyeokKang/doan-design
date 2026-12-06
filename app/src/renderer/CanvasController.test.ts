@@ -2756,7 +2756,10 @@ it("a layout naming another listed canvas moves the open canvas only once main r
     h.layout({ document: "a1" });
     h.receive({ type: "layout", href: h.other.url, document: "forged", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }], truncated: false });
     expect(h.state().open.canvas).toBe(h.row.path);
-    expect(h.state().shown).toBe(h.row.path);
+    // Until main says which document it is, it is no listed canvas: control tools, find and picks refuse it.
+    expect(h.state().shown).toBeNull();
+    expect(h.state().unlisted).toBe(true);
+    expect(h.controller.controlText({ root: "/repo", path: h.row.path, document: "forged" })).toEqual({ outcome: "changed" });
     expect(visited).not.toHaveBeenCalled();
     // A selection in the forged document is still canvas A's for main and `doan active`.
     h.select(1, { href: h.other.url });
@@ -2770,6 +2773,7 @@ it("a layout naming another listed canvas moves the open canvas only once main r
     h.reportFrames([h.other.url]);
     expect(h.state().open.canvas).toBe(h.other.path);
     expect(h.state().shown).toBe(h.other.path);
+    expect(h.state().unlisted).toBe(false);
     expect(visited).toHaveBeenCalledExactlyOnceWith("/repo");
     h.reportFrames([h.other.url]);
     expect(visited).toHaveBeenCalledTimes(1);

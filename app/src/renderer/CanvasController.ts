@@ -2443,8 +2443,11 @@ export class CanvasController {
     if (entry?.kind !== "list") return false;
     const row = canvasAtHref(entry.canvases, href);
     // The canvas can post any href (ARCHITECTURE §3 'Untrusted messages'): another canvas is shown only once main saw
-    // the iframe commit it.
-    if (row !== undefined && row.path !== open.canvas && !this.committedUrls.some(url => sameDocument(url, row.url))) return false;
+    // the iframe commit it, and until then the document is no listed canvas.
+    if (row !== undefined && row.path !== open.canvas && !this.committedUrls.some(url => sameDocument(url, row.url))) {
+      this.state.shown = null; this.state.unlisted = true;
+      return false;
+    }
     const linked = row !== undefined && row.path !== open.canvas;
     if (linked) {
       this.state.open = { folder: open.folder, canvas: row.path, row };

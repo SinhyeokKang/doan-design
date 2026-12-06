@@ -1635,3 +1635,13 @@ test("a control request the page already answered is not answered again when the
   unmount();
   expect(finish).toHaveBeenCalledTimes(1);
 });
+
+test("a confirmed control write whose admission fails to answer is settled and writes nothing", async () => {
+  const begin = vi.fn(async () => { throw new Error("reloaded"); }), finish = vi.fn();
+  await open({ control: { id: "share", root: ROOT, expectedState: JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null]), change: { kind: "serve_add" }, begin, finish, waiting: () => {} } });
+  await flush(); render();
+  (confirmation()!.props.answer as (allow: boolean) => void)(true); await flush(); render();
+  expect(doan.writeConfig).not.toHaveBeenCalled();
+  expect(finish).toHaveBeenCalledTimes(1);
+  expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: "blocked" }));
+});
