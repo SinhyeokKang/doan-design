@@ -287,9 +287,11 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
       const lines = inspectPanel.rowTooltip(row, line.scrollWidth > line.clientWidth);
       if (!lines.length) return;
       rowTip.replaceChildren(...lines.map(content => element("span", "", content)));
-      const box = button.getBoundingClientRect();
+      const box = button.getBoundingClientRect(), start = value.getBoundingClientRect().left;
+      // The value's start line, as the app's row tooltip: its width stops at the window's edge, so a wide one wraps.
+      rowTip.style.setProperty("--doan-insp-tip-start", start + "px");
       rowTip.hidden = false;
-      rowTip.style.left = Math.max(8, Math.min(box.left, innerWidth - rowTip.offsetWidth - 8)) + "px";
+      rowTip.style.left = start + "px";
       rowTip.style.top = (box.bottom + 4 + rowTip.offsetHeight <= innerHeight ? box.bottom + 4 : box.top - 4 - rowTip.offsetHeight) + "px";
       button.setAttribute("aria-describedby", rowTip.id);
     };
