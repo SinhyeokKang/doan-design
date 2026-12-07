@@ -38,7 +38,8 @@ import type { MenuPoint } from "./contextMenu";
 export const MEASURE_ANSWER_MS = 1000;
 const REMEASURE_MS = 50;
 // Two frames share the canvas URL while the old one stays, and main proves neither shown then (seenProof.ts).
-export const RELOAD_SWAP_MS = 10 * REMEASURE_MS;
+export const RELOAD_SWAP_MS = 20 * REMEASURE_MS;
+export const RELOAD_HOLD_MS = 250;
 // A later cursor reading may no longer be where the click was.
 const CLICK_CURSOR_MS = 500;
 // A label's selection reply comes within milliseconds; a later one is no longer the right-click's.
@@ -169,6 +170,7 @@ export class CanvasController {
   // surface for Chromium to hold, so dropping the old one at once blanked the board.
   private outgoing: HTMLIFrameElement | null = null;
   private swapTimer: ReturnType<typeof setTimeout> | undefined;
+  private holdTimer: ReturnType<typeof setTimeout> | undefined;
   private frameHeight = INITIAL_HEIGHT;
   private frameWidth = 0;
   private view: View = { x: 0, y: 0, scale: 1 };
@@ -1155,6 +1157,10 @@ export class CanvasController {
     clearTimeout(this.answerTimer);
     clearTimeout(this.remeasureTimer);
     clearTimeout(this.loadTimer);
+    // The replaced document's hold and cap would drop the kept iframe over this one's first layout.
+    clearTimeout(this.swapTimer);
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
     this.loadTimer = setTimeout(() => {
       if (!this.loading || this.frame === null) return;
       this.dropOutgoing();
@@ -1215,6 +1221,8 @@ export class CanvasController {
 
   private dropOutgoing(): void {
     clearTimeout(this.swapTimer);
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
     this.outgoing?.remove();
     this.outgoing = null;
     if (this.frame) this.frame.inert = false;
@@ -2562,9 +2570,13 @@ export class CanvasController {
     // A layout that does not confirm the current height needs another, which the canvas sends on an animation frame an
     // off-screen iframe never gets. `measure` is answered without one.
     clearTimeout(this.remeasureTimer);
-    // The swap waits for the settled height: at the first layout's height the new document has no surface yet either.
-    if (heightSettled(this.frameHeight, message)) this.dropOutgoing();
-    else {
+    // A settled layout comes before the new document's surface at that height is drawn (blank at CPU x4), so the swap
+    // holds a little after it; another height starts the hold again, and the cap bounds the wait.
+    if (heightSettled(this.frameHeight, message)) {
+      if (this.outgoing !== null && this.holdTimer === undefined) this.holdTimer = setTimeout(() => this.dropOutgoing(), RELOAD_HOLD_MS);
+    } else {
+      clearTimeout(this.holdTimer);
+      this.holdTimer = undefined;
       const frame = this.frame;
       this.remeasureTimer = setTimeout(() => { if (frame === this.frame) this.post({ type: "measure" }); }, REMEASURE_MS);
     }

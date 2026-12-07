@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FolderEntry } from "../main/view";
-import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, MEASURE_ANSWER_MS, RELOAD_SWAP_MS, routeCanvasPublish, viewOnlyChange } from "./CanvasController";
+import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, MEASURE_ANSWER_MS, RELOAD_HOLD_MS, RELOAD_SWAP_MS, routeCanvasPublish, viewOnlyChange } from "./CanvasController";
 import { boardToScreen, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, screenToBoard } from "./viewport";
 import { unavailableCanvasMessage } from "./quickOpen";
 import { SELECTION_LOST } from "./selection";
@@ -2556,12 +2556,13 @@ describe("reload double buffer", () => {
   afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
   type H = ReturnType<typeof selectionHarness>;
-  // A canvas shown at `height`: its first layout at the initial viewport, then the one that confirms the height.
+  // A canvas shown at `height`: its first layout at the initial viewport, the one that confirms the height, and the hold.
   const settle = (h: H, height: number, over: Record<string, unknown> = {}) => {
     h.layout({ height, ...over });
     h.layout({ height, viewport: height, ...over });
+    vi.advanceTimersByTime(RELOAD_HOLD_MS);
   };
-  const shown = () => { const h = selectionHarness(); settle(h, 900, { document: "one" }); return h; };
+  const shown = () => { vi.useFakeTimers(); const h = selectionHarness(); settle(h, 900, { document: "one" }); return h; };
   const rightClick = (h: H) => {
     const down = Object.assign(new Event("pointerdown"), { button: 2, ctrlKey: false, shiftKey: false });
     Object.defineProperty(down, "target", { value: h.viewport });
@@ -2569,7 +2570,7 @@ describe("reload double buffer", () => {
     h.viewport.dispatchEvent(new Event("contextmenu"));
   };
 
-  it("keeps the shown iframe in place and inert under the new inert one until the new height settles", () => {
+  it("keeps the shown iframe in place and inert under the new inert one until a hold after the new height settles", () => {
     const h = shown();
     try {
       const old = h.current();
@@ -2586,6 +2587,9 @@ describe("reload double buffer", () => {
       expect(h.boardFrames).toEqual([next, old]);
       expect(next.inert).toBe(true);
       h.layout({ document: "two", height: 900, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS - 1);
+      expect(h.boardFrames).toEqual([next, old]);
+      vi.advanceTimersByTime(1);
       expect(h.boardFrames).toEqual([next]);
       expect(next.inert).toBe(false);
     } finally { h.controller.dispose(); }
@@ -2619,6 +2623,27 @@ describe("reload double buffer", () => {
       vi.advanceTimersByTime(1);
       expect(h.boardFrames).toEqual([next]);
       expect(next.inert).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  // A settled layout comes before the new surface at that height is drawn (blank at CPU x4 in the real app).
+  it("another height during the hold starts it again from that height's settled layout", () => {
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      const next = h.current();
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS / 2);
+      h.layout({ document: "two", height: 1200, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      expect(h.boardFrames).toHaveLength(2);
+      h.layout({ document: "two", height: 1200, viewport: 1200 });
+      // A repeated settled layout does not push the swap back.
+      vi.advanceTimersByTime(RELOAD_HOLD_MS / 2);
+      h.layout({ document: "two", height: 1200, viewport: 1200 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS / 2);
+      expect(h.boardFrames).toEqual([next]);
     } finally { h.controller.dispose(); }
   });
 
@@ -2682,6 +2707,27 @@ describe("reload double buffer", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // A write burst: the replaced document's hold or cap must not drop the old iframe under the next one at 150 px.
+  it("a reload mid-hold or mid-cap restarts both for the next document", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      h.controller.command("reload");
+      vi.advanceTimersByTime(RELOAD_SWAP_MS);
+      expect(h.boardFrames).toEqual([h.current(), old]);
+      h.layout({ document: "three", height: 900 });
+      vi.advanceTimersByTime(RELOAD_SWAP_MS / 2);
+      h.controller.command("reload");
+      vi.advanceTimersByTime(RELOAD_SWAP_MS / 2);
+      expect(h.boardFrames).toEqual([h.current(), old]);
+      settle(h, 900, { document: "four" });
+      expect(h.boardFrames).toEqual([h.current()]);
+    } finally { h.controller.dispose(); }
+  });
+
   it("leaves no iframe when the canvas closes mid-reload", () => {
     const h = shown();
     try {
@@ -2717,6 +2763,7 @@ describe("reload double buffer", () => {
       expect(next.contentWindow.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "pick-start", document: "two" }), "*");
       expect(h.boardFrames).toHaveLength(2);
       h.layout({ document: "two", height: 900, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
       expect(h.state().picking).toBe(true);
       expect(h.boardFrames).toEqual([next]);
       expect(next).toMatchObject({ inert: false, style: { pointerEvents: "none" } });
