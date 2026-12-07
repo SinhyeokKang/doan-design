@@ -782,6 +782,15 @@ describe("viewer files", () => {
     expect(lib).not.toMatch(/^\s*(export|import)\b/m);
   });
 
+  // The click/drag line is the app's canvasScript constant, generated into inspect.js, never a copied literal.
+  test("the viewer's text drag threshold is the app's TEXT_DRAG_PX", () => {
+    const shared = runInNewContext(`${read("inspect.js")}\ninspectCanvas.TEXT_DRAG_PX`, {}) as unknown;
+    expect(shared).toBe(4);
+    const calls = [...read("inspectSelection.js").matchAll(/inspectCanvas\.textDragState\(([^;]*?)\)\s*(?:===|!==)/g)].map(match => match[1]!.split(",").at(-1)!.trim());
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every(argument => argument === "inspectCanvas.TEXT_DRAG_PX"), calls.join(" | ")).toBe(true);
+  });
+
   test("lib.js followed by measure.js or shell.js compiles in one function (no clashing names)", () => {
     for (const script of [canvasInspectScripts + "\n" + measure, `${viewerAppJs}\n${playerJs}\nif (!startPlayer()) (function () {\n${boardInspectScripts}\n${shellJs}\n})();`]) expect(() => new Script(`(function () {\n${lib}\n${script}\n})();`)).not.toThrow();
   });
@@ -1818,6 +1827,83 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
       await section.click({ position, modifiers: ["Meta"] });
       await expect.poll(() => mark.evaluate(el => (el as HTMLElement).style.width)).toBe(width);
     }
+  });
+
+  // The pointerup stand-in for a disabled control's missing click keeps the click's guarantees (POSTMORTEM 2026-12-07):
+  // trusted presses through Chromium's real dispatch, counted by the inspections the canvas sends the shell.
+  describe("the pointerup stand-in on a disabled control", () => {
+    const disabledBoard = '<section data-doan-frame="cart" data-doan-title="Cart" style="height:180px;padding:20px;box-sizing:border-box"><button disabled style="display:block;width:120px;height:40px;margin:0">Off</button><button style="display:block;width:120px;height:30px;margin:0">On</button><fieldset disabled style="margin:0;padding:0;border:0"><legend>Legend</legend></fieldset></section>';
+    const openDisabled = async () => {
+      const frame = await openCanvas(disabledBoard, 320);
+      await frame.evaluate(() => {
+        const canvas = document.querySelector<HTMLIFrameElement>("#canvas")!;
+        const seen: string[] = [];
+        (window as unknown as { doanInspections: string[] }).doanInspections = seen;
+        window.addEventListener("message", event => { if (event.source === canvas.contentWindow && event.data?.type === "inspection") seen.push(JSON.stringify(event.data.target ?? null)); });
+      });
+      const section = frame.frameLocator("#canvas").locator("section");
+      return { frame, section, page: frame.page(), mark: frame.locator("#selected-mark"), count: () => frame.evaluate(() => (window as unknown as { doanInspections: string[] }).doanInspections.length) };
+    };
+    // Page px of a point in the canvas section, after a trusted move reached the canvas there.
+    const at = async (section: Locator, position: { x: number; y: number }) => {
+      await pointAt(section, position);
+      const box = (await section.boundingBox())!;
+      return { x: box.x + position.x, y: box.y + position.y };
+    };
+    // A later ⌘-click on the enabled button proves the canvas still answers, so a zero count is not a missed message.
+    const settled = async (view: Awaited<ReturnType<typeof openDisabled>>) => {
+      await pointAt(view.section, { x: 30, y: 75 });
+      await view.section.click({ position: { x: 30, y: 75 }, modifiers: ["Meta"] });
+      await expect.poll(view.count).toBeGreaterThan(0);
+      return view.count();
+    };
+
+    test("a ⌘-press on a disabled button dragged past 4 px and released on it selects nothing", async () => {
+      const view = await openDisabled();
+      const start = await at(view.section, { x: 30, y: 30 });
+      await view.page.keyboard.down("Meta");
+      try {
+        await view.page.mouse.down();
+        await view.page.mouse.move(start.x + 20, start.y, { steps: 4 });
+        await view.page.mouse.up();
+      } finally { await view.page.keyboard.up("Meta"); }
+      expect(await settled(view)).toBe(1);
+    });
+
+    test("⌥ held at the release of a ⌘-press on a disabled button passes through", async () => {
+      const view = await openDisabled();
+      await at(view.section, { x: 30, y: 30 });
+      await view.page.keyboard.down("Meta");
+      try {
+        await view.page.mouse.down();
+        await view.page.keyboard.down("Alt");
+        try { await view.page.mouse.up(); } finally { await view.page.keyboard.up("Alt"); }
+      } finally { await view.page.keyboard.up("Meta"); }
+      expect(await settled(view)).toBe(1);
+    });
+
+    test("a ⌘-press on a disabled button released on another element does not select the button", async () => {
+      const view = await openDisabled();
+      // 2 px above the enabled button: 3 px down crosses into it without passing the 4 px drag threshold.
+      const start = await at(view.section, { x: 30, y: 58 });
+      await view.page.keyboard.down("Meta");
+      try {
+        await view.page.mouse.down();
+        await view.page.mouse.move(start.x, start.y + 3);
+        await view.page.mouse.up();
+      } finally { await view.page.keyboard.up("Meta"); }
+      // Chromium clicks the common ancestor, the frame; the disabled button itself is not selected.
+      expect(await settled(view)).toBe(2);
+      expect(await view.frame.evaluate(() => (window as unknown as { doanInspections: string[] }).doanInspections[0])).toBe(JSON.stringify({ kind: "frame", id: "cart", index: 0 }));
+    });
+
+    test("a ⌘-click on a disabled fieldset's legend, which does get a click, selects it once", async () => {
+      const view = await openDisabled();
+      await at(view.section, { x: 24, y: 98 });
+      await view.section.click({ position: { x: 24, y: 98 }, modifiers: ["Meta"] });
+      await expect.poll(view.count).toBe(1);
+      expect(await settled(view)).toBe(2);
+    });
   });
 
   // The mark's line lies outside the element, so for a frame at the canvas edge it lies outside the canvas: the
