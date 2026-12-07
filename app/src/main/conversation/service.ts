@@ -765,7 +765,7 @@ export class ConversationService {
     const fixed = structuredClone(request);
     if ((fixed.mode as string) !== "newDesign") throw new Error("bad_request");
     if (!fixed.text.trim()) throw new Error("bad_request");
-    const source = this.acceptControlSource(id, turnId, { root: fixed.root, key: `@project:new:${randomUUID()}` }, "handoff"), runtime = source.metadata.session.runtime;
+    const source = this.acceptControlSource(id, turnId, { root: fixed.root, key: `@project:new:${fixed.root}` }, "handoff"), runtime = source.metadata.session.runtime;
     if (!validProvider(runtime)) throw new Error("session_unavailable");
     return async (content) => {
       source.checkSource();

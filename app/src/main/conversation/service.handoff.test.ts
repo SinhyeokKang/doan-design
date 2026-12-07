@@ -96,15 +96,15 @@ it("shares the agent-message request budget with canvas requests and preserves P
   expect(() => planned.service.controlStart(plan, planned.turnOf(plan), { root: "/repo", mode: "newDesign", text: "Go" })).toThrow("plan_mode");
 });
 
-it("gives each project start and each target project conversation its own per-turn budget, while keeping per-canvas and chain limits", async () => {
+it("allows one project start and one send per target project conversation in a turn, while keeping per-canvas and chain limits", async () => {
   const h = fixture({ listed: [a, b] }), source = await h.start();
   const p1 = (await h.service.start({ root: "/repo", mode: "newDesign", runtime: "codex", text: "Project 1", anchors: [] })).conversationId;
   const p2 = (await h.service.start({ root: "/repo", mode: "newDesign", runtime: "codex", text: "Project 2", anchors: [] })).conversationId;
   const c1 = await h.start({ canvas: b }), c2 = await h.start({ canvas: b });
   const turn = h.turnOf(source);
-  // Two project starts in the same step-0 turn each get their own target.
+  // A new project start is capped to once per project per turn so a retry cannot spawn duplicate conversations.
   const start1 = h.service.controlStart(source, turn, { root: "/repo", mode: "newDesign", text: "First project thread" });
-  const start2 = h.service.controlStart(source, turn, { root: "/repo", mode: "newDesign", text: "Second project thread" });
+  expect(() => h.service.controlStart(source, turn, { root: "/repo", mode: "newDesign", text: "Retry project thread" })).toThrow("already_requested");
   // Sends to two distinct project conversations succeed; a second send to the same one is refused already_requested.
   const send1 = h.service.controlSend(source, turn, "/repo", p1, "Update first");
   const send2 = h.service.controlSend(source, turn, "/repo", p2, "Update second");
@@ -113,8 +113,8 @@ it("gives each project start and each target project conversation its own per-tu
   const sendCanvas = h.service.controlSend(source, turn, "/repo", c1, "Update b");
   expect(() => h.service.controlSend(source, turn, "/repo", c2, "Second on b")).toThrow("already_requested");
   h.service.receive(source, { type: "turn.done" });
-  const [r1, r2, s1, s2, sc] = await Promise.all([start1(), start2(), send1(), send2(), sendCanvas()]);
-  expect(r1.conversationId).not.toBe(r2.conversationId);
+  const [r1, s1, s2, sc] = await Promise.all([start1(), send1(), send2(), sendCanvas()]);
+  expect(r1.conversationId).toBeTruthy();
   expect(s1.conversationId).toBe(p1); expect(s2.conversationId).toBe(p2); expect(sc.conversationId).toBe(c1);
   // A chained turn (step > 0) still allows at most one request across all targets, and a chain_return refusal does not spend it.
   const childTurn = h.turnOf(r1.conversationId);
