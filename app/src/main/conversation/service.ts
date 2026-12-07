@@ -1037,6 +1037,10 @@ export class ConversationService {
     const tasks = this.taskSets.get(id) ?? { conversationId: id, rev: 0, tasks: [] };
     return { events, lastSeq: state.lastSeq, turn: state.turn, commands, ...(pendingPermission ? { pendingPermission } : {}), ...(stage ? { stage } : {}), tasks };
   }
+  // A waiting reader's poll: null for a conversation the root does not list.
+  lastSeq(root: string, id: string): number | null {
+    return this.store.list().some(m => m.conversationId === id && m.root === root) ? this.store.lastSeq(id) : null;
+  }
   // One summary per indexed conversation of the root; an unreadable history fails only its own row.
   list(root: string): ConversationSummary[] {
     const entries = this.store.list(), ids = new Set(entries.map(m => m.conversationId));

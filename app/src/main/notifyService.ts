@@ -3,7 +3,7 @@ import { storedProviderName } from "../renderer/agentAuthView";
 import { cardRow, groupProjects } from "../renderer/homeCards";
 import type { ConversationMetadata } from "./conversation/store";
 import type { ConversationEvent } from "./conversation/types";
-import { closesNotification, notificationFor, TEST_NOTIFICATION, type ConversationNames, type NotificationKind, type NotificationTarget, type WindowVisibility } from "./notifications";
+import { closesNotification, notificationFor, notificationKind, TEST_NOTIFICATION, type ConversationNames, type NotificationKind, type NotificationTarget, type WindowVisibility } from "./notifications";
 import type { NotificationPreferences } from "./preferences";
 import type { FolderEntry } from "./view";
 
@@ -56,6 +56,8 @@ export function createNotifyService(deps: NotifyDeps) {
         held.delete(event.conversationId);
         shown.notification.close();
       }
+      // Names cost a read of the whole conversation index, and most events are streamed text.
+      if (notificationKind(event) === null) return;
       const planned = notificationFor(event, deps.preferences(), deps.visibility(), deps.names(event.conversationId));
       if (planned === null) return;
       const notification = deps.create({ title: planned.title, body: planned.body });
