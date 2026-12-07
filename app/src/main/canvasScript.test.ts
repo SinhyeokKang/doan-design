@@ -4483,6 +4483,9 @@ describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () =
       <div data-doan-id="badge-host" style="width:200px;height:20px;margin-top:8px"><span data-doan-id="badge" class="dot" style="pointer-events:none;position:relative;display:inline-block;width:10px;height:10px"></span></div>
       <div data-doan-id="deep-host" style="position:relative;width:200px;height:20px;margin-top:8px"><span data-doan-id="deep" style="pointer-events:none;display:inline-block;width:10px;height:10px"><span style="position:relative;display:inline-block"><b data-doan-id="deep-spill" style="position:absolute;left:150px;top:0;width:20px;height:10px;background:#0c0"></b></span></span></div>
       <div data-doan-id="map" style="position:relative;width:200px;height:60px;margin-top:8px;background:#eef"><svg data-doan-id="lines" width="200" height="60" style="pointer-events:none;position:absolute;left:0;top:0"><rect data-doan-id="line" x="150" y="0" width="40" height="10" fill="#333"/><rect x="0" y="50" width="20" height="10" fill="#333"/></svg></div>
+      <div data-doan-id="map2" style="position:relative;width:200px;height:60px;margin-top:8px;background:#efe"><div data-doan-id="layer" style="pointer-events:none;position:absolute;inset:0"><svg width="200" height="60"><rect data-doan-id="line2" x="150" y="0" width="40" height="10" fill="#333"/></svg></div></div>
+      <button data-doan-id="svg-button" style="display:block;width:100px;height:30px;padding:0;margin-top:8px"><span data-doan-id="svg-icon" style="pointer-events:none;display:inline-block;width:20px;height:20px"><svg data-doan-id="svg-icon-svg" width="20" height="20" style="display:block"><circle cx="10" cy="10" r="3" fill="#000"/></svg></span></button>
+      <div data-doan-id="label-host" style="width:200px;height:20px;margin-top:8px"><span data-doan-id="label" style="pointer-events:none"><b data-doan-id="label-text">Label</b></span></div>
       <i data-doan-id="far" style="pointer-events:none;display:block;width:10px;height:10px"></i>
     </section>
     <style>.dot::after{content:"";position:absolute;left:60px;top:0;width:20px;height:10px;background:#00c}</style>`;
@@ -4581,6 +4584,26 @@ describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () =
   test("a ⌘-click on a shape inside a pointer-events: none <svg> layer selects that shape, not the <svg>", async () => {
     const frame = await open();
     expect(await metaClick(frame, await pointIn(frame, "line", 0.5))).toEqual([["line"]]);
+  });
+
+  test("a ⌘-click on empty space under a transparent pointer-events: none layer holding an <svg> selects the container", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "map2", 0.2))).toEqual([["map2"]]);
+  });
+
+  test("a ⌘-click on a shape of an <svg> inside a pointer-events: none layer selects that shape", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "line2", 0.5))).toEqual([["line2"]]);
+  });
+
+  test("a ⌘-click on the transparent part of a button's pointer-events: none <svg> icon selects the button", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "svg-icon-svg", 0.1, 0.1))).toEqual([["svg-button"]]);
+  });
+
+  test("a ⌘-click on text inside a transparent pointer-events: none wrapper selects the element holding the text", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "label-text", 0.5))).toEqual([["label-text"]]);
   });
 
   test("a ⌘-click on a pointer-events: none child's positioned ::after outside its box selects that child", async () => {
