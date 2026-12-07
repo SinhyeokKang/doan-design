@@ -92,7 +92,7 @@ test("a fixture workspace is disposed even when the evidence error cannot be wri
 });
 
 // A signal ends the round only after the runner's own cleanup (POSTMORTEM 2026-11-20), with the signal's exit code.
-for (const [signal, code] of [["SIGTERM", 143], ["SIGHUP", 129]] as const) test(`a self-test interrupted by ${signal} removes its workspace and CLI directory and exits ${code}`, { timeout: 60_000 }, async () => {
+for (const [signal, code] of [["SIGTERM", 143], ["SIGHUP", 129]] as const) test(`an interrupted self-test (${signal}) removes its workspace and CLI directory and exits ${code}`, { timeout: 60_000 }, async () => {
   const base = mkdtempSync("/tmp/doan-signal-test-");
   const round = `signal-${basename(base)}`;
   const out = join(import.meta.dirname, "../../.scratch/agent-eval", round + "-self-test");
