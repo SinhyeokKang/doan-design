@@ -1,6 +1,36 @@
 import { useEffect, useReducer, useRef } from "react";
 import { createPortal } from "react-dom";
-import { FLOATING_EXIT_MS, initialToastState, toastState, type ToastEvent } from "./toastState";
+import { FLOATING_EXIT_MS, initialToastState, isToastPaused, toastState, type ToastEvent, type ToastState } from "./toastState";
+
+// The toast's own timers, kept across renders. clock: the countdown running since `from`. watch: a dialog that closes or
+// leaves the document sends no event, so the toast in it is watched without rendering.
+interface ToastTimers { latest: { current: ToastState }; clock: { timer: ReturnType<typeof setTimeout>; from: number } | null; watch: ReturnType<typeof setInterval> | null; apply(event: ToastEvent): void }
+// The time run since the clock started; short of the end, so an event that comes with the timeout due never meets an
+// ended toast (its ending would go unseen in the same render).
+function charge(t: ToastTimers, expire: boolean): void {
+  const running = t.clock;
+  if (!running) return;
+  clearTimeout(running.timer); t.clock = null;
+  const elapsed = performance.now() - running.from, left = t.latest.current.remainingMs;
+  t.apply({ type: "tick", elapsedMs: expire ? Math.max(elapsed, left) : Math.min(elapsed, left - 1) });
+}
+function follow(t: ToastTimers): void {
+  const shown = t.latest.current;
+  if (shown.toast && !isToastPaused(shown)) {
+    const from = performance.now();
+    t.clock = { from, timer: setTimeout(() => { charge(t, true); follow(t); }, shown.remainingMs) };
+  }
+  const inDialog = shown.toast?.dialog !== undefined;
+  if (inDialog && t.watch === null) t.watch = setInterval(() => {
+    // The toast's dialog as it is now: a replacing toast may sit in another one.
+    const host = t.latest.current.toast?.dialog;
+    if (host && !(host.isConnected && host.open)) step(t, { type: "leftDialog" });
+  }, 100);
+  else if (!inDialog && t.watch !== null) { clearInterval(t.watch); t.watch = null; }
+}
+// Every dispatch re-runs App (useReducer does even when nothing changes), so the remaining time is charged only when an
+// event comes and the end is one timeout.
+function step(t: ToastTimers, event: ToastEvent): void { charge(t, false); t.apply(event); follow(t); }
 
 // `onWindowVisible`: the window's native visibility, the main window's by default; the prototype window passes its own.
 export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, onWindowVisible: (listener: (visible: boolean) => void) => () => void = listener => window.doan.onWindowVisible(listener)) {
@@ -16,27 +46,27 @@ export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, 
     };
   });
   const [state, react] = useReducer(toastState, initialToastState);
-  // Every event goes through here so `latest` follows the state without a render: the clock reads it to skip its tick
-  // while nothing is shown, because useReducer runs App again for every dispatch, even one that changes nothing.
+  // Follows the state without a render, for the timers.
   const latest = useRef(initialToastState);
-  const dispatch = (event: ToastEvent) => { latest.current = toastState(latest.current, event); react(event); };
+  const timers = useRef<ToastTimers | null>(null);
+  timers.current ??= { latest, clock: null, watch: null, apply: event => { latest.current = toastState(latest.current, event); react(event); } };
+  const dispatch = (event: ToastEvent) => step(timers.current!, event);
   const handlers = useRef(new Map<string, { run?: () => void; expire?: () => void; press?: () => void }>());
-  const timerAt = useRef(0);
   // Read once, at mount, as the subscription is.
   const visibleSource = useRef(onWindowVisible);
   useEffect(() => {
-    timerAt.current = performance.now();
-    const timer = setInterval(() => {
-      const now = performance.now(), elapsedMs = now - timerAt.current;
-      timerAt.current = now;
-      if (latest.current.toast || latest.current.ended) dispatch({ type: "tick", elapsedMs });
-    }, 100);
     // Pause until the initial invoke or a newer native push establishes visibility.
     let nativeVisible = false;
-    const visibility = () => { timerAt.current = performance.now(); dispatch({ type: "hidden", on: document.hidden || !nativeVisible }); };
+    const visibility = () => dispatch({ type: "hidden", on: document.hidden || !nativeVisible });
     visibility(); document.addEventListener("visibilitychange", visibility);
     const stop = visibleSource.current(visible => { nativeVisible = visible; visibility(); });
-    return () => { stop(); clearInterval(timer); document.removeEventListener("visibilitychange", visibility); };
+    return () => {
+      stop(); document.removeEventListener("visibilitychange", visibility);
+      const running = timers.current!;
+      if (running.clock) clearTimeout(running.clock.timer);
+      if (running.watch !== null) clearInterval(running.watch);
+      running.clock = null; running.watch = null;
+    };
   }, []);
   // The exit motion (styles.css `[data-closing]`) runs on the element still drawn as leaving.
   useEffect(() => {
@@ -50,8 +80,8 @@ export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, 
     handlers.current.delete(state.ended.id);
     if (state.ended.reason === "action") handler?.run?.(); else handler?.expire?.();
   }, [state.ended]);
-  // Re-checked on every render, and while a toast is shown the clock's tick renders every 100ms: a dialog that closed or
-  // was removed drops the toast back to its usual place, where an App modal holds it again.
+  // Re-checked on every render, and `watch` checks it without one: a dialog that closed or was removed drops the toast
+  // back to its usual place, where an App modal holds it again.
   const host = state.toast?.dialog;
   const dialog = host?.isConnected && host.open ? host : null;
   const leftDialog = host !== undefined && dialog === null;
@@ -89,8 +119,8 @@ export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, 
         }
       };
     }}
-    onMouseEnter={() => dispatch({ type: "hover", on: true })} onMouseLeave={() => { timerAt.current = performance.now(); dispatch({ type: "hover", on: false }); }}
-    onFocus={event => { if (!event.currentTarget.contains(event.relatedTarget)) previousFocus.current = event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null; dispatch({ type: "focus", on: true }); }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) { timerAt.current = performance.now(); dispatch({ type: "focus", on: false }); } }}>
+    onMouseEnter={() => dispatch({ type: "hover", on: true })} onMouseLeave={() => dispatch({ type: "hover", on: false })}
+    onFocus={event => { if (!event.currentTarget.contains(event.relatedTarget)) previousFocus.current = event.relatedTarget instanceof HTMLElement ? event.relatedTarget : null; dispatch({ type: "focus", on: true }); }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) dispatch({ type: "focus", on: false }); }}>
     <span className="msg selectable">{shown.message}</span>{shown.action && <button key={leaving ? `${shown.id}:leaving` : shown.id} ref={actionRef.current} className="doan-button" data-ui-variant="prominent" data-ui-size="sm" onClick={action}
       // Not `disabled`: that would drop focus from the button while it runs, and the button's focus decides where focus
       // goes when the toast leaves.
@@ -101,13 +131,11 @@ export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, 
     show(message: string, label?: string, run?: () => void, expire?: () => void) {
       const id = crypto.randomUUID();
       handlers.current.set(id, { ...(run ? { run } : {}), ...(expire ? { expire } : {}) });
-      timerAt.current = performance.now();
       dispatch({ type: "show", toast: { id, message, ...(label ? { action: label } : {}) } });
     },
     // An actionless toast drawn inside `dialog`, the open modal dialog, when there is one: outside it the toast would
     // sit inert behind the modal, unseen and unread (ARCHITECTURE §7 'Toasts'). Without one it is an ordinary toast.
     showIn(dialog: HTMLDialogElement | null, message: string) {
-      timerAt.current = performance.now();
       dispatch({ type: "show", toast: { id: crypto.randomUUID(), message, ...(dialog ? { dialog } : {}) } });
     },
     // While `attempt` runs the toast shows `busy` and a `running` button that does nothing; it goes when `attempt` resolves null, else
@@ -123,11 +151,10 @@ export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, 
           }, () => dispatch({ type: "update", id, message, action: label, busy: false }));
         },
       });
-      timerAt.current = performance.now();
       dispatch({ type: "show", toast: { id, message, action: label } });
     },
     action,
-    setModal(on: boolean) { timerAt.current = performance.now(); dispatch({ type: "modal", on }); },
+    setModal(on: boolean) { dispatch({ type: "modal", on }); },
     element: element && portal ? createPortal(element, portal) : element,
   };
 }

@@ -56,12 +56,10 @@ export function toastState(state: ToastState, event: ToastEvent): ToastState {
       // The old element unmounts without a mouseleave or blur; `hidden` and `modal` belong to the app, so they stay.
       return { ...base, toast: event.toast, remainingMs: TOAST_MS, hovered: false, focused: false, slot: state.toast ? state.slot : state.slot + 1, leaving: null, ...(state.toast ? { ended: { id: state.toast.id, reason: "replaced" as const } } : {}) };
     case "tick": {
-      // The same object when nothing changes: useToast ticks every 100 ms for the life of App, and a new state re-renders
-      // all of App.
+      // The same object when nothing changes: a new state re-renders all of App.
       if (!state.toast && !state.ended) return state;
       if (!state.toast) return base;
-      // A toast left up while the window is hidden never expires; a new object per tick would re-render all of App. One in a
-      // dialog still re-renders, so Toast sees that dialog go.
+      // A toast left up while the window is hidden never expires.
       if (state.hidden && !state.ended && !state.toast.dialog) return state;
       if (isToastPaused(state)) return base;
       const remainingMs = state.remainingMs - Math.max(event.elapsedMs, 0);

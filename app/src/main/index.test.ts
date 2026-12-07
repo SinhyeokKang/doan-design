@@ -115,6 +115,7 @@ const mocks = await vi.hoisted(async () => {
     runtime: { socket: "/tmp/doan-x/app.sock", token: "t", file: "/tmp/doan-index-test/runtime.json", disposeSync: vi.fn() },
     startRuntime: vi.fn(),
     sessionOn: vi.fn(),
+    clearCache: vi.fn(async () => {}),
     onBeforeRequest: vi.fn(),
     windowDebugger: { mainFrame: vi.fn(), sessionOf: vi.fn() },
     createWindowDebugger: vi.fn(),
@@ -150,7 +151,7 @@ vi.mock("electron", () => ({
   dialog: mocks.dialog,
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => mocks.ipc.set(channel, handler) },
   Menu: { buildFromTemplate: mocks.menu, setApplicationMenu: vi.fn() },
-  session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(), setDevicePermissionHandler: vi.fn(), on: mocks.sessionOn, webRequest: { onBeforeRequest: mocks.onBeforeRequest } } },
+  session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(), setDevicePermissionHandler: vi.fn(), on: mocks.sessionOn, clearCache: mocks.clearCache, webRequest: { onBeforeRequest: mocks.onBeforeRequest } } },
   webFrameMain: { fromId: vi.fn() },
   webContents: { getFocusedWebContents: () => null },
   nativeTheme: mocks.nativeTheme,
@@ -783,6 +784,11 @@ test.each([false, true])("closing a prototype window drops only its own thumbnai
   if (!mocks.prototypeDeps) throw new Error("no prototype window deps");
   mocks.prototypeDeps.closed(7, replaced);
   expect(mocks.thumbnails.viewerClosed.mock.calls).toEqual([["prototype:7"]]);
+});
+
+// Served files are revalidated within a run, so Chromium keeps them on disk under that run's token URLs.
+test("drops the served files an earlier run left in the HTTP cache", () => {
+  expect(mocks.clearCache).toHaveBeenCalledOnce();
 });
 
 test("cancels every download in the session", () => {

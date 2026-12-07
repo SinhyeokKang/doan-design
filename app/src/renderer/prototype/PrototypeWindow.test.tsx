@@ -1185,3 +1185,10 @@ describe("the conversation column's focus guard", () => {
   });
 });
 
+test("the prototype window marks its docked buddy as prototype so it keeps the full 60 fps rate", async () => {
+  const { dockedBuddy } = await import("../dockedBuddyShell");
+  const update = vi.spyOn(dockedBuddy, "update");
+  show(view({ panel: { open: true, width: 320 } }));
+  expect(update).toHaveBeenLastCalledWith(expect.objectContaining({ overview: false, prototype: true, folded: false }));
+});
+

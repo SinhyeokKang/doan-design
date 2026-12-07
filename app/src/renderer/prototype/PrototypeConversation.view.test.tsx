@@ -8,7 +8,7 @@ import type { PrototypeView } from "../../main/prototype/ipc";
 // window's calls, its playing frame, its blocked reasons, and every main-window-only button goes to main as a reveal.
 const hooks = vi.hoisted(() => ({
   states: [] as unknown[], refs: [] as { current: unknown }[], effects: [] as ({ deps: unknown[] | undefined; cleanup?: () => void } | undefined)[],
-  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0, dirty: false,
+  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0, dirty: false, memos: [] as ({ deps: unknown[]; value: unknown } | undefined)[], memoCursor: 0,
 }));
 vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
@@ -30,6 +30,12 @@ vi.mock("react", async original => {
       }];
     },
     useRef: (value: unknown) => { const index = hooks.refCursor++; if (!(index in hooks.refs)) hooks.refs[index] = { current: value }; return hooks.refs[index]; },
+    // Kept by call order and dependencies, as React keeps it.
+    useMemo: (create: () => unknown, deps: unknown[]) => {
+      const index = hooks.memoCursor++, kept = hooks.memos[index];
+      if (kept && deps.length === kept.deps.length && deps.every((dep, i) => Object.is(dep, kept.deps[i]))) return kept.value;
+      const value = create(); hooks.memos[index] = { deps, value }; return value;
+    },
     useEffect: effect, useLayoutEffect: effect,
   };
 });
@@ -69,7 +75,7 @@ let listed: ConversationSummary[];
 let run: InstanceType<typeof PrototypeConversationRun>;
 
 beforeEach(() => {
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
   vi.stubGlobal("window", {});
   vi.stubGlobal("document", { activeElement: null, hasFocus: () => true });
   listed = [summary()];
@@ -103,7 +109,7 @@ async function playing(over: Partial<PrototypeView> = {}) {
 // The panel, and the body inside it run too (`body`), so their effects run as they would mounted.
 function render(body = false): El {
   for (let round = 0; round < 20; round++) {
-    hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.dirty = false;
+    hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.memoCursor = 0; hooks.dirty = false;
     const tree = PrototypeConversationPanel({ run, calls: calls as never, now: Date.parse("2026-11-01T15:00:00") });
     const panel = all(tree).find(element => element.type === CanvasConversation)!;
     const inner = body ? CanvasConversation(panel.props as never) : null;
@@ -255,7 +261,7 @@ describe("the head's conversation menu", () => {
   beforeEach(() => { onPicked = vi.fn<() => void>(); onDelete = vi.fn((_target: unknown, _trigger: HTMLElement | null) => true); });
   function head(): El {
     for (let round = 0; round < 20; round++) {
-      hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.dirty = false;
+      hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.memoCursor = 0; hooks.dirty = false;
       const tree = PrototypeHeadMenu({ run, now: Date.parse("2026-11-01T15:00:00"), onPicked, onDelete }) as El;
       const pending = hooks.pending.splice(0);
       for (const task of pending) task();

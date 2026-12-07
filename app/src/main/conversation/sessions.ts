@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { MINIMUM_VERSIONS } from "./minimumVersions";
-import type { Canvas } from "./types";
+import { sameCanvas } from "../../formats/canvasPath";
 
 export { MINIMUM_VERSIONS };
 
@@ -65,9 +65,7 @@ export function mergeOccupancy(verdicts: Iterable<RegistryVerdict>): "free" | "o
   for (const verdict of verdicts) { if (verdict === "occupied") return "occupied"; if (verdict === "unknown") unknown = true; }
   return unknown ? "unknown" : "free";
 }
-export function sameCanvas(a: Canvas, b: Canvas): boolean {
-  return a.id !== undefined || b.id !== undefined ? a.id !== undefined && a.id === b.id : a.path === b.path;
-}
+export { sameCanvas };
 export function absolutePath(value: string | null): value is string {
   return value !== null && value.startsWith("/") && !value.includes("\0");
 }
