@@ -603,19 +603,34 @@ export function canvasScript(lib: CanvasLib): void {
   // Select takes the topmost element shown at a point inside the browser's hit, a `pointer-events: none` child included,
   // which the hit test skips; a layer over the hit's siblings and one hidden by opacity (a closed menu) are passed over.
   // Only such direct children of the hit, and what they hold, are restyled, so one under another wrapper is missed.
+  // A none element that paints nothing itself (a transparent connector layer, an <svg> box) is no target: the press falls
+  // to what it draws, else to the hit.
   const drawnAt = (x: number, y: number, hit: EventTarget | null): EventTarget | null => {
     if (!isElement(hit) || typeof CSSStyleSheet !== "function" || typeof document.elementsFromPoint !== "function") return hit;
-    // Each sheet change restyles twice, so it is skipped where such a child cannot show: outside every box in it and
-    // its text (overflow included), unless a positioned ::before/::after in it may draw elsewhere. An <svg> box paints
-    // nothing of its own (a connector layer over a map), so it neither counts here nor takes the target; its shapes do.
-    const inside = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     const isSvg = (el: Element) => el.localName === "svg" && el.namespaceURI === "http://www.w3.org/2000/svg";
+    // The computed alpha of `rgba(…, 0)` or `color(… / 0)`; `rgb(0, 0, 0)` is opaque.
+    const clear = (color: string) => color === "transparent" || /^rgba\(.*,\s*0(\.0+)?\)$|\/\s*0(\.0+)?\)$/.test(color);
+    // From the element's own computed style only: SVG shapes paint by fill and stroke, replaced and native-looking
+    // elements always paint, and a ::before/::after with content counts as painting wherever it sits.
+    const paints = (el: Element) => {
+      if (el.namespaceURI !== "http://www.w3.org/1999/xhtml") return !isSvg(el);
+      if (["img", "video", "canvas", "iframe", "embed", "object"].includes(el.localName)) return true;
+      const style = getComputedStyle(el);
+      const edge = (part: string) => parseFloat(style.getPropertyValue(`${part}-width`)) > 0 && style.getPropertyValue(`${part}-style`) !== "none" && !clear(style.getPropertyValue(`${part}-color`));
+      return !clear(style.backgroundColor) || style.backgroundImage !== "none" || style.boxShadow !== "none" || style.appearance !== "none"
+        || ["border-top", "border-right", "border-bottom", "border-left", "outline"].some(edge)
+        || Array.from(el.childNodes).some(node => node.nodeType === 3 && /\S/.test(node.nodeValue ?? ""))
+        || ["::before", "::after"].some(pseudo => !["none", "normal"].includes(getComputedStyle(el, pseudo).content));
+    };
+    // Each sheet change restyles twice, so it is skipped where such a child cannot show: outside the box of every
+    // element in it that paints and its text (overflow included), unless a positioned ::before/::after may draw elsewhere.
+    const inside = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
     const range = document.createRange();
     const mayShow = (child: Element) => {
       range.selectNodeContents(child);
       // Each rect alone: the union of a drawing's shapes covers the empty space between them.
       if (Array.from(range.getClientRects()).some(inside)) return true;
-      return [child, ...Array.from(child.querySelectorAll("*"))].some(el => (!isSvg(el) && inside(el.getBoundingClientRect())) || ["::before", "::after"].some(pseudo => {
+      return [child, ...Array.from(child.querySelectorAll("*"))].some(el => (inside(el.getBoundingClientRect()) && paints(el)) || ["::before", "::after"].some(pseudo => {
         const style = getComputedStyle(el, pseudo);
         return style.content !== "none" && style.content !== "normal" && (style.position === "absolute" || style.position === "fixed");
       }));
@@ -632,7 +647,10 @@ export function canvasScript(lib: CanvasLib): void {
     const sheet = new CSSStyleSheet();
     try {
       // An older browser without @scope drops the scoped rule, so it pays for the global one.
-      sheet.replaceSync(typeof CSSScopeRule === "function" ? `@scope (${shown.map(path).join(",")}){:scope:not(svg),:not(svg){pointer-events:auto!important}}` : ":not(svg){pointer-events:auto!important}");
+      // An <svg> stays none even where it only inherited none from a wrapper the sheet turns auto.
+      sheet.replaceSync(typeof CSSScopeRule === "function"
+        ? `@scope (${shown.map(path).join(",")}){:scope,*{pointer-events:auto!important}:scope:is(svg),svg{pointer-events:none!important}}`
+        : "*{pointer-events:auto!important}svg{pointer-events:none!important}");
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     } catch {
       // A canvas that broke adoptedStyleSheets selects by the browser's own hit test.
@@ -641,7 +659,7 @@ export function canvasScript(lib: CanvasLib): void {
     try {
       for (const el of document.elementsFromPoint(x, y)) {
         if (el === hit) return hit;
-        if (hit.contains(el) && (typeof el.checkVisibility !== "function" || el.checkVisibility({ opacityProperty: true }))) return el;
+        if (hit.contains(el) && (typeof el.checkVisibility !== "function" || el.checkVisibility({ opacityProperty: true })) && paints(el)) return el;
       }
       return hit;
     } finally {
