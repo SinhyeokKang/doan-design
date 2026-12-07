@@ -762,7 +762,8 @@ describe("canvasScriptSource", () => {
     canvas.runFrame();
     canvas.fireFonts("loadingdone");
     canvas.runFrame();
-    expect(ofType(canvas, "layout").map((message) => message.height)).toEqual([7832, 7832, 7832, 7932]);
+    // The second frozen layout repeats the one before it exactly, so it is not posted again.
+    expect(ofType(canvas, "layout").map((message) => message.height)).toEqual([7832, 7832, 7932]);
   });
 
   // An iframe outside the visible area gets no animation frames, and after a confirming layout the renderer pulls no
@@ -931,6 +932,8 @@ describe("canvasScriptSource", () => {
   test("batches several triggers in one frame into one layout, and queues again after it", () => {
     const canvas = fakeCanvas();
     canvas.ready();
+    const grow = (height: number) => { canvas.state.height = height; canvas.html.scrollHeight = height; };
+    grow(1300);
     for (const kind of ["ResizeObserver", "MutationObserver", "resize", "load", "MutationObserver"] as const) canvas.trigger(kind);
     expect(canvas.animationFrames).toHaveLength(1);
     expect(canvas.posted).toHaveLength(1);
@@ -938,10 +941,46 @@ describe("canvasScriptSource", () => {
     expect(canvas.posted).toHaveLength(2);
     canvas.runFrame();
     expect(canvas.posted).toHaveLength(2);
+    grow(1400);
     canvas.trigger("resize");
     expect(canvas.animationFrames).toHaveLength(1);
     canvas.runFrame();
     expect(canvas.posted).toHaveLength(3);
+  });
+
+  // A canvas animating with script mutates the DOM every frame; a layout identical to the last one sent tells the
+  // renderer nothing. `measure` is still answered, since the renderer asks it for a confirmation.
+  test("an animation-frame layout identical to the last one sent is not posted, while measure still answers", () => {
+    const canvas = fakeCanvas();
+    canvas.ready();
+    expect(canvas.posted).toHaveLength(1);
+    // Every frame changes something; nothing measured changes and the mutations never go quiet.
+    for (let frame = 0; frame < 10; frame++) {
+      canvas.trigger("MutationObserver");
+      canvas.runFrame();
+      canvas.advance(16);
+    }
+    expect(canvas.posted).toHaveLength(1);
+    // Once they go quiet, one layout follows, so Find looks again at what the script changed.
+    canvas.advance(LAYOUT_QUIET_MS - 17);
+    expect(canvas.posted).toHaveLength(1);
+    canvas.advance(1);
+    expect(canvas.posted).toHaveLength(2);
+    expect(canvas.posted[1]).toEqual(canvas.posted[0]);
+    canvas.advance(1000);
+    expect(canvas.posted).toHaveLength(2);
+    canvas.posted.length = 1;
+    canvas.state.height = 1300;
+    canvas.html.scrollHeight = 1300;
+    canvas.trigger("MutationObserver");
+    canvas.runFrame();
+    expect(canvas.posted).toHaveLength(2);
+    canvas.trigger("MutationObserver");
+    canvas.runFrame();
+    expect(canvas.posted).toHaveLength(2);
+    canvas.fromParent({ type: "measure" });
+    expect(canvas.posted).toHaveLength(3);
+    expect(canvas.posted[2]).toEqual(canvas.posted[1]);
   });
 
   test("installs once per document", () => {
@@ -1050,6 +1089,8 @@ function input(fields: Partial<Omit<FakeEvent, "prevented" | "stopped" | "preven
 }
 
 const messages = (canvas: { posted: unknown[] }) => canvas.posted.map((post) => (post as { message: Record<string, unknown> }).message);
+// canvasScript's quiet time before a skipped layout is sent after all.
+const LAYOUT_QUIET_MS = 50;
 const ofType = (canvas: { posted: unknown[] }, type: string) => messages(canvas).filter((message) => message.type === type);
 // A select message names its list; the last item is the one the person acts on.
 const targetOf = (message: { targets?: unknown } | undefined) => (Array.isArray(message?.targets) ? message.targets : []).at(-1) ?? null;
@@ -1689,8 +1730,7 @@ describe("canvasScript independent command channels", () => {
 describe("canvasScript selected rect in layout", () => {
   test("adds seq and the selected rect to each layout while something is selected", () => {
     const { canvas, span } = heroCanvas();
-    canvas.trigger("resize");
-    canvas.runFrame();
+    canvas.fromParent({ type: "measure" });
     expect(ofType(canvas, "layout")[0]).not.toHaveProperty("selectedRects");
     expect(ofType(canvas, "layout")[0]).not.toHaveProperty("seq");
     click(canvas, span, { metaKey: true });
@@ -1700,12 +1740,26 @@ describe("canvasScript selected rect in layout", () => {
     expect(ofType(canvas, "layout")[1]).toMatchObject({ seq: 1, selectedRects: [{ x: 10, y: -30, width: 60.5, height: 18 }] });
   });
 
-  test("sends a layout after any scroll in the canvas, caught in the capture phase", () => {
+  // An inner scroller moves what Find highlights without changing the layout itself.
+  test("sends a layout after any scroll in the canvas, caught in the capture phase, once the scrolling goes quiet", () => {
     const { canvas } = heroCanvas();
     expect(canvas.listenerOptionsSeen.find((seen) => seen.type === "scroll")?.options).toMatchObject({ capture: true });
     canvas.fireWindow("scroll", {});
     canvas.runFrame();
+    canvas.advance(LAYOUT_QUIET_MS);
     expect(ofType(canvas, "layout")).toHaveLength(1);
+  });
+
+  // An inner scroller moves the selected element without resizing anything.
+  test("sends the selected rect after a scroll moves it", () => {
+    const { canvas, span } = heroCanvas();
+    expect(canvas.listenerOptionsSeen.find((seen) => seen.type === "scroll")?.options).toMatchObject({ capture: true });
+    click(canvas, span, { metaKey: true });
+    span.rect = { left: 10, top: -30, width: 60.5, height: 18 };
+    canvas.fireWindow("scroll", {});
+    canvas.runFrame();
+    expect(ofType(canvas, "layout")).toHaveLength(1);
+    expect(ofType(canvas, "layout")[0]).toMatchObject({ selectedRects: [{ x: 10, y: -30, width: 60.5, height: 18 }] });
   });
 
   test("finds a replaced element again by the same anchor", () => {
@@ -1861,8 +1915,7 @@ describe("canvasScript messages from the renderer", () => {
     const { canvas, span } = heroCanvas();
     click(canvas, span);
     canvas.fromParent({ type: "clear", seq: 2 });
-    canvas.trigger("resize");
-    canvas.runFrame();
+    canvas.fromParent({ type: "measure" });
     expect(ofType(canvas, "layout").at(-1)).not.toHaveProperty("selectedRects");
     expect(ofType(canvas, "select")).toHaveLength(1);
   });

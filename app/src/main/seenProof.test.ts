@@ -91,14 +91,15 @@ test("a screen showing A while the disk holds B proves A, never B", () => {
 });
 
 // The renderer believes a layout naming another canvas only once one of these is that canvas's URL (ARCHITECTURE §3).
-test("the canvas frame URLs are the committed URLs of the main frame's own iframes, once each and in order", () => {
+// One entry per iframe: while a reload keeps two, the renderer must see two, even at the same URL.
+test("the canvas frame URLs are the committed URLs of the main frame's own iframes, one per iframe and in order", () => {
   const bindings = new DocumentBindings();
   bindings.commit({ id: "b", parentId: "main", loaderId: "l1", url: `${URL.replace("a.html", "b.html")}` });
   bindings.commit({ id: "a", parentId: "main", loaderId: "l2", url: URL });
   bindings.commit({ id: "a2", parentId: "main", loaderId: "l3", url: URL });
   // A frame inside a canvas is the canvas's own, not one the app shows.
   bindings.commit({ id: "nested", parentId: "a", loaderId: "l4", url: "http://127.0.0.1:1/t/x/k/.doan/canvases/c.html" });
-  expect(canvasFrameUrls(bindings.frames(), "main")).toEqual([URL, URL.replace("a.html", "b.html")]);
+  expect(canvasFrameUrls(bindings.frames(), "main")).toEqual([URL, URL, URL.replace("a.html", "b.html")]);
   bindings.start("b");
-  expect(canvasFrameUrls(bindings.frames(), "main")).toEqual([URL]);
+  expect(canvasFrameUrls(bindings.frames(), "main")).toEqual([URL, URL]);
 });

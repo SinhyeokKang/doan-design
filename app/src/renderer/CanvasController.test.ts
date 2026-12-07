@@ -748,6 +748,26 @@ describe("selection", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // A pan step moves the marks; their class, label text and roles stay as they were and are not written again.
+  it("a wheel pan writes no unchanged class, label text or role on the marks", () => {
+    const h = selectionHarness();
+    try {
+      h.select(1);
+      h.controller.wheel({ dx: 10, dy: 20, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      const writes: string[] = [];
+      for (const mark of h.marks) {
+        for (const key of ["className", "textContent"] as const) {
+          let value = mark[key];
+          Object.defineProperty(mark, key, { configurable: true, get: () => value, set: (next: string) => { writes.push(`${key}=${next}`); value = next; } });
+        }
+        Object.assign(mark, { setAttribute: (name: string) => writes.push(`set ${name}`), removeAttribute: (name: string) => writes.push(`remove ${name}`) });
+      }
+      for (let step = 0; step < 3; step++) h.controller.wheel({ dx: 10, dy: 20, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      expect(h.markOf("selected")?.style).toMatchObject({ left: "70px", top: "20px" });
+      expect(writes).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
   it("takes a select from the open canvas into state, main and the size label inside the mark", () => {
     const h = selectionHarness();
     try {
@@ -2605,6 +2625,90 @@ describe("reload double buffer", () => {
       expect(h.current().style.height).toBe("150px");
       expect(h.state().selection).toBeNull();
       expect(h.boardFrames).toEqual([h.current(), old]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // ARCHITECTURE §3 'Untrusted messages': main's frame report is window-wide, so during the hold the outgoing iframe's
+  // own navigation to a sibling must not prove that sibling for a layout the new iframe forges.
+  it("a linked layout from the new iframe stays unproven while the outgoing one holds, and after the swap until main reports", () => {
+    const h = shown();
+    const visited = vi.fn();
+    h.controller.linkedCanvas = visited;
+    const forged = () => h.receive({ type: "layout", href: h.other.url, document: "forged", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+    try {
+      h.controller.command("reload");
+      const next = h.current();
+      h.receive({ type: "layout", document: "two", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      expect(h.boardFrames).toHaveLength(2);
+      // The outgoing iframe navigates itself to the sibling: main sees both URLs among the window's canvas iframes.
+      h.reportFrames([h.row.url, h.other.url]);
+      forged();
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(h.state().shown).toBeNull();
+      expect(h.state().unlisted).toBe(true);
+      expect(visited).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(RELOAD_SWAP_MS);
+      expect(h.boardFrames).toEqual([next]);
+      // Main's report from before the swap still names the removed iframe's sibling.
+      forged();
+      expect(h.state().open.canvas).toBe(h.row.path);
+      h.reportFrames([h.row.url]);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(h.state().unlisted).toBe(true);
+      expect(visited).not.toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
+  // Main's report is async IPC: one sent before the swap can arrive after it, and must still prove nothing.
+  it("a report listing two canvas iframes proves no link, even when it arrives after the swap", () => {
+    const h = shown();
+    const visited = vi.fn();
+    h.controller.linkedCanvas = visited;
+    try {
+      h.controller.command("reload");
+      h.receive({ type: "layout", document: "two", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      h.receive({ type: "layout", href: h.other.url, document: "forged", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      vi.advanceTimersByTime(RELOAD_SWAP_MS);
+      expect(h.boardFrames).toHaveLength(1);
+      h.reportFrames([h.row.url, h.other.url]);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(h.state().unlisted).toBe(true);
+      h.reportFrames([h.row.url]);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(visited).not.toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
+  // A same-document navigation (a hash change) takes an iframe out of main's committed frames while its document lives,
+  // so a one-frame report during the hold can name only the outgoing iframe's own navigation.
+  it("a one-frame report during the hold proves no link", () => {
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      h.receive({ type: "layout", document: "two", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      h.reportFrames([h.other.url]);
+      h.receive({ type: "layout", href: h.other.url, document: "forged", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      expect(h.boardFrames).toHaveLength(2);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(h.state().unlisted).toBe(true);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a real link the new iframe makes during the hold completes from main's report after the swap", () => {
+    const h = shown();
+    const visited = vi.fn();
+    h.controller.linkedCanvas = visited;
+    try {
+      h.controller.command("reload");
+      h.receive({ type: "layout", document: "two", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      h.reportFrames([h.row.url, h.other.url]);
+      h.receive({ type: "layout", href: h.other.url, document: "b1", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      expect(h.state().open.canvas).toBe(h.row.path);
+      vi.advanceTimersByTime(RELOAD_SWAP_MS);
+      h.reportFrames([h.other.url]);
+      expect(h.state().open.canvas).toBe(h.other.path);
+      expect(h.state().shown).toBe(h.other.path);
+      expect(visited).toHaveBeenCalledExactlyOnceWith("/repo");
     } finally { h.controller.dispose(); }
   });
 
@@ -8154,13 +8258,18 @@ describe("frame labels", () => {
     const autoReload = (h: H, rev: number) => h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: rev, canvases: [h.row, h.other] }]);
 
     it("is dropped when the reload's first layout comes from another listed canvas, whose unmeasured layout shows no old label", () => {
+      vi.useFakeTimers();
       const h = harness();
       try {
         h.controller.command("reload");
         click(h, 0);
         labelled(h, { href: h.other.url, document: "d2", frames: zero(FRAMES) });
-        expect(h.state().open?.canvas).toBe(h.other.path);
         expect(shown(h)).toEqual([]);
+        // No report proves a link while the outgoing iframe stays; main's report after the swap does.
+        expect(h.state().open?.canvas).toBe(h.row.path);
+        vi.advanceTimersByTime(RELOAD_SWAP_MS);
+        h.reportFrames([h.other.url]);
+        expect(h.state().open?.canvas).toBe(h.other.path);
         labelled(h, { href: h.other.url, document: "d2" });
         expect(picks(h)).toEqual([]);
       } finally { h.controller.dispose(); }
