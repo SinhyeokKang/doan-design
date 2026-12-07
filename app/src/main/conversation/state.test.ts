@@ -259,14 +259,14 @@ describe("activity.result in the fold", () => {
   });
 });
 
-it("folds many messages in time proportional to the event count", () => {
+// Counted, not timed: a search through the earlier messages reads the delta's id once for each of them.
+it("finds each delta's message without searching the earlier ones", () => {
+  let reads = 0;
   const events = [event(1, { type: "turn.started" })];
-  for (let i = 0; i < 40_000; i++) events.push(
-    event(2 * i + 2, { type: "message.delta", messageId: `m${i}`, text: "a" }),
-    event(2 * i + 3, { type: "message.done", messageId: `m${i}`, text: "ab" }));
-  const started = performance.now();
+  for (let i = 0; i < 1000; i++) for (const [seq, type, text] of [[2 * i + 2, "message.delta", "a"], [2 * i + 3, "message.done", "ab"]] as const)
+    events.push(Object.defineProperty(event(seq, { type, messageId: "", text }), "messageId", { get: () => { reads += 1; return `m${i}`; } }));
   const state = foldConversation(events, "a", false);
-  expect(performance.now() - started).toBeLessThan(1500);
-  expect(state.messages).toHaveLength(40_000);
-  expect(state.messages.at(-1)).toEqual({ id: "m39999", text: "ab", done: true });
+  expect(reads).toBeLessThanOrEqual(3 * events.length);
+  expect(state.messages).toHaveLength(1000);
+  expect(state.messages.at(-1)).toEqual({ id: "m999", text: "ab", done: true });
 });
