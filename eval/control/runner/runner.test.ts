@@ -441,7 +441,7 @@ test("judgeWithRealState skips on abort, opens no window when no judge runs, and
 });
 
 test("control-eval signal handler calls killRunning so a detached judge is stopped and later spawns are refused", async () => {
-  const { createSignalHandler } = await import("../run.ts");
+  const { createSignalHandler } = await import("../../lib/signals.ts");
   let killed = 0, exited: number | null = null, signalSeen: string | null = null;
   const onSignal = createSignalHandler({
     killRunning: () => { killed++; },
@@ -458,7 +458,7 @@ test("control-eval signal handler calls killRunning so a detached judge is stopp
 
 // A closed terminal hangs up twice: the shell, then the kernel as the session ends.
 test("a repeated SIGHUP leaves the cleanup running; a later Ctrl-C still exits", async () => {
-  const { createSignalHandler } = await import("../run.ts");
+  const { createSignalHandler } = await import("../../lib/signals.ts");
   const exits: number[] = [];
   let kills = 0;
   const onSignal = createSignalHandler({ killRunning: () => { kills++; }, exit: code => { exits.push(code); }, onFirst: () => {} });
