@@ -13,11 +13,11 @@ import { QUESTION_LIMITS, type QuestionAnswerInput } from "./question";
 import type { Anchor, AttachmentRecord, Canvas } from "./types";
 export const conversationMethods = ["start", "send", "interrupt", "answerPermission", "answerQuestion", "read", "models", "skills", "list", "markSeen", "queue", "removeQueued", "sendQueuedNow", "takeDraft", "takeStartDraft", "setPermissionMode", "delete", "scheduled"] as const;
 export type ConversationMethod = typeof conversationMethods[number];
-// attachment_missing: missing names attachments moved, deleted or forgotten since added; replaced, those now folders
-// leading elsewhere. resetsAt (ISO): with rate_limited, when the Doan connection's usage limit resets, if known.
 // The codes a refused call answers with; any other becomes unknown. The renderer needs a line for each a send can meet
 // (dockedRules.test.ts).
 export const CONVERSATION_ERRORS = ["bad_request", "command_mode_stale", "project_not_open", "canvas_not_found", "no_agent", "cli_missing", "cli_install_failed", "credential_override", "no_session", "session_unavailable", "runtime_unsupported", "session_in_use", "busy", "not_logged_in", "process_exited", "rate_limited", "unknown", "not_found", "stale", "not_running", "queue_limit", "account_changed", "workspace_changed", "sign_in_changed"] as const;
+// attachment_missing: missing names attachments moved, deleted or forgotten since added; replaced, those now folders
+// leading elsewhere. resetsAt (ISO): with rate_limited, when the Doan connection's usage limit resets, if known.
 export interface ConversationError { error: string; missing?: string[]; replaced?: string[]; resetsAt?: string }
 // A send main took while its conversation's usage limit holds: the message waits as a queued item for the limit's reset
 // at `at` (ISO) and goes out shortly after it.
