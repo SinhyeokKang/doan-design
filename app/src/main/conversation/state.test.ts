@@ -258,3 +258,15 @@ describe("activity.result in the fold", () => {
     expect(foldConversation(resolved, "a", false).turn).toBe(foldConversation(resolved.slice(0, -1), "a", false).turn);
   });
 });
+
+it("folds many messages in time proportional to the event count", () => {
+  const events = [event(1, { type: "turn.started" })];
+  for (let i = 0; i < 40_000; i++) events.push(
+    event(2 * i + 2, { type: "message.delta", messageId: `m${i}`, text: "a" }),
+    event(2 * i + 3, { type: "message.done", messageId: `m${i}`, text: "ab" }));
+  const started = performance.now();
+  const state = foldConversation(events, "a", false);
+  expect(performance.now() - started).toBeLessThan(1500);
+  expect(state.messages).toHaveLength(40_000);
+  expect(state.messages.at(-1)).toEqual({ id: "m39999", text: "ab", done: true });
+});
