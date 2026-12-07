@@ -166,8 +166,8 @@ export class CanvasController {
   private state = initialCanvasState();
   private entries: FolderEntry[] = [];
   private frame: HTMLIFrameElement | null = null;
-  // The iframe shown before a reload, kept inert under the new one until its height settles: a new element has no
-  // surface for Chromium to hold, so dropping the old one at once blanked the board.
+  // The iframe shown before a reload, kept inert under the new one until a hold after its height settles (or the cap):
+  // a new element has no surface for Chromium to hold, so dropping the old one at once blanks the board.
   private outgoing: HTMLIFrameElement | null = null;
   private swapTimer: ReturnType<typeof setTimeout> | undefined;
   private holdTimer: ReturnType<typeof setTimeout> | undefined;
@@ -2570,8 +2570,8 @@ export class CanvasController {
     // A layout that does not confirm the current height needs another, which the canvas sends on an animation frame an
     // off-screen iframe never gets. `measure` is answered without one.
     clearTimeout(this.remeasureTimer);
-    // A settled layout comes before the new document's surface at that height is drawn (blank at CPU x4), so the swap
-    // holds a little after it; another height starts the hold again, and the cap bounds the wait.
+    // A settled layout can come before the new document's surface at that height is drawn, so the swap holds after it;
+    // another height starts the hold again, and the cap bounds the wait.
     if (heightSettled(this.frameHeight, message)) {
       if (this.outgoing !== null && this.holdTimer === undefined) this.holdTimer = setTimeout(() => this.dropOutgoing(), RELOAD_HOLD_MS);
     } else {
