@@ -448,7 +448,8 @@ test("time stops while the container is not visible (opacity counted); surface c
   const draws = gl.made[0]!.draws;
   expect(draws).toBeGreaterThan(0);
   env.container.shown = false;
-  env.run(1);
+  // At rest on the canvas page the loop ticks at 30 Hz, so a visibility change with no observer is seen within two 60 Hz callbacks.
+  env.run(2);
   expect(visibility).toContainEqual({ visibilityProperty: true, opacityProperty: true });
   // Parked: no frame is pending until an input changes.
   expect(frames.size).toBe(0);
@@ -514,7 +515,7 @@ test("a window that is not natively visible (closed with the app running, or the
 test("on the Overview and prototype window the running loop advances and draws at most about 60 frames a second; at 60 Hz it drops none", async () => {
   const at = (hz: number, workspace: { overview: boolean; prototype?: boolean }, jitter: (i: number) => number = () => 0) => {
     const env = setup();
-    env.shell.update({ overview: workspace.overview, prototype: workspace.prototype, folded: false, folding: false, covered: false, hint: false });
+    env.shell.update({ ...workspace, folded: false, folding: false, covered: false, hint: false });
     env.start(); env.frame(); return env.load().then(() => {
       env.frame();
       const draws = gl.made.at(-1)!.draws;
@@ -615,11 +616,15 @@ test("on the canvas page the buddy draws at ~30 fps at rest (dock and toolbar), 
   const typing60 = sample(dock60, 60, 1);
   expect(typing60).toBeGreaterThanOrEqual(59);
   expect(typing60).toBeLessThanOrEqual(61);
-  // After typingUntil (2.2 s) and lookY ease-back (~0.5 s) finish, it returns to ~30 fps.
-  sample(dock60, 60, 2);
-  const backToRest = sample(dock60, 60, 1);
-  expect(backToRest).toBeGreaterThanOrEqual(29);
-  expect(backToRest).toBeLessThanOrEqual(31);
+  // After typingUntil (2.2 s) and lookY ease-back (~0.5 s) finish, it returns to ~30 fps before the next hop (1.1 s after typing ends).
+  sample(dock60, 60, 1.75);
+  const backToRest = sample(dock60, 60, 0.5);
+  expect(backToRest).toBeGreaterThanOrEqual(14);
+  expect(backToRest).toBeLessThanOrEqual(16);
+  // When the scheduled hop begins right after, it jumps back to ~60 fps for the hop.
+  const hopping = sample(dock60, 60, 0.6);
+  expect(hopping).toBeGreaterThanOrEqual(34);
+  expect(hopping).toBeLessThanOrEqual(37);
   dock60.shell.stop();
 
   // 120 Hz on the canvas page at rest: still ~30 fps (every 4th callback).
