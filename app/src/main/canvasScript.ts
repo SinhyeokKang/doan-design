@@ -984,8 +984,22 @@ export function canvasScript(lib: CanvasLib): void {
   const stylesheetPending = () => document.readyState !== "complete" && Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet" i][href]:not([rel~="alternate" i])')).some(
     link => !link.sheet && !link.disabled && !failedSheets.has(link) && (!link.media || matchMedia(link.media).matches),
   );
-  // What the last layout said, so an animation frame that changes nothing measured posts nothing.
+  // What the last layout said, so an animation frame that changes nothing measured posts nothing. A skipped one is
+  // sent after all once the mutations go quiet: any layout makes Find look again (ARCHITECTURE §3 'Find').
+  const LAYOUT_QUIET_MS = 50;
   let lastLayout: string | null = null;
+  let quietAt: number | null = null;
+  let quietTimer = false;
+  const sendWhenQuiet = () => {
+    if (quietTimer || quietAt === null) return;
+    quietTimer = true;
+    setTimeout(() => {
+      quietTimer = false;
+      if (quietAt === null) return;
+      if (performance.now() < quietAt) sendWhenQuiet();
+      else send();
+    }, quietAt - performance.now());
+  };
   const send = (skipSame = false) => {
     if (firstLayoutAt === null) {
       // Unstyled frame rects can already be nonzero. Resizing to that height can also
@@ -1026,7 +1040,13 @@ export function canvasScript(lib: CanvasLib): void {
       message.selectedRects = rects;
     }
     const text = JSON.stringify(message);
-    if (!skipSame || text !== lastLayout) post(message);
+    if (skipSame && text === lastLayout) {
+      quietAt = performance.now() + LAYOUT_QUIET_MS;
+      sendWhenQuiet();
+    } else {
+      quietAt = null;
+      post(message);
+    }
     lastLayout = text;
     refreshText();
   };

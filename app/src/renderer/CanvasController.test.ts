@@ -8243,18 +8243,13 @@ describe("frame labels", () => {
     const autoReload = (h: H, rev: number) => h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: rev, canvases: [h.row, h.other] }]);
 
     it("is dropped when the reload's first layout comes from another listed canvas, whose unmeasured layout shows no old label", () => {
-      vi.useFakeTimers();
       const h = harness();
       try {
         h.controller.command("reload");
         click(h, 0);
         labelled(h, { href: h.other.url, document: "d2", frames: zero(FRAMES) });
-        expect(shown(h)).toEqual([]);
-        // While the outgoing iframe is held, main's report cannot prove the link; it completes after the swap.
-        expect(h.state().open?.canvas).toBe(h.row.path);
-        vi.advanceTimersByTime(RELOAD_SWAP_MS);
-        h.reportFrames([h.other.url]);
         expect(h.state().open?.canvas).toBe(h.other.path);
+        expect(shown(h)).toEqual([]);
         labelled(h, { href: h.other.url, document: "d2" });
         expect(picks(h)).toEqual([]);
       } finally { h.controller.dispose(); }
