@@ -10,7 +10,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { requireAgentMessagePermission, type ControlCaller } from "./controlAuthority";
-import { ControlPages } from "./controlPages";
+import { ControlPages, RESULT_BYTES, RESULT_ITEMS } from "./controlPages";
 import { ControlReads } from "./controlReads";
 import type { ControlOperations } from "./controlOperations";
 import type { ControlAttachments } from "./controlAttachments";
@@ -405,24 +405,40 @@ export class AppControl {
         this.project(args.root); const { cursor, ...query } = args;
         return this.records.read(caller.conversationId, JSON.stringify(["search", query]), () => {
           const term = args.query.toLocaleLowerCase();
-          return this.host.conversations.list(args.root).flatMap(row => {
-            if (args.kind === "title") return row.title.toLocaleLowerCase().includes(term) ? chunks(row.conversationId, { conversationId: row.conversationId, title: row.title, canvas: row.canvas ?? null }) : [];
-            try {
-              return this.host.conversations.read(row.conversationId).events.flatMap(event => {
-                const text = JSON.stringify(event), at = text.toLocaleLowerCase().indexOf(term);
-                return at < 0 ? [] : chunks(`${row.conversationId}:${event.seq}`, { conversationId: row.conversationId, seq: event.seq, type: event.type, snippet: text.slice(Math.max(0, at - 160), at + args.query.length + 320) }, event.seq);
-              });
-            } catch { return chunks(row.conversationId, { conversationId: row.conversationId, error: "unreadable" }); }
-          });
+          const found: RecordChunk[] = []; let length = 0;
+          // The records' text alone is shorter than the snapshot's bytes, so this never refuses a result that would fit.
+          const take = (records: RecordChunk[]) => {
+            for (const record of records) { found.push(record); length += record.json.length; }
+            if (found.length > RESULT_ITEMS || length > RESULT_BYTES) throw new Error("result_limit");
+          };
+          for (const row of this.host.conversations.list(args.root)) {
+            if (args.kind === "title") {
+              if (row.title.toLocaleLowerCase().includes(term)) take(chunks(row.conversationId, { conversationId: row.conversationId, title: row.title, canvas: row.canvas ?? null }));
+              continue;
+            }
+            let events;
+            try { events = this.host.conversations.read(row.conversationId).events; }
+            catch { take(chunks(row.conversationId, { conversationId: row.conversationId, error: "unreadable" })); continue; }
+            for (const event of events) {
+              const text = JSON.stringify(event), at = text.toLocaleLowerCase().indexOf(term);
+              if (at >= 0) take(chunks(`${row.conversationId}:${event.seq}`, { conversationId: row.conversationId, seq: event.seq, type: event.type, snippet: text.slice(Math.max(0, at - 160), at + args.query.length + 320) }, event.seq));
+            }
+          }
+          return found;
         }, Math.min(args.limit, 12), cursor);
       });
     tool("doan_wait_conversation", "Observe an existing conversation for at most ten seconds. Returns new records or current turn/task facts without sending a message or marking it read.",
       { root, conversationId: id, afterSeq: z.number().int().min(0), timeoutMs: z.number().int().min(0).max(10000).default(1000) }, z.object({ data: z.unknown() }), true, async (args, _caller, signal) => {
         const until = Date.now() + args.timeoutMs;
         for (;;) {
-          if (signal.aborted) throw new Error("cancelled"); this.conversation(args.root, args.conversationId);
-          const read = this.host.conversations.read(args.conversationId);
-          if (read.lastSeq > args.afterSeq || Date.now() >= until) return { data: { lastSeq: read.lastSeq, turn: read.turn, tasks: read.tasks, changed: read.lastSeq > args.afterSeq } };
+          if (signal.aborted) throw new Error("cancelled"); this.project(args.root);
+          // Neither list() nor read() while polling: both read a changed history whole.
+          const lastSeq = this.host.conversations.lastSeq(args.root, args.conversationId);
+          if (lastSeq === null) throw new Error("conversation_not_found");
+          if (lastSeq > args.afterSeq || Date.now() >= until) {
+            const read = this.host.conversations.read(args.conversationId);
+            return { data: { lastSeq: read.lastSeq, turn: read.turn, tasks: read.tasks, changed: read.lastSeq > args.afterSeq } };
+          }
           try { await delay(Math.min(250, until - Date.now()), undefined, { signal }); } catch { throw new Error("cancelled"); }
         }
       });

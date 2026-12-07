@@ -487,7 +487,21 @@ export class ConversationStore {
     const fd = openRegular(join(this.directory, `${id}.jsonl`));
     try { return historyStamp(fd); } finally { closeSync(fd); }
   }
-  // Remembers only the most recently appended histories, without retaining their event arrays.
+  // The last event's seq, parsing only a history changed since its cursor was taken; a missing one is 0, as read() has it.
+  lastSeq(id: string): number {
+    if (!this.accepting) this.recover();
+    if (!validId(id)) throw new Error("Invalid conversation ID");
+    let fd: number;
+    try { fd = openRegular(join(this.directory, `${id}.jsonl`)); } catch (error) { if (object(error) && error.code === "ENOENT") return 0; throw error; }
+    try {
+      const version = historyStamp(fd), cursor = this.sequences.get(id);
+      if (cursor?.version === version) return cursor.seq;
+      const seq = this.parse(readDescriptor(fd, CONVERSATION_HISTORY_BYTES), id).length;
+      this.rememberSequence(id, version, seq);
+      return seq;
+    } finally { closeSync(fd); }
+  }
+  // Remembers only the most recently used histories, without retaining their event arrays.
   private rememberSequence(id: string, version: string, seq: number): void {
     this.sequences.delete(id);
     this.sequences.set(id, { version, seq });
