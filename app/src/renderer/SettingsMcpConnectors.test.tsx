@@ -198,7 +198,7 @@ test("reuse renders read-only server rows with transport, preset marks or fallba
 
 test.each([
   ["missing", `No Antigravity MCP config found at ${CONFIG_PATH}. Add servers in Antigravity.`],
-  ["empty", `No enabled URL servers in ${CONFIG_PATH}.`],
+  ["empty", `No enabled URL servers in ${CONFIG_PATH}. Add one in Antigravity.`],
   ["invalid", `Couldn’t read ${CONFIG_PATH}. Fix the file in Antigravity and reopen this page.`],
 ] as const)("the %s config state selects only its path and stays silent on page entry", (configState, message) => {
   signedIn(dto("antigravity", true));

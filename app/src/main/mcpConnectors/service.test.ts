@@ -583,9 +583,12 @@ describe("add and remove", () => {
     expect(fileJson().servers).toEqual([]);
   });
 
-  it.each(["claude", "codex"] as const)("%s: a sign-in that is not ready is skipped like no connection, and its leftover registration goes once it is ready", async provider => {
+  it.each([
+    ["claude", "expired"], ["codex", "expired"], ["claude", "unverified"], ["codex", "settling"],
+  ] as const)("%s: a %s sign-in is skipped like no connection, and its leftover registration goes once it is ready", async (provider, why) => {
     const name = "doan-mcp-example-com", url = "https://mcp.example.com/mcp";
-    states[provider] = { ...connected(provider), expired: true };
+    states[provider] = { ...connected(provider), expired: why === "expired", verified: why !== "unverified" };
+    settling[provider] = why === "settling";
     readiness[provider] = { ready: false, cause: "reauth_required", action: "signIn" };
     refusals[provider] = "not_ready";
     const s = service();
@@ -598,7 +601,7 @@ describe("add and remove", () => {
     expect(s.snapshot().servers.some(server => server.name === name)).toBe(false);
     expect(cli.registered[provider].has(name)).toBe(true);
     delete refusals[provider];
-    states[provider] = connected(provider); readiness[provider] = { ready: true };
+    states[provider] = connected(provider); readiness[provider] = { ready: true }; settling[provider] = false;
     s.authChanged(provider); await s.idle();
     expect(cli.commands(provider).filter(c => c[1] === "logout" || c[1] === "remove").map(c => c.slice(1, 3))).toEqual([["logout", name], ["remove", name]]);
     expect(cli.registered[provider].has(name)).toBe(false);

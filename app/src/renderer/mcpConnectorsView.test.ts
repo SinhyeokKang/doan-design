@@ -85,7 +85,7 @@ test("Antigravity reuse is shown only for a signed-in account and hides config d
 
 test.each([
   ["missing", "No Antigravity MCP config found at ~/.gemini/config/mcp_config.json. Add servers in Antigravity."],
-  ["empty", "No enabled URL servers in ~/.gemini/config/mcp_config.json."],
+  ["empty", "No enabled URL servers in ~/.gemini/config/mcp_config.json. Add one in Antigravity."],
   ["invalid", "Couldn’t read ~/.gemini/config/mcp_config.json. Fix the file in Antigravity and reopen this page."],
 ] as const)("Antigravity reuse shows the %s config guidance", (configState, configMessage) => {
   expect(antigravityMcpSectionView({ ...AGY_MCP, configState, servers: [] }, AGY, PREFERENCES)).toMatchObject({

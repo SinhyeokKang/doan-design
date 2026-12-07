@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   buildProfileMcpConfig,
   clearAntigravityMcpProfile,
+  mergeProfileMcpConfig,
   parseAntigravityMcpConfig,
   pickAntigravityTokenSource,
   readAntigravityMcpConfig,
@@ -52,7 +53,7 @@ describe("parseAntigravityMcpConfig", () => {
 
   test("lists URL aliases and keeps every URL server's original fields in the profile, never a stdio server", () => {
     const active = {
-      sse: { serverUrl: "https://example.test/sse", headers: { Authorization: "Bearer example" }, timeout: 30 },
+      sse: { serverUrl: "https://example.test/sse", headers: { Authorization: "Bearer example" } },
       http: { httpUrl: "https://example.test/http", disabled: false },
       ["__proto__"]: { url: "http://localhost:3000/mcp" },
     };
@@ -79,12 +80,24 @@ describe("parseAntigravityMcpConfig", () => {
     expect(JSON.parse(buildProfileMcpConfig(parsed))).toEqual({ mcpServers: { remote } });
   });
 
-  test("drops a URL server's command, args, env and cwd from the profile copy", () => {
+  test("copies only a URL server's known fields, never its command, args, env, cwd or an unknown field", () => {
+    const kept = { url: "https://example.test/mcp", headers: { A: "${X}" }, disabled: false, disabledTools: ["write"], variables: { X: "TOKEN" } };
     const parsed = parseAntigravityMcpConfig(JSON.stringify({
-      mcpServers: { both: { url: "https://example.test/mcp", headers: { A: "b" }, command: "sh", args: ["-c", "x"], env: { PATH: "/tmp" }, cwd: "/tmp" } },
+      mcpServers: { both: { ...kept, command: "sh", args: ["-c", "x"], env: { PATH: "/tmp" }, cwd: "/tmp", trust: true, timeout: 30, unknown: "x" } },
     }));
     expect(parsed.servers).toEqual([{ name: "both", transport: "http", target: "https://example.test/mcp" }]);
-    expect(JSON.parse(buildProfileMcpConfig(parsed))).toEqual({ mcpServers: { both: { url: "https://example.test/mcp", headers: { A: "b" } } } });
+    expect(JSON.parse(buildProfileMcpConfig(parsed))).toEqual({ mcpServers: { both: kept } });
+  });
+
+  test("a current profile copy is a fixed point of the launch merge, and an old one with stdio servers is rewritten", () => {
+    const synced = buildProfileMcpConfig(parseAntigravityMcpConfig(JSON.stringify({ mcpServers: {
+      remote: { serverUrl: "https://example.test/sse", headers: { A: "b" }, command: "sh" }, local: { command: "node" },
+    } })));
+    expect(mergeProfileMcpConfig(synced)).toBeNull();
+    for (const doanText of ["", "{}"]) expect(mergeProfileMcpConfig(doanText)).toBeNull();
+    expect(mergeProfileMcpConfig(null)).toBe("");
+    expect(mergeProfileMcpConfig('{"mcpServers":{"local":{"command":"node"}}}')).toBe('{"mcpServers":{}}');
+    expect(mergeProfileMcpConfig('{"mcpServers":{"local":{"command":"node","args":[,]}}}')).toBe("{}");
   });
 
   test("rejects non-http(s) or invalid URLs, never falling back to a command", () => {

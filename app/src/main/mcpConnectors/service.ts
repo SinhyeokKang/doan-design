@@ -718,9 +718,8 @@ export class McpService implements McpConversationFacts {
     return state.connection && state.verified && !state.expired && !this.options.auth.settling(provider) ? state.connection.connectionId : null;
   }
 
-  // Logout before remove at every provider holding the registration (Codex builds the keychain key from the
-  // registered URL), and only then out of the file. A provider whose sign-in is not ready (none, expired, unverified,
-  // settling) is left to the reconcile that runs once it is.
+  // Logout before remove at every ready provider (Codex builds the keychain key from the registered URL), then out of
+  // the file. A provider not ready is left to the reconcile that runs once it is (ARCHITECTURE §7 'MCP connectors').
   private async removeFlow(name: string, attempt: Attempt): Promise<void> {
     const touched: McpProvider[] = [];
     try {

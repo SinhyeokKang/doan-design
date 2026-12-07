@@ -121,7 +121,7 @@ export function antigravityMcpSectionView(snapshot: AntigravityMcpSnapshot | nul
   }
   let configMessage: string | null = null;
   if (state === "missing") configMessage = `No Antigravity MCP config found at ${configPath}. Add servers in Antigravity.`;
-  if (state === "empty") configMessage = `No enabled URL servers in ${configPath}.`;
+  if (state === "empty") configMessage = `No enabled URL servers in ${configPath}. Add one in Antigravity.`;
   if (state === "invalid") configMessage = `Couldn’t read ${configPath}. Fix the file in Antigravity and reopen this page.`;
   const servers = state === "ready" ? savedServers.map(server => ({ ...server, logo: antigravityMcpLogo(server) })) : [];
   const saveError: AntigravityMcpSectionView["saveError"] = failedValue === null ? null : {
