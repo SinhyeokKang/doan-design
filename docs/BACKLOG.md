@@ -4,9 +4,9 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Undecided
 
-- Zoom re-raster (audit-261208 P-6): each zoom step makes Chromium re-raster the whole canvas iframe at the new scale (a pinch dropped 44–50 of ~90 canvas frames); the cure is showing a snapshot during the gesture and committing once, which changes what the person sees while zooming (blurry or frozen content until the commit). Undecided whether that trade is wanted.
+- Opening a long conversation (audit-261208 P-13): a thread with 300 long replies parses them all when it opens (0.65–0.86 s measured). Parsing only the replies in view would make the first open fast but changes Find, selection and copy over replies not yet parsed; a text-keyed parse cache would speed only re-opens. Undecided whether the first-open cost is worth that change.
 
-- Idle animation cost (audit-261208 P-17): with nothing happening, the docked buddy animates at 60 fps and the window keeps compositing at 60 fps (GPU main thread ~370–425 ms busy per 3 s). Lowering it changes the decided breathing motion (PRODUCT §5 item 1 'Buddy'). Undecided whether to slow or pause it at rest.
+- Zoom re-raster (audit-261208 P-6): each zoom step makes Chromium re-raster the whole canvas iframe at the new scale (a pinch dropped 44–50 of ~90 canvas frames); the cure is showing a snapshot during the gesture and committing once, which changes what the person sees while zooming (blurry or frozen content until the commit). Undecided whether that trade is wanted.
 
 - Supporting sources without a GitHub remote, and migrating an existing in-repo Doan project to a separate folder. Migration would need to move root-keyed state such as conversations and seen canvases and rewrite canvas links. Both are outside the current GitHub-source setup in PRODUCT §5 item 0 'Doan files'.
 
