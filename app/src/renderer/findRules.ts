@@ -20,6 +20,33 @@ export function findAllowed(state: { canvasPage: boolean; covered: boolean; moda
   return state.canvasPage && !state.covered && !state.modal && !state.overlay && !state.picking && !state.capturing;
 }
 
+export interface SelectionHistoryAllowedInput {
+  canvasPage: boolean;
+  covered: boolean;
+  modal: boolean;
+  overlay: boolean;
+  picking: boolean;
+  capturing: boolean;
+  tool: "select" | "hand";
+  spaceDragging: boolean;
+  textDragging: boolean;
+  labelDragging: boolean;
+  selectionDragging: boolean;
+  reanchoring: boolean;
+  pageLocked: boolean;
+}
+
+export function selectionHistoryAllowed(state: SelectionHistoryAllowedInput): boolean {
+  return findAllowed(state)
+    && state.tool === "select"
+    && !state.spaceDragging
+    && !state.textDragging
+    && !state.labelDragging
+    && !state.selectionDragging
+    && !state.reanchoring
+    && !state.pageLocked;
+}
+
 // A closed bar reopens for ⌘G only with a remembered query.
 export function findMenuAction(name: "find" | "findNext" | "findPrevious", context: { allowed: boolean; open: boolean; remembered: string }): FindMenuAction {
   if (!context.allowed) return null;

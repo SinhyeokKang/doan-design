@@ -53,7 +53,7 @@ import { fileURLToPath } from "node:url";
 import { MAX_SELECTIONS, type PrototypeRequest, type PrototypeResponse, type Selection } from "../formats/types";
 import { validateSelection } from "../formats/validate";
 import { childOfTopFrame, frameNavigationAllowed, fromAppFrame, isCanvasFrame } from "./canvasFrame";
-import { editMenuInput, editMenuTemplate } from "./editMenu";
+import { editHistoryRoute, editMenuInput, editMenuTemplate } from "./editMenu";
 import { canvasScriptSource } from "./canvasScript";
 import { createAddFlow, type AddFlow } from "./addProjects";
 import { setCliRuntimePath, runInit, cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
@@ -150,7 +150,7 @@ export type TokenCssChoice = { kind: "selected"; choiceId: string; path: string 
 
 export type ViewCommand = "zoomIn" | "zoomOut" | "actualSize" | "fit" | "zoomSelection" | "reload";
 // Menu items whose work belongs to the renderer's screen state.
-export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "find" | "findNext" | "findPrevious" | "toggleSidebar" | "toggleUi" | "collapseAll";
+export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "find" | "findNext" | "findPrevious" | "toggleSidebar" | "toggleUi" | "collapseAll" | "undoSelection" | "redoSelection";
 // What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project Settings,
 // which enables the menu as Settings does except Collapse All Projects (`collapsible`: the sidebar has a row to fold).
 export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean; collapsible?: boolean }
@@ -502,15 +502,59 @@ function injectCanvasScript(window: BrowserWindow): void {
   });
 }
 
-// The chip field keeps its own undo history and refuses Chromium's, so the Redo role never reached it. A focused chip
-// field gets the history beforeinput, anything else WebContents undo/redo; a key the page handles is no menu key.
+const EDIT_FOCUS_TIMEOUT_MS = 250;
+const FRAME_EDITABLE_SCRIPT = `(() => { const el = document.activeElement; if (!el) return false;
+  const tag = el.tagName; return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true; })()`;
+
+function frameEditable(frame: Electron.WebFrameMain): Promise<boolean> {
+  return new Promise<boolean>(resolve => {
+    const timer = setTimeout(() => resolve(false), EDIT_FOCUS_TIMEOUT_MS);
+    try {
+      void frame.executeJavaScript(FRAME_EDITABLE_SCRIPT).then(
+        value => { clearTimeout(timer); resolve(value === true); },
+        () => { clearTimeout(timer); resolve(false); },
+      );
+    } catch {
+      clearTimeout(timer);
+      resolve(false);
+    }
+  });
+}
+
+// The chip field keeps its own undo history and refuses Chromium's; editable fields (including OOPIF canvas frames and
+// nested iframes) run native undo/redo; non-editable focus in the main window steps canvas selection history.
 function editHistory(kind: "undo" | "redo"): NonNullable<MenuItemConstructorOptions["click"]> {
-  const script = `(() => { const field = document.activeElement; if (!(field instanceof HTMLElement) || !field.hasAttribute("data-chip-field") || !field.isContentEditable) return false;
-    field.dispatchEvent(new InputEvent("beforeinput", { inputType: "${kind === "undo" ? "historyUndo" : "historyRedo"}", bubbles: true, cancelable: true })); return true; })()`;
+  const inputType = kind === "undo" ? "historyUndo" : "historyRedo";
+  const topScript = `(() => { const el = document.activeElement;
+    if (el instanceof HTMLElement && el.hasAttribute("data-chip-field") && el.isContentEditable) {
+      el.dispatchEvent(new InputEvent("beforeinput", { inputType: "${inputType}", bubbles: true, cancelable: true })); return "chip";
+    }
+    if (!el) return "other";
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true ? "editable" : "other";
+  })()`;
+  const command: MenuCommand = kind === "undo" ? "undoSelection" : "redoSelection";
   return (_item, window: BaseWindow | undefined) => {
     const contents = window instanceof BrowserWindow ? window.webContents : webContents.getFocusedWebContents();
     if (!contents || contents.isDestroyed()) return;
-    void contents.executeJavaScript(script).catch(() => false).then(handled => { if (handled !== true && !contents.isDestroyed()) contents[kind](); });
+    const mainWindow = win !== undefined && !win.isDestroyed() && contents === win.webContents;
+    void (async () => {
+      let top: unknown;
+      try { top = await contents.executeJavaScript(topScript); } catch { if (!contents.isDestroyed()) contents[kind](); return; }
+      if (contents.isDestroyed()) return;
+      const chipField = top === "chip";
+      let editableFocus = top === "editable";
+      if (!chipField && !editableFocus) {
+        let focused: Electron.WebFrameMain | null = null;
+        try { focused = contents.focusedFrame; } catch { focused = null; }
+        if (focused && focused !== contents.mainFrame) editableFocus = await frameEditable(focused);
+        if (contents.isDestroyed()) return;
+      }
+      const route = editHistoryRoute({ chipField, editableFocus, mainWindow });
+      if (route === "chip") return;
+      if (route === "selection") { send("menu-command", command); return; }
+      contents[kind]();
+    })();
   };
 }
 

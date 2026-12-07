@@ -17,7 +17,7 @@ function target(anchor: AnchorRequest): SelectTarget {
     };
   }
   return {
-    rect, tag: "section", frame: anchor.frame ? { id: anchor.frame } : undefined, frameIndex: 0,
+    rect, tag: "section", ...(anchor.frame !== undefined ? { frame: { id: anchor.frame } } : {}), frameIndex: 0,
     path: [{ label: anchor.frame ?? "root", selector: anchor.selector ?? `[data-doan-frame="${anchor.frame}"]` }],
   };
 }
@@ -37,7 +37,7 @@ describe("sameAnchors", () => {
     expect(sameAnchors([A, B], [B, A])).toBe(false);
     expect(sameAnchors([A], [A, B])).toBe(false);
     expect(sameAnchors([A], [{ ...A, selector: "#other" }])).toBe(false);
-    expect(sameAnchors([C], [{ frame: "other", selector: C.selector }])).toBe(false);
+    expect(sameAnchors([C], [{ frame: "other", selector: '[data-doan-frame="hero"]' }])).toBe(false);
   });
 });
 
@@ -143,7 +143,8 @@ describe("historyReply", () => {
     expect(historyReply(selectMessage({ seq: 6 }), pending, [B])).toBe("ignore");
     expect(historyReply(selectMessage({ answer: "kept" }), pending, [B])).toBe("ignore");
     expect(historyReply(selectMessage({ answer: "select-parent" }), pending, [B])).toBe("ignore");
-    expect(historyReply(selectMessage({ answer: undefined }), pending, [B])).toBe("ignore");
+    const clickMessage: SelectMessage = { type: "select", href: "http://localhost/a.html", seq: 5, viewport: 150, targets: [target(A)] };
+    expect(historyReply(clickMessage, pending, [B])).toBe("ignore");
     expect(historyReply(selectMessage({ refused: "cap" }), pending, [B])).toBe("ignore");
     expect(historyReply(clearMessage(), pending, [B])).toBe("ignore");
     expect(historyReply(clearMessage({ answer: "kept" }), pending, [B])).toBe("ignore");

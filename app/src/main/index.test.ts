@@ -1311,21 +1311,53 @@ describe("menus", () => {
     expect(() => item("Undo Remove")).toThrow();
   });
 
-  // The chip field refuses Chromium's undo, so the role items could not redo it.
-  test("Edit > Undo and Redo hand a focused chip field its history step, and run the WebContents undo or redo otherwise", async () => {
-    const contents = window().webContents;
-    const run = async (label: string) => { Reflect.apply(item(label).click!, undefined, [{}, window(), {}]); await new Promise(resolve => setTimeout(resolve, 0)); };
-    contents.executeJavaScript.mockResolvedValueOnce(true);
+  // Edit > Undo/Redo routing: chip field -> editable field (top or focused subframe) -> main window selection -> native.
+  test("Edit > Undo and Redo route chip fields, editable top/subframes, main-window selection and other windows", async () => {
+    const contents = window().webContents as typeof window extends () => infer W ? W extends { webContents: infer C } ? C & { mainFrame?: unknown; focusedFrame?: unknown } : never : never;
+    const run = async (label: string, target: unknown = window()) => { Reflect.apply(item(label).click!, undefined, [{}, target, {}]); await new Promise(resolve => setTimeout(resolve, 0)); };
+
+    // Focused chip field handles its own beforeinput and never runs WebContents or selection commands.
+    contents.executeJavaScript.mockResolvedValueOnce("chip");
     await run("Undo");
     expect(String(contents.executeJavaScript.mock.calls.at(-1)?.[0])).toContain('inputType: "historyUndo"');
     expect(contents.undo).not.toHaveBeenCalled();
-    contents.executeJavaScript.mockResolvedValueOnce(false);
+    expect(contents.send).not.toHaveBeenCalledWith("menu-command", "undoSelection");
+
+    // Editable element in top document runs native redo.
+    contents.executeJavaScript.mockResolvedValueOnce("editable");
     await run("Redo");
     expect(String(contents.executeJavaScript.mock.calls.at(-1)?.[0])).toContain('inputType: "historyRedo"');
     expect(contents.redo).toHaveBeenCalledTimes(1);
+
+    // Non-editable element in main window sends undoSelection / redoSelection.
+    const mainFrame = { executeJavaScript: vi.fn() };
+    contents.mainFrame = mainFrame;
+    contents.focusedFrame = mainFrame;
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Undo");
+    expect(contents.send).toHaveBeenCalledWith("menu-command", "undoSelection");
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Redo");
+    expect(contents.send).toHaveBeenCalledWith("menu-command", "redoSelection");
+
+    // Focused subframe (canvas OOPIF or nested iframe): editable -> native undo; non-editable -> selection undo.
+    const subFrame = { executeJavaScript: vi.fn(async () => true) };
+    contents.focusedFrame = subFrame;
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Undo");
+    expect(subFrame.executeJavaScript).toHaveBeenCalledTimes(1);
+    expect(contents.undo).toHaveBeenCalledTimes(1);
+
+    subFrame.executeJavaScript.mockResolvedValueOnce(false);
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Redo");
+    expect(contents.send).toHaveBeenLastCalledWith("menu-command", "redoSelection");
+
+    // Top-frame script failure falls back to native undo.
+    contents.focusedFrame = mainFrame;
     contents.executeJavaScript.mockRejectedValueOnce(new Error("gone"));
     await run("Undo");
-    expect(contents.undo).toHaveBeenCalledTimes(1);
+    expect(contents.undo).toHaveBeenCalledTimes(2);
   });
 
   test("refuses bad menu states and other senders", async () => {

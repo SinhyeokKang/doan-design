@@ -2,6 +2,21 @@
 
 import { isTopFrame } from "./canvasFrame";
 
+export type EditHistoryRoute = "chip" | "native" | "selection";
+
+export interface EditHistoryRouteInput {
+  chipField: boolean;
+  editableFocus: boolean;
+  mainWindow: boolean;
+}
+
+// Edit > Undo/Redo order: chip field beforeinput -> editable field (top or subframe) native undo -> main window selection -> native.
+export function editHistoryRoute(input: EditHistoryRouteInput): EditHistoryRoute {
+  if (input.chipField) return "chip";
+  if (input.editableFocus) return "native";
+  return input.mainWindow ? "selection" : "native";
+}
+
 export interface EditMenuInput {
   mainFrame: boolean;
   editable: boolean;

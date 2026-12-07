@@ -151,7 +151,7 @@ import type { PreferencesPatch, PreferencesSnapshot } from "../main/preferences"
 import { preferenceAfterPick, rememberChoice, rememberFast, rememberPermission, shouldTurnOffFast, withFastChanges, type ComposerChoice } from "./rememberChoice";
 
 // Each command names its handler; one App does not know does nothing.
-export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void; find: (name: FindCommand) => void }): void {
+export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void; find: (name: FindCommand) => void; undoSelection?: () => void; redoSelection?: () => void }): void {
   if (name === "home") to.home();
   else if (name === "find") to.find("find");
   else if (name === "findNext") to.find("findNext");
@@ -162,6 +162,8 @@ export function menuCommand(name: MenuCommand | (string & {}), to: { home: () =>
   else if (name === "newConversation") to.newConversation();
   else if (name === "pickFromCanvas") to.pickFromCanvas();
   else if (name === "quickOpen") to.quickOpen();
+  else if (name === "undoSelection") to.undoSelection?.();
+  else if (name === "redoSelection") to.redoSelection?.();
 }
 
 type FindCommand = "find" | "findNext" | "findPrevious";
@@ -773,6 +775,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     };
     instance.boardMenu = { open: at => setBoardMenuAt(at), close: () => setBoardMenuAt(null) };
     instance.onToast = text => toast.show(text);
+    instance.onSelectionStatus = text => {
+      historyStatusAnnounced.current = true;
+      setSelectionStatus(current => ({ text, seq: (current?.seq ?? 0) + 1 }));
+    };
     instance.bubbleInspect = {
       onInspect: () => live.current.showBubbleInspector(),
       button: () => bubbleInspectButton.current,
@@ -1301,8 +1307,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // itself is not modal (POSTMORTEM 2026-10-25).
   const toastHeld = modal || (screen === "projectSettings" && projectSettings.locked);
   useLayoutEffect(() => { toast.setModal(toastHeld); }, [toastHeld]);
-  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, collapseAll: () => {}, findCommand: (_name: FindCommand) => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
-  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, collapseAll: () => collapseAllProjects(), findCommand, playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
+  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, collapseAll: () => {}, findCommand: (_name: FindCommand) => {}, undoSelection: () => {}, redoSelection: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
+  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, collapseAll: () => collapseAllProjects(), findCommand, undoSelection: () => controller.current?.undoSelection({ modal: live.current.modal, overlay: overlayOpen(document), pageLocked }), redoSelection: () => controller.current?.redoSelection({ modal: live.current.modal, overlay: overlayOpen(document), pageLocked }), playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
   const rememberFocus = () => { beforeModal.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
   const modalClosed = () => { focusAfterModal.current = true; };
   useEffect(() => {
@@ -2085,6 +2091,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       toggleUi: () => live.current.toggleHiddenUi(),
       collapseAll: () => live.current.collapseAll(),
       find: name => live.current.findCommand(name),
+      undoSelection: () => live.current.undoSelection(),
+      redoSelection: () => live.current.redoSelection(),
     });
   }), []);
   const onPage = screen === "addProjects", onSettings = screen === "settings", onProjectSettings = screen === "projectSettings";
@@ -2705,6 +2713,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Alternating a trailing no-break space makes the same heading read again.
   const [announcement, setAnnouncement] = useState<{ text: string; seq: number } | null>(null);
   const [selectionStatus, setSelectionStatus] = useState<{ text: string; seq: number } | null>(null);
+  const historyStatusAnnounced = useRef(false);
   // A sidebar drag and a composer coming or going change which rows drag and whether the board is shielded.
   const [, setChipsChanged] = useState(0);
   useEffect(() => onCanvasChips(() => setChipsChanged(n => n + 1)), []);
@@ -3534,6 +3543,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const next = selectedList.length;
     if (prev.key === selectionListKey) return;
     previousSelection.current = { key: selectionListKey, count: next };
+    if (historyStatusAnnounced.current) {
+      historyStatusAnnounced.current = false;
+      return;
+    }
     if (next > 1 || (prev.count > 1 && next === 1)) {
       setSelectionStatus(current => ({ text: `${next} selected`, seq: (current?.seq ?? 0) + 1 }));
     }

@@ -10231,6 +10231,7 @@ describe("selection undo and redo", () => {
   const frameHero = mkTarget("hero", "hero", 1, false);
   const posted = (h: ReturnType<typeof selectionHarness>) => h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>);
   const lastSelectAnchor = (h: ReturnType<typeof selectionHarness>) => posted(h).filter(m => m.type === "select-anchor").at(-1);
+  const selectionIds = (h: ReturnType<typeof selectionHarness>) => (h.state().selections as { element?: { doanId?: string } }[]).map(s => s.element?.doanId);
 
   it("records click, Shift-click add/remove, Esc step, Esc multi-clear, blank click clear, frame pick and selectElement", () => {
     const h = selectionHarness();
@@ -10370,7 +10371,7 @@ describe("selection undo and redo", () => {
       expect(sentAfterFirst[1]!.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
 
       h.receive({ type: "select", seq: sentAfterFirst[1]!.seq, answer: "select-anchor", targets: [targetA] });
-      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["a"]);
+      expect(selectionIds(h)).toEqual(["a"]);
       expect(statuses).toEqual(["1 selected", "1 selected"]);
     } finally { h.controller.dispose(); }
   });
@@ -10387,10 +10388,10 @@ describe("selection undo and redo", () => {
       const pendingCmd = lastSelectAnchor(h)!;
       // Person clicks C before pendingCmd answers.
       h.receive({ type: "select", seq: (pendingCmd.seq as number) + 1, targets: [targetC] });
-      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["c"]);
+      expect(selectionIds(h)).toEqual(["c"]);
       // Late history reply is dropped and queued second undo never fires.
       h.receive({ type: "select", seq: pendingCmd.seq, answer: "select-anchor", targets: [targetA] });
-      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["c"]);
+      expect(selectionIds(h)).toEqual(["c"]);
       expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(1);
     } finally { h.controller.dispose(); }
   });
@@ -10413,7 +10414,7 @@ describe("selection undo and redo", () => {
       const afterReloadCmd = lastSelectAnchor(h)!;
       expect(afterReloadCmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
       h.receive({ type: "select", seq: afterReloadCmd.seq, answer: "select-anchor", targets: [targetA] });
-      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["a"]);
+      expect(selectionIds(h)).toEqual(["a"]);
     } finally { h.controller.dispose(); }
   });
 
@@ -10438,7 +10439,7 @@ describe("selection undo and redo", () => {
       const tryA = lastSelectAnchor(h)!;
       expect(tryA.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
       h.receive({ type: "select", seq: tryA.seq, answer: "select-anchor", targets: [targetA] });
-      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["a"]);
+      expect(selectionIds(h)).toEqual(["a"]);
       expect(toasts).toEqual([]);
       expect(h.state().notice).toBe("");
       expect(statuses).toEqual(["1 selected"]);
@@ -10452,7 +10453,7 @@ describe("selection undo and redo", () => {
       const restoreA = lastSelectAnchor(h)!;
       expect(restoreA.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
       h.receive({ type: "select", seq: restoreA.seq, answer: "select-anchor", targets: [targetA] });
-      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["a"]);
+      expect(selectionIds(h)).toEqual(["a"]);
       expect(toasts).toEqual([]);
       expect(h.state().notice).toBe("");
       expect(statuses).toEqual(["1 selected"]);
@@ -10473,7 +10474,7 @@ describe("selection undo and redo", () => {
       const first = lastSelectAnchor(h)!;
       expect(first.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
       h.receive({ type: "select", seq: first.seq, answer: "select-anchor", targets: [targetA] });
-      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["a"]);
+      expect(selectionIds(h)).toEqual(["a"]);
       expect(statuses).toEqual(["1 selected"]);
 
       // Redo to C, then undo again: step still asks for both A and B.
