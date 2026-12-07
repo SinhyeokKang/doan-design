@@ -139,7 +139,7 @@ describe("asking before a switch", () => {
     expect(dialog()!.props).toMatchObject({ role: "alertdialog", "aria-label": "Switch to Popo?" });
     expect(words(nodes.find(element => element.type === "h3" && element.props.className === "doan-dialog-title")!.props.children)).toBe("Switch to Popo?");
     expect(words(nodes.find(element => element.props.className === "doan-dialog-description")!.props.children)).toBe("You can’t change your buddy again for 24 hours.");
-    expect(nodes.filter(element => element.type === "button").map(element => words(element.props.children))).toEqual(["Cancel", "Switch to Popo"]);
+    expect(nodes.filter(element => element.type === "button" && element.props.role !== "switch").map(element => words(element.props.children))).toEqual(["Cancel", "Switch to Popo"]);
     expect(nodes.filter(element => element.type === "input").find(input => input.props.checked)!.props.value).toBe("doany");
     expect(buddy.select).not.toHaveBeenCalled();
     expect(onLock).toHaveBeenLastCalledWith(true);

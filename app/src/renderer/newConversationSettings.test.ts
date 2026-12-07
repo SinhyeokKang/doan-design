@@ -137,7 +137,7 @@ test("the Effort menu keeps its Default row apart from a level named default", (
 
 
 test("control defaults preserve person-owned privilege modes and reject stale or unavailable choices", () => {
-  const preferences = { preferences: { v: 1 as const, notifications: { enabled: true, approval: true, finished: true, failed: true }, updates: { autoCheck: true },
+  const preferences = { preferences: { v: 1 as const, notifications: { enabled: true, approval: true, finished: true, failed: true }, updates: { autoCheck: true }, canvas: { frameLabels: true },
     newConversation: { provider: "claude" as const, model: "opus", effort: "high", permissionMode: "acceptEdits" as const } }, notice: null };
   const context = { auth: auth("claude"), preferences, project: { root: "/repo", name: "repo" }, list: CLAUDE };
   const expected = JSON.stringify(preferences.preferences.newConversation);

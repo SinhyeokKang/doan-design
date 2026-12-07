@@ -493,12 +493,14 @@ test("App reads preferences once; Home starts from the saved default and Setting
 test("the canvas page gets the saved frame label switch once preferences are read, never on before that, and an agent's change", async () => {
   const off: PreferencesSnapshot = { ...PREFS, preferences: { ...PREFS.preferences, canvas: { frameLabels: false } } };
   doan.readPreferences!.mockResolvedValue(off);
-  render(); folders([listed("/w/a")]);
+  render(); folders([listed("/w/a")]); readUiState(null);
   await Promise.resolve(); await Promise.resolve(); render();
   expect(harness.controller!.setFrameLabels!.mock.calls).toEqual([[false]]);
   doan.savePreferences!.mockResolvedValueOnce({ ok: true, snapshot: PREFS });
+  doan.controlDecision!.mockResolvedValue(true);
   listeners.controlRequest!({ id: "labels", nonce: "labels", action: { kind: "preferences", patch: { canvas: { frameLabels: true } } } } as never);
-  await Promise.resolve(); await Promise.resolve(); render();
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  render();
   expect(doan.savePreferences).toHaveBeenCalledWith({ canvas: { frameLabels: true } });
   expect(harness.controller!.setFrameLabels).toHaveBeenLastCalledWith(true);
 });

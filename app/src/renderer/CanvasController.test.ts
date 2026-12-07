@@ -165,8 +165,8 @@ interface FakeMark {
 
 // Each load gets its own iframe (and window) so messages can be sent from the
 // old or the new document.
-// frameLabels: the switch App passes on from preferences; undefined is before App has read them.
-function selectionHarness({ frameLabels = true }: { frameLabels?: boolean | undefined } = {}) {
+// frameLabels: the switch App passes on from preferences; null is before App has read them.
+function selectionHarness({ frameLabels = true }: { frameLabels?: boolean | null } = {}) {
   const host = Object.assign(new EventTarget(), { getSelection: (): Selection | null => null });
   vi.stubGlobal("window", host);
   // Node has no animation frames; the queue runs only when a test asks for the next frame.
@@ -241,7 +241,7 @@ function selectionHarness({ frameLabels = true }: { frameLabels?: boolean | unde
   // Main's report of the canvas iframes' committed URLs; `layout` below reports its href first, as a real navigation does.
   let reportFrames: (urls: readonly string[]) => void = () => {};
   const controller = new CanvasController(viewport, board, overlay, changed, send, layer, pointer, listener => { reportFrames = listener; return () => { reportFrames = () => {}; }; });
-  if (frameLabels !== undefined) controller.setFrameLabels(frameLabels);
+  if (frameLabels !== null) controller.setFrameLabels(frameLabels);
   const row = { path: ".doan/canvases/a.html", id: "a", url: "http://localhost/t/k/f/.doan/canvases/a.html", width: 600 };
   const other = { ...row, path: ".doan/canvases/b.html", id: "b", url: "http://localhost/t/k/f/.doan/canvases/b.html" };
   controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [row, other] }]);
@@ -8428,7 +8428,7 @@ describe("frame labels", () => {
     const ALL = [0, 1, 2, 3, 4];
 
     it("draws none before App passes the first value, then draws the measured labels at once", () => {
-      const h = selectionHarness({ frameLabels: undefined });
+      const h = selectionHarness({ frameLabels: null });
       try {
         labelled(h);
         expect(shown(h)).toEqual([]);
