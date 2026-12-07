@@ -1228,6 +1228,12 @@ export class CanvasController {
     if (this.frame) this.frame.inert = false;
   }
 
+  // The first layout's search for the target under a resting pointer found nothing over the inert iframe.
+  private swapOutgoing(): void {
+    this.dropOutgoing();
+    this.refindHover();
+  }
+
   private frameLoaded(target: HTMLIFrameElement): void {
     if (target !== this.frame || this.loading) return;
     this.resetAnchors();
@@ -2451,7 +2457,8 @@ export class CanvasController {
     if (handPress) this.clearText();
     // Only the canvas can tell whether a plain press is on text, so the pan waits for its answer (onTextHit); a press
     // with a modifier pans at once.
-    const asks = handPress && !event.metaKey && !event.altKey && !event.shiftKey && this.frame !== null && !this.loading && this.pickDocument !== null;
+    // Hand reaches the canvas by message, which `inert` does not stop, so it asks nothing while the old iframe stays.
+    const asks = handPress && !event.metaKey && !event.altKey && !event.shiftKey && this.frame !== null && !this.loading && this.pickDocument !== null && this.outgoing === null;
     this.drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, mode: asks ? "asking" : "pan", probe: asks ? ++this.textProbe : 0, held: { x: 0, y: 0 } };
     if (asks) this.post({ type: "text-press", epoch: this.textEpoch, ...this.boardPointAt(event.clientX, event.clientY), sx: event.clientX, sy: event.clientY, probe: this.textProbe });
     this.syncLayer();
@@ -2490,7 +2497,7 @@ export class CanvasController {
     requestAnimationFrame(() => {
       const at = this.hoverPoint;
       this.hoverPoint = null;
-      if (at === null || this.drag !== null || !this.layerShown || this.tool !== "hand" || this.spaceHeld || this.loading || this.pickDocument === null) return;
+      if (at === null || this.drag !== null || !this.layerShown || this.tool !== "hand" || this.spaceHeld || this.loading || this.pickDocument === null || this.outgoing !== null) return;
       this.hoverProbe = ++this.textProbe;
       this.post({ type: "text-at", ...this.boardPointAt(at.x, at.y), probe: this.hoverProbe });
     });
@@ -2573,7 +2580,7 @@ export class CanvasController {
     // A settled layout can come before the new document's surface at that height is drawn, so the swap holds after it;
     // another height starts the hold again, and the cap bounds the wait.
     if (heightSettled(this.frameHeight, message)) {
-      if (this.outgoing !== null && this.holdTimer === undefined) this.holdTimer = setTimeout(() => this.dropOutgoing(), RELOAD_HOLD_MS);
+      if (this.outgoing !== null && this.holdTimer === undefined) this.holdTimer = setTimeout(() => this.swapOutgoing(), RELOAD_HOLD_MS);
     } else {
       clearTimeout(this.holdTimer);
       this.holdTimer = undefined;
@@ -2602,7 +2609,7 @@ export class CanvasController {
     if (first) {
       this.loading = false;
       clearTimeout(this.loadTimer);
-      if (this.outgoing !== null) this.swapTimer = setTimeout(() => this.dropOutgoing(), RELOAD_SWAP_MS);
+      if (this.outgoing !== null) this.swapTimer = setTimeout(() => this.swapOutgoing(), RELOAD_SWAP_MS);
       this.board.style.visibility = "";
       this.state.status = null;
       if (this.reanchor !== null) { this.sendCommand({ type: "select-anchor", anchors: this.reanchor }); this.reanchorSeq = this.seq; }

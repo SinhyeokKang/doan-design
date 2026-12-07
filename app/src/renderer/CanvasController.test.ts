@@ -2728,6 +2728,49 @@ describe("reload double buffer", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // Hand reaches the canvas only by messages, so `inert` alone does not keep it out of the new document.
+  it("Hand asks neither document about text while the old iframe stays: a press pans at once and hover asks nothing", () => {
+    const h = shown();
+    const layerEvent = (type: string, over: Record<string, unknown>) => h.layer.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 1, pointerId: 1, clientX: 0, clientY: 0, ...over }));
+    const asked = () => h.frames.flatMap(frame => frame.contentWindow.postMessage.mock.calls.map(call => (call[0] as { type: string }).type)).filter(type => type === "text-press" || type === "text-at" || type === "text-move");
+    try {
+      h.controller.setTool("hand");
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      for (const frame of h.frames) frame.contentWindow.postMessage.mockClear();
+      layerEvent("pointermove", { clientX: 100, clientY: 100, buttons: 0 });
+      h.nextFrame();
+      const before = h.board.style.transform;
+      layerEvent("pointerdown", { clientX: 100, clientY: 100 });
+      layerEvent("pointermove", { clientX: 130, clientY: 90 });
+      layerEvent("pointerup", { clientX: 130, clientY: 90, buttons: 0 });
+      expect(asked()).toEqual([]);
+      expect(h.board.style.transform).not.toBe(before);
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      expect(h.boardFrames).toEqual([h.current()]);
+      layerEvent("pointerdown", { clientX: 100, clientY: 100 });
+      expect(asked()).toEqual(["text-press"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // The first layout's search for a resting pointer's target finds nothing over an inert iframe.
+  it("asks for the hover under a resting pointer again at the swap", async () => {
+    const h = shown();
+    const hoverAts = () => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as { type: string }).filter(message => message.type === "hover-at");
+    try {
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(hoverAts()).toEqual([]);
+      (h.doc as { elementFromPoint?: () => unknown }).elementFromPoint = () => h.current();
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(hoverAts()).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
+
   it("leaves no iframe when the canvas closes mid-reload", () => {
     const h = shown();
     try {
