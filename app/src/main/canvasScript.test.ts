@@ -944,6 +944,28 @@ describe("canvasScriptSource", () => {
     expect(canvas.posted).toHaveLength(3);
   });
 
+  // A canvas animating with script mutates the DOM every frame; a layout identical to the last one sent tells the
+  // renderer nothing. `measure` is still answered, since the renderer asks it for a confirmation.
+  test("an animation-frame layout identical to the last one sent is not posted, while measure still answers", () => {
+    const canvas = fakeCanvas();
+    canvas.ready();
+    expect(canvas.posted).toHaveLength(1);
+    canvas.trigger("MutationObserver");
+    canvas.runFrame();
+    expect(canvas.posted).toHaveLength(1);
+    canvas.state.height = 1300;
+    canvas.html.scrollHeight = 1300;
+    canvas.trigger("MutationObserver");
+    canvas.runFrame();
+    expect(canvas.posted).toHaveLength(2);
+    canvas.trigger("MutationObserver");
+    canvas.runFrame();
+    expect(canvas.posted).toHaveLength(2);
+    canvas.fromParent({ type: "measure" });
+    expect(canvas.posted).toHaveLength(3);
+    expect(canvas.posted[2]).toEqual(canvas.posted[1]);
+  });
+
   test("installs once per document", () => {
     const canvas = fakeCanvas({ readyState: "complete" });
     runInNewContext(canvasScriptSource(), canvas.context);
