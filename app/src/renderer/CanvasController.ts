@@ -2717,9 +2717,9 @@ export class CanvasController {
     if (entry?.kind !== "list") return false;
     const row = canvasAtHref(entry.canvases, href);
     // The canvas can post any href (ARCHITECTURE §3 'Untrusted messages'): another canvas is shown only once main saw
-    // the iframe commit it, and until then the document is no listed canvas. The report covers every canvas iframe, so
-    // only a report of one proves it: with a reload's two, the outgoing one could have navigated itself to that canvas.
-    if (row !== undefined && row.path !== open.canvas && !(this.committedUrls.length === 1 && sameDocument(this.committedUrls[0]!, row.url))) {
+    // the iframe commit it, and until then the document is no listed canvas. The report lists committed frames, and a
+    // same-document navigation takes a live one out, so only a one-frame report with no outgoing iframe proves it.
+    if (row !== undefined && row.path !== open.canvas && !(this.outgoing === null && this.committedUrls.length === 1 && sameDocument(this.committedUrls[0]!, row.url))) {
       this.state.shown = null; this.state.unlisted = true;
       return false;
     }

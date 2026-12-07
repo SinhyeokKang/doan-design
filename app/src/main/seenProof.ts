@@ -15,8 +15,8 @@ export function shownDocument(
 }
 
 // What the main window's canvas iframes have committed, for the renderer to check a layout's `href` against: a canvas can
-// post a layout naming another canvas without navigating (ARCHITECTURE §3 'Untrusted messages'). One entry per iframe,
-// so a report from a reload's two iframes, even at one URL, cannot pass for a single one's.
+// post a layout naming another canvas without navigating (ARCHITECTURE §3 'Untrusted messages'). One entry per committed
+// frame, so a report from a reload's two iframes, even at one URL, cannot pass for a single one's.
 export function canvasFrameUrls(frames: readonly { parentId: string; url: string }[], mainFrame: string): string[] {
   return frames.filter(frame => frame.parentId === mainFrame).map(frame => frame.url).sort();
 }
