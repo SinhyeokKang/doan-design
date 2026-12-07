@@ -628,7 +628,8 @@ export function canvasScript(lib: CanvasLib): void {
     };
     const sheet = new CSSStyleSheet();
     try {
-      sheet.replaceSync(`@scope (${shown.map(path).join(",")}){:scope,*{pointer-events:auto!important}}`);
+      // A browser without @scope (the export viewer's) drops the scoped rule, so it pays for the global one.
+      sheet.replaceSync(typeof CSSScopeRule === "function" ? `@scope (${shown.map(path).join(",")}){:scope,*{pointer-events:auto!important}}` : "*{pointer-events:auto!important}");
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     } catch {
       // A canvas that broke adoptedStyleSheets selects by the browser's own hit test.

@@ -4553,6 +4553,13 @@ describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () =
     expect(new Set(await frame.evaluate(() => (window as unknown as { farDuringSheet: string[] }).farDuringSheet))).toEqual(new Set(["none"]));
   });
 
+  test("without @scope support (CSSScopeRule missing) a ⌘-click on the pointer-events: none child selects it through the global rule", async () => {
+    const frame = await open();
+    await frame.evaluate(() => { Reflect.deleteProperty(window, "CSSScopeRule"); });
+    expect(await metaClick(frame, await pointIn(frame, "icon", 0.5))).toEqual([["icon"]]);
+    expect(new Set(await frame.evaluate(() => (window as unknown as { farDuringSheet: string[] }).farDuringSheet))).toEqual(new Set(["auto"]));
+  });
+
   test("a ⌘-click on a pointer-events: none descendant spilling out of its child's box selects that descendant", async () => {
     const frame = await open();
     expect(await metaClick(frame, await pointIn(frame, "spill", 0.5))).toEqual([["spill"]]);
