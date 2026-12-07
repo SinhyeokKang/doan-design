@@ -130,7 +130,13 @@ func textContent(n *html.Node) string {
 func words(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r < 128 && asciiSpace(byte(r)) })
 }
-func Parse(path string, data []byte) (Canvas, error) {
+func Parse(path string, data []byte) (Canvas, error) { return parse(path, data, false) }
+
+// ParseListing is Parse for `doan ls`: it fills only the path, id, width, title and frames. Everything else is
+// read by `doan check` alone and costs most of a parse.
+func ParseListing(path string, data []byte) (Canvas, error) { return parse(path, data, true) }
+
+func parse(path string, data []byte, listing bool) (Canvas, error) {
 	c := Canvas{Path: path, BodyMeta: map[string]bool{}, Frames: []Frame{}, StrayPrototypes: []string{}, Gotos: []Goto{}, Components: []Component{}, BoardControls: []string{}, ClickHandlers: []ClickHandler{}, InlineScripts: []string{}, ScriptSrcs: []string{}, DoanIDs: []string{}, Links: []string{}, ExternalURLs: []string{}, Styles: Scan{Defs: map[string]bool{}},
 		Custom: CustomText{Uses: newCustomUse()}}
 	// Parser resource limits can fail even when the reader cannot.
@@ -209,8 +215,14 @@ func Parse(path string, data []byte) (Canvas, error) {
 				}
 				c.Frames = append(c.Frames, f)
 				frames = append(frames, id)
-			} else if v, ok := attrs["data-doan-prototype"]; ok {
+			} else if v, ok := attrs["data-doan-prototype"]; ok && !listing {
 				c.StrayPrototypes = append(c.StrayPrototypes, v)
+			}
+			if listing {
+				for child := n.FirstChild; child != nil; child = child.NextSibling {
+					visit(child, inHead, frames)
+				}
+				return
 			}
 			if v, ok := attrs["data-doan-goto"]; ok {
 				// Copied: siblings append to the same parent stack, so a shared backing array would let a
@@ -298,6 +310,9 @@ func Parse(path string, data []byte) (Canvas, error) {
 		}
 	}
 	visit(root, false, nil)
+	if listing {
+		return c, nil
+	}
 	for _, u := range c.Styles.URLs {
 		addURL(u)
 	}

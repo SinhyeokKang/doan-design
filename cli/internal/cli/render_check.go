@@ -60,7 +60,7 @@ func runRenderCheck(ctx Context, command string, f Flags, args []string) (Outcom
 		return Outcome{}, internal(err)
 	}
 	root, _ := req["root"].(string)
-	client := checkClient{ctx: ctx, command: command, root: root, end: ctx.Now().Add(busyWait + renderWait), v: v}
+	client := checkClient{ctx: ctx, command: command, root: root, spec: spec, end: ctx.Now().Add(busyWait + renderWait), v: v}
 	if spec.op == "play-close" {
 		_, e := busyRetry(ctx, client.end, func(deadline time.Time) (map[string]any, *Error) { return client.ask(req, spec.op, deadline) })
 		if e != nil {
