@@ -49,7 +49,7 @@ const SWITCH_LABEL = "Use your Antigravity MCP servers";
 const SAVE_ERROR = "Couldn’t save your setting. Try again.";
 const RUNNING_NOTICE = "Applies from Antigravity’s next turn. The running turn keeps its current tools.";
 const preferences = (notice: PreferencesSnapshot["notice"] = null, enabled = false): PreferencesSnapshot => ({
-  notice, preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true }, antigravityReuseMcp: enabled },
+  notice, preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true }, canvas: { frameLabels: true }, antigravityReuseMcp: enabled },
 });
 
 const SERVERS: McpSnapshot["servers"] = [

@@ -165,7 +165,8 @@ interface FakeMark {
 
 // Each load gets its own iframe (and window) so messages can be sent from the
 // old or the new document.
-function selectionHarness() {
+// frameLabels: the switch App passes on from preferences; null is before App has read them.
+function selectionHarness({ frameLabels = true }: { frameLabels?: boolean | null } = {}) {
   const host = Object.assign(new EventTarget(), { getSelection: (): Selection | null => null });
   vi.stubGlobal("window", host);
   // Node has no animation frames; the queue runs only when a test asks for the next frame.
@@ -240,6 +241,7 @@ function selectionHarness() {
   // Main's report of the canvas iframes' committed URLs; `layout` below reports its href first, as a real navigation does.
   let reportFrames: (urls: readonly string[]) => void = () => {};
   const controller = new CanvasController(viewport, board, overlay, changed, send, layer, pointer, listener => { reportFrames = listener; return () => { reportFrames = () => {}; }; });
+  if (frameLabels !== null) controller.setFrameLabels(frameLabels);
   const row = { path: ".doan/canvases/a.html", id: "a", url: "http://localhost/t/k/f/.doan/canvases/a.html", width: 600 };
   const other = { ...row, path: ".doan/canvases/b.html", id: "b", url: "http://localhost/t/k/f/.doan/canvases/b.html" };
   controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [row, other] }]);
@@ -8417,6 +8419,98 @@ describe("frame labels", () => {
         vi.advanceTimersByTime(FIRST_LAYOUT_TIMEOUT_MS);
         expect(h.state().status).toBe("failed");
         expect(shown(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
+  // Settings > General's Show frame labels (PRODUCT §5 item 2 'Frame labels').
+  describe("turned off in Settings", () => {
+    const ALL = [0, 1, 2, 3, 4];
+
+    it("draws none before App passes the first value, then draws the measured labels at once", () => {
+      const h = selectionHarness({ frameLabels: null });
+      try {
+        labelled(h);
+        expect(shown(h)).toEqual([]);
+        h.controller.setFrameLabels(true);
+        expect(shown(h)).toEqual(ALL);
+        expect(text(h, 0)).toBe("1. Plans");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("stays without labels when the first value is off", () => {
+      const h = selectionHarness({ frameLabels: false });
+      try {
+        labelled(h);
+        expect(shown(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("hides every label at once and shows them again at once from the kept layout", () => {
+      const h = harness();
+      try {
+        expect(shown(h)).toEqual(ALL);
+        h.controller.setFrameLabels(false);
+        expect(shown(h)).toEqual([]);
+        h.controller.zoomTo(2);
+        expect(shown(h)).toEqual([]);
+        labelled(h);
+        expect(shown(h)).toEqual([]);
+        h.controller.setFrameLabels(true);
+        expect(shown(h)).toEqual([0, 1, 2, 3, 4, 5]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("keeps the selection and the view", () => {
+      const h = harness();
+      try {
+        h.select(1, frameTarget("plans", 0, { x: 0, y: 100, width: 200, height: 120 }));
+        const view = h.controller.currentView();
+        h.current().contentWindow.postMessage.mockClear();
+        h.controller.setFrameLabels(false);
+        expect(h.state().selection).toMatchObject({ frame: { id: "plans" } });
+        expect(h.controller.currentView()).toEqual(view);
+        expect(posted(h).filter(message => message.type !== "hover-leave")).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("ends a label's hover: the canvas hears hover-leave and the hover mark goes", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        expect(h.markOf("hover")!.hidden).toBe(false);
+        h.controller.setFrameLabels(false);
+        expect(posted(h).at(-1)).toMatchObject({ type: "hover-leave" });
+        expect(h.markOf("hover")!.hidden).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("drops a label press held across a reload, so the new layout selects nothing", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        click(h, 2);
+        h.controller.setFrameLabels(false);
+        h.controller.setFrameLabels(true);
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+        expect(h.state().selection).toBeNull();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("cancels a label drag, and the next label release presses again", () => {
+      const h = harness();
+      try {
+        const data = { types: [] as string[], setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: "" };
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: data });
+        expect(canvasDragging()).toBe(true);
+        h.controller.setFrameLabels(false);
+        expect(canvasDragging()).toBe(false);
+        h.controller.setFrameLabels(true);
+        click(h, 0);
+        expect(picks(h)).toHaveLength(1);
       } finally { h.controller.dispose(); }
     });
   });

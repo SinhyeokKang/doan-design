@@ -129,7 +129,7 @@ test("an arrival with the window in the background focuses the title again on ac
 });
 
 describe("Settings > General", () => {
-  const snapshot = (notice: "broken" | "newer" | null) => ({ preferences: { v: 1 as const, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true } }, notice });
+  const snapshot = (notice: "broken" | "newer" | null) => ({ preferences: { v: 1 as const, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true }, canvas: { frameLabels: true } }, notice });
   const general = (patch: Partial<PageProps["buddy"]> = {}, notice: "broken" | "newer" | null = null) => {
     render({ section: "general", agents: { ...agents, preferences: snapshot(notice) }, buddy: { ...buddy, ...patch } });
     const body = all(tree).find(element => element.type === SettingsGeneral)!;

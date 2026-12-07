@@ -56,7 +56,7 @@ vi.mock("./CanvasController", async original => ({
   CanvasController: class {
     constructor() {
       const self = this as unknown as Record<string, ReturnType<typeof vi.fn>>;
-      for (const name of ["dispose", "command", "updateEntries", "setWorkspaceActive", "setCanvasPage", "setCovered", "setTool", "restoreTool", "openCanvas", "cancelWorkspaceOpen", "remember", "onPicked", "onElementTree", "requestElementTree", "previewElement", "selectElement", "onCapture", "pick", "cancelPick", "locate", "dropPendingLocate"]) self[name] = vi.fn();
+      for (const name of ["dispose", "command", "updateEntries", "setWorkspaceActive", "setCanvasPage", "setCovered", "setTool", "restoreTool", "openCanvas", "cancelWorkspaceOpen", "remember", "onPicked", "onElementTree", "requestElementTree", "previewElement", "selectElement", "onCapture", "pick", "cancelPick", "locate", "dropPendingLocate", "setFrameLabels"]) self[name] = vi.fn();
       self.openWorkspace = vi.fn((root: string, done: (root: string) => void) => done(root));
       self.showOverview = vi.fn((done: () => void) => done());
       self.destination = vi.fn((root: string) => ({ root }));
@@ -86,7 +86,7 @@ const { ProblemOverlay } = await import("./ProblemOverlay");
 
 const rowA: CanvasRow = { path: ".doan/canvases/a.html", id: "a", url: "u-a" };
 const listed = (path: string): FolderEntry => ({ path, kind: "list", servedRev: 0, canvases: [rowA] });
-const PREFS: PreferencesSnapshot = { preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: { provider: "codex" }, updates: { autoCheck: true } }, notice: null };
+const PREFS: PreferencesSnapshot = { preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: { provider: "codex" }, updates: { autoCheck: true }, canvas: { frameLabels: true } }, notice: null };
 let listeners: Record<string, (...args: never[]) => void>;
 let windowListeners: Record<string, (event: never) => void>;
 let readUiState: (state: unknown) => void;
@@ -485,6 +485,32 @@ test("App reads preferences once; Home starts from the saved default and Setting
   click(topBar(settings()!.props.header).projects);
   expect(homeEl()!.props.defaults).toBeNull();
   expect(doan.readPreferences).toHaveBeenCalledTimes(1);
+});
+
+// Settings > General's Show frame labels reaches the canvas page from the first read, a person's or an agent's change.
+test("the canvas page gets the saved frame label switch once preferences are read, never on before that, and an agent's change", async () => {
+  const off: PreferencesSnapshot = { ...PREFS, preferences: { ...PREFS.preferences, canvas: { frameLabels: false } } };
+  doan.readPreferences!.mockResolvedValue(off);
+  render(); folders([listed("/w/a")]); readUiState(null);
+  await Promise.resolve(); await Promise.resolve(); render();
+  expect(harness.controller!.setFrameLabels!.mock.calls).toEqual([[false]]);
+  doan.savePreferences!.mockResolvedValueOnce({ ok: true, snapshot: PREFS });
+  doan.controlDecision!.mockResolvedValue(true);
+  listeners.controlRequest!({ id: "labels", nonce: "labels", action: { kind: "preferences", patch: { canvas: { frameLabels: true } } } } as never);
+  for (let i = 0; i < 6; i++) await Promise.resolve();
+  render();
+  expect(doan.savePreferences).toHaveBeenCalledWith({ canvas: { frameLabels: true } });
+  expect(harness.controller!.setFrameLabels).toHaveBeenLastCalledWith(true);
+});
+
+test("frame labels show when preferences cannot be read", async () => {
+  for (const read of [vi.fn(async () => { throw new Error("ipc"); }), vi.fn(async () => null)]) {
+    reset();
+    doan.readPreferences = read;
+    render(); folders([listed("/w/a")]);
+    await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); render();
+    expect(harness.controller!.setFrameLabels!.mock.calls).toEqual([[true]]);
+  }
 });
 
 // The Settings page shares the main window's preload, so only this convention keeps it from starting or sending a

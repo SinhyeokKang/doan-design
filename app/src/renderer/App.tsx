@@ -1641,7 +1641,14 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }, []);
   // Home and Settings share one renderer, so App holds the one preferences snapshot: read once, then each save's reply.
   const [preferences, setPreferences] = useState<PreferencesSnapshot | null>(null);
-  useEffect(() => { void window.doan.readPreferences().then(snapshot => { if (snapshot) setPreferences(snapshot); }).catch(console.error); }, []);
+  const [preferencesUnread, setPreferencesUnread] = useState(false);
+  useEffect(() => {
+    void window.doan.readPreferences().then(snapshot => { if (snapshot) setPreferences(snapshot); else setPreferencesUnread(true); })
+      .catch((error: unknown) => { console.error(error); setPreferencesUnread(true); });
+  }, []);
+  // The canvas page draws no label until the read settles; a failed read shows them, as the default does.
+  const frameLabels = preferences?.preferences.canvas.frameLabels ?? (preferencesUnread ? true : null);
+  useEffect(() => { if (frameLabels !== null) controller.current?.setFrameLabels(frameLabels); }, [frameLabels]);
   const savePreferences = async (patch: PreferencesPatch) => {
     const reply = await window.doan.savePreferences(patch).catch(() => null);
     if (reply) setPreferences(reply.snapshot);
