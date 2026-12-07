@@ -1836,6 +1836,11 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 @media (forced-colors: active) { .conversation-thread .msg-actions .doan-icon-button[data-disabled] { color: GrayText; } }
 .conversation-thread .msg-actions .doan-icon-button svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .mark.jump-highlight.jump-point { border-radius: 50%; }
+/* A found but hidden target (fully clipped, display:none, opacity:0, visibility:hidden) gets a dashed outline of its own box. */
+.mark.jump-highlight.jump-hidden { border-style: dashed; border-color: var(--text-accent); box-shadow: none; animation: frame-jump-fade 1.2s linear forwards; }
+.mark.jump-highlight.jump-hidden::before { display: none; }
+@media (prefers-reduced-motion: reduce) { .mark.jump-highlight.jump-hidden { animation: none; } }
+@media (forced-colors: active) { .mark.jump-highlight.jump-hidden { border-width: 3px; border-color: Highlight; box-shadow: none; } }
 /* .moving enables the slide only for 220ms after the working frame changes, as screen-px pan and zoom must not lag.
    No fade. .still: the conversation waits for an answer. */
 .mark.jump-highlight.working { z-index: -1; animation: doan-work-glow 2.4s var(--ease-state) infinite; }

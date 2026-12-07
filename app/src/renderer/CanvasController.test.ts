@@ -3554,7 +3554,7 @@ describe("chip locate", () => {
       h.controller.locate({ element: { doanId: "shown" } }, visibleSettled);
       answer(h, { doanId: ["n2"] }, [{ node: "n2", x: 20, y: 80, width: 120, height: 60, clip: { x: 0, y: 0, width: 100, height: 100 } }]);
       expect(visibleSettled).toHaveBeenCalledExactlyOnceWith("shown");
-      const visibleMark = h.markOf("jump-highlight");
+      const visibleMark = h.marks.filter(mark => mark.className.split(" ").includes("jump-highlight")).at(-1);
       expect(visibleMark?.className).toBe("mark jump-highlight");
     } finally { h.controller.dispose(); }
   });
