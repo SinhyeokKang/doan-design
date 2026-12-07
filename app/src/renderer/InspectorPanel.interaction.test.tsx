@@ -365,7 +365,7 @@ describe("Esc over an open tooltip in the inspector", () => {
   const tree = () => ({ request: vi.fn(() => true), subscribe: vi.fn(() => () => {}), preview: vi.fn(), select: vi.fn() });
 
   // The tooltip opens below the row with its start edge on the value's start line: Radix aligns to the trigger (the row),
-  // so the offset is the value's measured distance from the row's start.
+  // so the offset is the value's measured distance from the row's start; the value's own start bounds the width.
   const openTip = (component: typeof RowList, props: Parameters<typeof RowList>[0]) => {
     const tree = run(component, props);
     const tip = expanded(tree, "RowTip");
@@ -382,7 +382,7 @@ describe("Esc over an open tooltip in the inspector", () => {
     const contents = openTip(RowList, { view: rows, busy: false, onNotice: vi.fn(), onEscape });
     expect(contents).toHaveLength(1);
     expect(contents[0]!.props.onEscapeKeyDown).toBe(onEscape);
-    expect(contents[0]!.props).toMatchObject({ side: "bottom", align: "start", alignOffset: 116 });
+    expect(contents[0]!.props).toMatchObject({ side: "bottom", align: "start", alignOffset: 116, style: { "--doan-insp-tip-start": "236px" } });
 
     reset();
     const merged = mergeInspectRows([
@@ -392,7 +392,7 @@ describe("Esc over an open tooltip in the inspector", () => {
     if (!merged.ok) throw new Error("expected merged view");
     const multiContents = openTip(RowList, { view: merged.view, busy: false, onNotice: vi.fn(), onEscape });
     expect(multiContents).toHaveLength(1);
-    expect(multiContents[0]!.props).toMatchObject({ side: "bottom", align: "start", alignOffset: 116, onEscapeKeyDown: onEscape });
+    expect(multiContents[0]!.props).toMatchObject({ side: "bottom", align: "start", alignOffset: 116, style: { "--doan-insp-tip-start": "236px" }, onEscapeKeyDown: onEscape });
   });
 
   test("multi-selection panel reads nothing while collapsed/yielding, sends one batch when shown, and does not ask for the element tree", () => {

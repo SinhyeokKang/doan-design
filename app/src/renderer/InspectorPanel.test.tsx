@@ -197,6 +197,12 @@ describe("styles", () => {
     expect(css).toContain(".doan-floating.doan-insp-menu { width: calc(var(--doan-insp-panel-width) - 2 * var(--space-2)); max-width: none; }");
   });
 
+  // The row tooltip keeps its start on the value's start line and wraps instead of sliding left at the window's right edge,
+  // keeping the shared tooltip's edge margin.
+  test("the row tooltip's width stops at the window's right edge measured from the value's start", () => {
+    expect(css).toContain(".doan-tooltip.doan-insp-tip { max-width: min(384px, calc(100vw - var(--doan-insp-tip-start, 0px) - var(--space-4))); }");
+  });
+
   test("the shared code chip and the tree menu variant", () => {
     expect(controls).toMatch(/\.doan-code \{[^}]*border-radius: var\(--radius-inline\);[^}]*background: var\(--surface-inset\);[^}]*white-space: nowrap;[^}]*overflow: hidden;/);
     expect(controls).toContain(".doan-code > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }");
