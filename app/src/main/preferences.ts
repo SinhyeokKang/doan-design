@@ -13,18 +13,20 @@ export interface NotificationPreferences { enabled: boolean; approval: boolean; 
 export interface NewConversationPreference { provider: Provider; model?: string; effort?: string; permissionMode?: Exclude<PermissionModeId, "default"> }
 // autoCheck off stops only the automatic update checks; a manual check and the install at quit still run.
 export interface UpdatePreferences { autoCheck: boolean }
+// frameLabels: the main window's canvas page draws frame labels; exported viewers ignore it.
+export interface CanvasPreferences { frameLabels: boolean }
 // buddy: no key means no buddy was ever chosen, and Doany shows. buddyChangedAt: when Settings > General last switched
 // the buddy, an ISO 8601 UTC time; the renderer locks the choice for 24 hours from it.
 // An absent antigravityReuseMcp is off, including in files saved before the opt-in existed.
-export interface Preferences { v: 1; notifications: NotificationPreferences; newConversation: NewConversationPreference | null; updates: UpdatePreferences; buddy?: BuddyId; buddyChangedAt?: string; antigravityReuseMcp?: boolean }
+export interface Preferences { v: 1; notifications: NotificationPreferences; newConversation: NewConversationPreference | null; updates: UpdatePreferences; canvas: CanvasPreferences; buddy?: BuddyId; buddyChangedAt?: string; antigravityReuseMcp?: boolean }
 // broken: unreadable, so defaults apply until a change moves it aside. newer: a later Doan wrote it; never touched.
 export type PreferencesNotice = "broken" | "newer" | null;
 export interface PreferencesSnapshot { preferences: Preferences; notice: PreferencesNotice }
-export interface PreferencesPatch { notifications?: Partial<NotificationPreferences>; newConversation?: NewConversationPreference | null; updates?: UpdatePreferences; buddy?: BuddyId; buddyChangedAt?: string; antigravityReuseMcp?: boolean }
+export interface PreferencesPatch { notifications?: Partial<NotificationPreferences>; newConversation?: NewConversationPreference | null; updates?: UpdatePreferences; canvas?: Partial<CanvasPreferences>; buddy?: BuddyId; buddyChangedAt?: string; antigravityReuseMcp?: boolean }
 // The snapshot is what applies after the reply: on a refusal or failure, the last saved choices.
 export type PreferencesWriteReply = { ok: true; snapshot: PreferencesSnapshot } | { ok: false; reason: "invalid" | "newer" | "write_failed"; snapshot: PreferencesSnapshot };
 
-export const DEFAULT_PREFERENCES: Preferences = { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true } };
+export const DEFAULT_PREFERENCES: Preferences = { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true }, canvas: { frameLabels: true } };
 
 const SWITCHES = ["enabled", "approval", "finished", "failed"] as const;
 // Model and effort ids come from a provider's model list; the bound only keeps a hostile file small.
@@ -62,6 +64,11 @@ function updates(value: unknown, exact: boolean): UpdatePreferences | null {
   return { autoCheck: value.autoCheck ?? DEFAULT_PREFERENCES.updates.autoCheck };
 }
 
+// Read from the file, a switch that is not a boolean shows the labels rather than breaking the whole file.
+function canvas(value: unknown): CanvasPreferences {
+  return { frameLabels: record(value) && typeof value.frameLabels === "boolean" ? value.frameLabels : true };
+}
+
 const CHOICE_KEYS = ["provider", "model", "effort", "permissionMode"];
 // undefined: not a valid choice. `exact` refuses unknown fields and modes, as a renderer request must; read from the
 // file, an unknown mode reads as Default rather than breaking the file, since a later build may add modes.
@@ -78,7 +85,8 @@ function newConversation(value: unknown, exact: boolean): NewConversationPrefere
   return { provider: value.provider, ...(value.model === undefined ? {} : { model: value.model as string }), ...(value.effort === undefined ? {} : { effort: value.effort as string }), ...(mode ? { permissionMode: mode } : {}) };
 }
 
-// A known field with a wrong value breaks the whole file; an unreadable buddy or buddy change time is that field only.
+// A known field with a wrong value breaks the whole file; an unreadable buddy, buddy change time or canvas switch is that
+// field only.
 // buddyKey: the file had the key at all, an unknown id included; it decides the buddy screen after first run.
 export function parsePreferencesFile(text: string | null): { snapshot: PreferencesSnapshot; buddyKey: boolean } {
   const read = (snapshot: PreferencesSnapshot, buddyKey = false) => ({ snapshot, buddyKey });
@@ -95,7 +103,7 @@ export function parsePreferencesFile(text: string | null): { snapshot: Preferenc
   if (switches === null || choice === undefined || update === null ||
     (antigravityReuseMcp !== undefined && typeof antigravityReuseMcp !== "boolean")) return broken;
   const preferences: Preferences = {
-    v: 1, notifications: switches as NotificationPreferences, newConversation: choice, updates: update,
+    v: 1, notifications: switches as NotificationPreferences, newConversation: choice, updates: update, canvas: canvas(value.canvas),
     ...(knownBuddyId(value.buddy) ? { buddy: value.buddy } : {}),
     ...(isoTime(value.buddyChangedAt) ? { buddyChangedAt: value.buddyChangedAt } : {}),
     ...(antigravityReuseMcp === undefined ? {} : { antigravityReuseMcp }),
@@ -111,7 +119,7 @@ export function windowBuddy(snapshot: PreferencesSnapshot): BuddyId { return sna
 export function parsePreferencesPatch(value: unknown): PreferencesPatch | null {
   if (!record(value)) return null;
   const keys = Object.keys(value);
-  if (keys.length === 0 || keys.some(key => key !== "notifications" && key !== "newConversation" && key !== "updates" && key !== "buddy" && key !== "buddyChangedAt" && key !== "antigravityReuseMcp")) return null;
+  if (keys.length === 0 || keys.some(key => key !== "notifications" && key !== "newConversation" && key !== "updates" && key !== "canvas" && key !== "buddy" && key !== "buddyChangedAt" && key !== "antigravityReuseMcp")) return null;
   const patch: PreferencesPatch = {};
   if ("notifications" in value) {
     const switches = notifications(value.notifications, DEFAULT_PREFERENCES.notifications, true);
@@ -127,6 +135,11 @@ export function parsePreferencesPatch(value: unknown): PreferencesPatch | null {
     const update = updates(value.updates, true);
     if (update === null) return null;
     patch.updates = update;
+  }
+  if ("canvas" in value) {
+    const set = value.canvas;
+    if (!record(set) || Object.keys(set).length !== 1 || typeof set.frameLabels !== "boolean") return null;
+    patch.canvas = { frameLabels: set.frameLabels };
   }
   if ("buddy" in value) {
     if (!knownBuddyId(value.buddy)) return null;
@@ -154,6 +167,7 @@ export function mergePreferences(current: Preferences, patch: PreferencesPatch):
     notifications: { ...current.notifications, ...patch.notifications },
     newConversation: patch.newConversation === undefined ? current.newConversation : patch.newConversation,
     updates: patch.updates ?? current.updates,
+    canvas: { ...current.canvas, ...patch.canvas },
     ...(buddy ? { buddy } : {}),
     ...(buddyChangedAt ? { buddyChangedAt } : {}),
     ...(antigravityReuseMcp === undefined ? {} : { antigravityReuseMcp }),

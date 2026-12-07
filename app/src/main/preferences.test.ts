@@ -5,11 +5,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createPreferencesStore, DEFAULT_PREFERENCES, mergePreferences, parsePreferences, parsePreferencesFile, parsePreferencesPatch, windowBuddy, type PreferencesFs } from "./preferences";
 
 // ARCHITECTURE §7 'Settings IPC': `<userData>/preferences.json`, written and read by TS only, kept by these tests.
-const FULL = { v: 1, notifications: { enabled: false, approval: true, finished: false, failed: true }, newConversation: { provider: "codex", model: "gpt-6", effort: "high" }, updates: { autoCheck: false } };
+const FULL = { v: 1, notifications: { enabled: false, approval: true, finished: false, failed: true }, newConversation: { provider: "codex", model: "gpt-6", effort: "high" }, updates: { autoCheck: false }, canvas: { frameLabels: false } };
 
 describe("parsePreferences", () => {
-  test("defaults: notifications all on, Last used for new conversations, automatic update checks on", () => {
-    expect(DEFAULT_PREFERENCES).toEqual({ v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true } });
+  test("defaults: notifications all on, Last used for new conversations, automatic update checks on, frame labels shown", () => {
+    expect(DEFAULT_PREFERENCES).toEqual({ v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true }, canvas: { frameLabels: true } });
   });
 
   test("a missing file is the defaults, with no notice", () => {
@@ -42,7 +42,7 @@ describe("parsePreferences", () => {
 
   test("ignores unknown fields, and a known field left out takes its default", () => {
     const read = parsePreferences(JSON.stringify({ v: 1, theme: "dark", notifications: { approval: false, sound: "ping" }, newConversation: { provider: "grok", color: 1 } }));
-    expect(read).toEqual({ preferences: { v: 1, notifications: { enabled: true, approval: false, finished: true, failed: true }, newConversation: { provider: "grok" }, updates: { autoCheck: true } }, notice: null });
+    expect(read).toEqual({ preferences: { v: 1, notifications: { enabled: true, approval: false, finished: true, failed: true }, newConversation: { provider: "grok" }, updates: { autoCheck: true }, canvas: { frameLabels: true } }, notice: null });
     expect(parsePreferences(JSON.stringify({ v: 1 }))).toEqual({ preferences: DEFAULT_PREFERENCES, notice: null });
   });
 
@@ -256,7 +256,7 @@ describe("preferences store", () => {
     const first = store.update({ notifications: { approval: false } });
     const second = store.update({ newConversation: { provider: "claude", effort: "low" } });
     await Promise.all([first, second]);
-    expect(onDisk()).toEqual({ v: 1, notifications: { enabled: true, approval: false, finished: true, failed: true }, newConversation: { provider: "claude", effort: "low" }, updates: { autoCheck: true } });
+    expect(onDisk()).toEqual({ v: 1, notifications: { enabled: true, approval: false, finished: true, failed: true }, newConversation: { provider: "claude", effort: "low" }, updates: { autoCheck: true }, canvas: { frameLabels: true } });
   });
 });
 
@@ -403,5 +403,67 @@ describe("buddyChangedAt", () => {
     const store = createPreferencesStore(file, { now: () => new Date("2026-11-14T10:15:00.123Z") });
     expect(await store.update({ buddy: "popo", buddyChangedAt: AT })).toMatchObject({ ok: true });
     expect(onDisk()).toEqual({ ...DEFAULT_PREFERENCES, buddy: "popo", buddyChangedAt: AT });
+  });
+});
+
+// Settings > General's Canvas switch (PRODUCT §5 item 2 'Frame labels'): on unless turned off.
+describe("canvas frame labels", () => {
+  let dir: string;
+  let file: string;
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "doan-preferences-canvas-")); file = join(dir, "preferences.json"); });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  const onDisk = () => JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
+  const { canvas: _, ...older } = FULL;
+
+  test("a file without the key shows frame labels; off is read back", () => {
+    expect(parsePreferences(JSON.stringify(older))).toEqual({ preferences: { ...FULL, canvas: { frameLabels: true } }, notice: null });
+    expect(parsePreferences(JSON.stringify({ ...older, canvas: {} }))).toEqual({ preferences: { ...FULL, canvas: { frameLabels: true } }, notice: null });
+    expect(parsePreferences(JSON.stringify(FULL)).preferences.canvas).toEqual({ frameLabels: false });
+    expect(parsePreferences(JSON.stringify({ ...FULL, canvas: { frameLabels: false, grid: true } }))).toEqual({ preferences: FULL, notice: null });
+  });
+
+  // Losing the switch only shows the labels again, while a broken file would reset every other preference.
+  test("a value that is not a boolean reads as on, and the rest of the file still applies", () => {
+    for (const canvas of [null, true, "off", 0, [], { frameLabels: "false" }, { frameLabels: 0 }, { frameLabels: null }]) {
+      expect(parsePreferences(JSON.stringify({ ...FULL, canvas })), JSON.stringify(canvas)).toEqual({ preferences: { ...FULL, canvas: { frameLabels: true } }, notice: null });
+    }
+  });
+
+  test("a patch takes only a boolean switch", () => {
+    for (const frameLabels of [true, false]) expect(parsePreferencesPatch({ canvas: { frameLabels } })).toEqual({ canvas: { frameLabels } });
+    expect(parsePreferencesPatch({ canvas: { frameLabels: false }, notifications: { enabled: true } })).toEqual({ canvas: { frameLabels: false }, notifications: { enabled: true } });
+    for (const canvas of [undefined, null, {}, [], true, { frameLabels: "false" }, { frameLabels: 1 }, { frameLabels: null }, { frameLabels: true, grid: true }, { grid: true }]) {
+      expect(parsePreferencesPatch({ canvas }), JSON.stringify(canvas)).toBeNull();
+    }
+  });
+
+  test("a canvas patch changes only the switch, and another patch keeps it", () => {
+    expect(mergePreferences(DEFAULT_PREFERENCES, parsePreferencesPatch({ canvas: { frameLabels: false } })!)).toEqual({ ...DEFAULT_PREFERENCES, canvas: { frameLabels: false } });
+    expect(mergePreferences(FULL as never, parsePreferencesPatch({ notifications: { enabled: true } })!).canvas).toEqual({ frameLabels: false });
+    expect(mergePreferences(FULL as never, parsePreferencesPatch({ updates: { autoCheck: true }, canvas: { frameLabels: true } })!)).toEqual({ ...FULL, updates: { autoCheck: true }, canvas: { frameLabels: true } });
+  });
+
+  test("the store writes the switch, keeps it through other changes and reads it back", async () => {
+    writeFileSync(file, JSON.stringify(older));
+    const store = createPreferencesStore(file);
+    expect(await store.update({ canvas: { frameLabels: false } })).toEqual({ ok: true, snapshot: { preferences: FULL, notice: null } });
+    await store.update({ notifications: { approval: false } });
+    expect(onDisk()).toEqual({ ...FULL, notifications: { ...FULL.notifications, approval: false } });
+    expect(createPreferencesStore(file).current().canvas).toEqual({ frameLabels: false });
+  });
+
+  test("a non-boolean switch in the file is rewritten as on with the next change", async () => {
+    writeFileSync(file, JSON.stringify({ ...FULL, canvas: { frameLabels: "no" } }));
+    const store = createPreferencesStore(file);
+    expect(store.read().notice).toBeNull();
+    await store.update({ notifications: { enabled: true } });
+    expect(onDisk()).toEqual({ ...FULL, notifications: { ...FULL.notifications, enabled: true }, canvas: { frameLabels: true } });
+  });
+
+  test("a newer file refuses the switch and is not written", async () => {
+    const newer = JSON.stringify({ ...FULL, v: 2 });
+    writeFileSync(file, newer);
+    expect(await createPreferencesStore(file).update({ canvas: { frameLabels: true } })).toMatchObject({ ok: false, reason: "newer", snapshot: { preferences: DEFAULT_PREFERENCES } });
+    expect(readFileSync(file, "utf8")).toBe(newer);
   });
 });

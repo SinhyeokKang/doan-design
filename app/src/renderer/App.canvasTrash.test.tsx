@@ -53,7 +53,7 @@ const { CanvasTrashDialog } = await import("./CanvasTrashDialog");
 const { ControlBatchDialog } = await import("./ControlBatchDialog");
 
 const A = ".doan/canvases/a.html", B = ".doan/canvases/b.html";
-const PREFS: PreferencesSnapshot = { preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: { provider: "codex" }, updates: { autoCheck: true } }, notice: null };
+const PREFS: PreferencesSnapshot = { preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: { provider: "codex" }, updates: { autoCheck: true }, canvas: { frameLabels: true } }, notice: null };
 let listeners: Record<string, (...args: never[]) => void>;
 let readUiState: (state: unknown) => void;
 let calls: string[];

@@ -314,11 +314,13 @@ export class AppControl {
       ]) }, operationOutput, false, (args, caller) => this.host.operations.request(caller, { kind: "defaults", change: args.change.kind === "provider" ? { kind: "provider", value: args.change.value, ...(args.change.generation !== undefined ? { generation: args.change.generation } : {}) } : args.change, ...(args.expected !== undefined ? { expected: args.expected } : {}) }));
     tool("doan_change_buddy", "Request a Buddy switch through Settings' existing human confirmation and 24-hour cooldown. The requested Buddy is saved only after the person confirms.",
       { buddy: z.enum(BUDDY_IDS) }, operationOutput, false, (args, caller) => this.host.operations.request(caller, { kind: "buddy", buddy: args.buddy }));
-    tool("doan_change_preferences", "Only when the person asks. Save explicit notification switches or automatic-update checks through the existing validated preference workflow.",
-      { notifications: z.object({ enabled: z.boolean().optional(), approval: z.boolean().optional(), finished: z.boolean().optional(), failed: z.boolean().optional() }).strict().optional(), autoCheckUpdates: z.boolean().optional() }, operationOutput, false, (args, caller) => {
-        if (!args.notifications && args.autoCheckUpdates === undefined) throw new Error("bad_request");
+    tool("doan_change_preferences", "Only when the person asks. Save explicit notification switches, automatic-update checks, or whether the canvas page shows frame labels (the number and name above each frame) through the existing validated preference workflow.",
+      { notifications: z.object({ enabled: z.boolean().optional(), approval: z.boolean().optional(), finished: z.boolean().optional(), failed: z.boolean().optional() }).strict().optional(), autoCheckUpdates: z.boolean().optional(),
+        canvas: z.object({ frameLabels: z.boolean().optional() }).strict().optional() }, operationOutput, false, (args, caller) => {
+        const frameLabels = args.canvas?.frameLabels;
+        if (!args.notifications && args.autoCheckUpdates === undefined && frameLabels === undefined) throw new Error("bad_request");
         const notifications = args.notifications ? Object.fromEntries(Object.entries(args.notifications).filter(([, value]) => value !== undefined)) : undefined;
-        return this.host.operations.request(caller, { kind: "preferences", patch: { ...(notifications ? { notifications } : {}), ...(args.autoCheckUpdates !== undefined ? { updates: { autoCheck: args.autoCheckUpdates } } : {}) } });
+        return this.host.operations.request(caller, { kind: "preferences", patch: { ...(notifications ? { notifications } : {}), ...(args.autoCheckUpdates !== undefined ? { updates: { autoCheck: args.autoCheckUpdates } } : {}), ...(frameLabels !== undefined ? { canvas: { frameLabels } } : {}) } });
       });
     tool("doan_app_action", "Only when the person asks. Copy fixed version/setup details, send a test notification, open macOS notification settings, fixed provider installation help, or the current update's release notes. No arbitrary URL or command is accepted.",
       { action: z.enum(["copy_details", "test_notification", "notification_settings", "install", "install_page", "release_notes"]), provider: provider.optional() }, operationOutput, false, (args, caller) => {

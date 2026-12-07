@@ -47,7 +47,7 @@ export type ControlUiAction =
   | { kind: "read_text"; root: string; path: string; document: string }
   | { kind: "locate"; root: string; path: string; document: string; anchor: { selector?: string; doanId?: string; frame?: string } }
   | { kind: "settings"; section?: "general" | "agents" | "mcp" | "notifications" | "about"; provider?: Provider }
-  | { kind: "preferences"; patch: Pick<PreferencesPatch, "notifications" | "updates"> }
+  | { kind: "preferences"; patch: Pick<PreferencesPatch, "notifications" | "updates" | "canvas"> }
   | { kind: "app_action"; action: "copy_details" | "test_notification" | "notification_settings" | "install" | "install_page" | "release_notes"; provider?: Provider }
   | { kind: "project_settings"; root: string }
   | { kind: "project_config"; root: string; expectedState: string; change: ControlProjectConfigChange }

@@ -64,7 +64,7 @@ test("the category exists while Claude Code, Codex or Antigravity is signed in; 
 const CONFIG_PATH = "~/.gemini/config/mcp_config.json";
 const AGY = status("antigravity");
 const PREFERENCES: PreferencesSnapshot = {
-  preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true } },
+  preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation: null, updates: { autoCheck: true }, canvas: { frameLabels: true } },
   notice: null,
 };
 const AGY_MCP: AntigravityMcpSnapshot = {
