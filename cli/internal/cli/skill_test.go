@@ -816,7 +816,7 @@ func TestSkillGuideShortenedLinesKeepConditions(t *testing.T) {
 		{"1. ", []string{"in `.doan/assets/` and link them relatively", "Create it only when needed; it is served without config."}},
 		{"2. ", []string{"The id must match `^[a-z0-9]+(-[a-z0-9]+)*$`."}},
 		// The app's frame label (22 screen px at any zoom) sits just above each top-level frame; notes drawn there collide.
-		{"4. ", []string{"Keep 64 px above each top-level frame empty for its app label; put notes beside or below."}},
+		{"4. ", []string{"Leave 64 px above top-level frames for app labels; notes go beside or below."}},
 		{"11. ", []string{"If a linked stylesheet uses them on something shown, override that property in px in the canvas."}},
 		{"12. ", []string{"For an icon only in a sprite file, copy the needed `<symbol>` elements into the canvas"}},
 		{"13. ", []string{"or register it with `@property` giving `syntax: \"<url>\"`, `inherits` and an `initial-value`."}},
