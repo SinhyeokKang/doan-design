@@ -10698,21 +10698,23 @@ describe("selection undo and redo", () => {
     } finally { h.controller.dispose(); vi.useRealTimers(); }
   });
 
-  it("ignores late select-anchor replies for history steps dropped by Hand, pick or Capture", () => {
+  it("drops pending history with a clear on Hand or pick, and lets an in-flight step complete when Capture starts", () => {
     const h = selectionHarness();
+    const statuses: string[] = [];
+    h.controller.onSelectionStatus = text => statuses.push(text);
     try {
       h.layout({ document: "doc1" });
       h.receive({ type: "select", seq: 1, targets: [targetA] });
       h.receive({ type: "clear", seq: 2 });
 
-      // Empty selection -> ⌘Z -> Hand before reply: late reply must neither select in Hand nor record.
+      // Empty selection -> ⌘Z -> Hand before reply: clear advances seq and late reply neither selects nor records.
       h.controller.undoSelection();
       const handCmd = lastSelectAnchor(h)!;
       h.controller.setTool("hand");
       h.receive({ type: "select", seq: handCmd.seq, answer: "select-anchor", targets: [targetA] });
       expect(selectionIds(h)).toEqual([]);
 
-      // Empty selection -> Select -> ⌘Z -> pick before reply: late reply must neither select in pick nor record.
+      // Empty selection -> Select -> ⌘Z -> pick before reply: clear advances seq and late reply neither selects nor records.
       h.controller.setTool("select");
       h.controller.undoSelection();
       const pickCmd = lastSelectAnchor(h)!;
@@ -10722,24 +10724,35 @@ describe("selection undo and redo", () => {
       expect(selectionIds(h)).toEqual([]);
       h.controller.cancelPick();
 
-      // Empty selection -> ⌘Z -> Capture before reply: late reply must neither select in Capture nor record.
+      // Non-empty selection -> ⌘Z (+ queued second ⌘Z) -> Capture before reply:
+      // Capture keeps the selection, so the in-flight step completes normally (renderer, outline, inspector and canvas agree)
+      // while any queued follow-up step is dropped during capture.
+      h.receive({ type: "select", seq: (pickCmd.seq as number) + 2, targets: [targetA] });
+      h.receive({ type: "select", seq: (pickCmd.seq as number) + 3, targets: [targetB] });
+      const sentBeforeCapture = posted(h).filter(m => m.type === "select-anchor").length;
+      h.controller.undoSelection();
       h.controller.undoSelection();
       const captureCmd = lastSelectAnchor(h)!;
       expect(captureCmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
       expect(h.controller.startCapture()).toBe(true);
-      h.receive({ type: "select", seq: captureCmd.seq, answer: "select-anchor", targets: [targetA] });
-      expect(selectionIds(h)).toEqual([]);
-      h.controller.cancelCapture();
 
-      // Non-empty selection -> ⌘Z -> Capture before reply: existing selection stays and late reply is ignored.
-      h.receive({ type: "select", seq: (captureCmd.seq as number) + 1, targets: [targetA] });
-      h.receive({ type: "select", seq: (captureCmd.seq as number) + 2, targets: [targetB] });
+      h.receive({ type: "select", seq: captureCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual(["a"]);
+      expect(h.state().selection?.element?.doanId).toBe("a");
+      expect(statuses).toEqual(["1 selected"]);
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(sentBeforeCapture + 1);
+
+      // Exiting Capture keeps the index at A (redo returns to B) and a Shift-click from the canvas's [A] base agrees.
+      h.controller.cancelCapture();
+      h.controller.redoSelection();
+      const redoToB = lastSelectAnchor(h)!;
+      expect(redoToB.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: redoToB.seq, answer: "select-anchor", targets: [targetB] });
       h.controller.undoSelection();
-      const captureKeepCmd = lastSelectAnchor(h)!;
-      expect(captureKeepCmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
-      expect(h.controller.startCapture()).toBe(true);
-      h.receive({ type: "select", seq: captureKeepCmd.seq, answer: "select-anchor", targets: [targetA] });
-      expect(selectionIds(h)).toEqual(["b"]);
+      const backToA = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: backToA.seq, answer: "select-anchor", targets: [targetA] });
+      h.receive({ type: "select", seq: (backToA.seq as number) + 1, targets: [targetA, targetC] });
+      expect(selectionIds(h)).toEqual(["a", "c"]);
     } finally { h.controller.dispose(); }
   });
 });

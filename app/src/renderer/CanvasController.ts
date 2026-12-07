@@ -385,7 +385,6 @@ export class CanvasController {
   private selectionSeq = 0;
   private selectionHistory: { key: string; folder: string; history: SelectionHistory } | null = null;
   private pendingHistory: { direction: "undo" | "redo"; seq: number; targetIndex: number; origin: AnchorRequest[]; restoring?: boolean } | null = null;
-  private ignoredHistorySeq: number | null = null;
   private historyQueue: ("undo" | "redo")[] = [];
   // A label right-click's menu, opened once that label's frame is selected by that command's reply in that document.
   private contextAfter: { seq: number; at: MenuPoint; document: string | null; index: number; id: string; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -931,7 +930,7 @@ export class CanvasController {
   // forgets the node its layouts would report again.
   private dropSelection(): void {
     const hadPending = this.pendingHistory !== null;
-    this.dropPendingHistory(true);
+    this.dropPendingHistory();
     if (!shouldGuardEscape(this.state.selections, this.reanchor) && !hadPending) return;
     this.transition(() => {
       this.sendCommand({ type: "clear" });
@@ -1122,7 +1121,6 @@ export class CanvasController {
     this.jumpTo = null;
     this.seq = 0;
     this.lastControlCommand = null;
-    this.ignoredHistorySeq = null;
     this.reanchorSeq = null;
     this.pickFrameCommand = null;
     // Seqs start again, so a request or a label's wait from the old document must not match the new one's.
@@ -1190,7 +1188,6 @@ export class CanvasController {
     this.treeHover = null;
     this.treeAsked = null;
     this.lastControlCommand = null;
-    this.ignoredHistorySeq = null;
     this.clearSelection(false);
     clearTimeout(this.loadTimer);
     clearTimeout(this.answerTimer);
@@ -1290,6 +1287,7 @@ export class CanvasController {
     // A click's selection, not a command's answer: the person's, which stops following in a work turn.
     if (!this.commandReply(message)) { this.focusOnClick(); this.personActive(true); }
     this.seq = message.seq;
+    this.selectionSeq = message.seq;
     const isControl = this.lastControlCommand !== null && message.seq === this.lastControlCommand.seq && message.answer === this.lastControlCommand.answer;
     if (this.lastControlCommand !== null && (isControl || message.seq > this.lastControlCommand.seq || message.answer === undefined)) this.lastControlCommand = null;
     const settleControl = () => {
@@ -1298,16 +1296,6 @@ export class CanvasController {
       if (message.answer === "kept" && message.seq === pending.seq) return;
       this.finishControlSelection(message.seq !== pending.seq || message.answer !== pending.answer ? "superseded" : message.type === "clear" ? "cleared" : message.targets.length === 0 ? "missing" : "selected");
     };
-    if (this.ignoredHistorySeq !== null) {
-      const ignored = this.ignoredHistorySeq;
-      if (message.seq === ignored && message.answer === "select-anchor") {
-        this.ignoredHistorySeq = null;
-        settleControl();
-        return;
-      }
-      if (message.seq > ignored || message.answer === undefined) this.ignoredHistorySeq = null;
-    }
-    this.selectionSeq = message.seq;
     const pendingHistory = this.pendingHistory;
     if (pendingHistory !== null && message.seq === pendingHistory.seq) {
       if (pendingHistory.restoring) {
@@ -1510,8 +1498,7 @@ export class CanvasController {
     this.selectionHistory = null;
   }
 
-  private dropPendingHistory(ignoreSeq = false): void {
-    if (ignoreSeq && this.pendingHistory !== null) this.ignoredHistorySeq = this.pendingHistory.seq;
+  private dropPendingHistory(): void {
     this.pendingHistory = null;
     this.historyQueue = [];
   }
@@ -1823,7 +1810,6 @@ export class CanvasController {
   startCapture(): boolean {
     if (this.state.open === null || !this.boardShown()) return false;
     if (this.state.capturing) return true;
-    this.dropPendingHistory(true);
     // The capture image shows no highlight. A pick in progress already cleared it.
     if (!this.state.picking) this.clearText(true);
     this.endPick({ kind: "cancelled" });
@@ -2636,7 +2622,6 @@ export class CanvasController {
   private resetChannels(): void {
     this.seq = 0;
     this.lastControlCommand = null;
-    this.ignoredHistorySeq = null;
     this.reanchorSeq = null;
     this.pickFrameCommand = null;
     this.dropPendingHistory();
