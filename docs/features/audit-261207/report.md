@@ -183,3 +183,16 @@ triage 표기: **[수정]** 사용자에게 보이지 않거나 문서화된 동
 - 실제 한국어 IME 입력(M20), 실제 앱의 M18·ST-1·M19, viewer의 네이티브 드래그와 forced-colors(M13·W2C-8·W2C-9): 단위·DOM 테스트만. 이 머신에서 확인할 수 있지만 시간 문제로 하지 않았다.
 - Antigravity 실제 턴(M16, C-03)과 sign-in 뒤 vault 저장(M14): BACKLOG 'Not verified in the real app'에 기록.
 - `/agent-eval`은 바뀐 CLI 출력에 닿는 시나리오가 없어 돌리지 않았다(#546). `/control-eval`은 #554가 영향받은 시나리오를 두 번 돌렸다(C5, C11, C12b, C13–C15; 재실행 C12b, C13).
+
+### 사용자 결정 반영 (2026-12-07)
+
+라운드 1 뒤 사용자가 결정 8건을 내렸고, conductor 4개(Gemini 3, Claude 1)의 PR로 구현해 머지했다. 리뷰에서 리드가 정한 세부: box 없는 숨은 대상은 가장 가까운 box 조상(없으면 frame)에 점선, 프로젝트 새 대화 start는 턴당 프로젝트마다 1회, real-state `undetermined`는 `/Applications/Doan.app`의 userData 변경에만.
+
+| PR | 결정 |
+|---|---|
+| #556 `cc7dde81a` | Locate 숨은 대상 점선 외곽선, find bar는 캔버스 ID를 따름, `doan_change_prototype`이 창을 활성화하지 않음 |
+| #557 `c36550192` | Antigravity reuse는 URL 서버만(기존 프로필 사본도 실행 시 정리, 필드 허용 목록), 준비되지 않은 sign-in의 Remove 건너뜀 |
+| #558 `173e35bd3` | 질문 카드 답은 항상 텍스트, 프로젝트 대상 제어 요청은 대상 대화마다 1회 |
+| #559 `74683d55a` | eval·runtime real-state가 사용자 앱 자신의 변경을 `undetermined`로 판정, 코드 주석 drift 3건 |
+
+최종 확인: develop `173e35bd3`에서 `verify.mjs --eval` PASS(14단계), develop push CI success.
