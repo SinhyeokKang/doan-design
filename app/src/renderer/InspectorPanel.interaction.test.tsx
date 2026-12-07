@@ -364,22 +364,35 @@ describe("Esc over an open tooltip in the inspector", () => {
   const VIEW: SelectionView = { tag: "button", frame: { id: "pay", title: "Payment" }, element: { selector: "#pay", doanId: "pay-button", html: "<button>" }, path: [] };
   const tree = () => ({ request: vi.fn(() => true), subscribe: vi.fn(() => () => {}), preview: vi.fn(), select: vi.fn() });
 
-  test("a row's tooltip hands its Escape to the canvas page and aligns to the end for single and multi", () => {
+  // The tooltip opens below the row with its start edge on the value's start line: Radix aligns to the trigger (the row),
+  // so the offset is the value's measured distance from the row's start.
+  const openTip = (component: typeof RowList, props: Parameters<typeof RowList>[0]) => {
+    const tree = run(component, props);
+    const tip = expanded(tree, "RowTip");
+    const value = { getBoundingClientRect: () => ({ left: 236 }), scrollWidth: 50, clientWidth: 50, querySelectorAll: () => [] };
+    (tip.find(element => element.props.asChild === true && element.props.ref !== undefined)!.props.ref as { current: unknown }).current =
+      { getBoundingClientRect: () => ({ left: 120 }), querySelector: (selector: string) => selector === ".doan-insp-value" ? value : null };
+    (tip.find(element => typeof element.props.onOpenChange === "function")!.props.onOpenChange as (open: boolean) => void)(true);
+    return expanded(run(component, props), "RowTip").filter(element => element.type === TooltipContent);
+  };
+
+  test("a row's tooltip hands its Escape to the canvas page and starts at the value's start for single and multi", () => {
     const onEscape = vi.fn();
     const rows = rowDisplay([{ group: "box", label: "Padding", value: "24px", state: "token", token: "--space-6", sides: ["top", "right", "bottom", "left"].map(side => ({ side, value: "24px", token: "--space-6" })) }]);
-    const contents = expanded(run(RowList, { view: rows, busy: false, onNotice: vi.fn(), onEscape }), "RowTip").filter(element => element.type === TooltipContent);
+    const contents = openTip(RowList, { view: rows, busy: false, onNotice: vi.fn(), onEscape });
     expect(contents).toHaveLength(1);
     expect(contents[0]!.props.onEscapeKeyDown).toBe(onEscape);
-    expect(contents[0]!.props).toMatchObject({ side: "bottom", align: "end" });
+    expect(contents[0]!.props).toMatchObject({ side: "bottom", align: "start", alignOffset: 116 });
 
+    reset();
     const merged = mergeInspectRows([
       { ok: true, rows: [{ group: "box", label: "Padding", value: "20px", state: "hardcoded" }] },
       { ok: true, rows: [] },
     ]);
     if (!merged.ok) throw new Error("expected merged view");
-    const multiContents = expanded(run(RowList, { view: merged.view, busy: false, onNotice: vi.fn(), onEscape }), "RowTip").filter(element => element.type === TooltipContent);
+    const multiContents = openTip(RowList, { view: merged.view, busy: false, onNotice: vi.fn(), onEscape });
     expect(multiContents).toHaveLength(1);
-    expect(multiContents[0]!.props).toMatchObject({ side: "bottom", align: "end", onEscapeKeyDown: onEscape });
+    expect(multiContents[0]!.props).toMatchObject({ side: "bottom", align: "start", alignOffset: 116, onEscapeKeyDown: onEscape });
   });
 
   test("multi-selection panel reads nothing while collapsed/yielding, sends one batch when shown, and does not ask for the element tree", () => {
