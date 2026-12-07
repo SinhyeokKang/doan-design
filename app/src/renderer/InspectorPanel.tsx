@@ -298,19 +298,24 @@ function swatch(row: RowView): ReactElement | null {
 
 // The row's one tooltip, opened by hover or focus when it has something to say: a cut value in full, then the token's
 // computed value, its chain, each side, where it is inherited from. Cut is measured when it would open (NameTip's rule).
-// Radix aligns to the trigger (the whole row), so the start edge reaches the value's start line through a measured offset.
+// Radix aligns to the trigger (the whole row), so the start edge reaches the value's start line through a measured offset;
+// the value's start also bounds the width, so a wide tooltip wraps instead of sliding off that line at the window's edge.
 function RowTip({ row, onEscape, children }: { row: RowView; onEscape(event: globalThis.KeyboardEvent): void; children: ReactElement }) {
   const [lines, setLines] = useState<string[] | null>(null);
-  const [offset, setOffset] = useState(0);
+  const [start, setStart] = useState({ offset: 0, left: 0 });
   const node = useRef<HTMLButtonElement | null>(null);
   return <Tooltip open={lines !== null} onOpenChange={open => {
     const value = node.current?.querySelector(".doan-insp-value") ?? null;
     const next = open ? rowTooltip(row, isCut(value)) : [];
-    if (next.length > 0 && node.current && value) setOffset(value.getBoundingClientRect().left - node.current.getBoundingClientRect().left);
+    if (next.length > 0 && node.current && value) {
+      const left = value.getBoundingClientRect().left;
+      setStart({ offset: left - node.current.getBoundingClientRect().left, left });
+    }
     setLines(next.length > 0 ? next : null);
   }}>
     <TooltipTrigger asChild ref={node}>{children}</TooltipTrigger>
-    <TooltipContent side="bottom" align="start" alignOffset={offset} className="doan-insp-tip" onEscapeKeyDown={onEscape}>{lines?.map((line, index) => <span key={index}>{line}</span>)}</TooltipContent>
+    <TooltipContent side="bottom" align="start" alignOffset={start.offset} style={{ "--doan-insp-tip-start": `${start.left}px` } as CSSProperties}
+      className="doan-insp-tip" onEscapeKeyDown={onEscape}>{lines?.map((line, index) => <span key={index}>{line}</span>)}</TooltipContent>
   </Tooltip>;
 }
 
