@@ -602,7 +602,7 @@ html:not(.js) .doan-canvas-bottom { display: none; }
    of a frame on the canvas's top edge. The layer takes no pointer; each label does, down through the 6px gap to its frame
    (::after), which is why the text, not the label, clips its overflow. Hand's board takes every press. */
 .vw-labels { position: absolute; inset: 0; pointer-events: none; }
-.frame-label { position: absolute; display: flex; align-items: center; box-sizing: border-box; height: var(--type-caption-sm-line-height); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; pointer-events: auto; cursor: default; user-select: none; -webkit-user-select: none; }
+.frame-label { position: absolute; display: flex; align-items: center; box-sizing: border-box; height: var(--type-caption-sm-line-height); color: var(--text-disabled); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; pointer-events: auto; cursor: default; user-select: none; -webkit-user-select: none; }
 .frame-label::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--space-1h); }
 /* Only the name gives way: the Play icon and the number never shrink. */
 .frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); margin-inline-end: var(--space-1); }
