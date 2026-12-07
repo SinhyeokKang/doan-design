@@ -4700,7 +4700,7 @@ describe("hand tool", () => {
       // Main is asked once, by the reload's own hover re-find under a resting pointer, never as a click's focus check.
       expect(h.pointer).toHaveBeenCalledOnce();
       expect(h.viewport.focus).not.toHaveBeenCalled();
-    } finally { h.controller.dispose(); }
+    } finally { h2.controller.dispose(); }
   });
 
   it("does not move focus when main fails or answers late, when focus moved meanwhile, or when a pick or a newer click came first", async () => {
