@@ -759,7 +759,7 @@ it.each([["hang-init", "initialize"], ["hang", "session/prompt"]])("cleans the p
   mkdirSync(profileDir, { recursive: true });
   const userConfig = join(realHome, ANTIGRAVITY_USER_CONFIG_REL), userToken = join(realHome, ANTIGRAVITY_APP_TOKENS_REL);
   for (const path of [userConfig, userToken]) mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(userConfig, '{"mcpServers":{"example":{"command":"stdio-placeholder"}}}');
+  writeFileSync(userConfig, '{"mcpServers":{"example":{"url":"https://placeholder.example/mcp"}}}');
   writeFileSync(userToken, "fixture");
   const config = join(profileDir, ANTIGRAVITY_PROFILE_CONFIG_REL), token = join(profileDir, ANTIGRAVITY_PROFILE_TOKENS_REL);
   const command = join(userDataDir, "agy"), log = logFile();
@@ -791,7 +791,7 @@ it.each([["hang-init", "initialize"], ["hang", "session/prompt"]])("cleans the p
   try {
     await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain(waitingFor), { timeout: 5000 });
     expect(await mcp.setAntigravityReuse(false)).toMatchObject({ ok: true });
-    expect(readFileSync(config, "utf8")).toContain("stdio-placeholder");
+    expect(readFileSync(config, "utf8")).toContain("placeholder.example");
     expect(existsSync(token)).toBe(true);
 
     await service.stopRuns("antigravity");

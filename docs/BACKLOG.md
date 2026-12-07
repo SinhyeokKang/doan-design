@@ -233,10 +233,9 @@ What Doan has not settled or not shown yet: product questions without a decision
 ## Known defects
 
 - Decided after audit 2026-12-07, not implemented yet (each changes PRODUCT or ARCHITECTURE when it lands):
-  - Antigravity reuse copies only URL MCP servers from the person's real-HOME `mcp_config.json`, no stdio server (command, args, env), since a command another provider's agent writes there would run inside the Antigravity fence (M15).
   - An answer to an agent's question card (Antigravity reply question) is always sent as text, never judged as a built-in or provider command; today an answer starting with `/compact` runs it (C-04).
   - In-app control sends to project targets get one request per target conversation in a turn, as canvas targets get one per canvas; today every project-form request shares one `@project` budget and the second is refused `already_requested` (W2C-2).
-  - Removing a URL MCP server skips an agent whose stored sign-in is not ready, as if it had no connection, and cleans its leftover registration once it is ready; today Remove always fails until the person signs in again (W2A-2).
+- MCP Remove reads each provider's ready key before it queues that provider's step, outside the provider's exclusive queue: a provider that turns ready while a Remove runs is skipped and keeps its leftover `doan-` registration until its next ready transition runs the reconcile (ARCHITECTURE §7 'MCP connectors' 'Registration').
 - Canvas link confirmation (ARCHITECTURE §3 'Untrusted messages'): without CDP (the window debugger detached or failing) a real link to a sibling canvas never moves the open canvas, so the linked document stays unlisted under the source canvas's header and sidebar row, and a click there is sent as `selection:set` with the source canvas's path; the same holds for the moment between a link's first layout and main's `canvas:frames` report.
 - Board multi-selection limits (PRODUCT §5 item 4 'Selection', ARCHITECTURE §3 'Selection'):
   - The renderer does not match a layout's `selectedRects` length against its selection list, so a forged layout misplaces the outlines, union box, size bubble, Zoom to selection and the rects `doan_get_view` reports (the list itself is unaffected); a forged `refused: "cap"` only repeats the toast. This is the same trust level as the single selected rect.

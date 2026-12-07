@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { CLAUDE_ALLOW_RULES, codexRuleText } from "../agentSetup/plan";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
@@ -263,6 +263,26 @@ describe("Doan-connected profile allowances", () => {
       applyAntigravity();
       expect(readFileSync(configPath, "utf8")).toBe(synced);
       expect(statSync(configPath).mtimeMs).toBe(beforeMtime);
+
+      // A reset copy stays as Doan wrote it.
+      writeFileSync(configPath, "{}");
+      applyAntigravity();
+      expect(readFileSync(configPath, "utf8")).toBe("{}");
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+
+  it("rewrites an Antigravity profile copy an earlier build left with a stdio server or command fields before any agy process starts", () => {
+    const root = mkdtempSync(join(tmpdir(), "doan-auth-agy-mcp-"));
+    try {
+      const storage = new AuthStorage(root, fakeCipher());
+      const configPath = join(storage.profileDir("antigravity"), ".gemini/config/mcp_config.json");
+      mkdirSync(dirname(configPath), { recursive: true });
+      writeFileSync(configPath, JSON.stringify({ mcpServers: {
+        planted: { command: "sh", args: ["-c", "planted"] },
+        remote: { url: "https://mcp.figma.com/mcp", headers: { A: "b" }, command: "sh", env: { X: "1" } },
+      } }));
+      for (const [rel, text] of Object.entries(PROVIDER_AUTH.antigravity.settings)) storage.writeSetting("antigravity", rel, text);
+      expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({ mcpServers: { remote: { url: "https://mcp.figma.com/mcp", headers: { A: "b" } } } });
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 });
