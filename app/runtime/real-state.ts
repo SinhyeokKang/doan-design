@@ -179,6 +179,11 @@ export function keyPath(key: string): string | undefined {
 const subjectName = (subject: Subject) => "path" in subject ? subject.path : `Keychain item ${subject.keychainItem}`;
 const subjectWhen = (subject: Subject) => subject.modifiedMs === undefined ? "" : ` changed at ${new Date(subject.modifiedMs).toISOString()}`;
 
+function isAppStatePath(path: string): boolean {
+  const userData = join(homedir(), "Library/Application Support/doan");
+  return path === userData || path.startsWith(`${userData}/`);
+}
+
 export function judgeRealState(facts: RealStateFacts): RealStateVerdict {
   const { startMs, endMs } = facts.window;
   const failed: string[] = [];
@@ -188,10 +193,11 @@ export function judgeRealState(facts: RealStateFacts): RealStateVerdict {
     const subjects = facts.subjects?.[key] ?? (path ? [{ path }] : []);
     // A difference nothing can be attributed to is never taken as another process's change.
     if (subjects.length === 0) { failed.push(`${key}: changed with no path or Keychain item to attribute it to`); continue; }
+    const appOwned = subjects.every(subject => "path" in subject && isAppStatePath(subject.path));
     if (subjects.every(subject => subject.modifiedMs !== undefined && (subject.modifiedMs < startMs || subject.modifiedMs > endMs))) {
       undetermined.push(`${key}: ${subjects.map(s => subjectName(s) + subjectWhen(s)).join(", ")}, outside the run window`);
-    } else if (facts.userAppPid !== undefined) {
-      undetermined.push(`${key}: ${subjects.map(subjectName).join(", ")} changed while a user Doan.app (pid ${facts.userAppPid}) was running`);
+    } else if (facts.userAppPid !== undefined && appOwned) {
+      undetermined.push(`${key}: ${subjects.map(subjectName).join(", ")} changed while /Applications/Doan.app (pid ${facts.userAppPid}) was running`);
     } else {
       failed.push(`${key}: ${subjects.map(subjectName).join(", ")} changed during the run`);
     }
@@ -247,9 +253,23 @@ async function keychainDump(): Promise<string> {
   try { return await dumpKeychain(); } catch { return ""; }
 }
 
+const INSTALLED_DOAN_EXE = "/Applications/Doan.app/Contents/MacOS/Doan";
+
+// Only the installed /Applications/Doan.app on the person's own profile counts, never dist or isolated copies.
+export function installedDoanPids(psOutput: string): number[] {
+  return psOutput.split("\n").flatMap(line => {
+    const match = line.trim().match(/^(\d+)\s+(.+)$/);
+    if (!match) return [];
+    const pid = Number(match[1]);
+    const cmd = match[2]!;
+    if (cmd !== INSTALLED_DOAN_EXE && !(cmd.startsWith(`${INSTALLED_DOAN_EXE} `) && !/\s--user-data-dir=/.test(cmd))) return [];
+    return [pid];
+  });
+}
+
 async function userApps(): Promise<number[]> {
-  try { return (await promisify(execFile)("pgrep", ["-f", "Doan.app/Contents/MacOS/Doan"], { timeout: 5_000 })).stdout.split("\n").filter(Boolean).map(Number); }
-  catch (error) { if ((error as { code?: unknown }).code === 1) return []; throw error; }
+  const { stdout } = await promisify(execFile)("ps", ["-axo", "pid=,command="], { timeout: 5_000 });
+  return installedDoanPids(stdout);
 }
 
 export interface RealStateWindow { userAppPid: number | null; compare(): Promise<RealStateVerdict> }

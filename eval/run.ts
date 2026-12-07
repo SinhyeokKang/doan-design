@@ -194,14 +194,18 @@ export function judgeRoundRealState(verdict: RealStateVerdict): { ok: boolean; l
   return { ok: true, log: null };
 }
 
-async function main(): Promise<number> {
-  const options = parseArgs(process.argv.slice(2), new Date());
+export interface MainDeps {
+  beginRealStateWindow?: typeof beginRealStateWindow;
+}
+
+export async function main(argv = process.argv.slice(2), deps: MainDeps = {}): Promise<number> {
+  const options = parseArgs(argv, new Date());
   if (options.selfTest) options.round = `${options.round}-self-test`;
   const scenarios = selectIds(scenarioIds(SCENARIOS), options.scenarios, options.selfTest).map(id => loadScenario(SCENARIOS, id));
   if (scenarios.length === 0) throw new Error("no scenarios to run");
   const out = join(ROOT, ".scratch/agent-eval", options.round);
   if (existsSync(out)) throw new Error(`${out} already exists; pick another --round`);
-  const realStateWin = await beginRealStateWindow();
+  const realStateWin = await (deps.beginRealStateWindow ?? beginRealStateWindow)();
   mkdirSync(out, { recursive: true });
 
   let cli = PACKAGED_CLI;

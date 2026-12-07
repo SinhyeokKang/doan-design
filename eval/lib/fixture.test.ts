@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
-import { fixtureRun, judgeRoundRealState, realRun } from "../run.ts";
+import { fixtureRun, judgeRoundRealState, main, realRun } from "../run.ts";
 import { parseArgs } from "./args.ts";
 import { loadScenario } from "./scenario.ts";
 
@@ -182,4 +182,39 @@ test("eval real-state judge accepts undetermined from a running Doan.app without
   const failed = judgeRoundRealState({ verdict: "fail", reasons: ["folders.json changed during the run"] });
   assert.equal(failed.ok, false);
   assert.match(failed.log ?? "", /real-state FAIL:.*folders\.json/);
+});
+
+test("eval main returns 1 when real-state fails and 0 when undetermined, recording both in results and summary", { timeout: 30_000 }, async () => {
+  const base = mkdtempSync("/tmp/doan-main-realstate-");
+  const roundFail = `main-realstate-fail-${basename(base)}`;
+  const roundUndet = `main-realstate-undet-${basename(base)}`;
+  const outFail = join(import.meta.dirname, "../../.scratch/agent-eval", roundFail + "-self-test");
+  const outUndet = join(import.meta.dirname, "../../.scratch/agent-eval", roundUndet + "-self-test");
+  try {
+    const codeFail = await main(["--self-test", "--scenarios", "X1", "--round", roundFail], {
+      beginRealStateWindow: async () => ({
+        userAppPid: 123,
+        compare: async () => ({ verdict: "fail", reasons: ["~/.claude/skills/doan changed during the run"] }),
+      }),
+    });
+    assert.equal(codeFail, 1);
+    const resultsFail = JSON.parse(readFileSync(join(outFail, "results.json"), "utf8"));
+    assert.equal(resultsFail.realState.verdict, "fail");
+    assert.match(readFileSync(join(outFail, "summary.md"), "utf8"), /## Real-state[\s\S]*fail: ~\/\.claude\/skills\/doan changed during the run/);
+
+    const codeUndet = await main(["--self-test", "--scenarios", "X1", "--round", roundUndet], {
+      beginRealStateWindow: async () => ({
+        userAppPid: 123,
+        compare: async () => ({ verdict: "undetermined", reasons: ["ui-state.json changed while /Applications/Doan.app (pid 123) was running"] }),
+      }),
+    });
+    assert.equal(codeUndet, 0);
+    const resultsUndet = JSON.parse(readFileSync(join(outUndet, "results.json"), "utf8"));
+    assert.equal(resultsUndet.realState.verdict, "undetermined");
+    assert.match(readFileSync(join(outUndet, "summary.md"), "utf8"), /## Real-state[\s\S]*undetermined: ui-state\.json changed/);
+  } finally {
+    rmSync(outFail, { recursive: true, force: true });
+    rmSync(outUndet, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true });
+  }
 });
