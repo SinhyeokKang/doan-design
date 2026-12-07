@@ -4,6 +4,8 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Undecided
 
+- Conversation search matches JSON key names (found while fixing audit-261208 P-5): `doan_search_conversations` searches each stored event as its JSON text, so a query such as `type` or `text` matches every event through the field names. Undecided whether search should cover only the visible text of messages and activity.
+
 - Opening a long conversation (audit-261208 P-13): a thread with 300 long replies parses them all when it opens (0.65–0.86 s measured). Parsing only the replies in view would make the first open fast but changes Find, selection and copy over replies not yet parsed; a text-keyed parse cache would speed only re-opens. Undecided whether the first-open cost is worth that change.
 
 - Zoom re-raster (audit-261208 P-6): each zoom step makes Chromium re-raster the whole canvas iframe at the new scale (a pinch dropped 44–50 of ~90 canvas frames); the cure is showing a snapshot during the gesture and committing once, which changes what the person sees while zooming (blurry or frozen content until the commit). Undecided whether that trade is wanted.
