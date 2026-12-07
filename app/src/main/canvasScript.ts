@@ -599,6 +599,28 @@ export function canvasScript(lib: CanvasLib): void {
 
   const isRoot = (el: unknown) => el === document.documentElement || el === document.body;
   const isElement = (target: unknown): target is Element => typeof target === "object" && target !== null && "nodeType" in target && target.nodeType === 1;
+  // Select takes the topmost element shown at a point, `pointer-events: none` included, where the browser's hit test
+  // skips it; one hidden by opacity (a closed menu) is passed over. Shadow roots and nested documents keep their own.
+  const drawnAt = (x: number, y: number, hit: EventTarget | null): EventTarget | null => {
+    if (typeof CSSStyleSheet !== "function" || typeof document.elementsFromPoint !== "function") return hit;
+    const sheet = new CSSStyleSheet();
+    try {
+      sheet.replaceSync("*{pointer-events:auto!important}");
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    } catch {
+      // A canvas that broke adoptedStyleSheets selects by the browser's own hit test.
+      return hit;
+    }
+    try {
+      for (const el of document.elementsFromPoint(x, y)) {
+        if (el === hit) return hit;
+        if (typeof el.checkVisibility !== "function" || el.checkVisibility({ opacityProperty: true })) return el;
+      }
+      return hit;
+    } finally {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(adopted => adopted !== sheet);
+    }
+  };
   const isText = (node: unknown): node is Text => typeof node === "object" && node !== null && "nodeType" in node && node.nodeType === 3;
   const isEditable = (el: Element) => "isContentEditable" in el && el.isContentEditable === true;
   // Every overlay mark, and the size and measurements read from it, is the part of the element that shows.
@@ -1089,7 +1111,7 @@ export function canvasScript(lib: CanvasLib): void {
     } else if (type === "hover-at" && typeof x === "number" && typeof y === "number") {
       // The pointer rests where the app names (this document's client px) and no move will come to say what is under
       // it; the dedupe value is emptied as after a leave, so the same rect is sent again.
-      hoverEl = document.elementFromPoint(x, y);
+      hoverEl = drawnAt(x, y, document.elementFromPoint(x, y));
       lastHover = "";
       postHover();
     } else if (type === "hover-frame") {
@@ -1497,6 +1519,23 @@ export function canvasScript(lib: CanvasLib): void {
     { passive: false, capture: true },
   );
 
+  // Chromium sends a disabled form control (and what it holds) no click, so a still press on one is chosen on its
+  // pointerup, and a click that comes anyway is swallowed.
+  const insideDisabled = (el: Element) => {
+    for (let node: Element | null = el; node !== null; node = node.parentElement) if ("disabled" in node && node.disabled === true) return true;
+    return false;
+  };
+  let quietPress: { pointerId: number; target: Element } | null = null;
+  let quietClick = false;
+  const clickAt = (event: MouseEvent) => {
+    const target = drawnAt(event.clientX, event.clientY, event.target);
+    if (picking !== null) {
+      pickAt(target, event.shiftKey ? { x: event.clientX, y: event.clientY } : null);
+      return;
+    }
+    if (event.shiftKey && (handMode || spaceHeld)) return;
+    if (!isElement(target) || target.isConnected) choose(target, event.metaKey, event.shiftKey);
+  };
   // A plain primary press is selection and never reaches the canvas, so links, inputs, native text selection and :focus
   // stay inert; ⌥ passes through, and only trusted input counts. Right and Ctrl presses prevent focus but never select.
   const linkOf = (target: EventTarget | null) => {
@@ -1512,7 +1551,11 @@ export function canvasScript(lib: CanvasLib): void {
         if (!event.isTrusted) return;
         // Every press, ⌥, right and Ctrl included, tells the app the canvas was pressed: the app's document never sees
         // a press inside this frame, and its open lists close on a press anywhere outside them.
-        if (type === "pointerdown") post({ type: "press" });
+        if (type === "pointerdown") {
+          post({ type: "press" });
+          quietClick = false;
+          quietPress = null;
+        }
         if (type !== "pointerdown" && (event.button !== 0 || event.ctrlKey)) return;
         // ⌥ picks like a plain click while picking, so nothing reaches the canvas then.
         if (event.altKey && picking === null) {
@@ -1536,17 +1579,28 @@ export function canvasScript(lib: CanvasLib): void {
         } else if (type === "click" && dragClick) {
           // The click that ends a text drag selects nothing, and picks nothing when a pick started during the drag.
           dragClick = false;
-        } else if (type === "click" && picking !== null) {
-          pickAt(event.target, event.shiftKey ? { x: event.clientX, y: event.clientY } : null);
+        } else if (type === "click" && quietClick) {
+          quietClick = false;
         } else if (type === "click") {
-          if (event.shiftKey && (handMode || spaceHeld)) return;
-          const target = event.target;
-          if (!isElement(target) || target.isConnected) choose(target, event.metaKey, event.shiftKey);
+          clickAt(event);
         }
       },
       { capture: true },
     );
   }
+  // Before the drag listeners' pointerup, so a drag past 4 px is still marked as one here.
+  addEventListener(
+    "pointerup",
+    (event: PointerEvent) => {
+      const press = quietPress;
+      quietPress = null;
+      if (!event.isTrusted || press === null || event.pointerId !== press.pointerId || event.target !== press.target) return;
+      if (textDrag?.state === "drag" || selectionDrag?.state === "drag") return;
+      quietClick = true;
+      clickAt(event);
+    },
+    { capture: true },
+  );
 
   let spaceHeld = false;
 
@@ -1608,7 +1662,7 @@ export function canvasScript(lib: CanvasLib): void {
       alt = event.altKey;
       meta = event.metaKey;
       shift = event.shiftKey;
-      hoverEl = event.target;
+      hoverEl = textDrag?.state === "drag" ? event.target : drawnAt(event.clientX, event.clientY, event.target);
       if (hoverQueued) return;
       hoverQueued = true;
       requestAnimationFrame(() => {
@@ -1745,9 +1799,10 @@ export function canvasScript(lib: CanvasLib): void {
     return false;
   };
   // Where a text drag may start: a Text caret whose glyph beside it is under the press, or whose own element was pressed.
-  // `ibeam` (a press in the selected node) takes only a glyph under the text cursor, so the rest drags the selection's chip.
+  // `selected` (a press in the selected nodes) takes only a glyph, and a selected node's own glyph only under the text
+  // cursor, so the rest drags the selection's chip.
   // Fields, editable text, nested iframes and Shadow DOM hosts have no caret here; a frame's background, no boundary.
-  const textAt = (x: number, y: number, target: unknown, ibeam = false): { node: Text; offset: number; boundary: Element } | null => {
+  const textAt = (x: number, y: number, target: unknown, selected: readonly Element[] | null = null): { node: Text; offset: number; boundary: Element } | null => {
     if (typeof document.caretPositionFromPoint !== "function") return null;
     const caret = document.caretPositionFromPoint(x, y);
     const text = caret?.offsetNode;
@@ -1755,7 +1810,7 @@ export function canvasScript(lib: CanvasLib): void {
     const parent = text.parentElement;
     if (parent === null || insideField(parent)) return null;
     const glyph = glyphHolds(text, caret.offset - 1, x, y) || glyphHolds(text, caret.offset, x, y);
-    if (ibeam ? !glyph || !["auto", "text"].includes(getComputedStyle(parent).cursor) : !glyph && target !== parent) return null;
+    if (selected === null ? !glyph && target !== parent : !glyph || (selected.includes(parent) && !["auto", "text"].includes(getComputedStyle(parent).cursor))) return null;
     const chain: Element[] = [];
     for (let el: Element | null = parent; el !== null && !isRoot(el); el = el.parentElement) chain.push(el);
     const at = lib.textBoundary(chain.map(isFrame), parent.querySelector("[data-doan-frame]") !== null);
@@ -1763,8 +1818,8 @@ export function canvasScript(lib: CanvasLib): void {
     if (boundary === undefined) return null;
     return { node: text, offset: caret.offset, boundary };
   };
-  const textStart = (event: PointerEvent, ibeam = false): Omit<TextDrag, "state" | "remote" | "press"> | null => {
-    const start = textAt(event.clientX, event.clientY, event.target, ibeam);
+  const textStart = (event: PointerEvent, selected: readonly Element[] | null = null): Omit<TextDrag, "state" | "remote" | "press"> | null => {
+    const start = textAt(event.clientX, event.clientY, event.target, selected);
     return start === null ? null : { ...start, pointerId: event.pointerId, screen: { x: event.screenX, y: event.screenY } };
   };
 
@@ -1898,7 +1953,7 @@ export function canvasScript(lib: CanvasLib): void {
     // The hover hid through the drag and the pointer may rest where it was before; without emptying the dedupe value the
     // same rect would never be sent again.
     lastHover = "";
-    hoverEl = point === null ? null : document.elementFromPoint(point.x, point.y);
+    hoverEl = point === null ? null : drawnAt(point.x, point.y, document.elementFromPoint(point.x, point.y));
     postHover();
   };
 
@@ -2040,7 +2095,7 @@ export function canvasScript(lib: CanvasLib): void {
     }
     // Clear the hover dedupe key so a pointer resting over a board element gets its hover outline back at once.
     lastHover = "";
-    hoverEl = point === null ? null : document.elementFromPoint(point.x, point.y);
+    hoverEl = point === null ? null : drawnAt(point.x, point.y, document.elementFromPoint(point.x, point.y));
     postHover();
   };
   const selectionDragCommand = (data: Record<string, unknown>) => {
@@ -2060,6 +2115,8 @@ export function canvasScript(lib: CanvasLib): void {
     (event: PointerEvent) => {
       // Every primary press ends the last range, ⌥ and ⌘ included; right and Ctrl presses keep it.
       if (!event.isTrusted || event.button !== 0 || event.ctrlKey) return;
+      const target = event.target;
+      if ((!event.altKey || picking !== null) && isElement(target) && insideDisabled(target)) quietPress = { pointerId: event.pointerId, target };
       if (selectionDrag !== null) endSelectionDrag(true, null);
       dragClick = false;
       if (textRange !== null || textDrag !== null) {
@@ -2068,9 +2125,10 @@ export function canvasScript(lib: CanvasLib): void {
       }
       if (event.metaKey || event.altKey || event.shiftKey || picking !== null || spaceHeld) return;
       const list = pending === null ? currentList() : [];
-      const pressTarget = isElement(event.target) ? event.target : null;
+      const drawn = drawnAt(event.clientX, event.clientY, event.target);
+      const pressTarget = isElement(drawn) ? drawn : null;
       const armed = list.length > 0 && pressTarget !== null && list.some((sel) => withinSelection(sel, pressTarget)) && list.some(hasValidFrame);
-      const start = textStart(event, armed);
+      const start = textStart(event, armed ? list : null);
       if (start !== null) {
         rangePress = ++pressCount;
         textDrag = { ...start, state: "press", remote: false, press: rangePress };

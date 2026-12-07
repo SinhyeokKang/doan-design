@@ -9,6 +9,8 @@ function canvasInspection(post) {
   let labelFrame = null;
   let alt = false, meta = false, pan = false, overlay = false;
   let press = null, range = null, copied = "", dragged = false, cursor = null;
+  // Chromium sends a disabled form control no click, so a still press on one selects on its pointerup (canvasScript.ts).
+  let quiet = null, quietClick = false;
   // The board's box in this viewport, last px included, from the page: every text drag point is cut to it so hidden
   // text stays out. `presses` numbers each press so a release from the page ends only the one it names.
   let area = null, presses = 0;
@@ -202,6 +204,17 @@ function canvasInspection(post) {
   // `pointerId` -1: none of this document's pointer events is its.
   const handStart = (x, y) => inspectCanvas.textAt(x, y, document.elementFromPoint(x, y));
   const finite = (...values) => values.every(value => typeof value === "number" && Number.isFinite(value));
+  const insideDisabled = (el) => {
+    for (let node = el; node; node = node.parentElement) if (node.disabled === true) return true;
+    return false;
+  };
+  // A close and reopen may both be in flight. Step from the selection for this opening, once the shell has accepted
+  // its epoch, using the element drawn under the original press.
+  function choose(owner, event) {
+    const target = inspectCanvas.drawnAt(event.clientX, event.clientY, event.target);
+    if (owner === readyWindow) inspect(targetOf(target));
+    else pendingClicks.push({ owner, target, direct: meta });
+  }
   function listen() {
     const on = (type, handler) => addEventListener(type, event => {
       if (type === "pointerdown" && event.isTrusted) {
@@ -223,6 +236,9 @@ function canvasInspection(post) {
       if (type === "pointerdown") {
         emit("inspect-press", {});
         if (event.button === 0 && !event.ctrlKey) { clearText(); dragged = false; }
+        quietClick = false;
+        quiet = !event.altKey && event.button === 0 && !event.ctrlKey && event.target instanceof Element && insideDisabled(event.target)
+          ? { pointerId: event.pointerId, target: event.target } : null;
       }
       if (event.altKey || (type !== "pointerdown" && (event.ctrlKey || event.button !== 0))) return;
       event.preventDefault();
@@ -236,16 +252,16 @@ function canvasInspection(post) {
           const start = inspectCanvas.textStart(event);
           if (start) press = { ...start, state: "press", id: ++presses };
         }
+      } else if (type === "click" && quietClick) {
+        quietClick = false;
       } else if (type === "click" && !dragged && (!event.detail || pressWindow === owner)) {
-        // A close and reopen may both be in flight. Step from the selection for this opening,
-        // once the shell has accepted its epoch, using the element hit by the original click.
-        if (owner === readyWindow) inspect(targetOf(event.target));
-        else pendingClicks.push({ owner, target: event.target, direct: meta });
+        choose(owner, event);
       }
     });
     on("pointermove", event => {
       if (!event.isTrusted || !inputWindow()) return;
-      meta = event.metaKey; alt = event.altKey; hovered = event.target;
+      meta = event.metaKey; alt = event.altKey;
+      hovered = press?.state === "drag" ? event.target : inspectCanvas.drawnAt(event.clientX, event.clientY, event.target);
       if (press?.pointerId === event.pointerId) {
         if (!(event.buttons & 1)) finishDrag();
         else if (inspectCanvas.textDragState(press.state, press.screen, { x: event.screenX, y: event.screenY }, 4) === "drag") {
@@ -270,13 +286,22 @@ function canvasInspection(post) {
     on("contextmenu", event => { if (press) event.preventDefault(); });
     on("pointerout", event => { if (!event.relatedTarget) { hovered = null; marks(); } });
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) on(type, event => {
+      if (type === "pointerup" && quiet?.pointerId === event.pointerId) {
+        const owner = inputWindow();
+        if (event.isTrusted && owner && pressWindow === owner && event.target === quiet.target && !dragged && press?.state !== "drag") {
+          quietClick = true;
+          meta = event.metaKey;
+          choose(owner, event);
+        }
+      }
+      if (type === "pointerup") quiet = null;
       if (downId === event.pointerId) {
         if (type !== "pointerup") cancelledPress = true;
         downId = null;
       }
       if (press?.pointerId === event.pointerId) {
         finishDrag();
-        hovered = document.elementFromPoint(event.clientX, event.clientY);
+        hovered = inspectCanvas.drawnAt(event.clientX, event.clientY, document.elementFromPoint(event.clientX, event.clientY));
         marks();
       }
     });
