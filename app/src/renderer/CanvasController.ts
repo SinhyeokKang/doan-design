@@ -5,7 +5,7 @@ import type { ViewCommand } from "../main/index";
 import type { ControlViewChange, ControlSelectionChange } from "../main/controlOperations";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import { acceptCanvasMessage, type CanvasRect, type LayoutMessage, type SelectionMessage } from "./canvasMessage";
-import { canvasAtHref, canvasViewUpdate, INITIAL_HEIGHT, layoutHeight, MAX_HEIGHT, sameDocument, TrashMarks, type OpenCanvas } from "./canvasView";
+import { canvasAtHref, canvasViewUpdate, heightSettled, INITIAL_HEIGHT, layoutHeight, sameDocument, TrashMarks, type OpenCanvas } from "./canvasView";
 import { switchTarget } from "./switchTarget";
 import { emptyViewMemory, forgetPath, initialView, movedViewMemory, prunedViewMemory, shouldRecord, showsAnyFrame, type RememberedView, type ViewMemory } from "./viewMemory";
 import { bubbleAction, type BubbleAction } from "./bubbleItems";
@@ -37,6 +37,8 @@ import type { MenuPoint } from "./contextMenu";
 
 export const MEASURE_ANSWER_MS = 1000;
 const REMEASURE_MS = 50;
+// Two frames share the canvas URL while the old one stays, and main proves neither shown then (seenProof.ts).
+export const RELOAD_SWAP_MS = 10 * REMEASURE_MS;
 // A later cursor reading may no longer be where the click was.
 const CLICK_CURSOR_MS = 500;
 // A label's selection reply comes within milliseconds; a later one is no longer the right-click's.
@@ -163,6 +165,10 @@ export class CanvasController {
   private state = initialCanvasState();
   private entries: FolderEntry[] = [];
   private frame: HTMLIFrameElement | null = null;
+  // The iframe shown before a reload, kept inert under the new one until its height settles: a new element has no
+  // surface for Chromium to hold, so dropping the old one at once blanked the board.
+  private outgoing: HTMLIFrameElement | null = null;
+  private swapTimer: ReturnType<typeof setTimeout> | undefined;
   private frameHeight = INITIAL_HEIGHT;
   private frameWidth = 0;
   private view: View = { x: 0, y: 0, scale: 1 };
@@ -1109,7 +1115,16 @@ export class CanvasController {
       this.view = view ?? fitWidth(row.width, this.viewportSize(), FIT_INSET);
       this.firstFit = view ? null : this.view;
       this.applyView("app");
+    } else if (this.outgoing === null && this.state.status === null && !this.loading) {
+      this.outgoing = this.frame;
+      this.outgoing.inert = true;
+      this.outgoing.className = "outgoing";
+      next.inert = true;
+      this.board.prepend(next);
+      this.frame = next;
     } else {
+      // The first shown iframe already stays, or nothing was shown: the replaced one goes at once.
+      next.inert = this.outgoing !== null;
       this.frame.replaceWith(next);
       this.frame = next;
       if (this.state.status === "failed") this.state.status = "loading";
@@ -1142,6 +1157,7 @@ export class CanvasController {
     clearTimeout(this.loadTimer);
     this.loadTimer = setTimeout(() => {
       if (!this.loading || this.frame === null) return;
+      this.dropOutgoing();
       this.jumpTo = null;
       this.board.style.visibility = "hidden";
       this.state.status = "failed";
@@ -1177,6 +1193,7 @@ export class CanvasController {
     this.pendingLocate = null;
     this.state.currentFrame = null;
     this.resetAnchors();
+    this.dropOutgoing();
     this.frame?.remove();
     this.frame = null;
     this.state.layout = null;
@@ -1194,6 +1211,13 @@ export class CanvasController {
     clearTimeout(this.remeasureTimer);
     this.board.hidden = true;
     this.state.unlisted = false;
+  }
+
+  private dropOutgoing(): void {
+    clearTimeout(this.swapTimer);
+    this.outgoing?.remove();
+    this.outgoing = null;
+    if (this.frame) this.frame.inert = false;
   }
 
   private frameLoaded(target: HTMLIFrameElement): void {
@@ -2241,6 +2265,8 @@ export class CanvasController {
   private clickOnMargin = (event: MouseEvent): void => {
     if (!Object.is(event.target, this.viewport) && !Object.is(event.target, this.board)) return;
     if (this.labelGesture !== null) { this.labelGesture = null; return; }
+    // Both iframes are inert while the old one stays, so a press over the canvas lands here.
+    if (this.outgoing !== null) return;
     if (event.button !== 0 || event.ctrlKey || event.altKey) return;
     // The board margin is outside every frame: picking goes on and the selection stays.
     if (this.state.picking) return;
@@ -2334,7 +2360,7 @@ export class CanvasController {
     this.secondaryPress = false;
     if (!Object.is(event.target, this.viewport) && !Object.is(event.target, this.board)) return;
     if (pointer) {
-      if (!this.state.picking) this.clearOnEscape();
+      if (!this.state.picking && this.outgoing === null) this.clearOnEscape();
       return;
     }
     if (Object.is(event.target, this.viewport) && Object.is(document.activeElement, this.viewport) && this.openFromKeyboard()) event.preventDefault();
@@ -2536,7 +2562,9 @@ export class CanvasController {
     // A layout that does not confirm the current height needs another, which the canvas sends on an animation frame an
     // off-screen iframe never gets. `measure` is answered without one.
     clearTimeout(this.remeasureTimer);
-    if (Math.abs(message.viewport - this.frameHeight) > 1 || Math.min(message.height, MAX_HEIGHT) !== this.frameHeight) {
+    // The swap waits for the settled height: at the first layout's height the new document has no surface yet either.
+    if (heightSettled(this.frameHeight, message)) this.dropOutgoing();
+    else {
       const frame = this.frame;
       this.remeasureTimer = setTimeout(() => { if (frame === this.frame) this.post({ type: "measure" }); }, REMEASURE_MS);
     }
@@ -2562,6 +2590,7 @@ export class CanvasController {
     if (first) {
       this.loading = false;
       clearTimeout(this.loadTimer);
+      if (this.outgoing !== null) this.swapTimer = setTimeout(() => this.dropOutgoing(), RELOAD_SWAP_MS);
       this.board.style.visibility = "";
       this.state.status = null;
       if (this.reanchor !== null) { this.sendCommand({ type: "select-anchor", anchors: this.reanchor }); this.reanchorSeq = this.seq; }

@@ -2724,11 +2724,17 @@ describe("reload double buffer", () => {
       h.controller.startCapture();
       h.controller.command("reload");
       expect(h.state().capturing).toBe(true);
-      h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code: "Space", key: " " }));
-      expect(h.layer.hidden).toBe(false);
       expect(h.boardFrames).toHaveLength(2);
       settle(h, 900, { document: "three" });
       expect(h.state().capturing).toBe(true);
+      expect(h.boardFrames).toEqual([h.current()]);
+      h.controller.cancelCapture();
+      h.controller.command("reload");
+      // The hand layer sits above both iframes.
+      h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code: "Space", key: " " }));
+      expect(h.layer.hidden).toBe(false);
+      expect(h.boardFrames).toHaveLength(2);
+      settle(h, 900, { document: "four" });
       expect(h.boardFrames).toEqual([h.current()]);
     } finally { h.controller.dispose(); }
   });
