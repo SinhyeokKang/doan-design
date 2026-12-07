@@ -242,6 +242,8 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Known defects
 
+- Agent-eval isolation reaches the real skills folder (seen in the audit-cli W22 Codex run, PR #573): the Codex run read the developer's real `~/.agents/skills/ego-browser/SKILL.md` and tried to start that browser before its sandbox refused. The eval workspace isolates Codex's home but not the user-level skills folder Codex scans. Not yet checked for Claude Code runs. Separately, the `inspected_rendered_tile` check misses image views batched in `Promise.allSettled` (false negatives on 2026-12-03 and in W22).
+
 - Board reload and view-jump limits (PRODUCT §5 item 2 'Canvas view', ARCHITECTURE §3 'Canvas view' reload double buffer):
   - A view jump that changes the scale or place a lot (Actual Size to Fit, `doan open --frame` to a far frame) leaves one screen frame of the canvas blank (82% and 35% of the area, measured), because Chromium rasters an out-of-process iframe only around its visible part and the first frame after the jump has no tiles there. Spreading the same jump over 2–12 frames of `.board` transform made it worse (2–3 blank frames), so the app has no cheap fix.
   - A canvas with no background of its own shows the old and the new content overlapped for the reload hold (`RELOAD_HOLD_MS`, about 250 ms, 13–16 screen frames measured).
