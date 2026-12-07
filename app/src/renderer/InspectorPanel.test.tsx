@@ -200,7 +200,7 @@ describe("styles", () => {
   // The row tooltip keeps its start on the value's start line and wraps instead of sliding left at the window's right edge,
   // keeping the shared tooltip's edge margin.
   test("the row tooltip's width stops at the window's right edge measured from the value's start", () => {
-    expect(css).toContain(".doan-tooltip.doan-insp-tip { max-width: min(384px, calc(100vw - var(--doan-insp-tip-start, 0px) - var(--space-4))); }");
+    expect(css).toContain(".doan-tooltip.doan-insp-tip { max-width: min(384px, calc(100vw - var(--doan-insp-tip-start) - var(--space-4))); }");
   });
 
   test("the shared code chip and the tree menu variant", () => {
