@@ -139,6 +139,11 @@ export function layoutHeight(lastHref: string | null, current: number, layout: {
   return Math.min(layout.height, MAX_HEIGHT);
 }
 
+// The height holds once a layout measured at it confirms it (1px: the height is capped).
+export function heightSettled(frameHeight: number, layout: { height: number; viewport: number }): boolean {
+  return Math.abs(layout.viewport - frameHeight) <= 1 && Math.min(layout.height, MAX_HEIGHT) === frameHeight;
+}
+
 export function frameLabel(frame: { id: string; title?: string }): { id: string; title?: string } {
   const title = frameTitle(frame.title);
   return { id: frame.id || "(no id)", ...(title === undefined ? {} : { title }) };

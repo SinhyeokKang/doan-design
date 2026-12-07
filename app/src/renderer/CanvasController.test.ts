@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FolderEntry } from "../main/view";
-import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, MEASURE_ANSWER_MS, routeCanvasPublish, viewOnlyChange } from "./CanvasController";
+import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, MEASURE_ANSWER_MS, RELOAD_HOLD_MS, RELOAD_SWAP_MS, routeCanvasPublish, viewOnlyChange } from "./CanvasController";
 import { boardToScreen, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, screenToBoard } from "./viewport";
 import { unavailableCanvasMessage } from "./quickOpen";
 import { SELECTION_LOST } from "./selection";
@@ -175,7 +175,11 @@ function selectionHarness({ frameLabels = true }: { frameLabels?: boolean | null
   // A cancelled frame still runs here; the code under test drops a stale one itself.
   vi.stubGlobal("cancelAnimationFrame", () => {});
   const nextFrame = () => { for (const callback of animationFrames.splice(0)) callback(0); };
-  const frames: (EventTarget & { contentWindow: { postMessage: ReturnType<typeof vi.fn> }; style: Record<string, string> })[] = [];
+  type FakeFrame = EventTarget & { contentWindow: { postMessage: ReturnType<typeof vi.fn> }; style: Record<string, string>; inert: boolean; className: string; remove: ReturnType<typeof vi.fn> };
+  const frames: FakeFrame[] = [];
+  // The iframes in the board, first child first, as prepend, replaceWith and remove leave them.
+  const boardFrames: FakeFrame[] = [];
+  const unboard = (frame: FakeFrame) => { const at = boardFrames.indexOf(frame); if (at >= 0) boardFrames.splice(at, 1); };
   const marks: FakeMark[] = [];
   const parents = new WeakMap<FakeMark, FakeMark>();
   const detach = (child: FakeMark) => {
@@ -222,7 +226,9 @@ function selectionHarness({ frameLabels = true }: { frameLabels?: boolean | null
         marks.push(mark);
         return mark;
       }
-      const frame = Object.assign(new EventTarget(), { contentWindow: { postMessage: vi.fn() }, style: {}, setAttribute: vi.fn(), remove: vi.fn(), replaceWith: vi.fn() });
+      const frame: FakeFrame = Object.assign(new EventTarget(), { contentWindow: { postMessage: vi.fn() }, style: {}, inert: false, className: "", setAttribute: vi.fn(),
+        remove: vi.fn(() => unboard(frame)),
+        replaceWith: vi.fn((next: FakeFrame) => { const at = boardFrames.indexOf(frame); if (at >= 0) { unboard(next); boardFrames.splice(boardFrames.indexOf(frame), 1, next); } }) });
       frames.push(frame);
       return frame;
     },
@@ -230,7 +236,7 @@ function selectionHarness({ frameLabels = true }: { frameLabels?: boolean | null
   vi.stubGlobal("document", doc);
   vi.stubGlobal("KeyboardEvent", class extends Event { key: string; constructor(type: string, init: KeyboardEventInit = {}) { super(type, init); this.key = init.key ?? ""; } });
   const viewport = Object.assign(new EventTarget(), { nodeType: 1, clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, x: 0, y: 0, width: 800, height: 600 }) as DOMRect });
-  const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
+  const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn((...nodes: unknown[]) => { for (const node of nodes as FakeFrame[]) if (frames.includes(node)) { unboard(node); boardFrames.unshift(node); } }) };
   const overlay = { append: vi.fn() };
   const changed = vi.fn();
   const send = vi.fn();
@@ -257,7 +263,7 @@ function selectionHarness({ frameLabels = true }: { frameLabels?: boolean | null
   const markOf = (kind: string) => marks.find((mark) => mark.className.split(" ").includes(kind) && !mark.className.startsWith("frame-label"));
   const state = () => changed.mock.lastCall?.[0];
   layout();
-  return { controller, changed, send, frames, current, receive, layout, select, key, markOf, state, row, other, target, overlay, host, viewport, board, layer, doc, cursor, pointer, marks, nextFrame, reportFrames: (urls: readonly string[]) => reportFrames(urls) };
+  return { controller, changed, send, frames, boardFrames, current, receive, layout, select, key, markOf, state, row, other, target, overlay, host, viewport, board, layer, doc, cursor, pointer, marks, nextFrame, reportFrames: (urls: readonly string[]) => reportFrames(urls) };
 }
 
 // The canvas's answer to Esc's step past the outermost frame: a clear at the step's seq.
@@ -2545,6 +2551,285 @@ describe("layout height without animation frames (150 px reload stall)", () => {
   });
 });
 
+// A new iframe element has no surface for Chromium to hold, so the shown one stays, inert, until the new height settles.
+describe("reload double buffer", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  type H = ReturnType<typeof selectionHarness>;
+  // A canvas shown at `height`: its first layout at the initial viewport, the one that confirms the height, and the hold.
+  const settle = (h: H, height: number, over: Record<string, unknown> = {}) => {
+    h.layout({ height, ...over });
+    h.layout({ height, viewport: height, ...over });
+    vi.advanceTimersByTime(RELOAD_HOLD_MS);
+  };
+  const shown = () => { vi.useFakeTimers(); const h = selectionHarness(); settle(h, 900, { document: "one" }); return h; };
+  const rightClick = (h: H) => {
+    const down = Object.assign(new Event("pointerdown"), { button: 2, ctrlKey: false, shiftKey: false });
+    Object.defineProperty(down, "target", { value: h.viewport });
+    h.host.dispatchEvent(down);
+    h.viewport.dispatchEvent(new Event("contextmenu"));
+  };
+
+  it("keeps the shown iframe in place and inert under the new inert one until a hold after the new height settles", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      const next = h.current();
+      expect(next).not.toBe(old);
+      expect(h.boardFrames).toEqual([next, old]);
+      expect(old.remove).not.toHaveBeenCalled();
+      expect(old).toMatchObject({ inert: true, className: "outgoing", style: { height: "900px" } });
+      expect(next).toMatchObject({ inert: true, className: "", style: { height: "150px" } });
+      expect(h.state().status).toBeNull();
+      h.layout({ document: "two", height: 900 });
+      expect(next.style.height).toBe("900px");
+      expect(h.boardFrames).toEqual([next, old]);
+      expect(next.inert).toBe(true);
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS - 1);
+      expect(h.boardFrames).toEqual([next, old]);
+      vi.advanceTimersByTime(1);
+      expect(h.boardFrames).toEqual([next]);
+      expect(next.inert).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("takes messages only from the new iframe while the old one stays", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      h.receive({ type: "layout", document: "one", height: 4000, viewport: 900, frames: [], truncated: false }, old);
+      h.receive({ type: "select", seq: 1, targets: [h.target] }, old);
+      expect(h.current().style.height).toBe("150px");
+      expect(h.state().selection).toBeNull();
+      expect(h.boardFrames).toEqual([h.current(), old]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("swaps once the cap after the first layout passes when the height never settles", () => {
+    vi.useFakeTimers();
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      const next = h.current();
+      h.layout({ document: "two", height: 900 });
+      vi.advanceTimersByTime(RELOAD_SWAP_MS / 2);
+      // A later unsettled layout does not restart the cap.
+      h.layout({ document: "two", height: 1200, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_SWAP_MS / 2 - 1);
+      expect(h.boardFrames).toHaveLength(2);
+      vi.advanceTimersByTime(1);
+      expect(h.boardFrames).toEqual([next]);
+      expect(next.inert).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  // A settled layout comes before the new surface at that height is drawn (blank at CPU x4 in the real app).
+  it("another height during the hold starts it again from that height's settled layout", () => {
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      const next = h.current();
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS / 2);
+      h.layout({ document: "two", height: 1200, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      expect(h.boardFrames).toHaveLength(2);
+      h.layout({ document: "two", height: 1200, viewport: 1200 });
+      // A repeated settled layout does not push the swap back.
+      vi.advanceTimersByTime(RELOAD_HOLD_MS / 2);
+      h.layout({ document: "two", height: 1200, viewport: 1200 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS / 2);
+      expect(h.boardFrames).toEqual([next]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("drops the old iframe when the new document never lays out and the canvas fails", () => {
+    vi.useFakeTimers();
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      vi.advanceTimersByTime(FIRST_LAYOUT_TIMEOUT_MS);
+      expect(h.state().status).toBe("failed");
+      expect(h.boardFrames).toEqual([h.current()]);
+      expect(old.remove).toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("opening another canvas drops every iframe at once, mid-reload or not", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      h.controller.openCanvas("/repo", h.other);
+      expect(h.boardFrames).toEqual([h.current()]);
+      expect(h.boardFrames).not.toContain(old);
+      settle(h, 900, { href: h.other.url, document: "three" });
+      h.controller.openCanvas("/repo", h.row);
+      expect(h.boardFrames).toEqual([h.current()]);
+      expect(h.current().inert).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("keeps no old iframe when nothing was shown: a reload after a failure or before the first layout", () => {
+    vi.useFakeTimers();
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      vi.advanceTimersByTime(FIRST_LAYOUT_TIMEOUT_MS);
+      h.controller.command("reload");
+      expect(h.boardFrames).toEqual([h.current()]);
+      expect(h.current()).toMatchObject({ inert: false, className: "" });
+      h.controller.openCanvas("/repo", h.other);
+      h.controller.command("reload");
+      expect(h.boardFrames).toEqual([h.current()]);
+      expect(h.current()).toMatchObject({ inert: false, className: "" });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("reloads in a row keep only the first shown iframe and leave no middle one behind", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.controller.command("reload");
+      const last = h.current();
+      expect(h.boardFrames).toEqual([last, old]);
+      expect(old).toMatchObject({ inert: true, className: "outgoing" });
+      settle(h, 900, { document: "four" });
+      expect(h.boardFrames).toEqual([last]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // A write burst: the replaced document's hold or cap must not drop the old iframe under the next one at 150 px.
+  it("a reload mid-hold or mid-cap restarts both for the next document", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      h.controller.command("reload");
+      vi.advanceTimersByTime(RELOAD_SWAP_MS);
+      expect(h.boardFrames).toEqual([h.current(), old]);
+      h.layout({ document: "three", height: 900 });
+      vi.advanceTimersByTime(RELOAD_SWAP_MS / 2);
+      h.controller.command("reload");
+      vi.advanceTimersByTime(RELOAD_SWAP_MS / 2);
+      expect(h.boardFrames).toEqual([h.current(), old]);
+      settle(h, 900, { document: "four" });
+      expect(h.boardFrames).toEqual([h.current()]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // Hand reaches the canvas only by messages, so `inert` alone does not keep it out of the new document.
+  it("Hand asks neither document about text while the old iframe stays: a press pans at once and hover asks nothing", () => {
+    const h = shown();
+    const layerEvent = (type: string, over: Record<string, unknown>) => h.layer.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 1, pointerId: 1, clientX: 0, clientY: 0, ...over }));
+    const asked = () => h.frames.flatMap(frame => frame.contentWindow.postMessage.mock.calls.map(call => (call[0] as { type: string }).type)).filter(type => type === "text-press" || type === "text-at" || type === "text-move");
+    try {
+      h.controller.setTool("hand");
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      for (const frame of h.frames) frame.contentWindow.postMessage.mockClear();
+      layerEvent("pointermove", { clientX: 100, clientY: 100, buttons: 0 });
+      h.nextFrame();
+      const before = h.board.style.transform;
+      layerEvent("pointerdown", { clientX: 100, clientY: 100 });
+      layerEvent("pointermove", { clientX: 130, clientY: 90 });
+      layerEvent("pointerup", { clientX: 130, clientY: 90, buttons: 0 });
+      expect(asked()).toEqual([]);
+      expect(h.board.style.transform).not.toBe(before);
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      expect(h.boardFrames).toEqual([h.current()]);
+      layerEvent("pointerdown", { clientX: 100, clientY: 100 });
+      expect(asked()).toEqual(["text-press"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // The first layout's search for a resting pointer's target finds nothing over an inert iframe.
+  it("asks for the hover under a resting pointer again at the swap", async () => {
+    const h = shown();
+    const hoverAts = () => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as { type: string }).filter(message => message.type === "hover-at");
+    try {
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(hoverAts()).toEqual([]);
+      (h.doc as { elementFromPoint?: () => unknown }).elementFromPoint = () => h.current();
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(hoverAts()).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("leaves no iframe when the canvas closes mid-reload", () => {
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 1, canvases: [h.other] }]);
+      expect(h.state().open).toBeNull();
+      expect(h.boardFrames).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // Both iframes are inert, so a press over the canvas lands on the board: it is not a margin press.
+  it("a click or right-click on the board while the old iframe stays keeps the selection and opens no menu", () => {
+    const h = shown();
+    try {
+      h.select(1, { document: "one" });
+      h.controller.command("reload");
+      h.viewport.dispatchEvent(Object.assign(new Event("click"), { button: 0 }));
+      rightClick(h);
+      expect(h.state().selection).not.toBeNull();
+      settle(h, 900, { document: "two" });
+      h.viewport.dispatchEvent(Object.assign(new Event("click"), { button: 0 }));
+      expect(h.state().selection).toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a pick, Capture area and the Space hand go on across the old iframe's stay", () => {
+    const h = shown();
+    try {
+      h.controller.pick();
+      h.controller.command("reload");
+      const next = h.current();
+      h.layout({ document: "two", height: 900 });
+      expect(next.contentWindow.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "pick-start", document: "two" }), "*");
+      expect(h.boardFrames).toHaveLength(2);
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      expect(h.state().picking).toBe(true);
+      expect(h.boardFrames).toEqual([next]);
+      expect(next).toMatchObject({ inert: false, style: { pointerEvents: "none" } });
+      h.controller.cancelPick();
+      h.controller.startCapture();
+      h.controller.command("reload");
+      expect(h.state().capturing).toBe(true);
+      expect(h.boardFrames).toHaveLength(2);
+      settle(h, 900, { document: "three" });
+      expect(h.state().capturing).toBe(true);
+      expect(h.boardFrames).toEqual([h.current()]);
+      h.controller.cancelCapture();
+      h.controller.command("reload");
+      // The hand layer sits above both iframes.
+      h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code: "Space", key: " " }));
+      expect(h.layer.hidden).toBe(false);
+      expect(h.boardFrames).toHaveLength(2);
+      settle(h, 900, { document: "four" });
+      expect(h.boardFrames).toEqual([h.current()]);
+    } finally { h.controller.dispose(); }
+  });
+});
+
 describe("feedback navigation callbacks", () => {
   afterEach(() => vi.unstubAllGlobals());
 
@@ -4415,7 +4700,7 @@ describe("hand tool", () => {
       // Main is asked once, by the reload's own hover re-find under a resting pointer, never as a click's focus check.
       expect(h.pointer).toHaveBeenCalledOnce();
       expect(h.viewport.focus).not.toHaveBeenCalled();
-    } finally { h.controller.dispose(); }
+    } finally { h2.controller.dispose(); }
   });
 
   it("does not move focus when main fails or answers late, when focus moved meanwhile, or when a pick or a newer click came first", async () => {
