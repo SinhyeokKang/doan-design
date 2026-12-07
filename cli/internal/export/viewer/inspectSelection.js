@@ -204,10 +204,6 @@ function canvasInspection(post) {
   // `pointerId` -1: none of this document's pointer events is its.
   const handStart = (x, y) => inspectCanvas.textAt(x, y, document.elementFromPoint(x, y));
   const finite = (...values) => values.every(value => typeof value === "number" && Number.isFinite(value));
-  const insideDisabled = (el) => {
-    for (let node = el; node; node = node.parentElement) if (node.disabled === true) return true;
-    return false;
-  };
   // A close and reopen may both be in flight. Step from the selection for this opening, once the shell has accepted
   // its epoch, using the element drawn under the original press.
   function choose(owner, event) {
@@ -237,7 +233,7 @@ function canvasInspection(post) {
         emit("inspect-press", {});
         if (event.button === 0 && !event.ctrlKey) { clearText(); dragged = false; }
         quietClick = false;
-        quiet = !event.altKey && event.button === 0 && !event.ctrlKey && event.target instanceof Element && insideDisabled(event.target)
+        quiet = !event.altKey && event.button === 0 && !event.ctrlKey && event.target instanceof Element && inspectCanvas.insideDisabled(event.target)
           ? { pointerId: event.pointerId, target: event.target } : null;
       }
       if (event.altKey || (type !== "pointerdown" && (event.ctrlKey || event.button !== 0))) return;
