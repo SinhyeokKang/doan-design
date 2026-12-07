@@ -50,3 +50,14 @@ test("text whose parse reaches across blocks is never split", () => {
   expect(stableSplit("<pre>\na\n\nb</pre>\n\nAfter.", 100)).toBe(0);
   expect(stableSplit("- a\n  ```\n  code\n\nb\n\n```\ncode\n\nmore", 100)).toBe(0);
 });
+
+test("only spaces and tabs make a blank line, and CRLF text is never split", () => {
+  expect(stableSplit("a\n\u00a0\nb", 100)).toBe(0);
+  expect(stableSplit("a\n\u3000\nb", 100)).toBe(0);
+  expect(stableSplit("a\n \t\nb", 100)).toBe("a\n \t\n".length);
+  expect(stableSplit("```\r\ncode\r\n\r\nmore\r\n```\r\n\r\nAfter.", 100)).toBe(0);
+});
+
+test("a split leaves content before it", () => {
+  expect(stableSplit("\n\nText.", 100)).toBe(0);
+});

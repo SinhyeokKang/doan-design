@@ -32,6 +32,11 @@ const REPLIES = [
   "- item\n  ```\n  code\n\nafter\n\n```\nfenced\n\nstill fenced\n```\n\nOut.",
   "Para one\ncontinues.\n\n\n\nAfter blank lines.\n\n  Two spaces in.\n\n2024 was a year.\n\n-not a list\n\n+1 vote",
   "1. a\n\n2. b\n\nAfter.\n\n- x\n\n- y\n\nEnd.\n\n10) ten\n\n11) eleven\n\nDone.",
+  // Only spaces and tabs make a line blank; NBSP and U+3000 continue the paragraph.
+  "a\n\u00a0\nb\n\nc\n\u3000\nd\n\nEnd.",
+  "```\r\ncode\r\n\r\nmore\r\n```\r\n\r\nAfter.\r\n\r\nLast.",
+  "\n\nStarts after blank lines.\n\nSecond.",
+  "```\ncode\n```\u00a0\n\nstill code\n```\n\nAfter.",
 ];
 
 test("every reveal frame draws what the whole text's parse draws", () => {
