@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { DropdownMenu } from "radix-ui";
 import { ChevronDown, SquarePen } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
@@ -41,7 +41,7 @@ import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, existingMode, readOnly
 import { generationOf, modelsKey, type DockedSupport } from "./dockedSupport";
 import {
   attachRefusal, MAX_ATTACHMENTS, attachmentLimit, chosenAttachments, defaultEffort, defaultFast, defaultModel, fastToSend, defaultProvider, fixedPreference, MAX_PASTED_BYTES, modelOption, modelPickerView,
-  selectableProvider, sendRefusal, suggestedPresets, suggestedPrompts, type AttachmentDraft, type NewConversationDefault, type ModelsState,
+  selectableProvider, sendRefusal, suggestedPresets, suggestedPrompts, type AttachmentDraft, type NewConversationDefault, type ModelsState, type PresetSummary,
 } from "./homeComposer";
 import { entryTarget } from "./overviewRun";
 import type { SettingsTarget } from "./settingsSections";
@@ -129,6 +129,7 @@ const REPLY_PLACEHOLDER = "Reply, / for presets";
 const NEW = "";
 // One empty list for a project without one, so the thread's memoized chip data keeps its identity across renders.
 const NO_ROWS: readonly CanvasRow[] = [];
+const NO_PRESETS: readonly PresetSummary[] = [];
 // steerPhaseOf lives with the store, which also reads it when main answers Send now; exported here for its importers.
 export { steerPhaseOf };
 // Main's answers onto their chips, wherever the draft is now; image thumbnails go to the composers' cache. Refusals go
@@ -212,12 +213,14 @@ export function canvasConversationTitle(run: CanvasRun, list: ListView): { title
   if (view?.kind !== "conversation") return { title: "New conversation", current: null };
   const summary = Array.isArray(list) ? list.find(c => c.conversationId === view.conversationId) : undefined;
   const provider = summary?.provider ?? run.store.providerOf(view.conversationId);
+  // App asks on every render, so a listed title skips reading the history.
+  if (summary?.title) return { title: summary.title, current: view.conversationId };
   const events = run.store.thread(view.conversationId)?.events ?? [];
   // Before a list names it, the first message stands in as main's title does. A command names nothing, so "Conversation"
   // stands in once the history shows only commands; while it is read the title stays empty.
   const first = provider ? firstTitleMessage(provider, events) : undefined;
   const untitled = events.some(event => event.type === "user.message") ? "Conversation" : "";
-  return { title: summary?.title || (first ? messageLine(requestTitleText(first.text), first.anchors) : untitled), current: view.conversationId };
+  return { title: first ? messageLine(requestTitleText(first.text), first.anchors) : untitled, current: view.conversationId };
 }
 
 // Presents the shown canvas conversation and keeps draft recovery and focus bound to that target.
@@ -315,17 +318,27 @@ export function CanvasConversation(props: CanvasConversationProps) {
   const projectSkills = useProjectSkills(calls, root, chosen, conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle", generation, conversationId);
   useEffect(() => { if (healthy && chosen && ready) support.readModels(root, chosen); }, [root, healthy, chosen, ready, generation]);
 
-  const presets = support.presets?.ok ? support.presets.result.presets : [];
+  const presets = support.presets?.ok ? support.presets.result.presets : NO_PRESETS;
   const prompts = view.kind === "new" && mode.kind === "new" && ready && healthy ? suggestedPrompts(props.entry, project, presets) : [];
   const started = draft.segments.length > 0 || draft.preset !== null || draft.attachments.length > 0;
 
   // The thread, and an entry's request, which opens the answer popover.
   const handle = useRef<ConversationThreadHandle | null>(null);
-  const commands = conversationId && provider && provider !== "cursor" && thread ? threadCommands(provider, thread.events, store.boundaries(conversationId)) : null;
+  // Derived from the history only when it or an input changes: App renders this for any change of its own, and a long
+  // history takes tens of milliseconds to fold.
+  const events = thread?.events ?? null, read = thread?.read;
+  const boundaries = conversationId ? store.boundaries(conversationId) : null;
+  const commands = useMemo(() => provider && provider !== "cursor" && events && boundaries ? threadCommands(provider, events, boundaries) : null, [provider, events, boundaries]);
   const sources = props.entry.kind === "list" ? props.entry.sources : undefined;
-  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? store.taskStarts(conversationId) : undefined, sources, presets), conversationId ? store.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
+  const starts = conversationId ? store.taskStarts(conversationId) : undefined;
+  const drawn = useMemo(() => read === "ready" && events ? threadItems(events, root, live, commands ?? undefined, starts, sources, presets) : null, [read, events, root, live, commands, starts, sources, presets]);
+  const items = drawn ? withSending(drawn, conversationId ? store.sending(conversationId) : []) : read === "error" || read === "retrying" ? "error" as const : null;
   // A command turn takes no message into it (main refuses Send now), so its rows wait for it to end.
-  const lastTurn = thread ? turnOf(thread.events, live) : null;
+  const lastTurn = useMemo(() => events ? turnOf(events, live) : null, [events, live]);
+  const stage = conversationId ? store.stageOf(conversationId) : null, tasks = conversationId ? store.tasksOf(conversationId) : null;
+  const stopping = summary?.stopping === true;
+  const turn = useMemo(() => events && Array.isArray(items) && tasks ? threadTurn(events, items, live, stage, root, stopping, turnId => commands && provider && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, tasks, sources, presets) : null,
+    [events, items, live, stage, root, stopping, commands, provider, tasks, sources, presets]);
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);
   const card = store.card(key);
   const cardAction = (target: CommandCardTarget) => {
@@ -525,7 +538,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   return <div className="doan-conv-content" ref={body}>
     <div className={`cp-scroll${conversationId ? "" : " end"}`}>
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} readOnly={readOnly} project={project} visibility={calls}
-        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, store.tasksOf(conversationId), sources, presets) : null}
+        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={turn}
         tasks={store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => calls.interruptConversation(request)).then(failed => { if (failed) props.onNotice(failed); return failed === null; })} canvasListed={canvas => props.entry.kind === "list" && props.entry.canvases.some(row => sameCanvas(canvas, row))}
         onAnswer={(requestId, optionId) => calls.answerConversationPermission({ conversationId, requestId, optionId })}

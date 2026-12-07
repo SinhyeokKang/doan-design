@@ -60,6 +60,7 @@ vi.mock("./thumbnails", () => ({ useThumbnailHub: () => null, useThumbnails: () 
 const { App } = await import("./App");
 const { AddProjectsPage } = await import("./AddProjectsPage");
 const { ShellSidebar } = await import("./ShellSidebar");
+const { Clocked } = await import("./Clocked");
 const { QuickOpen } = await import("./QuickOpenDialog");
 const { Home } = await import("./Home");
 const { HomeRun } = await import("./homeRun");
@@ -110,7 +111,12 @@ function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   if (!isValidElement<Record<string, unknown>>(node)) return [];
   return [node, ...Object.values(node.props).flatMap(value => Array.isArray(value) || isValidElement(value) ? all(value as ReactNode) : [])];
 }
-const find = <P,>(type: unknown) => all(tree).filter(element => element.type === type) as unknown as ReactElement<P>[];
+// A page's sidebar comes inside its Clocked (its one-second clock); these tests read the sidebar's own props.
+const unclocked = (element: ReactElement<Record<string, unknown>>) => {
+  const sidebar = element.props.sidebar;
+  return isValidElement<{ children: ReactElement }>(sidebar) && sidebar.type === Clocked ? { ...element, props: { ...element.props, sidebar: sidebar.props.children } } : element;
+};
+const find = <P,>(type: unknown) => all(tree).filter(element => element.type === type).map(unclocked) as unknown as ReactElement<P>[];
 const page = () => find<{ onState(state: { locked: boolean; choose: boolean }): void; onCancel(): void; onAdded(root: string): void; header: ReactElement; sidebar: ReactElement<{ home: boolean; locked?: boolean } & Record<string, (...args: never[]) => void>>; choose: number }>(AddProjectsPage)[0];
 const homeEl = () => find<{ select: { root: string } | null; addProjects(): void; sidebar: ReactElement<{ highlight?: readonly string[] }> }>(Home)[0];
 function topBar(header: ReactElement) {
