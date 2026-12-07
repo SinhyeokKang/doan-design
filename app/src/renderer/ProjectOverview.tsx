@@ -8,6 +8,7 @@ import { sendNowShown } from "../main/conversation/steerSupport";
 import type { ScheduledSend } from "../main/conversation/ipc";
 import { liveReset, localClock, waitsForReset } from "./limitReset";
 import type { AttachmentResult } from "../main/attachments";
+import { sameCanvas } from "../formats/canvasPath";
 import type { Canvas } from "../main/conversation/types";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { ThumbnailHub } from "./thumbnails";
@@ -119,10 +120,6 @@ const NEW = "";
 const NO_ROWS: readonly CanvasRow[] = [];
 const NO_PRESETS: readonly PresetSummary[] = [];
 
-// The canvas a conversation names, as main matches it: an ID on either side matches by ID only, else the path.
-export function sameCanvas(a: Canvas, b: Canvas): boolean {
-  return a.id !== undefined || b.id !== undefined ? a.id !== undefined && a.id === b.id : a.path === b.path;
-}
 // A read-only conversation has no field: its newest thread entry takes focus instead.
 const focusField = () => queueMicrotask(() => {
   if (typeof document === "undefined") return;

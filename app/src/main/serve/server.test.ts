@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
 import { connect } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
@@ -15,10 +15,10 @@ interface Response {
 
 // Raw `http.request` keeps `..`, `%2e%2e` and `\` in the path exactly as written;
 // `fetch`/`new URL()` would normalize them before they reach the server.
-function send(port: number, path: string, options: { method?: string; host?: string } = {}): Promise<Response> {
+function send(port: number, path: string, options: { method?: string; host?: string; headers?: Record<string, string> } = {}): Promise<Response> {
   return new Promise((resolve, reject) => {
     const req = httpRequest(
-      { host: "127.0.0.1", port, path, method: options.method ?? "GET", headers: { Host: options.host ?? `127.0.0.1:${port}` }, agent: false },
+      { host: "127.0.0.1", port, path, method: options.method ?? "GET", headers: { Host: options.host ?? `127.0.0.1:${port}`, ...options.headers }, agent: false },
       (res) => {
         const chunks: Buffer[] = [];
         res.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -452,4 +452,55 @@ test("keeps the Doan folder's own files out of a source namespace", async () => 
   server.removeFolder(folder);
   rmSync(join(repo, ".doan", "sources"), { recursive: true });
   unlinkSync(join(repo, ".doan", "canvases", "alias.css"));
+});
+
+// A canvas reload asks again for every font and image; a validator lets an unchanged one answer without its bytes.
+describe("revalidation", () => {
+  const revalidate = (path: string, etag: string, method = "GET") => send(server.port, `${base}/${path}`, { method, headers: { "If-None-Match": etag } });
+  async function validator(path: string): Promise<string> {
+    const res = await send(server.port, `${base}/${path}`);
+    expect(res.status).toBe(200);
+    expect(res.headers["cache-control"]).toBe("no-cache");
+    return res.headers.etag!;
+  }
+
+  test.each(["GET", "HEAD"])("an unchanged file answers %s with a bodiless 304 and the same CORS header", async (method) => {
+    const etag = await validator("tokens.css");
+    expect(etag).toMatch(/^"[^"]+"$/);
+    const res = await revalidate("tokens.css", etag, method);
+    expect(res.status).toBe(304);
+    expect(res.body).toBe("");
+    expect(res.headers.etag).toBe(etag);
+    expect(res.headers["cache-control"]).toBe("no-cache");
+    expect(res.headers["access-control-allow-origin"]).toBe("null");
+  });
+
+  test("a same-size rewrite that restores the old modification time is served again", async () => {
+    const file = join(repo, ".doan/canvases", "revalidate.css");
+    writeFileSync(file, "a{}");
+    const etag = await validator(".doan/canvases/revalidate.css");
+    const { atime, mtime } = statSync(file);
+    writeFileSync(file, "b{}");
+    utimesSync(file, atime, mtime);
+    const res = await revalidate(".doan/canvases/revalidate.css", etag);
+    expect(res.status).toBe(200);
+    expect(res.body).toBe("b{}");
+    expect(res.headers.etag).not.toBe(etag);
+  });
+
+  test("another file's validator is not this file's", async () => {
+    const res = await revalidate(".doan/canvases/a.css", await validator("tokens.css"));
+    expect(res.status).toBe(200);
+  });
+
+  test("a canvas document carries no validator and is never answered 304", async () => {
+    const first = await send(server.port, `${base}/.doan/canvases/a.html`);
+    expect(first.headers["cache-control"]).toBe("no-store");
+    expect(first.headers.etag).toBeUndefined();
+    expect((await revalidate(".doan/canvases/a.html", "*")).status).toBe(200);
+  });
+
+  test("a path outside the scope stays a bare 404 whatever validator it brings", async () => {
+    expectNotFound(await revalidate("src/secret.ts", await validator("tokens.css")));
+  });
 });

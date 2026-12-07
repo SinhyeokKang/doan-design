@@ -397,6 +397,7 @@ function fromWindow(event: IpcMainInvokeEvent): boolean {
 // block it, since the prototype window plays apart from the main window's pages and dialogs.
 function playPrototype(request: PrototypeRequest): PrototypeResponse {
   return answerCliPlay(request, {
+    quitting: () => quitting,
     ready: restoredReady,
     firstRun: () => onboardingOpen || buddyIntroOpen,
     entries: () => shell?.entries() ?? [],
@@ -923,6 +924,8 @@ async function start(): Promise<void> {
   // prefers-color-scheme follow this instead of the macOS appearance.
   nativeTheme.themeSource = "light";
   denyPermissions();
+  // Served files cached by an earlier run sit under its token URLs, so they are never reused.
+  session.defaultSession.clearCache().catch((error: unknown) => console.error("doan: cannot clear the HTTP cache", error));
   setMenu();
   const userData = app.getPath("userData");
   setCliRuntimePath(join(userData, "runtime.json"));
