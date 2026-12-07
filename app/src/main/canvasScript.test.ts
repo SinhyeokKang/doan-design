@@ -4254,19 +4254,30 @@ describe("canvasScript element-tree in a real DOM", { timeout: 60_000 }, () => {
 // `pointer-events: none`, and the text cursor rule for a selected node depends on whose glyph was pressed.
 describe("canvasScript Select presses in a real DOM", { timeout: 60_000 }, () => {
   type Frame = Awaited<ReturnType<ElectronDom["load"]>>;
-  type Posted = { type?: string; targets?: { tag?: string; element?: { doanId?: string } }[]; rect?: { x: number; y: number; width: number; height: number } | null; dragging?: boolean; text?: string };
+  type Posted = { type?: string; document?: string; target?: { tag?: string; element?: { doanId?: string } }; targets?: { tag?: string; element?: { doanId?: string } }[]; rect?: { x: number; y: number; width: number; height: number } | null; dragging?: boolean; text?: string };
   const body = `<section data-doan-frame="main" style="padding:4px 4px 4px 40px;width:240px;font:14px/18px sans-serif">
       <button disabled data-doan-id="dis">Disabled</button>
       <fieldset disabled style="margin:0;padding:0;border:0"><input data-doan-id="fs-input" value="x"></fieldset>
       <div data-doan-id="card" style="pointer-events:none;padding:4px">Card text</div>
       <button data-doan-id="go" style="cursor:pointer;font:14px/18px sans-serif">Go button label</button>
       <div data-doan-id="closed-menu" style="position:absolute;left:0;top:0;width:300px;height:30px;opacity:0;pointer-events:none">Menu</div>
-    </section>`;
+      <fieldset disabled style="margin:0;padding:0;border:0"><legend data-doan-id="legend">Legend</legend><p data-doan-id="fs-text" style="margin:0">Fieldset text</p></fieldset>
+      <button data-doan-id="save"><span>Save label</span></button>
+    </section>
+    <div data-doan-id="glow" style="position:absolute;inset:0;z-index:1;pointer-events:none;background:rgba(255,0,0,.04)"></div>`;
   const open = async () => {
     const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body style="margin:0">${body}</body></html>`);
+    await (await frame.frameElement()).evaluate(el => { (el as HTMLElement).style.height = "400px"; });
     await dom.flush(frame);
     return frame;
   };
+  const toCanvas = (frame: Frame, data: unknown) =>
+    frame.parentFrame()!.evaluate(message => (window as unknown as { doanFrame: HTMLIFrameElement }).doanFrame.contentWindow!.postMessage(message, "*"), data);
+  const documentOf = async (frame: Frame) => {
+    await toCanvas(frame, { type: "measure" });
+    return ((await dom.flush(frame)) as Posted[]).filter(m => m.type === "layout").at(-1)!.document!;
+  };
+  const doanIds = (messages: Posted[]) => messages.map(m => m.targets?.map(t => t.element?.doanId ?? t.tag));
   // Page px of a point inside the element, `dx` px from its left edge, on its middle line.
   const pointOf = async (frame: Frame, doanId: string, dx = 6) => {
     const r = await frame.evaluate(id => {
@@ -4339,6 +4350,96 @@ describe("canvasScript Select presses in a real DOM", { timeout: 60_000 }, () =>
     await click(frame, await pointOf(frame, "dis"), true);
     const posted = selects(await dom.flush(frame));
     expect(posted.map(m => [m.targets?.[0]?.tag, m.targets?.[0]?.element?.doanId])).toEqual([["button", "dis"]]);
+  });
+
+  test("a drag past 4 px on a disabled field, released on it, selects nothing", async () => {
+    const frame = await open();
+    const page = frame.page();
+    // A field starts no text drag, so no pointer capture moves the release off it.
+    const start = await pointOf(frame, "fs-input", 2);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 20, start.y, { steps: 4 });
+    await page.mouse.up();
+    expect(selects(await dom.flush(frame))).toEqual([]);
+  });
+
+  test("⌥ held at the release of a press on a disabled button passes through, and an ⌥-click does too", async () => {
+    const frame = await open();
+    const page = frame.page();
+    const point = await pointOf(frame, "dis");
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.keyboard.down("Alt");
+    try {
+      await page.mouse.up();
+      await page.mouse.click(point.x, point.y);
+    } finally {
+      await page.keyboard.up("Alt");
+    }
+    expect(selects(await dom.flush(frame))).toEqual([]);
+  });
+
+  test("a ⌘-click on a disabled fieldset's legend or other text, which does get a click, selects it once", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "legend"), true);
+    await click(frame, await pointOf(frame, "fs-text"), true);
+    expect(doanIds(selects(await dom.flush(frame)))).toEqual([["legend"], ["fs-text"]]);
+  });
+
+  test("a Shift-click on a disabled button adds it to the selection", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "go"), true);
+    const page = frame.page();
+    const point = await pointOf(frame, "dis");
+    await page.keyboard.down("Shift");
+    await page.keyboard.down("Meta");
+    try {
+      await page.mouse.click(point.x, point.y);
+    } finally {
+      await page.keyboard.up("Meta");
+      await page.keyboard.up("Shift");
+    }
+    expect(doanIds(selects(await dom.flush(frame)))).toEqual([["go"], ["go", "dis"]]);
+  });
+
+  test("the Picker picks a disabled button", async () => {
+    const frame = await open();
+    const document = await documentOf(frame);
+    await toCanvas(frame, { type: "pick-start", seq: 1, document });
+    await click(frame, await pointOf(frame, "dis"));
+    const picked = (await dom.flush(frame) as Posted[]).filter(m => m.type === "picked");
+    expect(picked.map(m => m.target?.element?.doanId)).toEqual(["dis"]);
+  });
+
+  test("a pointer-events: none layer over the hit's siblings does not take the click", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "go"), true);
+    expect(doanIds(selects(await dom.flush(frame)))).toEqual([["go"]]);
+  });
+
+  test("a right-click on a selected pointer-events: none element keeps it and opens its menu", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "card"), true);
+    const point = await pointOf(frame, "card");
+    await frame.page().mouse.click(point.x, point.y, { button: "right" });
+    const posted = await dom.flush(frame) as Posted[];
+    expect(doanIds(selects(posted))).toEqual([["card"]]);
+    expect(posted.filter(m => m.type === "context")).toHaveLength(1);
+  });
+
+  test("with a button selected, a drag on the label of a span inside it is the chip drag", async () => {
+    const frame = await open();
+    await toCanvas(frame, { type: "select-anchor", seq: 1, doanId: "save" });
+    expect(doanIds(selects(await dom.flush(frame))).at(-1)).toEqual(["save"]);
+    const page = frame.page();
+    const start = await pointOf(frame, "save", 20);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 20, start.y, { steps: 4 });
+    await page.mouse.up();
+    const posted = await dom.flush(frame) as Posted[];
+    expect(posted.filter(m => m.type === "selection-drag-start")).toHaveLength(1);
   });
 
   test("with the frame selected, a drag on a button label inside it is a text range, not the chip drag", async () => {
