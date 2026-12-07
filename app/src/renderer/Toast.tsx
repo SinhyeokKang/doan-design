@@ -1,6 +1,36 @@
 import { useEffect, useReducer, useRef } from "react";
 import { createPortal } from "react-dom";
-import { FLOATING_EXIT_MS, initialToastState, isToastPaused, toastState, type ToastEvent } from "./toastState";
+import { FLOATING_EXIT_MS, initialToastState, isToastPaused, toastState, type ToastEvent, type ToastState } from "./toastState";
+
+// The toast's own timers, kept across renders. clock: the countdown running since `from`. watch: a dialog that closes or
+// leaves the document sends no event, so the toast in it is watched without rendering.
+interface ToastTimers { latest: { current: ToastState }; clock: { timer: ReturnType<typeof setTimeout>; from: number } | null; watch: ReturnType<typeof setInterval> | null; apply(event: ToastEvent): void }
+// The time run since the clock started; short of the end, so an event that comes with the timeout due never meets an
+// ended toast (its ending would go unseen in the same render).
+function charge(t: ToastTimers, expire: boolean): void {
+  const running = t.clock;
+  if (!running) return;
+  clearTimeout(running.timer); t.clock = null;
+  const elapsed = performance.now() - running.from, left = t.latest.current.remainingMs;
+  t.apply({ type: "tick", elapsedMs: expire ? Math.max(elapsed, left) : Math.min(elapsed, left - 1) });
+}
+function follow(t: ToastTimers): void {
+  const shown = t.latest.current;
+  if (shown.toast && !isToastPaused(shown)) {
+    const from = performance.now();
+    t.clock = { from, timer: setTimeout(() => { charge(t, true); follow(t); }, shown.remainingMs) };
+  }
+  const inDialog = shown.toast?.dialog !== undefined;
+  if (inDialog && t.watch === null) t.watch = setInterval(() => {
+    // The toast's dialog as it is now: a replacing toast may sit in another one.
+    const host = t.latest.current.toast?.dialog;
+    if (host && !(host.isConnected && host.open)) step(t, { type: "leftDialog" });
+  }, 100);
+  else if (!inDialog && t.watch !== null) { clearInterval(t.watch); t.watch = null; }
+}
+// Every dispatch re-runs App (useReducer does even when nothing changes), so the remaining time is charged only when an
+// event comes and the end is one timeout.
+function step(t: ToastTimers, event: ToastEvent): void { charge(t, false); t.apply(event); follow(t); }
 
 // `onWindowVisible`: the window's native visibility, the main window's by default; the prototype window passes its own.
 export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, onWindowVisible: (listener: (visible: boolean) => void) => () => void = listener => window.doan.onWindowVisible(listener)) {
@@ -16,37 +46,11 @@ export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, 
     };
   });
   const [state, react] = useReducer(toastState, initialToastState);
-  // Every dispatch re-runs App (useReducer does even when nothing changes), so the remaining time is charged only when an
-  // event comes and the end is one timeout; `latest` follows the state without a render.
+  // Follows the state without a render, for the timers.
   const latest = useRef(initialToastState);
-  const apply = (event: ToastEvent) => { latest.current = toastState(latest.current, event); react(event); };
-  const clock = useRef<{ timer: ReturnType<typeof setTimeout>; from: number } | null>(null);
-  // A dialog that closes or leaves the document sends no event, so the toast in it is watched without rendering.
-  const watch = useRef<ReturnType<typeof setInterval> | null>(null);
-  // The time run since the clock started; short of the end, so an event that comes with the timeout due never meets an
-  // ended toast (its ending would go unseen in the same render).
-  const charge = (expire: boolean) => {
-    const running = clock.current;
-    if (!running) return;
-    clearTimeout(running.timer); clock.current = null;
-    const elapsed = performance.now() - running.from, left = latest.current.remainingMs;
-    apply({ type: "tick", elapsedMs: expire ? Math.max(elapsed, left) : Math.min(elapsed, left - 1) });
-  };
-  const follow = () => {
-    const shown = latest.current;
-    if (shown.toast && !isToastPaused(shown)) {
-      const from = performance.now();
-      clock.current = { from, timer: setTimeout(() => { charge(true); follow(); }, shown.remainingMs) };
-    }
-    const inDialog = shown.toast?.dialog !== undefined;
-    if (inDialog && watch.current === null) watch.current = setInterval(() => {
-      // The toast's dialog as it is now: a replacing toast may sit in another one.
-      const host = latest.current.toast?.dialog;
-      if (host && !(host.isConnected && host.open)) dispatch({ type: "leftDialog" });
-    }, 100);
-    else if (!inDialog && watch.current !== null) { clearInterval(watch.current); watch.current = null; }
-  };
-  const dispatch = (event: ToastEvent) => { charge(false); apply(event); follow(); };
+  const timers = useRef<ToastTimers | null>(null);
+  timers.current ??= { latest, clock: null, watch: null, apply: event => { latest.current = toastState(latest.current, event); react(event); } };
+  const dispatch = (event: ToastEvent) => step(timers.current!, event);
   const handlers = useRef(new Map<string, { run?: () => void; expire?: () => void; press?: () => void }>());
   // Read once, at mount, as the subscription is.
   const visibleSource = useRef(onWindowVisible);
@@ -58,9 +62,10 @@ export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, 
     const stop = visibleSource.current(visible => { nativeVisible = visible; visibility(); });
     return () => {
       stop(); document.removeEventListener("visibilitychange", visibility);
-      if (clock.current) clearTimeout(clock.current.timer);
-      if (watch.current !== null) clearInterval(watch.current);
-      clock.current = null; watch.current = null;
+      const running = timers.current!;
+      if (running.clock) clearTimeout(running.clock.timer);
+      if (running.watch !== null) clearInterval(running.watch);
+      running.clock = null; running.watch = null;
     };
   }, []);
   // The exit motion (styles.css `[data-closing]`) runs on the element still drawn as leaving.
