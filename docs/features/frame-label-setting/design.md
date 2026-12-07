@@ -76,3 +76,7 @@
   - 저장 실패 상태(오류와 Retry)와 newer 파일일 때의 disabled 상태.
   - cooldown overlay가 Buddy 그룹만 덮는 모습.
 - 구현 뒤 `07-settings/`로 옮긴다.
+
+## draft 확인
+
+- 사용자가 2026-12-07에 draft(`f26adf3d1`)를 아티팩트로 보고 확인했다. 확인한 프레임은 `general-labels-on`, `general-labels-off`, `general-labels-failed`, `general-labels-newer`, `general-labels-buddy-locked`이다.
