@@ -237,6 +237,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Known defects
 
+- Select over a transparent `pointer-events: none` overlay (ARCHITECTURE §3 'Selection' `drawnAt`): a box that paints nothing, such as a connector `<svg>` sized to a whole map, is the target anywhere inside it, so hover and clicks on the map's empty background pick the invisible overlay and the map container under it cannot be selected by click; every hover move there also pays one scoped restyle (about 5 ms on a 6,000-element canvas). Counting such a child only by what it paints would fix both and change which element Select takes.
 - MCP Remove reads each provider's ready key before it queues that provider's step, outside the provider's exclusive queue: a provider that turns ready while a Remove runs is skipped and keeps its leftover `doan-` registration until its next ready transition runs the reconcile (ARCHITECTURE §7 'MCP connectors' 'Registration').
 - Canvas link confirmation (ARCHITECTURE §3 'Untrusted messages'): without CDP (the window debugger detached or failing) a real link to a sibling canvas never moves the open canvas, so the linked document stays unlisted under the source canvas's header and sidebar row, and a click there is sent as `selection:set` with the source canvas's path; the same holds for the moment between a link's first layout and main's `canvas:frames` report.
 - Board multi-selection limits (PRODUCT §5 item 4 'Selection', ARCHITECTURE §3 'Selection'):
