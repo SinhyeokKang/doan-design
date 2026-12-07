@@ -867,6 +867,21 @@ export class CanvasController {
     if (!covered) this.refindHover();
   }
 
+  // Settings > General's Show frame labels. Off until App has read preferences, so labels turned off never flash.
+  private frameLabelsOn = false;
+  setFrameLabels(on: boolean): void {
+    if (on === this.frameLabelsOn) return;
+    this.frameLabelsOn = on;
+    // Not dropLabels: the measured labels stay, so turning them back on draws them without waiting for a layout.
+    if (!on) {
+      if (this.labelDrag) this.labelDragEnd();
+      this.labelLeave();
+      this.labelGesture = null;
+      this.pendingLabel = null;
+    }
+    this.drawLabels();
+  }
+
   // While picking they cancel the pick first; V and H still change nothing then.
   setTool(tool: CanvasTool): void {
     this.cancelPick();
@@ -3081,7 +3096,7 @@ export class CanvasController {
   // Names and states: only what changed is written, as a reload's redraws must not touch hidden or className
   // (POSTMORTEM 2026-11-11). Places are placeLabels'.
   private drawLabels(): void {
-    const frames = this.boardShown() && this.state.layout !== null ? this.labelFrames : NO_LABELS;
+    const frames = this.frameLabelsOn && this.boardShown() && this.state.layout !== null ? this.labelFrames : NO_LABELS;
     if (this.labels === null) {
       if (frames.length === 0) return;
       const layer = document.createElement("div");

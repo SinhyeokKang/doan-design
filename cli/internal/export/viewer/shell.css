@@ -551,7 +551,7 @@ html:not(.js) .doan-canvas-bottom { display: none; }
 .doan-insp-menu { --doan-insp-panel-width: 100%; position: absolute; z-index: 2; left: var(--space-2); top: calc(var(--size-chrome) / 2 + var(--size-control-sm) / 2 + var(--space-1)); }
 .doan-insp-menu::-webkit-scrollbar { height: var(--space-2); }
 .doan-insp-menu::-webkit-scrollbar-track:horizontal { margin-inline: calc(var(--radius-container) - var(--space-1) - 1px); }
-.doan-insp-tip { position: fixed; z-index: 4; pointer-events: none; max-width: 264px; }
+.doan-insp-tip { position: fixed; z-index: 4; pointer-events: none; max-width: min(264px, calc(100vw - var(--doan-insp-tip-start, 0px) - var(--space-4))); }
 .vw-insp-status { flex: none; padding: 0 var(--space-2); }
 .vw-insp-status:not(:empty) { padding-bottom: var(--space-2); }
 .vw-insp-status .doan-notice { background: var(--surface-inset); }

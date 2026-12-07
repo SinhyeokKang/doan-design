@@ -4,6 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { AppControl, canvasRefused, contextView, messageForm, shownCanvasAfter, type ControlHost } from "./controlTools";
 import { HANDOFF_TEXT_LIMIT } from "./conversation/handoff";
 import type { ControlCaller } from "./controlAuthority";
+import { parsePreferences } from "./preferences";
 
 // The tools an in-app agent can discover; a change here is a change to PRODUCT In scope 10.
 const TOOLS = [
@@ -592,5 +593,27 @@ describe("doan_get_context sidebar section", () => {
   });
   it("leaves sidebar state out of doan_get_view", () => {
     expect(registered().tools.get("doan_get_view")!.config.description).not.toContain("sidebar folders");
+  });
+});
+
+// Settings > General's frame label switch (PRODUCT §5 item 2 'Frame labels'), read and changed only when asked.
+describe("frame label preference", () => {
+  it.each([true, false])("doan_change_preferences sends canvas.frameLabels=%s alone as a preferences patch", async frameLabels => {
+    const { tools, operations } = registered();
+    const tool = tools.get("doan_change_preferences")!;
+    expect(tool.config.inputSchema.safeParse({ canvas: { frameLabels } }).success).toBe(true);
+    await call(tool.handler, { canvas: { frameLabels } });
+    expect(operations.request).toHaveBeenCalledWith(caller("default"), { kind: "preferences", patch: { canvas: { frameLabels } } });
+  });
+  it("doan_change_preferences takes only a boolean frameLabels in canvas, and names frame labels", () => {
+    const tool = registered().tools.get("doan_change_preferences")!;
+    for (const canvas of [{ frameLabels: "off" }, { grid: true }, { frameLabels: true, grid: true }, true]) expect(tool.config.inputSchema.safeParse({ canvas }).success, JSON.stringify(canvas)).toBe(false);
+    expect(tool.config.description).toContain("frame labels");
+  });
+  it("doan_read_settings preferences include the switch, on for a file without it", async () => {
+    const { tools } = registered({ settings: { preferences: () => parsePreferences(JSON.stringify({ v: 1 })) } } as unknown as Partial<ControlHost>);
+    const result = await call(tools.get("doan_read_settings")!.handler, { sections: ["preferences"], limit: 12 });
+    const json = (result.structuredContent.items as { json: string }[]).map(item => item.json).join("");
+    expect(JSON.parse(json).preferences.canvas).toEqual({ frameLabels: true });
   });
 });

@@ -236,7 +236,7 @@ Reference: `.doan/canvases/08-buddy/buddy-choice.html`, frames `settings-general
 | Element | Measured contract | Reason |
 |---|---|---|
 | Sidebar row | General is the first row (y 140 at 1238 × 780), lucide `SlidersHorizontal`; Settings opens the last category (Agents at first) | |
-| Header | Title "General", lead "Choices that apply across Doan on this Mac."; one section "Buddy" (title at y 170.4) with the description "Shown on Home and while an agent works on a canvas. It also sets the accent color." | |
+| Header | Title "General", lead "Choices that apply across Doan on this Mac."; section "Buddy" (title at y 170.4) with the description "Shown on Home and while an agent works on a canvas. It also sets the accent color.", then section "Canvas" (see Canvas group) | |
 | Group | One `.doan-settings-group` (720 × 366 at 373, 220.4) holding a radiogroup named by the section title: one row per buddy in the default order Doany, Puri, Dungdung, Popo, Dori, split by `--border-standard` hairlines (72 high, 73 with the hairline) | |
 | Row | A `.doan-preference-row` `<label>` with columns auto / 1fr / auto and a 12 gap: `card.png` 48 × 48 (`--size-control-lg`), radius `--radius-chip`, `alt=""`; name (500) over its line; first run's 16px radio at the end, on as `--affordance-prominent` with a 6px `--text-on-prominent` dot. The whole row is the hit target. A click never checks the radio itself (the switch is confirmed first); the row does not move and draws no accent | |
 | Focus | 2px `--border-focus` ring at offset −2 with `--radius-row` while the radio is `:focus-visible` (the inset ring of preference rows, DESIGN 'Focus'); arrows only move focus and go round from the last row to the first | |
@@ -268,6 +268,20 @@ Reference: `.doan/canvases/08-buddy/buddy-change-cooldown.html`, frames `general
 **Checked in the real app:** arrows move focus and go round; click, Space and Return open the alert without checking the radio; Escape and Cancel save nothing and return focus to the row; a switch saves buddy and time together, focuses the overlay buddy and changes the accent; the countdown ticks; Tab skips the inert rows; a relaunch keeps the overlay; under reduced motion the buddy is `reduced-motion`; at zero focus on the buddy moves to the checked row; a null save reply closes the alert with the notice and focus on the pressed row; Retry saves with a fresh time and focuses the buddy.
 
 **Not verified:** the still-image fallback without WebGL in this overlay (covered by Doany's tests for the shared component); a lost WebGL context leaves the overlay buddy still until General is opened again (Home's `Buddy` does not rebuild a context).
+
+#### Canvas group
+
+Reference: `.doan/canvases/07-settings/frame-label-setting.html`, frames `general-labels-on`, `general-labels-off`, `general-labels-failed`, `general-labels-newer` and `general-labels-buddy-locked`, at 1280 × 780. Measured by computed style beside the built app (switch transitions settled): every paired element's styles and `textContent` match, the switch's `::before` thumb included; attributes were compared by reading the markup.
+
+| Element | Measured contract | Reason |
+|---|---|---|
+| Section | "Canvas" after Buddy, 32 below the Buddy section; title 14 / 500, no description, 12 above its group | The Buddy group's lock overlay must not reach it |
+| Row | One `.doan-preference-row` (62 high, padding 12 / 0): "Show frame labels" body-sm 500 in `--text-standard` over "The number and name above each frame on a canvas. Exported canvases still show them." caption in `--text-subtle`; the shared `.doan-switch` 36 × 20 in the trailing slot, named by `aria-label` (AX: `switch` "Show frame labels", checked). A keyboard press keeps focus on the switch through the save, with its 2px `--border-focus` ring at offset 2 | |
+| Newer or unread | Row `data-disabled` (label and description `--text-disabled`), switch `disabled` on `--affordance-disabled`, showing on (a newer file applies the defaults) | Same rule as the Buddy rows |
+| Save failure | The switch keeps the saved value; a `.settings-msg-row` under the row (8 gap): `.settings-msg error` in `--text-danger` with the alert icon, "Couldn’t save your frame label choice. Your last saved choice still applies.", and an sm `subtle` Retry (32 high, 16 inline padding) named "Retry saving frame labels"; the category's `.ob-live` reads the sentence once | The Antigravity reuse switch's failure row |
+| Buddy lock | The overlay covers only the Buddy group; the switch is the element at its own centre (`/runtime-test` probe, `elementFromPoint`) | |
+
+**Not verified:** the unread state before the first preferences read answers (same disabled row, too brief to reach), hover, dark mode and forced colours (the draft draws none of them).
 
 ### About setup notice
 
