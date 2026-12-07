@@ -4482,7 +4482,7 @@ describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () =
       <div data-doan-id="host" style="position:relative;width:200px;height:40px;background:#eee"><span data-doan-id="shell" style="pointer-events:none;position:absolute;left:0;top:0;width:10px;height:10px"><b data-doan-id="spill" style="position:absolute;left:100px;top:20px;width:30px;height:10px;background:#c00"></b></span></div>
       <div data-doan-id="badge-host" style="width:200px;height:20px;margin-top:8px"><span data-doan-id="badge" class="dot" style="pointer-events:none;position:relative;display:inline-block;width:10px;height:10px"></span></div>
       <div data-doan-id="deep-host" style="position:relative;width:200px;height:20px;margin-top:8px"><span data-doan-id="deep" style="pointer-events:none;display:inline-block;width:10px;height:10px"><span style="position:relative;display:inline-block"><b data-doan-id="deep-spill" style="position:absolute;left:150px;top:0;width:20px;height:10px;background:#0c0"></b></span></span></div>
-      <div data-doan-id="map" style="position:relative;width:200px;height:60px;margin-top:8px;background:#eef"><svg data-doan-id="lines" width="200" height="60" style="pointer-events:none;position:absolute;left:0;top:0"><rect data-doan-id="line" x="150" y="0" width="40" height="10" fill="#333"/></svg></div>
+      <div data-doan-id="map" style="position:relative;width:200px;height:60px;margin-top:8px;background:#eef"><svg data-doan-id="lines" width="200" height="60" style="pointer-events:none;position:absolute;left:0;top:0"><rect data-doan-id="line" x="150" y="0" width="40" height="10" fill="#333"/><rect x="0" y="50" width="20" height="10" fill="#333"/></svg></div>
       <i data-doan-id="far" style="pointer-events:none;display:block;width:10px;height:10px"></i>
     </section>
     <style>.dot::after{content:"";position:absolute;left:60px;top:0;width:20px;height:10px;background:#00c}</style>`;
@@ -4572,7 +4572,7 @@ describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () =
     expect(await metaClick(frame, await pointIn(frame, "deep-spill", 0.5))).toEqual([["deep-spill"]]);
   });
 
-  test("a ⌘-click on empty space under a pointer-events: none <svg> layer selects the container and adopts no sheet", async () => {
+  test("a ⌘-click on empty space between the shapes of a pointer-events: none <svg> layer selects the container and adopts no sheet", async () => {
     const frame = await open();
     expect(await metaClick(frame, await pointIn(frame, "map", 0.2))).toEqual([["map"]]);
     expect(await sheetsAdopted(frame)).toBe(0);
