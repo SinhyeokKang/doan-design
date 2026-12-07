@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -26,6 +27,8 @@ func TestRenderAndPlayRefusalMessagesAreTheCLIs(t *testing.T) {
 	noCanvas := "Doan has no canvas " + checkPath + ` in "` + filepath.Base(root) + `"`
 	frame := "The frame home in " + checkPath
 	const tooLarge = " is larger than 8,191 CSS px on a side"
+	// The app answers target_not_found on a session only when a followed link leads nowhere, and closes the session.
+	const goneLink = "A link in play session s led to a canvas or frame Doan could not find, so the session closed"
 	// start is true when the refusal answers the request itself rather than its status.
 	for _, tc := range []struct {
 		args  []string
@@ -52,12 +55,12 @@ func TestRenderAndPlayRefusalMessagesAreTheCLIs(t *testing.T) {
 		{click, 11, false, "selector_invalid", 2, `The selector "#a" is not a valid CSS selector`},
 		{click, 11, false, "selector_not_found", 2, `No element in the current frame of play session s matches the selector "#a"`},
 		{click, 11, false, "selector_ambiguous", 2, `More than one element in the current frame of play session s matches the selector "#a"`},
-		{click, 11, false, "target_hidden", 2, `The element matching "#a" is outside the visible viewport of play session s`},
-		{click, 11, false, "target_not_found", 2, "Doan found no current frame in play session s"},
+		{click, 11, false, "target_hidden", 2, `The element matching "#a" is not visible in the viewport of play session s`},
+		{click, 11, false, "target_not_found", 2, goneLink},
 		{click, 11, false, "render_failed", 5, "Doan could not finish the click action in play session s"},
 		{click, 11, false, "result_expired", 5, "Doan no longer has the result of the click action in play session s"},
 		{shot, 11, true, "session_not_found", 2, "Doan has no open play session s"},
-		{shot, 11, false, "target_not_found", 2, "Doan found no current frame in play session s"},
+		{shot, 11, false, "target_not_found", 2, goneLink},
 		{shot, 11, false, "target_empty", 2, "The current frame of play session s has no width or height"},
 		{shot, 11, false, "target_too_large", 2, "The current frame of play session s" + tooLarge},
 		{shot, 11, false, "render_failed", 5, "Doan could not render play session s"},
@@ -105,6 +108,18 @@ func TestRenderRefusalMessagesAfterTheFirstJob(t *testing.T) {
 	e = wantCheckError(t, "result_expired", 5, "render", checkPath, "--element", "login", "--repo", root)
 	if want := "Doan no longer has the image of the element login in " + checkPath; e["message"] != want {
 		t.Errorf("got %v\nwant %s", e["message"], want)
+	}
+}
+
+// The session is closed by then, so the next steps say to open another.
+func TestPlayGoneLinkSaysToReopen(t *testing.T) {
+	t.Setenv("TMPDIR", shortTempDir(t))
+	app := startRemoveApp(t)
+	app.replies <- jobReply
+	app.replies <- refusalReply(11, "target_not_found")
+	e := wantCheckError(t, "target_not_found", 2, "play", "s", "click", "#a")
+	if !strings.Contains(fmt.Sprint(e["nextSteps"]), "doan play open") {
+		t.Fatal(e)
 	}
 }
 

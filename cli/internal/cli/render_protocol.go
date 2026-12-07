@@ -44,6 +44,9 @@ func (c checkClient) failure(code, message string) *Error {
 		steps = []string{"Check the path with doan ls and check for duplicate canvas ids with doan check"}
 	case "target_not_found":
 		steps = []string{"Check that the target occurs once in the loaded canvas"}
+		if c.spec.session != "" {
+			steps = []string{"Check where the link leads, then reopen the prototype with doan play open"}
+		}
 	case "target_empty", "target_too_large":
 		steps = []string{"Choose a visible target with both sides between 1 and 8,191 CSS pixels"}
 	case "selector_invalid", "selector_not_found", "selector_ambiguous":
@@ -87,8 +90,9 @@ func (c checkClient) refusal(job, code, appMessage string) *Error {
 		message = "Doan has no canvas " + c.spec.path + " in " + quoteName(filepath.Base(c.root))
 	case "target_not_found":
 		message = "Doan found no " + label + " in the canvas it loaded from " + c.spec.path
+		// On a session the app sends this only when a followed link leads nowhere, and closes the session.
 		if c.spec.session != "" {
-			message = "Doan found no current frame in " + session
+			message = "A link in " + session + " led to a canvas or frame Doan could not find, so the session closed"
 		}
 	case "target_empty":
 		message = target + " has no width or height"
@@ -125,7 +129,7 @@ func (c checkClient) refusal(job, code, appMessage string) *Error {
 	case "selector_ambiguous":
 		message = "More than one element in the current frame of " + session + " matches the selector " + quoteName(selector)
 	case "target_hidden":
-		message = "The element matching " + quoteName(selector) + " is outside the visible viewport of " + session
+		message = "The element matching " + quoteName(selector) + " is not visible in the viewport of " + session
 	}
 	return c.failure(code, message)
 }
