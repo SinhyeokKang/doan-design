@@ -2679,6 +2679,21 @@ describe("reload double buffer", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // A same-document navigation (a hash change) takes an iframe out of main's committed frames while its document lives,
+  // so a one-frame report during the hold can name only the outgoing iframe's own navigation.
+  it("a one-frame report during the hold proves no link", () => {
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      h.receive({ type: "layout", document: "two", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      h.reportFrames([h.other.url]);
+      h.receive({ type: "layout", href: h.other.url, document: "forged", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      expect(h.boardFrames).toHaveLength(2);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(h.state().unlisted).toBe(true);
+    } finally { h.controller.dispose(); }
+  });
+
   it("a real link the new iframe makes during the hold completes from main's report after the swap", () => {
     const h = shown();
     const visited = vi.fn();
@@ -8243,13 +8258,18 @@ describe("frame labels", () => {
     const autoReload = (h: H, rev: number) => h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: rev, canvases: [h.row, h.other] }]);
 
     it("is dropped when the reload's first layout comes from another listed canvas, whose unmeasured layout shows no old label", () => {
+      vi.useFakeTimers();
       const h = harness();
       try {
         h.controller.command("reload");
         click(h, 0);
         labelled(h, { href: h.other.url, document: "d2", frames: zero(FRAMES) });
-        expect(h.state().open?.canvas).toBe(h.other.path);
         expect(shown(h)).toEqual([]);
+        // No report proves a link while the outgoing iframe stays; main's report after the swap does.
+        expect(h.state().open?.canvas).toBe(h.row.path);
+        vi.advanceTimersByTime(RELOAD_SWAP_MS);
+        h.reportFrames([h.other.url]);
+        expect(h.state().open?.canvas).toBe(h.other.path);
         labelled(h, { href: h.other.url, document: "d2" });
         expect(picks(h)).toEqual([]);
       } finally { h.controller.dispose(); }
