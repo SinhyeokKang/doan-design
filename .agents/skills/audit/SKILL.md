@@ -16,7 +16,7 @@ Read [AGENTS.md](../../../AGENTS.md), [PRODUCT.md](../../../docs/PRODUCT.md), an
 
 ## Specialist subagents
 
-The lead inventories the repository and launches one read-only subagent for each of the four perspectives below. Use the same model family as the invoking agent under AGENTS; explicit user authorization may override the family boundary. Run at most two reviewers at a time, then launch the remaining perspectives in later waves: four at once used up the five-hour usage limit before the turn ended. A concurrency limit does not remove a perspective. Reviewers launch no subagents of their own.
+The lead inventories the repository and launches one read-only subagent for each of the four perspectives below. Use the same model family as the invoking agent under AGENTS; explicit user authorization may override the family boundary. A perspective runs at most two agents at once (its reviewer and at most one more, for example splitting the modules), so a round runs at most eight; a reviewer that spawned five of its own used up the five-hour usage limit before the turn ended. A concurrency limit does not remove a perspective.
 
 Give every reviewer the requested scope, source inventory, decision documents, relevant postmortem prevention rules, its perspective, and a distinct report path under `.scratch/audit/<run>/`. Reviewers inspect source themselves; the lead's summary is not a substitute. Each perspective spans all applicable modules, including renderer behavior, both language implementations, and eval tooling; it is not a partition into isolated directories. Reviewers may write only their own evidence files and must not run tests, fix code, commit, or push.
 
