@@ -4472,8 +4472,8 @@ describe("canvasScript Select presses in a real DOM", { timeout: 60_000 }, () =>
   });
 });
 
-// drawnAt's `*{pointer-events:auto!important}` sheet restyles the whole document twice, so a pointer move pays for it only
-// where a `pointer-events: none` child of the hit, or a descendant spilling out of it, could be what shows.
+// Each drawnAt sheet restyles twice, so a pointer move pays for it only where a `pointer-events: none` child of the hit,
+// or a descendant spilling out of it, could be what shows, and the sheet reaches only that child's subtree.
 describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () => {
   type Frame = Awaited<ReturnType<ElectronDom["load"]>>;
   type Posted = { type?: string; targets?: { element?: { doanId?: string } }[]; rect?: { x: number; y: number; width: number; height: number } | null };
@@ -4481,6 +4481,7 @@ describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () =
       <button data-doan-id="icon-button" style="display:block;width:200px;height:40px;padding:0;margin:0 0 8px"><span data-doan-id="icon" style="pointer-events:none;display:inline-block;width:16px;height:16px;background:#000"></span> Label</button>
       <div data-doan-id="host" style="position:relative;width:200px;height:40px;background:#eee"><span data-doan-id="shell" style="pointer-events:none;position:absolute;left:0;top:0;width:10px;height:10px"><b data-doan-id="spill" style="position:absolute;left:100px;top:20px;width:30px;height:10px;background:#c00"></b></span></div>
       <div data-doan-id="badge-host" style="width:200px;height:20px;margin-top:8px"><span data-doan-id="badge" class="dot" style="pointer-events:none;position:relative;display:inline-block;width:10px;height:10px"></span></div>
+      <i data-doan-id="far" style="pointer-events:none;display:block;width:10px;height:10px"></i>
     </section>
     <style>.dot::after{content:"";position:absolute;left:60px;top:0;width:20px;height:10px;background:#00c}</style>`;
   const open = async () => {
@@ -4490,15 +4491,19 @@ describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () =
     // Counts adoptions of drawnAt's sheet only; the script's cursor sheets go through the same setter.
     await frame.evaluate(() => {
       const desc = Object.getOwnPropertyDescriptor(Document.prototype, "adoptedStyleSheets")!;
-      const w = window as unknown as { pointerSheets: number };
+      const w = window as unknown as { pointerSheets: number; farDuringSheet: string[] };
       w.pointerSheets = 0;
+      w.farDuringSheet = [];
       Object.defineProperty(document, "adoptedStyleSheets", {
         configurable: true,
         get() { return desc.get!.call(this); },
         set(sheets: CSSStyleSheet[]) {
           const before = desc.get!.call(this) as CSSStyleSheet[];
-          if (sheets.some(sheet => !before.includes(sheet) && Array.from(sheet.cssRules).some(rule => rule.cssText.includes("pointer-events")))) w.pointerSheets++;
+          const adopting = sheets.some(sheet => !before.includes(sheet) && Array.from(sheet.cssRules).some(rule => rule.cssText.includes("pointer-events")));
           desc.set!.call(this, sheets);
+          if (!adopting) return;
+          w.pointerSheets++;
+          w.farDuringSheet.push(getComputedStyle(document.querySelector('[data-doan-id="far"]')!).pointerEvents);
         },
       });
     });
@@ -4542,9 +4547,10 @@ describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () =
     expect(hover).toEqual(await rectOfId(frame, "icon-button"));
   });
 
-  test("a ⌘-click on the pointer-events: none child still selects it", async () => {
+  test("a ⌘-click on the pointer-events: none child still selects it and restyles no element outside that child", async () => {
     const frame = await open();
     expect(await metaClick(frame, await pointIn(frame, "icon", 0.5))).toEqual([["icon"]]);
+    expect(new Set(await frame.evaluate(() => (window as unknown as { farDuringSheet: string[] }).farDuringSheet))).toEqual(new Set(["none"]));
   });
 
   test("a ⌘-click on a pointer-events: none descendant spilling out of its child's box selects that descendant", async () => {
