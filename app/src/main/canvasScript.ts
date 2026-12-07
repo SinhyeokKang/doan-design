@@ -605,14 +605,16 @@ export function canvasScript(lib: CanvasLib): void {
   // Only such direct children of the hit, and what they hold, are restyled, so one under another wrapper is missed.
   const drawnAt = (x: number, y: number, hit: EventTarget | null): EventTarget | null => {
     if (!isElement(hit) || typeof CSSStyleSheet !== "function" || typeof document.elementsFromPoint !== "function") return hit;
-    // Each sheet change restyles twice, so it is skipped where such a child cannot show: outside its box and
-    // its contents' (overflowing text included), unless a positioned ::before/::after in it may draw elsewhere.
+    // Each sheet change restyles twice, so it is skipped where such a child cannot show: outside every box in it and
+    // its text (overflow included), unless a positioned ::before/::after in it may draw elsewhere. An <svg> box paints
+    // nothing of its own (a connector layer over a map), so it neither counts here nor takes the target; its shapes do.
     const inside = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    const isSvg = (el: Element) => el.localName === "svg" && el.namespaceURI === "http://www.w3.org/2000/svg";
     const range = document.createRange();
     const mayShow = (child: Element) => {
       range.selectNodeContents(child);
-      if (inside(child.getBoundingClientRect()) || inside(range.getBoundingClientRect())) return true;
-      return [child, ...Array.from(child.querySelectorAll("*"))].some(el => ["::before", "::after"].some(pseudo => {
+      if (inside(range.getBoundingClientRect())) return true;
+      return [child, ...Array.from(child.querySelectorAll("*"))].some(el => (!isSvg(el) && inside(el.getBoundingClientRect())) || ["::before", "::after"].some(pseudo => {
         const style = getComputedStyle(el, pseudo);
         return style.content !== "none" && style.content !== "normal" && (style.position === "absolute" || style.position === "fixed");
       }));
@@ -628,8 +630,8 @@ export function canvasScript(lib: CanvasLib): void {
     };
     const sheet = new CSSStyleSheet();
     try {
-      // A browser without @scope (the export viewer's) drops the scoped rule, so it pays for the global one.
-      sheet.replaceSync(typeof CSSScopeRule === "function" ? `@scope (${shown.map(path).join(",")}){:scope,*{pointer-events:auto!important}}` : "*{pointer-events:auto!important}");
+      // An older browser without @scope drops the scoped rule, so it pays for the global one.
+      sheet.replaceSync(typeof CSSScopeRule === "function" ? `@scope (${shown.map(path).join(",")}){:scope:not(svg),:not(svg){pointer-events:auto!important}}` : ":not(svg){pointer-events:auto!important}");
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     } catch {
       // A canvas that broke adoptedStyleSheets selects by the browser's own hit test.
