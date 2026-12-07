@@ -525,9 +525,10 @@ export class ConversationService {
     if (!validProvider(rawRuntime) || !takesTurns(metadata.owner)) throw new Error("session_unavailable");
     const runtime: Provider = rawRuntime;
     // command: one of the provider's table, which the thread draws; asIs: also an ACP server's unconfirmed one. Either
-    // goes out as its own text.
-    const command = agent ? null : commandName(runtime, text), asIsName = agent ? null : command ?? passthroughName(text, this.passthroughOf(id, runtime)), asIs = !!asIsName;
-    if (!agent) {
+    // goes out as its own text. Agent messages and answers to a reply question are always sent as text.
+    const plain = !!agent || !!extras.reply;
+    const command = plain ? null : commandName(runtime, text), asIsName = plain ? null : command ?? passthroughName(text, this.passthroughOf(id, runtime)), asIs = !!asIsName;
+    if (!plain) {
       checkCommand(runtime, text, anchors, extras.attachments?.length || attached ? 1 : 0, asIs);
       checkReview(runtime, text, this.statedModes.get(id), (extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) ?? "default");
     }
@@ -764,7 +765,7 @@ export class ConversationService {
     const fixed = structuredClone(request);
     if ((fixed.mode as string) !== "newDesign") throw new Error("bad_request");
     if (!fixed.text.trim()) throw new Error("bad_request");
-    const source = this.acceptControlSource(id, turnId, fixed, "handoff"), runtime = source.metadata.session.runtime;
+    const source = this.acceptControlSource(id, turnId, { root: fixed.root, key: `@project:new:${randomUUID()}` }, "handoff"), runtime = source.metadata.session.runtime;
     if (!validProvider(runtime)) throw new Error("session_unavailable");
     return async (content) => {
       source.checkSource();
@@ -781,8 +782,7 @@ export class ConversationService {
     if (target.owner.kind !== "doan" || this.connectionOf(target.owner) === undefined) throw new Error("session_unavailable");
     this.admit(root, target.canvas);
     if (!text.trim()) throw new Error("bad_request");
-    const source = this.acceptControlSource(id, turnId, { root, ...(target.canvas ? { canvas: target.canvas } : {}) }, "send");
-    if (source.origin.chain?.includes(targetId)) throw new Error("chain_return");
+    const source = this.acceptControlSource(id, turnId, { root, ...(target.canvas ? { canvas: target.canvas } : {}), key: target.canvas?.path ?? `@project:${targetId}` }, "send", targetId);
     const identity = (row: ConversationMetadata) => JSON.stringify([row.root, row.canvas ?? null, row.owner, row.session]);
     const expected = identity(target);
     const checkSource = () => {
@@ -795,10 +795,10 @@ export class ConversationService {
   }
 
   // Fixed turn provenance survives ordinary completion but never a Stop, provider replacement or removed source.
-  private acceptControlSource(id: string, turnId: string, target: { root: string; canvas?: Canvas }, via: HandoffVia) {
+  private acceptControlSource(id: string, turnId: string, target: { root: string; canvas?: Canvas; key: string }, via: HandoffVia, targetId?: string) {
     const metadata = this.metadata(id), live = this.live.get(id);
     if (!live || live.turnId !== turnId || !live.accepted || !live.busy || live.terminal || live.closed || live.stopping || live.failedPersistence || this.quitting || this.stopped(live)) throw new Error("caller_expired");
-    const turn = this.handoffTurns.get(id), path = target.canvas?.path ?? "@project";
+    const turn = this.handoffTurns.get(id), path = target.key;
     let budget = this.controlMessageBudgets.get(id);
     if (!budget || budget.turnId !== turnId) {
       const first = turn?.turnId === turnId ? undefined : this.store.read(id).find(event => event.turnId === turnId && event.type === "user.message");
@@ -812,9 +812,11 @@ export class ConversationService {
     if (refusal) throw new Error(refusal);
     if (target.canvas && metadata.canvas && sameCanvas(target.canvas, metadata.canvas)) throw new Error("same_canvas");
     if (!validProvider(metadata.session.runtime)) throw new Error("session_unavailable");
+    const origin = nextOrigin({ conversationId: id, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), provider: metadata.session.runtime }, budget.chain, via);
+    if (targetId !== undefined && origin.chain?.includes(targetId)) throw new Error("chain_return");
     budget.targets.add(path);
     const proof = budget, owner = { ...(live.provider ? { provider: live.provider } : {}), since: live.since };
-    return { metadata: structuredClone(metadata), origin: nextOrigin({ conversationId: id, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), provider: metadata.session.runtime }, budget.chain, via),
+    return { metadata: structuredClone(metadata), origin,
       checkSource: () => {
         if (proof.ended !== "done" || this.quitting || this.stopped(owner) || !this.store.list().some(row => row.conversationId === id && row.root === metadata.root)) throw new Error("handoff_cancelled");
       } };

@@ -97,7 +97,9 @@ it("shares the agent-message request budget with canvas requests and preserves P
 });
 
 it("gives each project start and each target project conversation its own per-turn budget, while keeping per-canvas and chain limits", async () => {
-  const h = fixture({ listed: [a, b] }), source = await h.start(), p1 = await h.start({ mode: "newDesign" }), p2 = await h.start({ mode: "newDesign" });
+  const h = fixture({ listed: [a, b] }), source = await h.start();
+  const p1 = (await h.service.start({ root: "/repo", mode: "newDesign", runtime: "codex", text: "Project 1", anchors: [] })).conversationId;
+  const p2 = (await h.service.start({ root: "/repo", mode: "newDesign", runtime: "codex", text: "Project 2", anchors: [] })).conversationId;
   const c1 = await h.start({ canvas: b }), c2 = await h.start({ canvas: b });
   const turn = h.turnOf(source);
   // Two project starts in the same step-0 turn each get their own target.
