@@ -3539,14 +3539,13 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const selectionListKey = selectedList.map(item => `${item.frame?.id ?? ""}\0${item.element?.selector ?? item.path.at(-1)?.selector ?? ""}`).join("\n");
   const previousSelection = useRef({ key: "", count: 0 });
   useEffect(() => {
+    const fromHistory = historyStatusAnnounced.current;
+    historyStatusAnnounced.current = false;
     const prev = previousSelection.current;
     const next = selectedList.length;
     if (prev.key === selectionListKey) return;
     previousSelection.current = { key: selectionListKey, count: next };
-    if (historyStatusAnnounced.current) {
-      historyStatusAnnounced.current = false;
-      return;
-    }
+    if (fromHistory) return;
     if (next > 1 || (prev.count > 1 && next === 1)) {
       setSelectionStatus(current => ({ text: `${next} selected`, seq: (current?.seq ?? 0) + 1 }));
     }

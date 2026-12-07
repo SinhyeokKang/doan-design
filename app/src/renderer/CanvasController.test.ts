@@ -10544,4 +10544,24 @@ describe("selection undo and redo", () => {
       expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(countBack);
     } finally { h.controller.dispose(); }
   });
+
+  it("drops queued history steps if an overlay opens or a drag starts before the pending reply arrives", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+      h.receive({ type: "select", seq: 3, targets: [targetC] });
+
+      h.controller.undoSelection();
+      h.controller.undoSelection();
+      const firstCmd = lastSelectAnchor(h)!;
+      // A menu/popover opens while waiting for the first undo reply.
+      (h.doc as { querySelector: () => unknown }).querySelector = () => ({});
+      h.receive({ type: "select", seq: firstCmd.seq, answer: "select-anchor", targets: [targetB] });
+      expect(selectionIds(h)).toEqual(["b"]);
+      // The queued second undo must not fire while the menu/popover is open.
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
 });

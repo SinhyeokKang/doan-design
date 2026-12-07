@@ -1499,9 +1499,9 @@ export class CanvasController {
     this.drawMarks();
   }
 
-  private requestSelectionHistory(direction: "undo" | "redo", context?: { modal?: boolean; overlay?: boolean; pageLocked?: boolean }): void {
-    if (this.frame === null || this.loading || this.state.unlisted || this.selectionHistory === null) return;
-    const allowed = selectionHistoryAllowed({
+  private canStepHistory(context?: { modal?: boolean; overlay?: boolean; pageLocked?: boolean }): boolean {
+    if (this.frame === null || this.loading || this.state.unlisted || this.selectionHistory === null) return false;
+    return selectionHistoryAllowed({
       canvasPage: this.onCanvasPage(),
       covered: this.covered,
       modal: context?.modal === true,
@@ -1516,22 +1516,25 @@ export class CanvasController {
       reanchoring: this.reanchor !== null,
       pageLocked: context?.pageLocked === true,
     });
-    if (!allowed) return;
+  }
+
+  private requestSelectionHistory(direction: "undo" | "redo", context?: { modal?: boolean; overlay?: boolean; pageLocked?: boolean }): void {
+    if (!this.canStepHistory(context)) return;
     this.historyQueue.push(direction);
     if (this.pendingHistory === null) this.drainHistoryQueue();
   }
 
   private drainHistoryQueue(): void {
     while (this.pendingHistory === null && this.historyQueue.length > 0) {
-      if (this.frame === null || this.loading || this.state.unlisted || this.selectionHistory === null) {
+      if (!this.canStepHistory()) {
         this.historyQueue = [];
         return;
       }
       const direction = this.historyQueue.shift()!;
       const origin = anchorRequests(this.state.selections);
       const step = direction === "undo"
-        ? undoStep(this.selectionHistory.history, origin)
-        : redoStep(this.selectionHistory.history);
+        ? undoStep(this.selectionHistory!.history, origin)
+        : redoStep(this.selectionHistory!.history);
       if (step === null) continue;
       this.beginHistoryStep(direction, step.index, step.anchors, origin);
     }

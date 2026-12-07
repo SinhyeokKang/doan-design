@@ -1358,6 +1358,15 @@ describe("menus", () => {
     contents.executeJavaScript.mockRejectedValueOnce(new Error("gone"));
     await run("Undo");
     expect(contents.undo).toHaveBeenCalledTimes(2);
+
+    // Another window (such as prototype) with non-editable focus runs its own native undo and never sends selection undo to main.
+    const other = new mocks.Window({});
+    const otherContents = other.webContents as unknown as typeof contents;
+    otherContents.executeJavaScript.mockResolvedValueOnce("other");
+    const sendsBefore = contents.send.mock.calls.length;
+    await run("Undo", other);
+    expect(otherContents.undo).toHaveBeenCalledTimes(1);
+    expect(contents.send.mock.calls.length).toBe(sendsBefore);
   });
 
   test("refuses bad menu states and other senders", async () => {

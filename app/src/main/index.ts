@@ -544,7 +544,7 @@ function editHistory(kind: "undo" | "redo"): NonNullable<MenuItemConstructorOpti
       if (contents.isDestroyed()) return;
       const chipField = top === "chip";
       let editableFocus = top === "editable";
-      if (!chipField && !editableFocus) {
+      if (!chipField && !editableFocus && mainWindow) {
         let focused: Electron.WebFrameMain | null = null;
         try { focused = contents.focusedFrame; } catch { focused = null; }
         if (focused && focused !== contents.mainFrame) editableFocus = await frameEditable(focused);
