@@ -490,7 +490,7 @@ test("a drag held at the list's top edge scrolls it up and shows the line once t
   await mouse.up();
   await expect.poll(() => frame.locator("body").getAttribute("data-reordered")).toBe("zeta 0");
 });
-// Measured on the nested tree at 220px: [name or class, top in the scrolled list, left, width, height, lead's left].
+// At 220px: [name or class, top in the scrolled list, left, width, height, lead's left].
 // A project's first group head starts 2px under its row; a conversation row's title follows its 14px logo and the 8px gap.
 const GEOMETRY = { height: 604, boxes: [
   ["demo", 32, 8, 204, 32, 18],

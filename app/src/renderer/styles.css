@@ -558,8 +558,8 @@ body:has(.shell-top) { background: transparent; }
 .shell-projects-action[aria-disabled="true"] { color: var(--text-disabled); cursor: default; }
 /* Above the shared icon-button hover and pressed fills, which skip only [data-disabled]. */
 .shell-side .shell-projects-head > .shell-projects-action.doan-icon-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
-/* Each item's wrapper holds the space around it as padding (8px between project blocks, 2px under a project row that a
-   group head follows, 2px above and 8px under an empty group's line), so the rows inside keep no vertical margin. */
+/* A wrapper's padding is the space around its item (8px between project blocks, 2px above a project's first group head,
+   2px above and 8px under an empty group's line). The list measures wrappers, so rows keep no vertical margin. */
 .shell-tree { position: relative; }
 .shell-tree-item { display: flow-root; }
 .shell-side .row { display: flex; align-items: center; gap: 8px; height: 32px; min-height: 32px; padding: 0 8px; border-radius: 8px; font: 400 14px/20px var(--type-family); color: var(--text-subtle); position: relative; white-space: nowrap; cursor: pointer; }
