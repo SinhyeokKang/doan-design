@@ -182,7 +182,7 @@ export class CanvasController {
   private jumpRect: CanvasRect | null = null;
   // The frame the jump highlight is on, for its label.
   private jumpFrame: FrameKey | null = null;
-  private jumpKind: "rect" | "point" = "rect";
+  private jumpKind: "rect" | "point" | "hidden" = "rect";
   private jumpMark: HTMLElement | null = null;
   private viewResize: ResizeObserver | null = null;
   private viewportLeft: number | null = null;
@@ -466,7 +466,7 @@ export class CanvasController {
       this.showJump(spot, "point");
     } else {
       this.view = locating.anchor.element ? elementView(target.rect, size, FIT_INSET, this.view) : fitFrame(target.rect, size, FIT_INSET, this.view);
-      this.showJump(target.rect, "rect", locating.anchor.element ? null : this.topFrameNamed(locating.anchor.frame?.id));
+      this.showJump(target.rect, target.hidden ? "hidden" : "rect", locating.anchor.element ? null : this.topFrameNamed(locating.anchor.frame?.id));
     }
     this.applyView();
     locating.settled("shown");
@@ -628,8 +628,8 @@ export class CanvasController {
     this.applySelectionEffect(update);
     switch (update.kind) {
       case "reload":
-        // Another canvas id at this path is another canvas: like opening one, it ends the pick and capture mode.
-        if (update.idChanged) { this.endPick({ kind: "cancelled" }); this.endCaptureWithBoard(); this.dropLabels(); this.viewMemory = forgetPath(this.viewMemory, open.folder, open.canvas); }
+        // Another canvas id at this path is another canvas: like opening one, it ends the pick, capture and find.
+        if (update.idChanged) { this.endPick({ kind: "cancelled" }); this.endCaptureWithBoard(); this.endFind(); this.dropLabels(); this.viewMemory = forgetPath(this.viewMemory, open.folder, open.canvas); }
         this.state.error = "";
         this.state.open = { ...open, row: update.canvas };
         this.load(update.canvas, false);
@@ -2502,14 +2502,14 @@ export class CanvasController {
   }
 
   // frame: the frame it is on, whose label is marked meanwhile.
-  private showJump(rect: CanvasRect, kind: "rect" | "point" = "rect", frame: FrameKey | null = null): void {
+  private showJump(rect: CanvasRect, kind: "rect" | "point" | "hidden" = "rect", frame: FrameKey | null = null): void {
     this.clearJump();
     this.jumpRect = rect;
     this.jumpKind = kind;
     // A fresh element restarts the CSS animation even for repeated jumps.
     this.jumpMark?.remove();
     this.jumpMark = document.createElement("div");
-    this.jumpMark.className = kind === "point" ? "mark jump-highlight jump-point" : "mark jump-highlight";
+    this.jumpMark.className = kind === "point" ? "mark jump-highlight jump-point" : kind === "hidden" ? "mark jump-highlight jump-hidden" : "mark jump-highlight";
     this.underLabels(this.jumpMark);
     this.jumpFrame = frame;
     this.drawLabels();

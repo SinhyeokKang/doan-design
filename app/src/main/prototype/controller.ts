@@ -190,9 +190,9 @@ export function createPrototypeController(host: PrototypeHost, entries: () => re
       const step = change.kind === "mode" ? transitions.setMode(state, change.mode)
         : change.kind === "reload" ? transitions.reload(state, target.gen)
         : change.kind === "close" ? transitions.close(state)
-        : change.kind === "back" ? transitions.back(state, resolve)
-        : change.kind === "forward" ? transitions.forward(state, resolve)
-        : transitions.choose(state, change.frame, resolve);
+        : change.kind === "back" ? transitions.back(state, resolve, true)
+        : change.kind === "forward" ? transitions.forward(state, resolve, true)
+        : transitions.choose(state, change.frame, resolve, true);
       if (!step) return false; apply(step); return true;
     },
     play(kind, value) {
