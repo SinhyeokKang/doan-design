@@ -397,6 +397,7 @@ function fromWindow(event: IpcMainInvokeEvent): boolean {
 // block it, since the prototype window plays apart from the main window's pages and dialogs.
 function playPrototype(request: PrototypeRequest): PrototypeResponse {
   return answerCliPlay(request, {
+    quitting: () => quitting,
     ready: restoredReady,
     firstRun: () => onboardingOpen || buddyIntroOpen,
     entries: () => shell?.entries() ?? [],

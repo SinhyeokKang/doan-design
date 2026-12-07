@@ -23,6 +23,8 @@ export interface ThumbnailDeps {
   scope(root: string): readonly string[];
   capturer: Capturer;
   changed(target: ThumbnailTarget): void;
+  // Tests only: a smaller served walk limit.
+  walkLimit?: number;
 }
 
 export interface Thumbnails {
@@ -43,21 +45,21 @@ export interface Thumbnails {
 
 const isTemp = (name: string) => name.endsWith(".tmp");
 
-// Entries visited for one folder's served signature. A folder serving more counts as changed at every served
-// revision, so its thumbnails are taken again rather than shown stale.
-export const SERVED_WALK_LIMIT = 2000;
+// Entries visited for one folder's served signature (50,000 take about 0.6 s). A folder serving more counts as changed
+// at every launch and served revision: a signature of part of it would miss an edit made while Doan was closed.
+const SERVED_WALK_LIMIT = 50_000;
 
 // Canvases are tracked by their own mtime and size; every other served file
 // can restyle all of them.
 const isCanvas = (path: string) => canvasKind(path) !== null;
 
-// Every non-canvas file the folder serves, its linked sources' under their served prefix, or null past SERVED_WALK_LIMIT
+// Every non-canvas file the folder serves, its linked sources' under their served prefix, or null past `limit`
 // entries in all. Symlinked directories are not entered, so a link cycle cannot run the walk forever.
-async function servedFiles(root: string, scope: readonly string[], sources: readonly ProjectSource[]): Promise<TokenFile[] | null> {
+async function servedFiles(root: string, scope: readonly string[], sources: readonly ProjectSource[], limit: number): Promise<TokenFile[] | null> {
   const files = new Map<string, TokenFile>();
   let visited = 0;
   const visit = async (base: string, prefix: string, path: string, enter: boolean): Promise<boolean> => {
-    if (++visited > SERVED_WALK_LIMIT) return false;
+    if (++visited > limit) return false;
     let info;
     try {
       info = await stat(join(base, path));
@@ -182,7 +184,7 @@ export function createThumbnails(deps: ThumbnailDeps): Thumbnails {
     const rev = listed?.servedRev;
     const cached = signatures.get(root);
     if (rev !== undefined && cached?.rev === rev) return cached.value;
-    const value = servedFiles(root, deps.scope(root), listed?.sources ?? []).then((files) => (files === null ? randomBytes(32).toString("hex") : tokenSignature(files)));
+    const value = servedFiles(root, deps.scope(root), listed?.sources ?? [], deps.walkLimit ?? SERVED_WALK_LIMIT).then((files) => (files === null ? randomBytes(32).toString("hex") : tokenSignature(files)));
     if (rev !== undefined) signatures.set(root, { rev, value });
     return value;
   };

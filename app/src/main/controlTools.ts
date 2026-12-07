@@ -4,6 +4,8 @@ import { canvasStem } from "../renderer/canvasTree";
 import { MAX_SCALE, MIN_SCALE } from "../renderer/viewport";
 import { parseGitHubUrl } from "./onboarding/repository";
 import { publicConnectorFacts } from "./controlPublic";
+import { PROVIDERS } from "./agentAuth/types";
+import { MCP_PROVIDERS } from "./mcpConnectors/presets";
 import type { ConfigReply } from "./configBridge";
 import { projectConfigState } from "../renderer/projectSettingsRules";
 import type { McpServer } from "@modelcontextprotocol/server";
@@ -86,7 +88,7 @@ const page = { limit: z.number().int().min(1).max(100).default(50), cursor: z.st
 const VIEW_DOCUMENT = /^\d+-[\d.e-]+$/, GENERATION = /^[0-9A-F]+$/i;
 const VIEW_DOCUMENT_NOTE = " `document` is canvas.document from doan_get_view, not a canvas id or doan_get_document's generation; path is relative to the project or absolute.";
 function viewDocument(document: string): void { if (!VIEW_DOCUMENT.test(document)) throw new Error("document_not_from_get_view"); }
-const provider = z.enum(["claude", "codex", "grok", "antigravity", "copilot"]);
+const provider = z.enum(PROVIDERS);
 const canvas = z.object({ path: z.string().min(1).max(4096), id: z.string().optional() }).strict();
 // Named in the input error too: zod's default "Invalid input" does not say what one anchor may hold.
 const ANCHOR_SHAPE = "Each anchor is one place: {canvas: {path, id}} alone for a whole canvas, or frame, element or point (not element with point) with no canvas key; put a canvas and a frame in separate anchors.";
@@ -287,9 +289,9 @@ export class AppControl {
       { target: z.object({ name: id, expectedState: z.string().regex(/^[a-f0-9]{64}$/) }).strict() }, operationOutput, false, (args, caller) =>
         this.host.operations.request(caller, { kind: "connector_remove", target: args.target }, () => this.host.connectors.controlRemove(args.target), true));
     tool("doan_inspect_connector", "Inspect a connector action target with an opaque endpoint proof and actual provider/account generations. URL authentication fields and command arguments are not returned.",
-      { provider: z.enum(["claude", "codex"]), name: id }, z.object({ data: z.unknown() }), true, args => { const target = this.host.connectors.connectorTarget(args.provider, args.name); if (!target) throw new Error("state_changed"); return { data: target }; });
+      { provider: z.enum(MCP_PROVIDERS), name: id }, z.object({ data: z.unknown() }), true, args => { const target = this.host.connectors.connectorTarget(args.provider, args.name); if (!target) throw new Error("state_changed"); return { data: target }; });
     tool("doan_connector_action", "Only when the person asks. Connect, reconnect, disconnect, cancel, retry or reopen the existing connector authorization link. Use the opaque target from doan_inspect_connector, including its provider connector and account generations. OAuth remains person-owned; operation results report the settled public state, and changes apply through the existing next-turn connector lifecycle.",
-      { target: z.object({ provider: z.enum(["claude", "codex"]), name: id, serverState: z.string().regex(/^[a-f0-9]{64}$/), generation: z.number().int().nonnegative(), accountGeneration: z.number().int().nonnegative() }).strict(),
+      { target: z.object({ provider: z.enum(MCP_PROVIDERS), name: id, serverState: z.string().regex(/^[a-f0-9]{64}$/), generation: z.number().int().nonnegative(), accountGeneration: z.number().int().nonnegative() }).strict(),
         action: z.enum(["connect", "reconnect", "disconnect", "cancel", "retry", "open_link"]) }, operationOutput, false, (args, caller) =>
         this.host.operations.startFromUi(caller, { kind: "connector", ...args }, () => this.host.connectors.control(args.target, args.action)));
     tool("doan_open_settings", "Only when the person asks. Open an existing Settings category or provider row. Human permission choices and login steps remain in that UI.",

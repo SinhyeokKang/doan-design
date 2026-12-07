@@ -19,3 +19,8 @@ export function canvasKind(path: string): CanvasKind | null {
   const below = path.slice(CANVAS_DIRS[kind].length + 1).split("/");
   return below.some((segment) => segment === "" || segment.startsWith(".")) ? null : kind;
 }
+
+// The canvas a conversation names, for main and the renderer: an ID on either side matches by ID only, else the path.
+export function sameCanvas(a: { path: string; id?: string }, b: { path: string; id?: string }): boolean {
+  return a.id !== undefined || b.id !== undefined ? a.id !== undefined && a.id === b.id : a.path === b.path;
+}
