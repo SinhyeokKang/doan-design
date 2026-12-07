@@ -941,6 +941,13 @@ const forcedColours = (css: string, selector: string): string[] => {
   });
 };
 
+test("the exported frame labels take the app's type and inks at rest, hovered and selected", () => {
+  const looks = (css: string, selector: string) => declarations(css, selector).filter(part => /^(?:color|font|letter-spacing|height):/.test(part));
+  expect(looks(stylesCss, ".frame-label")).toContain("color: var(--text-disabled)");
+  expect(looks(shellCss, ".frame-label")).toEqual(looks(stylesCss, ".frame-label"));
+  expect(looks(shellCss, ".frame-label:is(.hover, .selected)")).toEqual(looks(stylesCss, ".frame-label:is(.hover, .selected)"));
+});
+
 describe("breadcrumb rules shared with the canvas header", () => {
   test("exported buttons keep the shared forced-colours boundary", () => {
     const selector = ".doan-button:not(:focus-visible)";
@@ -3225,6 +3232,23 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     expect(await frame.locator("#inspect-row-tip").textContent()).not.toMatch(/--old|--left/);
   });
 
+  test("a row tooltip starts on the value's start line under the row and wraps short of the window's edge", async () => {
+    const frame = await openCanvas('<section data-doan-frame="card" style="padding:4px 8px 12px 16px">Card</section>');
+    await showInspector(frame);
+    await clickCanvas(frame.frameLocator("#canvas").locator("section"), { x: 12, y: 8 });
+    const padding = frame.locator(".doan-insp-row").filter({ hasText: "Padding" });
+    await padding.focus();
+    await frame.locator("#inspect-row-tip").waitFor({ state: "visible" });
+    const at = await padding.evaluate(row => {
+      const tip = document.getElementById("inspect-row-tip")!.getBoundingClientRect(), value = row.querySelector(".doan-insp-value")!.getBoundingClientRect();
+      return { tipLeft: tip.left, tipRight: tip.right, tipTop: tip.top, tipHeight: tip.height, valueLeft: value.left, rowBottom: row.getBoundingClientRect().bottom, width: innerWidth };
+    });
+    expect(at.tipLeft).toBeCloseTo(at.valueLeft, 1);
+    expect(at.tipTop).toBeCloseTo(at.rowBottom + 4, 1);
+    expect(at.tipRight).toBeLessThanOrEqual(at.width - 16 + 0.5);
+    expect(at.tipHeight).toBeGreaterThan(20);
+  });
+
   test("without scripts the header shows the project and canvas but hides the frame controls", async () => {
     const frame = await dom.load(viewerPage(twoFrames, { reports: false, scripted: false }));
     await frame.evaluate(() => { (window.frameElement as HTMLElement).style.width = "412px"; });
@@ -4203,9 +4227,9 @@ describe("frame labels in the exported viewer", () => {
     }
   });
 
-  test("the label is plain text as in the app: grey ink, accent ink hovered or selected, no fill, ring or padding", () => {
+  test("the label is plain text as in the app: faint ink at rest, accent ink hovered or selected, no fill, ring or padding", () => {
     expect(declarations(shellCss, ".frame-label")).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(?:background|box-shadow|outline|border|border-radius|padding)\b/)]));
-    expect(declarations(shellCss, ".frame-label")).toContain("color: var(--text-subtle)");
+    expect(declarations(shellCss, ".frame-label")).toContain("color: var(--text-disabled)");
     expect(declarations(shellCss, ".frame-label:is(.hover, .selected)")).toEqual(["color: var(--text-accent)"]);
     expect(shellCss).not.toMatch(/\.frame-label[^{]*\{[^}]*(?:background|box-shadow)/);
   });
