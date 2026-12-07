@@ -183,6 +183,11 @@ const SEND_ERRORS: Record<string, (p: string) => string> = {
   queue_limit: () => "Too much is already queued. Remove a queued message, or wait for the queue to go out, then send again.",
   // The project's own key stays in its settings until the person removes it.
   credential_override: p => `${p} refused to run: this project’s Claude settings supply their own API key. Remove it, then send again.`,
+  // Sending again meets the same missing or unusable install.
+  cli_missing: p => `${p} isn’t installed on this Mac. Install it in Settings > Agents, then send again.`,
+  runtime_unsupported: p => `Doan doesn’t support this version of ${p}. Update it, then send again.`,
+  cli_install_failed: p => `Doan couldn’t download what ${p} needs, so your message wasn’t sent. Check ${p} in Settings > Agents.`,
+  no_session: () => "This conversation has no session to continue. Start a new conversation instead.",
 };
 
 // One rule for both hosts, so the → key (takesSuggestion) reads the same answer the field draws. `empty`: no text and
