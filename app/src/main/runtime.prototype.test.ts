@@ -79,9 +79,9 @@ test("v1 to v4 never reach the play and keep their own replies; an unknown versi
 describe("answerCliPlay over app-socket v6", () => {
   const row = (rowPath: string, id: string): CanvasRow => ({ path: rowPath, url: `http://127.0.0.1:1/t/k/a/${rowPath}`, id });
   const listed: FolderEntry[] = [{ path: root, kind: "list", servedRev: 0, canvases: [row(path, "a"), row(".doan/canvases/b.html", "twin"), row(".doan/canvases/c.html", "twin")] }];
-  function socket(over: Partial<{ ready: boolean; firstRun: boolean; entries: FolderEntry[]; result: "played" | "activated" | "refused" }> = {}) {
+  function socket(over: Partial<{ ready: boolean; firstRun: boolean; entries: FolderEntry[]; result: "played" | "activated" | "refused"; quitting: boolean }> = {}) {
     const play = vi.fn(() => over.result ?? "played");
-    const service = state(value => answerCliPlay(value, { ready: () => over.ready ?? true, firstRun: () => over.firstRun ?? false, entries: () => over.entries ?? listed, play }));
+    const service = state(value => answerCliPlay(value, { quitting: () => over.quitting ?? false, ready: () => over.ready ?? true, firstRun: () => over.firstRun ?? false, entries: () => over.entries ?? listed, play }));
     return { play, ask: async (value: PrototypeRequest = request) => valid(await answerLine(JSON.stringify(value), token, service)) };
   }
   const code = (response: unknown) => Reflect.get(Reflect.get(response as object, "error") as object, "code");
@@ -91,6 +91,12 @@ describe("answerCliPlay over app-socket v6", () => {
     expect(await s.ask()).toEqual(played);
     expect(s.play).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ target: { root, canvas: { id: "a" }, frame: "checkout" }, size: { width: 390, height: 844 } }));
     expect(await socket({ result: "activated" }).ask()).toEqual(played);
+  });
+
+  test("a quitting app answers busy and plays nothing", async () => {
+    const s = socket({ quitting: true });
+    expect(code(await s.ask())).toBe("busy");
+    expect(s.play).not.toHaveBeenCalled();
   });
 
   test("not ready while the app starts or the root is being read", async () => {

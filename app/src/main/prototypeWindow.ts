@@ -74,6 +74,8 @@ export function createPrototypeWindow(deps: PrototypeWindowDeps): PrototypeWindo
   // Set from the native `close` until `closed`: the transition's destroy must not destroy a window already closing.
   let closing = false;
   let sessionReady = false;
+  // For good: a window made after quit began keeps the app from quitting.
+  let quit = false;
   // The latest `load`: the navigation gate's run URL and the run the next attached canvas target gets the script for.
   let armed: { gen: number; url: string; frame: string } | null = null;
   const runs = new Map<number, string>();
@@ -140,6 +142,7 @@ export function createPrototypeWindow(deps: PrototypeWindowDeps): PrototypeWindo
   }
 
   function create(size: { width: number; height: number }, panel: number | null): number | null {
+    if (quit) return null;
     const main = deps.mainWindow();
     const display = main !== undefined && !main.isDestroyed() ? screen.getDisplayMatching(main.getBounds()) : screen.getPrimaryDisplay();
     const fit = fitted(size, display.workArea, panel);
@@ -273,7 +276,7 @@ export function createPrototypeWindow(deps: PrototypeWindowDeps): PrototypeWindo
     },
     activate() {
       const target = live();
-      if (target === undefined) return;
+      if (quit || target === undefined) return;
       if (target.isMinimized()) target.restore();
       unhide();
       target.show();
@@ -357,6 +360,7 @@ export function createPrototypeWindow(deps: PrototypeWindowDeps): PrototypeWindo
       live()?.close();
     },
     destroyForQuit() {
+      quit = true;
       live()?.destroy();
     },
   };
