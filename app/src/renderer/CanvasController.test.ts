@@ -10212,3 +10212,335 @@ describe("multi-select", () => {
     } finally { h.controller.dispose(); }
   });
 });
+
+describe("selection undo and redo", () => {
+  const mkTarget = (id: string, frameId = "hero", frameIndex = 1, element = true) => element
+    ? {
+      rect: { x: 10, y: 20, width: 60, height: 18 }, tag: "div", frame: { id: frameId }, frameIndex,
+      element: { doanId: id, selector: `[data-doan-id="${id}"]`, html: `<div>${id}</div>` },
+      path: [{ label: id, selector: `[data-doan-id="${id}"]`, doanId: id }],
+    }
+    : {
+      rect: { x: 0, y: 20, width: 100, height: 100 }, tag: "section", frame: { id: frameId }, frameIndex,
+      path: [{ label: frameId, selector: `[data-doan-frame="${frameId}"]` }],
+    };
+  const targetA = mkTarget("a");
+  const targetB = mkTarget("b");
+  const targetC = mkTarget("c");
+  const frameIntro = mkTarget("intro", "intro", 0, false);
+  const frameHero = mkTarget("hero", "hero", 1, false);
+  const posted = (h: ReturnType<typeof selectionHarness>) => h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>);
+  const lastSelectAnchor = (h: ReturnType<typeof selectionHarness>) => posted(h).filter(m => m.type === "select-anchor").at(-1);
+
+  it("records click, Shift-click add/remove, Esc step, Esc multi-clear, blank click clear, frame pick and selectElement", () => {
+    const h = selectionHarness();
+    const statuses: string[] = [];
+    h.controller.onSelectionStatus = text => statuses.push(text);
+    try {
+      h.layout({ document: "doc1" });
+      // Click A, Shift-click add B, Shift-click remove B (back to A).
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetA, targetB] });
+      h.receive({ type: "select", seq: 3, targets: [targetA] });
+      // Esc step to parent frame hero.
+      h.key("Escape");
+      const escSeq = posted(h).filter(m => m.type === "select-parent").at(-1)!.seq as number;
+      h.receive({ type: "select", seq: escSeq, answer: "select-parent", targets: [frameHero] });
+      // Frame drawer pick intro (pickFrameCommand).
+      h.controller.selectFrame(0, "intro");
+      const pickSeq = posted(h).filter(m => m.type === "pick-frame").at(-1)!.seq as number;
+      h.receive({ type: "select", seq: pickSeq, targets: [frameIntro] });
+      // Element menu / Find ⌘Return selectElement C.
+      h.controller.selectElement({ doanId: "c", selector: '[data-doan-id="c"]' });
+      const elemSeq = lastSelectAnchor(h)!.seq as number;
+      h.receive({ type: "select", seq: elemSeq, answer: "select-anchor", targets: [targetC] });
+      // Blank click clear inside canvas.
+      h.receive({ type: "clear", seq: elemSeq + 1 });
+
+      // Walk back through every recorded step.
+      h.controller.undoSelection();
+      let cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "c", selector: '[data-doan-id="c"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetC] });
+      expect(statuses.at(-1)).toBe("1 selected");
+
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ frame: "intro", selector: '[data-doan-frame="intro"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [frameIntro] });
+
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ frame: "hero", selector: '[data-doan-frame="hero"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [frameHero] });
+
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetA] });
+
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetA, targetB] });
+      expect(statuses.at(-1)).toBe("2 selected");
+
+      // Multi-selection Esc clear (escapeNow) records empty step and can be undone.
+      h.key("Escape");
+      expect(h.state().selections).toEqual([]);
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetA, targetB] });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("does not record controlSelection, reanchor replies, kept, cap refusals, Hand or pick clears", async () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+
+      // App control selects C: unrecorded, so first undo returns to B, second to A.
+      const ctrl = h.controller.controlSelection({ root: "/repo", path: h.row.path, document: "doc1" }, { kind: "select", anchor: { doanId: "c", selector: '[data-doan-id="c"]' } });
+      const ctrlCmd = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: ctrlCmd.seq, answer: "select-anchor", targets: [targetC] });
+      await ctrl;
+
+      // kept and refused:"cap" do not record.
+      h.receive({ type: "select", seq: (ctrlCmd.seq as number) + 1, answer: "kept", targets: [targetC] });
+      h.receive({ type: "select", seq: (ctrlCmd.seq as number) + 2, refused: "cap", targets: [targetC] });
+
+      // Reload reanchor reply does not record.
+      h.controller.command("reload");
+      h.layout({ document: "doc2" });
+      const reanchorCmd = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: reanchorCmd.seq, answer: "select-anchor", targets: [targetC] });
+
+      h.controller.undoSelection();
+      let cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetB] });
+
+      // Switch to Hand (clears selection, unrecorded) then back to Select: undo restores B.
+      h.controller.setTool("hand");
+      expect(h.state().selections).toEqual([]);
+      h.controller.setTool("select");
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetB] });
+
+      // Start pick (clears selection, unrecorded) then cancel: undo restores B.
+      h.controller.pick();
+      h.controller.cancelPick();
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetB] });
+
+      // Next undo steps back to A.
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetA] });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("queues a second ⌘Z arriving before the first reply and applies both in order", () => {
+    const h = selectionHarness();
+    const statuses: string[] = [];
+    h.controller.onSelectionStatus = text => statuses.push(text);
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+      h.receive({ type: "select", seq: 3, targets: [targetC] });
+
+      h.controller.undoSelection();
+      h.controller.undoSelection();
+      const sentBeforeReply = posted(h).filter(m => m.type === "select-anchor");
+      expect(sentBeforeReply).toHaveLength(1);
+      expect(sentBeforeReply[0]!.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+
+      h.receive({ type: "select", seq: sentBeforeReply[0]!.seq, answer: "select-anchor", targets: [targetB] });
+      const sentAfterFirst = posted(h).filter(m => m.type === "select-anchor");
+      expect(sentAfterFirst).toHaveLength(2);
+      expect(sentAfterFirst[1]!.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+
+      h.receive({ type: "select", seq: sentAfterFirst[1]!.seq, answer: "select-anchor", targets: [targetA] });
+      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["a"]);
+      expect(statuses).toEqual(["1 selected", "1 selected"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("drops pending history command and queue if a person clicks before the reply arrives", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+
+      h.controller.undoSelection();
+      h.controller.undoSelection();
+      const pendingCmd = lastSelectAnchor(h)!;
+      // Person clicks C before pendingCmd answers.
+      h.receive({ type: "select", seq: (pendingCmd.seq as number) + 1, targets: [targetC] });
+      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["c"]);
+      // Late history reply is dropped and queued second undo never fires.
+      h.receive({ type: "select", seq: pendingCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["c"]);
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("drops pending history command and queue on a same-URL document token change while keeping history", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+
+      h.controller.undoSelection();
+      h.controller.undoSelection();
+      // Canvas replaces its own document at the same URL (new document token).
+      h.layout({ document: "doc2" });
+      const reanchorCmd = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: reanchorCmd.seq, answer: "select-anchor", targets: [targetB] });
+      // History survived: a fresh undo steps back to A.
+      h.controller.undoSelection();
+      const afterReloadCmd = lastSelectAnchor(h)!;
+      expect(afterReloadCmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: afterReloadCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["a"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("skips all-missing steps without a toast and restores the pre-undo selection when no step remains", () => {
+    const h = selectionHarness();
+    const toasts: string[] = [];
+    const statuses: string[] = [];
+    h.controller.onToast = text => toasts.push(text);
+    h.controller.onSelectionStatus = text => statuses.push(text);
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+      h.receive({ type: "select", seq: 3, targets: [targetC] });
+
+      // Undo from C -> tries B -> all missing -> skips to A -> applies A without toast.
+      h.controller.undoSelection();
+      const tryB = lastSelectAnchor(h)!;
+      expect(tryB.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: tryB.seq, answer: "select-anchor", targets: [] });
+
+      const tryA = lastSelectAnchor(h)!;
+      expect(tryA.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: tryA.seq, answer: "select-anchor", targets: [targetA] });
+      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["a"]);
+      expect(toasts).toEqual([]);
+      expect(h.state().notice).toBe("");
+      expect(statuses).toEqual(["1 selected"]);
+
+      // Redo from A -> tries B (missing) -> tries C (missing) -> no step remains -> restores A without toast/status.
+      h.controller.redoSelection();
+      const redoB = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: redoB.seq, answer: "select-anchor", targets: [] });
+      const redoC = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: redoC.seq, answer: "select-anchor", targets: [] });
+      const restoreA = lastSelectAnchor(h)!;
+      expect(restoreA.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: restoreA.seq, answer: "select-anchor", targets: [targetA] });
+      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["a"]);
+      expect(toasts).toEqual([]);
+      expect(h.state().notice).toBe("");
+      expect(statuses).toEqual(["1 selected"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("clears via clear command on an empty step without re-recording, and keeps original anchors after partial match", () => {
+    const h = selectionHarness();
+    const statuses: string[] = [];
+    h.controller.onSelectionStatus = text => statuses.push(text);
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+      h.receive({ type: "select", seq: 2, targets: [targetC] });
+
+      // Undo to [A, B], canvas finds only A: applies A, keeps [A, B] in history.
+      h.controller.undoSelection();
+      const first = lastSelectAnchor(h)!;
+      expect(first.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: first.seq, answer: "select-anchor", targets: [targetA] });
+      expect(h.state().selections.map(s => s.element?.doanId)).toEqual(["a"]);
+      expect(statuses).toEqual(["1 selected"]);
+
+      // Redo to C, then undo again: step still asks for both A and B.
+      h.controller.redoSelection();
+      const toC = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: toC.seq, answer: "select-anchor", targets: [targetC] });
+      h.controller.undoSelection();
+      const again = lastSelectAnchor(h)!;
+      expect(again.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: again.seq, answer: "select-anchor", targets: [targetA, targetB] });
+
+      // Undo to entries[0] (empty): sends clear directly, announces Nothing selected, and does not re-record empty.
+      h.controller.undoSelection();
+      expect(posted(h).at(-1)).toMatchObject({ type: "clear" });
+      expect(h.state().selections).toEqual([]);
+      expect(statuses.at(-1)).toBe("Nothing selected");
+      // Redo returns to [A, B] (empty was not re-recorded as a new person clear).
+      h.controller.redoSelection();
+      const back = lastSelectAnchor(h)!;
+      expect(back.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("clears history when findHostKey changes and keeps it across reload, same-ID move and Overview round-trip", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+
+      // Same-ID move preserves history.
+      const movedRow = { ...h.row, path: ".doan/canvases/moved.html", url: "http://localhost/t/k/f/.doan/canvases/moved.html" };
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 1, canvases: [movedRow, h.other] }]);
+      h.layout({ document: "doc2", href: movedRow.url });
+      const reanchorCmd = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: reanchorCmd.seq, href: movedRow.url, answer: "select-anchor", targets: [targetB] });
+      h.controller.undoSelection();
+      const afterMove = lastSelectAnchor(h)!;
+      expect(afterMove.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: afterMove.seq, href: movedRow.url, answer: "select-anchor", targets: [targetA] });
+
+      // Overview -> same canvas preserves history; undo restores A (selection before leaving).
+      h.controller.showOverview();
+      h.controller.openCanvas("/repo", movedRow);
+      h.layout({ document: "doc3", href: movedRow.url });
+      h.controller.undoSelection();
+      const afterOverview = lastSelectAnchor(h)!;
+      expect(afterOverview.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: afterOverview.seq, href: movedRow.url, answer: "select-anchor", targets: [targetA] });
+
+      // Same path with changed canvas ID clears history.
+      const reIdRow = { ...movedRow, id: "different-id" };
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 2, canvases: [reIdRow, h.other] }]);
+      h.layout({ document: "doc4", href: reIdRow.url });
+      const beforeCount = posted(h).filter(m => m.type === "select-anchor").length;
+      h.controller.undoSelection();
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(beforeCount);
+
+      // Switching to another canvas and back clears history.
+      h.receive({ type: "select", seq: 1, href: reIdRow.url, targets: [targetA] });
+      h.controller.openCanvas("/repo", h.other);
+      h.layout({ document: "doc5", href: h.other.url });
+      h.controller.openCanvas("/repo", reIdRow);
+      h.layout({ document: "doc6", href: reIdRow.url });
+      const countBack = posted(h).filter(m => m.type === "select-anchor").length;
+      h.controller.undoSelection();
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(countBack);
+    } finally { h.controller.dispose(); }
+  });
+});

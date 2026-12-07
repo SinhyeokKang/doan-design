@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FIND_EMPTY_REASON, FIND_NONE_REASON, findAllowed, findHostKey, findKey, findMenuAction, findSafeArea, findStepReason } from "./findRules";
+import { FIND_EMPTY_REASON, FIND_NONE_REASON, findAllowed, findHostKey, findKey, findMenuAction, findSafeArea, findStepReason, selectionHistoryAllowed } from "./findRules";
 
 const allowed = { canvasPage: true, covered: false, modal: false, overlay: false, picking: false, capturing: false };
 
@@ -124,5 +124,40 @@ describe("findHostKey", () => {
     expect(a).not.toBe(b);
     expect(otherFolder).not.toBe(sameId);
     expect(findHostKey(null)).toBeNull();
+  });
+});
+
+describe("when selection undo/redo may act", () => {
+  const ready = {
+    ...allowed,
+    tool: "select" as const,
+    spaceDragging: false,
+    textDragging: false,
+    labelDragging: false,
+    selectionDragging: false,
+    reanchoring: false,
+    pageLocked: false,
+  };
+
+  it("acts on a shown canvas page in Select with nothing blocking it", () => {
+    expect(selectionHistoryAllowed(ready)).toBe(true);
+  });
+
+  it.each([
+    ["off the canvas page", { canvasPage: false }],
+    ["under a problem overlay", { covered: true }],
+    ["with a modal open", { modal: true }],
+    ["with a menu or popover open", { overlay: true }],
+    ["while picking", { picking: true }],
+    ["in capture mode", { capturing: true }],
+    ["in Hand tool", { tool: "hand" as const }],
+    ["during a Space drag", { spaceDragging: true }],
+    ["during a text drag", { textDragging: true }],
+    ["during a frame label drag", { labelDragging: true }],
+    ["during a selection drag", { selectionDragging: true }],
+    ["while reload reanchors the selection", { reanchoring: true }],
+    ["on a locked page", { pageLocked: true }],
+  ])("does nothing %s", (_name, over) => {
+    expect(selectionHistoryAllowed({ ...ready, ...over })).toBe(false);
   });
 });
