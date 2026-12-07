@@ -3232,6 +3232,23 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     expect(await frame.locator("#inspect-row-tip").textContent()).not.toMatch(/--old|--left/);
   });
 
+  test("a row tooltip starts on the value's start line under the row and wraps short of the window's edge", async () => {
+    const frame = await openCanvas('<section data-doan-frame="card" style="padding:4px 8px 12px 16px">Card</section>');
+    await showInspector(frame);
+    await clickCanvas(frame.frameLocator("#canvas").locator("section"), { x: 12, y: 8 });
+    const padding = frame.locator(".doan-insp-row").filter({ hasText: "Padding" });
+    await padding.focus();
+    await frame.locator("#inspect-row-tip").waitFor({ state: "visible" });
+    const at = await padding.evaluate(row => {
+      const tip = document.getElementById("inspect-row-tip")!.getBoundingClientRect(), value = row.querySelector(".doan-insp-value")!.getBoundingClientRect();
+      return { tipLeft: tip.left, tipRight: tip.right, tipTop: tip.top, tipHeight: tip.height, valueLeft: value.left, rowBottom: row.getBoundingClientRect().bottom, width: innerWidth };
+    });
+    expect(at.tipLeft).toBeCloseTo(at.valueLeft, 1);
+    expect(at.tipTop).toBeCloseTo(at.rowBottom + 4, 1);
+    expect(at.tipRight).toBeLessThanOrEqual(at.width - 16 + 0.5);
+    expect(at.tipHeight).toBeGreaterThan(20);
+  });
+
   test("without scripts the header shows the project and canvas but hides the frame controls", async () => {
     const frame = await dom.load(viewerPage(twoFrames, { reports: false, scripted: false }));
     await frame.evaluate(() => { (window.frameElement as HTMLElement).style.width = "412px"; });

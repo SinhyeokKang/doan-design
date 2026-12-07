@@ -99,9 +99,9 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
 .doan-insp-failed > span { flex: 1; min-width: 0; }
 .doan-insp-failed .doan-alert-icon { margin: 0; width: var(--size-icon); height: var(--size-icon); }
 .doan-insp-tip > span { display: block; }
-/* Draft only: the open row tooltip as Radix will place it. Changed from shipped (side bottom, align start,
-   InspectorPanel.tsx:292): it opens below the row aligned to the row's end, the value side, for one or several. */
-.row-tip { position: absolute; z-index: 3; top: calc(100% + var(--space-1)); right: 0; width: max-content; max-width: 256px; }
+/* Draft only: the open row tooltip as Radix places it: below the row, its start on the value's start line (row padding
+   8 + label 96 + gap 12), for one or several. */
+.row-tip { position: absolute; z-index: 3; top: calc(100% + var(--space-1)); left: calc(var(--space-2) + 96px + var(--space-3)); width: max-content; max-width: 256px; }
 /* Element menu trigger in the head (single selection), restated as a plain trigger button. */
 .insp-trigger { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; padding: var(--space-1) var(--space-2); margin-left: calc(-1 * var(--space-2)); border-radius: var(--radius-control); font: var(--type-weight-medium) var(--type-label-sm-size) / var(--type-label-sm-line-height) var(--type-family); }
 .insp-trigger svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-subtle); }
@@ -359,7 +359,7 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
   <div class="caption">
     <span>04</span>
     <h2>Inspector: “N selected”, shared values, Mixed <span class="draft-pill">New</span></h2>
-    <p>Row tooltips now open below the row aligned to its end, the value side, for one or several (changed from shipped, which aligns to the start). The head reads “3 selected” as plain title text: no element menu with several. Rows are every row any selected node sets, in the shipped groups and order. A row with one value for all shows it (token chip or value, as today); a row whose values differ, or that some nodes leave unset, reads “Mixed” in the subtle ink. Mixed rows stay in the Tab order but do not copy; their tooltip says why and counts each value, most common first, “+N more” past five, “Not set” last. Adding or removing a node while several stay selected keeps the rows and scroll until new values arrive; going between one and several is a new selection.</p>
+    <p>Row tooltips open below the row with their start on the value’s start line, for one or several; one wider than the room to the window’s edge wraps rather than leaving that line. The head reads “3 selected” as plain title text: no element menu with several. Rows are every row any selected node sets, in the shipped groups and order. A row with one value for all shows it (token chip or value, as today); a row whose values differ, or that some nodes leave unset, reads “Mixed” in the subtle ink. Mixed rows stay in the Tab order but do not copy; their tooltip says why and counts each value, most common first, “+N more” past five, “Not set” last. Adding or removing a node while several stay selected keeps the rows and scroll until new values arrive; going between one and several is a new selection.</p>
   </div>
   <div class="tiles">
     <div class="tile">
@@ -405,7 +405,7 @@ code { font-family: var(--type-family-mono); font-size: var(--type-caption-size)
     </div>
 
     <div class="tile">
-      <div class="tile-label">One selected · a token row’s tooltip at the new end alignment <span class="draft-pill">Changed from shipped</span></div>
+      <div class="tile-label">One selected · a token row’s tooltip on the value’s start line</div>
       <aside class="insp-tile short" role="region" aria-label="Inspector" data-doan-id="insp-single-tip">
         <div class="doan-conv-head doan-insp-head"><span class="doan-insp-title"><button type="button" class="insp-trigger" aria-label="Sign in, frame. Elements in this frame">Sign in<svg aria-hidden="true"><use href="#ic-chev"/></svg></button></span><button type="button" class="doan-icon-button doan-panel-hide" aria-label="Hide inspector"><svg><use href="#ic-hide"/></svg></button></div>
         <div class="doan-insp-body">

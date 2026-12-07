@@ -510,6 +510,8 @@ body:has(.shell-top) { background: transparent; }
 :root { --doan-inspector-width: 0px; }
 /* The inspector panel's inner width, set on the element menu when it opens. */
 :root { --doan-insp-panel-width: 280px; }
+/* The viewport x of the inspector row value a row tooltip starts at, set on the tooltip when it opens. */
+:root { --doan-insp-tip-start: 0px; }
 /* The buddy slot's hop, 0 on the floor to 1 at the apex; the rig writes it on the slot each frame (doany.css floor shadow). */
 :root { --hop-lift: 0; }
 /* The sidebar's width: App sets the remembered one on the root element, so every shell follows it (sidebarSize.ts). */
@@ -1757,6 +1759,7 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-insp-menu [role="tree"] { width: max-content; min-width: 100%; }
 .doan-insp-menu[data-ui-variant="tree"] .doan-menu-item > .name { flex: none; overflow: visible; text-overflow: clip; }
 .doan-insp-tip > span { display: block; }
+.doan-tooltip.doan-insp-tip { max-width: min(384px, calc(100vw - var(--doan-insp-tip-start) - var(--space-4))); }
 .doan-insp-loading { display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 .doan-insp-failed { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); color: var(--text-danger); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 .doan-insp-failed > span { flex: 1; min-width: 0; }

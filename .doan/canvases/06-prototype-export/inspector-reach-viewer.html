@@ -123,11 +123,11 @@ body{padding:var(--space-8);background:var(--surface-inset)}
 /* The board's marks: an overlay over the canvas iframe in board px, taking no pointer. */
 .vw-overlay{position:absolute;inset:0;z-index:1;pointer-events:none}
 /* Tooltips the viewer draws by hand (it has no Radix): under the header's Show inspector, end-aligned so a long reason
-   stays in the window as the app's collision shift keeps it; and under a row, start-aligned, as the app's row tooltip. */
+   stays in the window as the app's collision shift keeps it; and under a row, from the value's start line, as the app's row tooltip. */
 .vw-tipwrap{position:relative;display:flex}
 .vw-tipwrap.row{display:block}
 .vw-head-tip{position:absolute;z-index:2;top:calc(100% + var(--space-1));right:0;white-space:nowrap}
-.vw-row-tip{position:absolute;z-index:2;top:calc(100% + var(--space-1));left:0;width:max-content;max-width:264px}
+.vw-row-tip{position:absolute;z-index:2;top:calc(100% + var(--space-1));left:calc(var(--space-2) + 96px + var(--space-3));width:max-content;max-width:264px}
 
 .vw-insp-status .doan-alert-icon{width:var(--size-icon);height:var(--size-icon)}
 /* The copy status line: a polite live region at the column's bottom, empty until a copy. The message is the shared
