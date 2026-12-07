@@ -4472,6 +4472,92 @@ describe("canvasScript Select presses in a real DOM", { timeout: 60_000 }, () =>
   });
 });
 
+// drawnAt's `*{pointer-events:auto!important}` sheet restyles the whole document twice, so a pointer move pays for it only
+// where a `pointer-events: none` child of the hit, or a descendant spilling out of it, could be what shows.
+describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () => {
+  type Frame = Awaited<ReturnType<ElectronDom["load"]>>;
+  type Posted = { type?: string; targets?: { element?: { doanId?: string } }[]; rect?: { x: number; y: number; width: number; height: number } | null };
+  const body = `<section data-doan-frame="main" style="width:300px;padding:8px;font:14px/18px sans-serif">
+      <button data-doan-id="icon-button" style="display:block;width:200px;height:40px;padding:0;margin:0 0 8px"><span data-doan-id="icon" style="pointer-events:none;display:inline-block;width:16px;height:16px;background:#000"></span> Label</button>
+      <div data-doan-id="host" style="position:relative;width:200px;height:40px;background:#eee"><span data-doan-id="shell" style="pointer-events:none;position:absolute;left:0;top:0;width:10px;height:10px"><b data-doan-id="spill" style="position:absolute;left:100px;top:20px;width:30px;height:10px;background:#c00"></b></span></div>
+      <div data-doan-id="badge-host" style="width:200px;height:20px;margin-top:8px"><span data-doan-id="badge" class="dot" style="pointer-events:none;position:relative;display:inline-block;width:10px;height:10px"></span></div>
+    </section>
+    <style>.dot::after{content:"";position:absolute;left:60px;top:0;width:20px;height:10px;background:#00c}</style>`;
+  const open = async () => {
+    const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body style="margin:0">${body}</body></html>`);
+    await (await frame.frameElement()).evaluate(el => { (el as HTMLElement).style.height = "400px"; });
+    await dom.flush(frame);
+    // Counts adoptions of drawnAt's sheet only; the script's cursor sheets go through the same setter.
+    await frame.evaluate(() => {
+      const desc = Object.getOwnPropertyDescriptor(Document.prototype, "adoptedStyleSheets")!;
+      const w = window as unknown as { pointerSheets: number };
+      w.pointerSheets = 0;
+      Object.defineProperty(document, "adoptedStyleSheets", {
+        configurable: true,
+        get() { return desc.get!.call(this); },
+        set(sheets: CSSStyleSheet[]) {
+          const before = desc.get!.call(this) as CSSStyleSheet[];
+          if (sheets.some(sheet => !before.includes(sheet) && Array.from(sheet.cssRules).some(rule => rule.cssText.includes("pointer-events")))) w.pointerSheets++;
+          desc.set!.call(this, sheets);
+        },
+      });
+    });
+    return frame;
+  };
+  const sheetsAdopted = (frame: Frame) => frame.evaluate(() => (window as unknown as { pointerSheets: number }).pointerSheets);
+  const pointIn = async (frame: Frame, doanId: string, fx: number, fy = 0.5) => {
+    const r = await frame.evaluate(id => {
+      const b = document.querySelector(`[data-doan-id="${id}"]`)!.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    }, doanId);
+    const box = (await (await frame.frameElement()).boundingBox())!;
+    return { x: box.x + r.x + r.width * fx, y: box.y + r.y + r.height * fy };
+  };
+  const rectOfId = (frame: Frame, doanId: string) => frame.evaluate(id => {
+    const b = document.querySelector(`[data-doan-id="${id}"]`)!.getBoundingClientRect();
+    return { x: b.left, y: b.top, width: b.width, height: b.height };
+  }, doanId);
+  const metaClick = async (frame: Frame, point: { x: number; y: number }) => {
+    const page = frame.page();
+    await page.keyboard.down("Meta");
+    try { await page.mouse.click(point.x, point.y); } finally { await page.keyboard.up("Meta"); }
+    return (await dom.flush(frame) as Posted[]).filter(m => m.type === "select").map(m => m.targets?.map(t => t.element?.doanId));
+  };
+
+  test("moves over a hit away from its pointer-events: none child adopt no sheet and hover the hit", async () => {
+    const frame = await open();
+    const page = frame.page();
+    await page.keyboard.down("Meta");
+    let hover: Posted["rect"];
+    try {
+      for (const fx of [0.5, 0.6, 0.7, 0.8]) {
+        const point = await pointIn(frame, "icon-button", fx);
+        await page.mouse.move(point.x, point.y);
+      }
+      hover = (await dom.flush(frame) as Posted[]).filter(m => m.type === "hover").at(-1)?.rect;
+    } finally {
+      await page.keyboard.up("Meta");
+    }
+    expect(await sheetsAdopted(frame)).toBe(0);
+    expect(hover).toEqual(await rectOfId(frame, "icon-button"));
+  });
+
+  test("a ⌘-click on the pointer-events: none child still selects it", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "icon", 0.5))).toEqual([["icon"]]);
+  });
+
+  test("a ⌘-click on a pointer-events: none descendant spilling out of its child's box selects that descendant", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "spill", 0.5))).toEqual([["spill"]]);
+  });
+
+  test("a ⌘-click on a pointer-events: none child's positioned ::after outside its box selects that child", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "badge", 7))).toEqual([["badge"]]);
+  });
+});
+
 describe("canvasScript selection drag", () => {
   type T = ReturnType<typeof textCanvas>;
   const at = (x: number, y: number, over: Partial<FakeEvent> = {}): Partial<FakeEvent> => ({ clientX: x, clientY: y, screenX: x + 1000, screenY: y + 1000, pointerId: 9, ...over });
