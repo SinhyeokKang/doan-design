@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FIND_EMPTY_REASON, FIND_NONE_REASON, findAllowed, findKey, findMenuAction, findSafeArea, findStepReason } from "./findRules";
+import { FIND_EMPTY_REASON, FIND_NONE_REASON, findAllowed, findHostKey, findKey, findMenuAction, findSafeArea, findStepReason } from "./findRules";
 
 const allowed = { canvasPage: true, covered: false, modal: false, overlay: false, picking: false, capturing: false };
 
@@ -96,5 +96,33 @@ describe("the safe area a match is brought into", () => {
   it("falls back to the whole area when the chrome leaves no room", () => {
     const tall = { x: 0, y: 0, width: 800, height: 560 };
     expect(findSafeArea(area, { bar: null, top: tall, bottom: null })).toEqual({ x: 0, y: 0, width: 800, height: 600 });
+  });
+});
+
+describe("findHostKey", () => {
+  it("follows the canvas ID when the same canvas moves to another path", () => {
+    const before = findHostKey({ folder: "/repo", canvas: ".doan/canvases/a.html", row: { id: "checkout" } });
+    const moved = findHostKey({ folder: "/repo", canvas: ".doan/canvases/sub/b.html", row: { id: "checkout" } });
+    expect(before).not.toBeNull();
+    expect(moved).toBe(before);
+  });
+
+  it("changes when the ID at the shown path changes, appears or disappears", () => {
+    const first = findHostKey({ folder: "/repo", canvas: ".doan/canvases/a.html", row: { id: "checkout" } });
+    const otherId = findHostKey({ folder: "/repo", canvas: ".doan/canvases/a.html", row: { id: "billing" } });
+    const noId = findHostKey({ folder: "/repo", canvas: ".doan/canvases/a.html", row: {} });
+    expect(otherId).not.toBe(first);
+    expect(noId).not.toBe(first);
+    expect(otherId).not.toBe(noId);
+  });
+
+  it("falls back to the path without an ID and separates different folders", () => {
+    const a = findHostKey({ folder: "/repo", canvas: ".doan/canvases/a.html", row: {} });
+    const b = findHostKey({ folder: "/repo", canvas: ".doan/canvases/b.html", row: {} });
+    const otherFolder = findHostKey({ folder: "/other", canvas: ".doan/canvases/a.html", row: { id: "checkout" } });
+    const sameId = findHostKey({ folder: "/repo", canvas: ".doan/canvases/a.html", row: { id: "checkout" } });
+    expect(a).not.toBe(b);
+    expect(otherFolder).not.toBe(sameId);
+    expect(findHostKey(null)).toBeNull();
   });
 });

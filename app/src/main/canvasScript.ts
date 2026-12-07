@@ -2248,8 +2248,36 @@ export function chipAnchors(documentToken: string, selected: () => { element: El
       return { id: target.id, candidates };
     });
     const rects = Array.from(nodes, ([node, el]) => {
-      const rect = el.getBoundingClientRect();
+      let rect = el.getBoundingClientRect();
       let left = 0, top = 0, right = innerWidth, bottom = innerHeight;
+      let skippedBy: Element | null = null;
+      for (let child: Element = el, ancestor = el.parentElement; ancestor; child = ancestor, ancestor = ancestor.parentElement) {
+        if (ancestor.localName === "details" && !ancestor.hasAttribute("open") &&
+          !(child.localName === "summary" && Array.from(ancestor.children).find(c => c.localName === "summary") === child)) {
+          skippedBy = ancestor;
+        }
+        if (styleOf(ancestor).contentVisibility === "hidden") skippedBy = ancestor;
+      }
+      if (skippedBy !== null) {
+        right = left;
+        const box = skippedBy.getBoundingClientRect();
+        if (box.width > 0 && box.height > 0) rect = box;
+      }
+      if (rect.width <= 0 || rect.height <= 0) {
+        // A boxless target (display:none, closed <details>) stays hidden (zero clip) and outlines its nearest
+        // box-bearing ancestor, falling back to its frame, rather than flashing at the board origin.
+        right = left;
+        const frameEl = el.closest("[data-doan-frame]");
+        for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+          const box = a.getBoundingClientRect();
+          if (box.width > 0 && box.height > 0) { rect = box; break; }
+          if (a === frameEl) break;
+        }
+        if ((rect.width <= 0 || rect.height <= 0) && frameEl) {
+          const box = frameEl.getBoundingClientRect();
+          if (box.width > 0 && box.height > 0) rect = box;
+        }
+      }
       for (let ancestor: Element | null = el; ancestor; ancestor = ancestor.parentElement) {
         const style = styleOf(ancestor);
         if (style.display === "none" || style.opacity === "0" ||

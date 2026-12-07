@@ -81,7 +81,7 @@ import { captureAvailability } from "./canvasCapture";
 import { canvasUnlistedText, DUPLICATE_CANVAS_TEXT, sidebarRowRequest } from "./canvasConversation";
 import { overlayOpen } from "./canvasTool";
 import { FindBar } from "./FindBar";
-import { findAllowed, findMenuAction, type FindAsk } from "./findRules";
+import { findAllowed, findHostKey, findMenuAction, type FindAsk } from "./findRules";
 import { keptColumns, toggleUi, uiHidden, type UiColumns } from "./hideUi";
 import { canvasStrongestSignal, panelOpenFor, type CanvasSignal, type PanelArrival, type PanelFocus, type PanelTrigger } from "./rightPanelOpen";
 import { HANDOFF_WAIT_MS, handoffArrival, handoffGoneText, handoffMultiStep, handoffToastText, type HandoffScreen } from "./handoffView";
@@ -2803,9 +2803,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // composer takes input and the canvas is loaded).
   const canvasPageShown = screen === "workspace" && !!state.open && shownOverview === null;
   const menuPicker = canvasPageShown && pickerReady;
-  // The find bar belongs to one canvas on the shown page: another canvas, leaving the page, a pick or capture mode closes
-  // it. The query is remembered for this run only.
-  const findHost = canvasPageShown && !overlaid && !state.picking && !state.capturing && state.open ? JSON.stringify([state.open.folder, state.open.canvas]) : null;
+  // The find bar belongs to one canvas on the shown page (following its canvas ID): another canvas, leaving the page, a
+  // pick or capture mode closes it. The query is remembered for this run only.
+  const findHost = canvasPageShown && !overlaid && !state.picking && !state.capturing ? findHostKey(state.open) : null;
   if (find !== null && find.key !== findHost) setFind(null);
   function findCommand(name: FindCommand) {
     const allowed = findAllowed({ canvasPage: canvasPageShown, covered: overlaidRef.current, modal: live.current.modal, overlay: overlayOpen(document), picking: state.picking, capturing: state.capturing });
