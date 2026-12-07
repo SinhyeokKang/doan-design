@@ -4260,6 +4260,7 @@ describe("canvasScript Select presses in a real DOM", { timeout: 60_000 }, () =>
       <fieldset disabled style="margin:0;padding:0;border:0"><input data-doan-id="fs-input" value="x"></fieldset>
       <div data-doan-id="card" style="pointer-events:none;padding:4px">Card text</div>
       <button data-doan-id="go" style="cursor:pointer;font:14px/18px sans-serif">Go button label</button>
+      <div data-doan-id="closed-menu" style="position:absolute;left:0;top:0;width:300px;height:30px;opacity:0;pointer-events:none">Menu</div>
     </section>`;
   const open = async () => {
     const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body style="margin:0">${body}</body></html>`);
@@ -4331,6 +4332,13 @@ describe("canvasScript Select presses in a real DOM", { timeout: 60_000 }, () =>
     expect(hover).toEqual(await rectOfId(frame, "card"));
     const posted = selects(await dom.flush(frame));
     expect(posted.map(m => [m.targets?.[0]?.tag, m.targets?.[0]?.element?.doanId])).toEqual([["div", "card"]]);
+  });
+
+  test("a pointer-events: none overlay hidden by opacity leaves the ⌘-click to what shows under it", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "dis"), true);
+    const posted = selects(await dom.flush(frame));
+    expect(posted.map(m => [m.targets?.[0]?.tag, m.targets?.[0]?.element?.doanId])).toEqual([["button", "dis"]]);
   });
 
   test("with the frame selected, a drag on a button label inside it is a text range, not the chip drag", async () => {
