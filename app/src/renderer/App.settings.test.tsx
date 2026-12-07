@@ -72,6 +72,7 @@ const { App } = await import("./App");
 const { SettingsPage } = await import("./SettingsPage");
 const { AddProjectsPage } = await import("./AddProjectsPage");
 const { ShellSidebar } = await import("./ShellSidebar");
+const { Clocked } = await import("./Clocked");
 const { QuickOpen } = await import("./QuickOpenDialog");
 const { Home } = await import("./Home");
 const { HomeRun } = await import("./homeRun");
@@ -131,7 +132,12 @@ function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {
   if (!isValidElement<Record<string, unknown>>(node)) return [];
   return [node, ...Object.values(node.props).flatMap(value => Array.isArray(value) || isValidElement(value) ? all(value as ReactNode) : [])];
 }
-const find = <P,>(type: unknown) => all(tree).filter(element => element.type === type) as unknown as ReactElement<P>[];
+// A page's sidebar comes inside its Clocked (its one-second clock); these tests read the sidebar's own props.
+const unclocked = (element: ReactElement<Record<string, unknown>>) => {
+  const sidebar = element.props.sidebar;
+  return isValidElement<{ children: ReactElement }>(sidebar) && sidebar.type === Clocked ? { ...element, props: { ...element.props, sidebar: sidebar.props.children } } : element;
+};
+const find = <P,>(type: unknown) => all(tree).filter(element => element.type === type).map(unclocked) as unknown as ReactElement<P>[];
 type Sidebar = ReactElement<{ locked?: boolean; settings?: { section: string; select(section: string): void } } & Record<string, (...args: never[]) => void>>;
 type PageProps = { section: string; arrival: { focus: { kind: string; provider?: string }; seq: number } | null; onState(report: { locked: boolean }): void; header: ReactElement; sidebar: Sidebar;
   agents: { preferences: PreferencesSnapshot | null; save(patch: unknown): Promise<unknown>; project: { root: string; name: string } | null };

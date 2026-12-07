@@ -283,3 +283,18 @@ test("the exit time is the --time-fast token", async () => {
   const tokens = readFileSync(new URL("./tokens.css", import.meta.url), "utf8");
   expect(tokens).toMatch(new RegExp(`--time-fast: ${FLOATING_EXIT_MS}ms;`));
 });
+
+// The watch follows the toast shown, not the dialog it started for.
+test("a toast replaced by one in another dialog stays there when the first dialog closes", () => {
+  const h = setup(); h.native(true); h.modal(true);
+  const first = { nodeType: 1, open: true, isConnected: true }, second = { nodeType: 1, open: true, isConnected: true };
+  useToast().showIn(first as unknown as HTMLDialogElement, "Couldn’t open the link.");
+  h.tick(100);
+  useToast().showIn(second as unknown as HTMLDialogElement, "Couldn’t open the link again.");
+  first.open = false;
+  h.tick(200);
+  expect(hooks.state?.toast?.dialog).toBe(second);
+  second.open = false;
+  h.tick(100);
+  expect(hooks.state?.toast?.dialog).toBeUndefined();
+});
