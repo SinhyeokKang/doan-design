@@ -163,10 +163,10 @@ test("rerun commands are one per agent and carry --repeat and --no-judge as the 
 
 test("summary records a round real-state verdict when provided", () => {
   const meta = { date: "2026-12-07", versions: {}, guideSha256: "", cliVersion: "" };
-  const pass = (summary as (...args: unknown[]) => string)("r1", meta, [run("W1", "claude", 1, "pass")], { repeat: 1, judge: true }, { verdict: "pass", reasons: [] });
+  const pass = summary("r1", meta, [run("W1", "claude", 1, "pass")], { repeat: 1, judge: true }, { verdict: "pass", reasons: [] });
   assert.match(pass, /## Real-state[\s\S]*pass/);
-  const undetermined = (summary as (...args: unknown[]) => string)("r1", meta, [run("W1", "claude", 1, "pass")], { repeat: 1, judge: true }, { verdict: "undetermined", reasons: ["ui-state.json changed while a user Doan.app (pid 77) was running"] });
+  const undetermined = summary("r1", meta, [run("W1", "claude", 1, "pass")], { repeat: 1, judge: true }, { verdict: "undetermined", reasons: ["ui-state.json changed while a user Doan.app (pid 77) was running"] });
   assert.match(undetermined, /## Real-state[\s\S]*undetermined: ui-state\.json changed while a user Doan\.app \(pid 77\) was running/);
-  const fail = (summary as (...args: unknown[]) => string)("r1", meta, [run("W1", "claude", 1, "pass")], { repeat: 1, judge: true }, { verdict: "fail", reasons: ["folders.json changed during the run"] });
+  const fail = summary("r1", meta, [run("W1", "claude", 1, "pass")], { repeat: 1, judge: true }, { verdict: "fail", reasons: ["folders.json changed during the run"] });
   assert.match(fail, /## Real-state[\s\S]*fail: folders\.json changed during the run/);
 });

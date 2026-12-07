@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
-import { fixtureRun, realRun } from "../run.ts";
+import { fixtureRun, judgeRoundRealState, realRun } from "../run.ts";
 import { parseArgs } from "./args.ts";
 import { loadScenario } from "./scenario.ts";
 
@@ -174,10 +174,7 @@ test("a real run whose workspace cannot be removed keeps its record and says why
   }
 });
 
-test("eval real-state judge accepts undetermined from a running Doan.app without failing and fails on fail", async () => {
-  const mod = await import("../run.ts") as Record<string, unknown>;
-  assert.equal(typeof mod.judgeRoundRealState, "function", "eval/run.ts must export judgeRoundRealState");
-  const judgeRoundRealState = mod.judgeRoundRealState as (verdict: { verdict: "pass" | "undetermined" | "fail"; reasons: string[] }) => { ok: boolean; log: string | null };
+test("eval real-state judge accepts undetermined from a running Doan.app without failing and fails on fail", () => {
   assert.deepEqual(judgeRoundRealState({ verdict: "pass", reasons: [] }), { ok: true, log: null });
   const undetermined = judgeRoundRealState({ verdict: "undetermined", reasons: ["ui-state.json changed while a user Doan.app (pid 42) was running"] });
   assert.equal(undetermined.ok, true);

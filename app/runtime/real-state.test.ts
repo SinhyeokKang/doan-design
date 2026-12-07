@@ -308,9 +308,7 @@ test("real-state fingerprints every userData entry main names", async () => {
 });
 
 test("beginRealStateWindow captures userAppPid at start only and reads a running Doan.app change as undetermined", async () => {
-  const { beginRealStateWindow } = await import("./real-state.ts") as typeof import("./real-state") & {
-    beginRealStateWindow: (deps?: Record<string, unknown>) => Promise<{ userAppPid: number | null; compare(): Promise<{ verdict: string; reasons: string[] }> }>;
-  };
+  const { beginRealStateWindow }: typeof import("./real-state") = await import(new URL("./real-state.ts", import.meta.url).href);
   let call = 0;
   let reads = 0;
   const snap = (val: string) => ({ "/h/Library/Application Support/doan/ui-state.json": val });

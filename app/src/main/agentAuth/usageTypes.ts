@@ -2,7 +2,7 @@
 import type { AuthAttempt, AuthErrorCode, AuthPhase, Provider, Readiness } from "./types";
 
 // id is the provider's own key; label is Doan's English name, and "Weekly" marks the overall weekly window. limited is
-// set only when the provider says the limit is reached, never inferred from usedPercent.
+// set from the provider's limit signal (and at 100% used for Codex, whose reached type can stay null; usageParse.ts).
 export interface UsageWindow { id: string; label: string; group?: string; periodMins?: number; usedPercent: number; resetsAt?: number /* epoch ms */; limited?: true }
 // unlimited: every window the provider reports is unlimited; windows is then empty.
 export type UsageReading =
