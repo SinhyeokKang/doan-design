@@ -924,6 +924,8 @@ async function start(): Promise<void> {
   // prefers-color-scheme follow this instead of the macOS appearance.
   nativeTheme.themeSource = "light";
   denyPermissions();
+  // Served files cached by an earlier run sit under its token URLs, so they are never reused.
+  session.defaultSession.clearCache().catch((error: unknown) => console.error("doan: cannot clear the HTTP cache", error));
   setMenu();
   const userData = app.getPath("userData");
   setCliRuntimePath(join(userData, "runtime.json"));
