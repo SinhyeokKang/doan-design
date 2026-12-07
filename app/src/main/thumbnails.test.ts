@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { thumbnailKey } from "./thumbnailCache";
-import { createThumbnails, SERVED_WALK_LIMIT, type ThumbnailDeps, type ThumbnailReply, type Thumbnails } from "./thumbnails";
+import { createThumbnails, type ThumbnailDeps, type ThumbnailReply, type Thumbnails } from "./thumbnails";
 import type { CanvasRow, FolderEntry } from "./view";
 
 // Holds the cache directory's `mkdir` while set, to stop a cache write midway.
@@ -392,11 +392,30 @@ test("the served files are read once per served revision, not per get", async ()
 // so two waits stay inside the 20 s testTimeout.
 const WALK_WAIT = { timeout: 8_000 };
 
+// Icon sets run to thousands of files: restarting must not take every thumbnail again, and an edit made while closed to
+// any of them still must.
+test("a folder serving thousands of files keeps its thumbnails across a restart and still catches a closed edit", async () => {
+  const f = fixture([".doan/canvases/a.html"]);
+  mkdirSync(join(f.root, "styles", "many"));
+  for (let i = 0; i < 2100; i++) writeFileSync(join(f.root, "styles", "many", `${i}.css`), "");
+  f.deps.scope = () => ["styles"];
+  const first = make(f.deps);
+  await first.get(f.root, ".doan/canvases/a.html", true, "main");
+  await vi.waitFor(() => expect(f.changed).toHaveLength(1), WALK_WAIT);
+  first.dispose();
+  expect((await make(f.deps).get(f.root, ".doan/canvases/a.html", true, "main")).kind).toBe("ready");
+  touch(join(f.root, "styles", "many", "999.css"), "a{}");
+  expect(await make({ ...f.deps, capturer: { capture: () => new Promise(() => {}), close: () => {} } }).get(f.root, ".doan/canvases/a.html", true, "main")).toEqual({ kind: "pending" });
+});
+
+const WALK_LIMIT = 20;
+
 test("past the walk limit every served revision counts as changed", async () => {
   const f = fixture([".doan/canvases/a.html"]);
   mkdirSync(join(f.root, "styles", "many"));
-  for (let i = 0; i <= SERVED_WALK_LIMIT; i++) writeFileSync(join(f.root, "styles", "many", `${i}.css`), "");
+  for (let i = 0; i <= WALK_LIMIT; i++) writeFileSync(join(f.root, "styles", "many", `${i}.css`), "");
   f.deps.scope = () => [".doan/assets", ".doan/canvases", "styles"];
+  f.deps.walkLimit = WALK_LIMIT;
   const thumbnails = make(f.deps);
   thumbnails.entriesChanged(f.entries);
   await thumbnails.get(f.root, ".doan/canvases/a.html", true, "main");
@@ -420,15 +439,17 @@ const countsAsChangedPastLimit = async (f: ReturnType<typeof fixture>) => {
 
 test("the walk limit counts empty directories", async () => {
   const f = fixture([".doan/canvases/a.html"]);
-  for (let i = 0; i <= SERVED_WALK_LIMIT; i++) mkdirSync(join(f.root, "styles", String(i)));
+  for (let i = 0; i <= WALK_LIMIT; i++) mkdirSync(join(f.root, "styles", String(i)));
   f.deps.scope = () => [".doan/assets", ".doan/canvases", "styles"];
+  f.deps.walkLimit = WALK_LIMIT;
   await countsAsChangedPastLimit(f);
 });
 
 test("the walk limit counts canvas files", async () => {
-  const names = Array.from({ length: SERVED_WALK_LIMIT + 1 }, (_, i) => `.doan/canvases/c${i}.html`);
+  const names = Array.from({ length: WALK_LIMIT + 1 }, (_, i) => `.doan/canvases/c${i}.html`);
   const f = fixture([".doan/canvases/a.html", ...names]);
   f.deps.scope = () => [".doan/canvases"];
+  f.deps.walkLimit = WALK_LIMIT;
   await countsAsChangedPastLimit(f);
 });
 
