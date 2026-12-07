@@ -487,8 +487,6 @@ test("App reads preferences once; Home starts from the saved default and Setting
   expect(doan.readPreferences).toHaveBeenCalledTimes(1);
 });
 
-// The Settings page shares the main window's preload, so only this convention keeps it from starting or sending a
-// conversation.
 // Settings > General's Show frame labels reaches the canvas page from the first read, a person's or an agent's change.
 test("the canvas page gets the saved frame label switch once preferences are read, never on before that, and an agent's change", async () => {
   const off: PreferencesSnapshot = { ...PREFS, preferences: { ...PREFS.preferences, canvas: { frameLabels: false } } };
@@ -515,6 +513,8 @@ test("frame labels show when preferences cannot be read", async () => {
   }
 });
 
+// The Settings page shares the main window's preload, so only this convention keeps it from starting or sending a
+// conversation.
 test("Settings components never start or send a conversation", () => {
   const dir = new URL(".", import.meta.url);
   const files = readdirSync(dir).filter(name => /^Settings.*\.tsx$/.test(name) && !name.includes(".test."));
