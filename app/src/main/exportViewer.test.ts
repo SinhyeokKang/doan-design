@@ -941,6 +941,13 @@ const forcedColours = (css: string, selector: string): string[] => {
   });
 };
 
+test("the exported frame labels take the app's type and inks at rest, hovered and selected", () => {
+  const looks = (css: string, selector: string) => declarations(css, selector).filter(part => /^(?:color|font|letter-spacing|height):/.test(part));
+  expect(looks(stylesCss, ".frame-label")).toContain("color: var(--text-disabled)");
+  expect(looks(shellCss, ".frame-label")).toEqual(looks(stylesCss, ".frame-label"));
+  expect(looks(shellCss, ".frame-label:is(.hover, .selected)")).toEqual(looks(stylesCss, ".frame-label:is(.hover, .selected)"));
+});
+
 describe("breadcrumb rules shared with the canvas header", () => {
   test("exported buttons keep the shared forced-colours boundary", () => {
     const selector = ".doan-button:not(:focus-visible)";
@@ -4203,9 +4210,9 @@ describe("frame labels in the exported viewer", () => {
     }
   });
 
-  test("the label is plain text as in the app: grey ink, accent ink hovered or selected, no fill, ring or padding", () => {
+  test("the label is plain text as in the app: faint ink at rest, accent ink hovered or selected, no fill, ring or padding", () => {
     expect(declarations(shellCss, ".frame-label")).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(?:background|box-shadow|outline|border|border-radius|padding)\b/)]));
-    expect(declarations(shellCss, ".frame-label")).toContain("color: var(--text-subtle)");
+    expect(declarations(shellCss, ".frame-label")).toContain("color: var(--text-disabled)");
     expect(declarations(shellCss, ".frame-label:is(.hover, .selected)")).toEqual(["color: var(--text-accent)"]);
     expect(shellCss).not.toMatch(/\.frame-label[^{]*\{[^}]*(?:background|box-shadow)/);
   });
