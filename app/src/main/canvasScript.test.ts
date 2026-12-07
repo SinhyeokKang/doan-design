@@ -762,7 +762,8 @@ describe("canvasScriptSource", () => {
     canvas.runFrame();
     canvas.fireFonts("loadingdone");
     canvas.runFrame();
-    expect(ofType(canvas, "layout").map((message) => message.height)).toEqual([7832, 7832, 7832, 7932]);
+    // The second frozen layout repeats the first at the new viewport, so it is not posted again.
+    expect(ofType(canvas, "layout").map((message) => message.height)).toEqual([7832, 7832, 7932]);
   });
 
   // An iframe outside the visible area gets no animation frames, and after a confirming layout the renderer pulls no
@@ -931,6 +932,8 @@ describe("canvasScriptSource", () => {
   test("batches several triggers in one frame into one layout, and queues again after it", () => {
     const canvas = fakeCanvas();
     canvas.ready();
+    const grow = (height: number) => { canvas.state.height = height; canvas.html.scrollHeight = height; };
+    grow(1300);
     for (const kind of ["ResizeObserver", "MutationObserver", "resize", "load", "MutationObserver"] as const) canvas.trigger(kind);
     expect(canvas.animationFrames).toHaveLength(1);
     expect(canvas.posted).toHaveLength(1);
@@ -938,6 +941,7 @@ describe("canvasScriptSource", () => {
     expect(canvas.posted).toHaveLength(2);
     canvas.runFrame();
     expect(canvas.posted).toHaveLength(2);
+    grow(1400);
     canvas.trigger("resize");
     expect(canvas.animationFrames).toHaveLength(1);
     canvas.runFrame();
@@ -1711,8 +1715,7 @@ describe("canvasScript independent command channels", () => {
 describe("canvasScript selected rect in layout", () => {
   test("adds seq and the selected rect to each layout while something is selected", () => {
     const { canvas, span } = heroCanvas();
-    canvas.trigger("resize");
-    canvas.runFrame();
+    canvas.fromParent({ type: "measure" });
     expect(ofType(canvas, "layout")[0]).not.toHaveProperty("selectedRects");
     expect(ofType(canvas, "layout")[0]).not.toHaveProperty("seq");
     click(canvas, span, { metaKey: true });
@@ -1722,12 +1725,16 @@ describe("canvasScript selected rect in layout", () => {
     expect(ofType(canvas, "layout")[1]).toMatchObject({ seq: 1, selectedRects: [{ x: 10, y: -30, width: 60.5, height: 18 }] });
   });
 
+  // An inner scroller moves the selected element without resizing anything.
   test("sends a layout after any scroll in the canvas, caught in the capture phase", () => {
-    const { canvas } = heroCanvas();
+    const { canvas, span } = heroCanvas();
     expect(canvas.listenerOptionsSeen.find((seen) => seen.type === "scroll")?.options).toMatchObject({ capture: true });
+    click(canvas, span, { metaKey: true });
+    span.rect = { left: 10, top: -30, width: 60.5, height: 18 };
     canvas.fireWindow("scroll", {});
     canvas.runFrame();
     expect(ofType(canvas, "layout")).toHaveLength(1);
+    expect(ofType(canvas, "layout")[0]).toMatchObject({ selectedRects: [{ x: 10, y: -30, width: 60.5, height: 18 }] });
   });
 
   test("finds a replaced element again by the same anchor", () => {
@@ -1883,8 +1890,7 @@ describe("canvasScript messages from the renderer", () => {
     const { canvas, span } = heroCanvas();
     click(canvas, span);
     canvas.fromParent({ type: "clear", seq: 2 });
-    canvas.trigger("resize");
-    canvas.runFrame();
+    canvas.fromParent({ type: "measure" });
     expect(ofType(canvas, "layout").at(-1)).not.toHaveProperty("selectedRects");
     expect(ofType(canvas, "select")).toHaveLength(1);
   });

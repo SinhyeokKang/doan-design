@@ -161,6 +161,15 @@ const MIN_FIND_HIT = 6;
 const FIND_SETTLE_MS = 300;
 export type OpenTarget = { frame: string } | { element: string } | { anchor: Anchor };
 
+// The marks redraw on every pan step; an unchanged class, text or attribute written again still costs style work.
+const setClass = (element: HTMLElement, value: string) => { if (element.className !== value) element.className = value; };
+const setText = (element: HTMLElement, value: string) => { if (element.textContent !== value) element.textContent = value; };
+const setAttribute = (element: HTMLElement, name: string, value: string | null) => {
+  if (element.getAttribute(name) === value) return;
+  if (value === null) element.removeAttribute(name);
+  else element.setAttribute(name, value);
+};
+
 // React owns the surrounding shell; only this controller owns the board's children.
 export class CanvasController {
   private state = initialCanvasState();
@@ -1223,6 +1232,8 @@ export class CanvasController {
     clearTimeout(this.swapTimer);
     clearTimeout(this.holdTimer);
     this.holdTimer = undefined;
+    // Main's last report still lists what the removed iframe committed; the next report re-judges a linked href.
+    if (this.outgoing !== null) this.committedUrls = [];
     this.outgoing?.remove();
     this.outgoing = null;
     if (this.frame) this.frame.inert = false;
@@ -2708,8 +2719,9 @@ export class CanvasController {
     if (entry?.kind !== "list") return false;
     const row = canvasAtHref(entry.canvases, href);
     // The canvas can post any href (ARCHITECTURE §3 'Untrusted messages'): another canvas is shown only once main saw
-    // the iframe commit it, and until then the document is no listed canvas.
-    if (row !== undefined && row.path !== open.canvas && !this.committedUrls.some(url => sameDocument(url, row.url))) {
+    // the iframe commit it, and until then the document is no listed canvas. Main's report covers every canvas iframe,
+    // so while the outgoing one is held its own navigation would prove the new one's href.
+    if (row !== undefined && row.path !== open.canvas && (this.outgoing !== null || !this.committedUrls.some(url => sameDocument(url, row.url)))) {
       this.state.shown = null; this.state.unlisted = true;
       return false;
     }
@@ -3773,8 +3785,8 @@ export class CanvasController {
     }
     for (let i = rects.length; i < this.marks.items.length; i++) this.marks.items[i]!.hidden = true;
     place(this.marks.selected, selected);
-    this.marks.hover.className = measured === null ? "mark hover" : "mark hover measuring";
-    this.marks.selected.className = measured === null ? "mark selected" : "mark selected measuring";
+    setClass(this.marks.hover, measured === null ? "mark hover" : "mark hover measuring");
+    setClass(this.marks.selected, measured === null ? "mark selected" : "mark selected measuring");
     this.placeSize(this.marks.size, selected, active);
     this.drawMeasure(measured);
     this.drawLabels();
@@ -3840,15 +3852,10 @@ export class CanvasController {
     }
     if (selected !== null) {
       const count = this.state.selections.length;
-      bubble.label.textContent = count > 1 ? `${count} selected · ${sizeLabel(selected)}` : sizeLabel(selected);
-      size.className = play ? "dims playable" : "dims";
-      if (count > 1) {
-        size.setAttribute("role", "group");
-        size.setAttribute("aria-label", `${count} selected`);
-      } else {
-        size.removeAttribute("role");
-        size.removeAttribute("aria-label");
-      }
+      setText(bubble.label, count > 1 ? `${count} selected · ${sizeLabel(selected)}` : sizeLabel(selected));
+      setClass(size, play ? "dims playable" : "dims");
+      setAttribute(size, "role", count > 1 ? "group" : null);
+      setAttribute(size, "aria-label", count > 1 ? `${count} selected` : null);
     }
     this.moveBubbleFocus(selected !== null, onPlay ? "play" : onAdd ? "add" : onInspect ? "inspect" : null);
   }

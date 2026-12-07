@@ -267,7 +267,7 @@ function canvasInspection(post) {
       hoverAt = press?.state === "drag" ? null : { x: event.clientX, y: event.clientY, target: event.target };
       if (press?.pointerId === event.pointerId) {
         if (!(event.buttons & 1)) finishDrag();
-        else if (inspectCanvas.textDragState(press.state, press.screen, { x: event.screenX, y: event.screenY }, 4) === "drag") {
+        else if (inspectCanvas.textDragState(press.state, press.screen, { x: event.screenX, y: event.screenY }, inspectCanvas.TEXT_DRAG_PX) === "drag") {
           if (press.state === "press") {
             press.state = "drag";
             document.documentElement.setPointerCapture(press.pointerId);
@@ -291,8 +291,8 @@ function canvasInspection(post) {
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) on(type, event => {
       if (type === "pointerup" && quiet?.pointerId === event.pointerId) {
         const owner = inputWindow();
-        // ⌥ at the release passes through as on a click; a press that moved 4 px is a drag.
-        const still = inspectCanvas.textDragState("press", quiet.screen, { x: event.screenX, y: event.screenY }, 4) === "press";
+        // ⌥ at the release passes through as on a click; a press that moved TEXT_DRAG_PX is a drag.
+        const still = inspectCanvas.textDragState("press", quiet.screen, { x: event.screenX, y: event.screenY }, inspectCanvas.TEXT_DRAG_PX) === "press";
         if (event.isTrusted && owner && pressWindow === owner && event.target === quiet.target && !event.altKey && still && !dragged && press?.state !== "drag") {
           quietClick = true;
           meta = event.metaKey;
@@ -401,7 +401,7 @@ function canvasInspection(post) {
         }
         emit("inspect-hand-hit", { probe: data.probe, hit: start !== null });
       } else if (data.type === "inspect-hand-move" && press?.remote && finite(data.x, data.y, data.sx, data.sy)) {
-        if (inspectCanvas.textDragState(press.state, press.screen, { x: data.sx, y: data.sy }, 4) !== "drag") return;
+        if (inspectCanvas.textDragState(press.state, press.screen, { x: data.sx, y: data.sy }, inspectCanvas.TEXT_DRAG_PX) !== "drag") return;
         if (press.state === "press") { press.state = "drag"; marks(); }
         extend(data.x, data.y);
       } else if (data.type === "inspect-hand-release" && press?.remote) finishDrag();

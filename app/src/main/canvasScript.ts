@@ -984,7 +984,9 @@ export function canvasScript(lib: CanvasLib): void {
   const stylesheetPending = () => document.readyState !== "complete" && Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet" i][href]:not([rel~="alternate" i])')).some(
     link => !link.sheet && !link.disabled && !failedSheets.has(link) && (!link.media || matchMedia(link.media).matches),
   );
-  const send = () => {
+  // What the last layout said, so an animation frame that changes nothing measured posts nothing.
+  let lastLayout: string | null = null;
+  const send = (skipSame = false) => {
     if (firstLayoutAt === null) {
       // Unstyled frame rects can already be nonzero. Resizing to that height can also
       // make the stylesheet's later growth look like a document chasing its viewport.
@@ -1023,7 +1025,9 @@ export function canvasScript(lib: CanvasLib): void {
       message.seq = seq;
       message.selectedRects = rects;
     }
-    post(message);
+    const text = JSON.stringify(message);
+    if (!skipSame || text !== lastLayout) post(message);
+    lastLayout = text;
     refreshText();
   };
 
@@ -1034,7 +1038,7 @@ export function canvasScript(lib: CanvasLib): void {
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      send();
+      send(true);
     });
   };
 
