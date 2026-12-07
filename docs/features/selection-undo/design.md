@@ -86,14 +86,18 @@
 
 ## PoC 의존
 
-task 1에서 `.scratch/` probe로 확인한다. 두 가지를 본다.
+task 1에서 `.scratch/runtime-test/selection-undo-poc/poc.ts`로 격리 앱 프로브를 실행해 통과했다(real-state verification passed). 화면 잠금(`IOConsoleLocked: true`) 환경이라 시스템 HID 대신 격리 `BrowserWindow`의 `RenderWidgetHostViewCocoa` `keyEvent:`에 `CGEventCreateKeyboardEvent` 기반 `NSEvent`(⌘Z: `keyCode=6`, `flags=0x100000`; ⇧⌘Z: `flags=0x120000`)를 직접 보내 Chromium OOPIF → Blink → `UnhandledKeyboardEvent` → `NSMenu` accelerator 경로를 확인했다.
 
-- **accelerator 도착**: 아래 포커스 상태마다 ⌘Z/⇧⌘Z가 main의 Undo/Redo click에 도착하는가.
-  - (a) 일반 클릭 뒤 `section.area`
-  - (b) 필드가 아닌 곳을 Option-click한 뒤의 캔버스 iframe
-  - (c) Option-click으로 포커스한 캔버스 input
-  - (d) 캔버스 안 nested iframe의 input
-- **포커스 판단**: 각 경우에 `webContents.focusedFrame`과 그 frame의 `activeElement` 판정이 기대대로 나오는가. (c)와 (d)에서 `webContents.undo()`가 입력을 되돌리는가.
+- **accelerator 도착 (통과)**: (a)–(d) 네 상태 모두 ⌘Z와 ⇧⌘Z가 키 한 번당 main의 `Edit > Undo`/`Edit > Redo` click(`triggeredByAccelerator: true`)에 정확히 1회 도착한다. 캔버스 script에서 ⌘Z를 넘기는 별도 경로는 필요 없다.
+  - (a) `section.area`: `Undo` 1회, `Redo` 1회
+  - (b) Option-click 캔버스 비편집 요소(`button#non-field`, OOPIF): `Undo` 1회, `Redo` 1회
+  - (c) Option-click 캔버스 `<input>`(`#canvas-input`, OOPIF): `Undo` 1회, `Redo` 1회
+  - (d) Option-click 캔버스 안 nested `<iframe srcdoc>`의 `<input>`(`#nested-input`, `about:srcdoc`): `Undo` 1회, `Redo` 1회
+- **포커스 판단 및 입력 undo/redo (통과)**:
+  - (a) `focusedFrame === mainFrame`, `SECTION.area` → `editable: false`
+  - (b) `focusedFrame` = 캔버스 `poc.html`, `top.activeElement = IFRAME`, `frame.activeElement = BUTTON#non-field` → `editable: false`
+  - (c) `focusedFrame` = 캔버스 `poc.html`, `frame.activeElement = INPUT#canvas-input` → `editable: true`. `init` → `initxyz` → ⌘Z(`webContents.undo()`) → `init` → ⇧⌘Z(`webContents.redo()`) → `initxyz`
+  - (d) `focusedFrame` = `about:srcdoc`, `frame.activeElement = INPUT#nested-input` → `editable: true`. `ninit` → `ninitabc` → ⌘Z(`webContents.undo()`) → `ninit` → ⇧⌘Z(`webContents.redo()`) → `ninitabc`
 
 ## 관련 postmortem
 
