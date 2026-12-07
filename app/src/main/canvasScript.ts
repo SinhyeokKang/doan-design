@@ -613,7 +613,8 @@ export function canvasScript(lib: CanvasLib): void {
     const range = document.createRange();
     const mayShow = (child: Element) => {
       range.selectNodeContents(child);
-      if (inside(range.getBoundingClientRect())) return true;
+      // Each rect alone: the union of a drawing's shapes covers the empty space between them.
+      if (Array.from(range.getClientRects()).some(inside)) return true;
       return [child, ...Array.from(child.querySelectorAll("*"))].some(el => (!isSvg(el) && inside(el.getBoundingClientRect())) || ["::before", "::after"].some(pseudo => {
         const style = getComputedStyle(el, pseudo);
         return style.content !== "none" && style.content !== "normal" && (style.position === "absolute" || style.position === "fixed");
