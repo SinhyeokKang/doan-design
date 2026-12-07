@@ -4250,6 +4250,119 @@ describe("canvasScript element-tree in a real DOM", { timeout: 60_000 }, () => {
   });
 });
 
+// Trusted presses through the real hit test: Chromium sends a disabled form control no click, hit-tests past
+// `pointer-events: none`, and the text cursor rule for a selected node depends on whose glyph was pressed.
+describe("canvasScript Select presses in a real DOM", { timeout: 60_000 }, () => {
+  type Frame = Awaited<ReturnType<ElectronDom["load"]>>;
+  type Posted = { type?: string; targets?: { tag?: string; element?: { doanId?: string } }[]; rect?: { x: number; y: number; width: number; height: number } | null; dragging?: boolean; text?: string };
+  const body = `<section data-doan-frame="main" style="padding:4px 4px 4px 40px;width:240px;font:14px/18px sans-serif">
+      <button disabled data-doan-id="dis">Disabled</button>
+      <fieldset disabled style="margin:0;padding:0;border:0"><input data-doan-id="fs-input" value="x"></fieldset>
+      <div data-doan-id="card" style="pointer-events:none;padding:4px">Card text</div>
+      <button data-doan-id="go" style="cursor:pointer;font:14px/18px sans-serif">Go button label</button>
+    </section>`;
+  const open = async () => {
+    const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body style="margin:0">${body}</body></html>`);
+    await dom.flush(frame);
+    return frame;
+  };
+  // Page px of a point inside the element, `dx` px from its left edge, on its middle line.
+  const pointOf = async (frame: Frame, doanId: string, dx = 6) => {
+    const r = await frame.evaluate(id => {
+      const b = document.querySelector(`[data-doan-id="${id}"]`)!.getBoundingClientRect();
+      return { x: b.left, y: b.top + b.height / 2 };
+    }, doanId);
+    const box = (await (await frame.frameElement()).boundingBox())!;
+    return { x: box.x + r.x + dx, y: box.y + r.y };
+  };
+  const rectOfId = (frame: Frame, doanId: string) => frame.evaluate(id => {
+    const b = document.querySelector(`[data-doan-id="${id}"]`)!.getBoundingClientRect();
+    return { x: b.left, y: b.top, width: b.width, height: b.height };
+  }, doanId);
+  const click = async (frame: Frame, point: { x: number; y: number }, meta = false) => {
+    const page = frame.page();
+    if (meta) await page.keyboard.down("Meta");
+    try {
+      await page.mouse.click(point.x, point.y);
+    } finally {
+      if (meta) await page.keyboard.up("Meta");
+    }
+  };
+  const selects = (messages: unknown[]) => (messages as Posted[]).filter(m => m.type === "select");
+  const selectFrame = async (frame: Frame) => {
+    const box = (await (await frame.frameElement()).boundingBox())!;
+    await click(frame, { x: box.x + 10, y: box.y + 10 });
+    expect(selects(await dom.flush(frame)).at(-1)?.targets?.[0]?.tag).toBe("section");
+  };
+
+  test("a click on a disabled button selects the frame first, and a ⌘-click selects the button, once each", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "dis"));
+    let posted = selects(await dom.flush(frame));
+    expect(posted.map(m => m.targets?.[0]?.tag)).toEqual(["section"]);
+    await click(frame, await pointOf(frame, "dis"), true);
+    posted = selects(await dom.flush(frame));
+    expect(posted.map(m => m.targets?.[0]?.tag)).toEqual(["section", "button"]);
+    expect(posted[1]?.targets?.[0]?.element?.doanId).toBe("dis");
+  });
+
+  test("a ⌘-click on a control inside a disabled fieldset selects that control", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "fs-input"), true);
+    const posted = selects(await dom.flush(frame));
+    expect(posted.map(m => [m.targets?.[0]?.tag, m.targets?.[0]?.element?.doanId])).toEqual([["input", "fs-input"]]);
+  });
+
+  test("a ⌘-click on a pointer-events: none element selects it, and ⌘ hover marks it", async () => {
+    const frame = await open();
+    const point = await pointOf(frame, "card");
+    const page = frame.page();
+    await page.keyboard.down("Meta");
+    let hover: Posted["rect"];
+    try {
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.move(point.x + 1, point.y);
+      hover = (await dom.flush(frame) as Posted[]).filter(m => m.type === "hover").at(-1)?.rect;
+      await page.mouse.click(point.x + 1, point.y);
+    } finally {
+      // A held ⌘ would turn the next test's presses into ⌘-presses.
+      await page.keyboard.up("Meta");
+    }
+    expect(hover).toEqual(await rectOfId(frame, "card"));
+    const posted = selects(await dom.flush(frame));
+    expect(posted.map(m => [m.targets?.[0]?.tag, m.targets?.[0]?.element?.doanId])).toEqual([["div", "card"]]);
+  });
+
+  test("with the frame selected, a drag on a button label inside it is a text range, not the chip drag", async () => {
+    const frame = await open();
+    await selectFrame(frame);
+    const page = frame.page();
+    const start = await pointOf(frame, "go", 20);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 20, start.y, { steps: 4 });
+    await page.mouse.move(start.x + 40, start.y, { steps: 4 });
+    await page.mouse.up();
+    const posted = await dom.flush(frame) as Posted[];
+    expect(posted.filter(m => m.type === "selection-drag-start")).toEqual([]);
+    expect(posted.filter(m => m.type === "text-range" && m.dragging === false).at(-1)?.text?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  test("with the button itself selected, a drag on its own label under its pointer cursor stays the chip drag", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "go"), true);
+    expect(selects(await dom.flush(frame)).at(-1)?.targets?.[0]?.element?.doanId).toBe("go");
+    const page = frame.page();
+    const start = await pointOf(frame, "go", 20);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 20, start.y, { steps: 4 });
+    await page.mouse.up();
+    const posted = await dom.flush(frame) as Posted[];
+    expect(posted.filter(m => m.type === "selection-drag-start")).toHaveLength(1);
+  });
+});
+
 describe("canvasScript selection drag", () => {
   type T = ReturnType<typeof textCanvas>;
   const at = (x: number, y: number, over: Partial<FakeEvent> = {}): Partial<FakeEvent> => ({ clientX: x, clientY: y, screenX: x + 1000, screenY: y + 1000, pointerId: 9, ...over });
@@ -4354,16 +4467,16 @@ describe("canvasScript selection drag", () => {
     }
   });
 
-  test("a press on a glyph of the selected node under a canvas cursor other than the text cursor carries the chip", () => {
+  test("a press on a glyph of another element inside the selected node starts a text range under any canvas cursor", () => {
     const t = textCanvas();
-    const doc = docToken(t);
     selectHero(t);
     (t.one as { style?: unknown }).style = { overflowX: "visible", overflowY: "visible", position: "static", cursor: "pointer" };
     down(t, t.one, 60, 5);
     move(t, 110, 5);
+    t.canvas.runFrame();
     up(t, 110, 5);
-    expect(dragMsgs(t)[0]).toEqual({ type: "selection-drag-start", document: doc, x: 110, y: 5 });
-    expect(t.ranges()).toEqual([]);
+    expect(dragMsgs(t)).toEqual([]);
+    expect(t.ranges().at(-1)).toMatchObject({ text: "world" });
   });
 
   test("a press on a glyph of the selected node under the text cursor keeps the text drag", () => {

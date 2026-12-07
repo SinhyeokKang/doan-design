@@ -1808,6 +1808,18 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     expect(await mark.isHidden()).toBe(true);
   });
 
+  // Chromium sends a disabled control no click and hit-tests past `pointer-events: none`; Select still takes both.
+  test("a ⌘-click selects a disabled button and a pointer-events: none element", async () => {
+    const frame = await openCanvas('<section data-doan-frame="cart" data-doan-title="Cart" style="height:180px;padding:20px;box-sizing:border-box"><button disabled style="display:block;width:120px;height:40px;margin:0">Off</button><div style="pointer-events:none;width:150px;height:30px">Card</div></section>', 320);
+    const section = frame.frameLocator("#canvas").locator("section");
+    const mark = frame.locator("#selected-mark");
+    for (const [position, width] of [[{ x: 30, y: 30 }, "120px"], [{ x: 30, y: 75 }, "150px"]] as const) {
+      await pointAt(section, position);
+      await section.click({ position, modifiers: ["Meta"] });
+      await expect.poll(() => mark.evaluate(el => (el as HTMLElement).style.width)).toBe(width);
+    }
+  });
+
   // The mark's line lies outside the element, so for a frame at the canvas edge it lies outside the canvas: the
   // overlay's clip must leave room for it, or the line is cut on the edges the frame shares with the canvas.
   test("the selection line of a frame as wide as the canvas lies inside the overlay's clip box", async () => {
