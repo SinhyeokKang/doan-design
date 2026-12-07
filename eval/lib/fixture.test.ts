@@ -173,3 +173,16 @@ test("a real run whose workspace cannot be removed keeps its record and says why
     for (const dir of [workspace, base]) if (dir && existsSync(dir)) { spawnSync("chmod", ["-R", "u+rwx", dir]); rmSync(dir, { recursive: true, force: true }); }
   }
 });
+
+test("eval real-state judge accepts undetermined from a running Doan.app without failing and fails on fail", async () => {
+  const mod = await import("../run.ts") as Record<string, unknown>;
+  assert.equal(typeof mod.judgeRoundRealState, "function", "eval/run.ts must export judgeRoundRealState");
+  const judgeRoundRealState = mod.judgeRoundRealState as (verdict: { verdict: "pass" | "undetermined" | "fail"; reasons: string[] }) => { ok: boolean; log: string | null };
+  assert.deepEqual(judgeRoundRealState({ verdict: "pass", reasons: [] }), { ok: true, log: null });
+  const undetermined = judgeRoundRealState({ verdict: "undetermined", reasons: ["ui-state.json changed while a user Doan.app (pid 42) was running"] });
+  assert.equal(undetermined.ok, true);
+  assert.match(undetermined.log ?? "", /real-state undetermined:.*pid 42/);
+  const failed = judgeRoundRealState({ verdict: "fail", reasons: ["folders.json changed during the run"] });
+  assert.equal(failed.ok, false);
+  assert.match(failed.log ?? "", /real-state FAIL:.*folders\.json/);
+});

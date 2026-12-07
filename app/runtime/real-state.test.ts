@@ -306,3 +306,45 @@ test("real-state fingerprints every userData entry main names", async () => {
   assert.ok(named.size >= 10, `the scan found only ${[...named].join(", ")}`);
   for (const name of named) assert.ok(USER_DATA.includes(name), `${name} is written under userData but not in the real-state snapshot`);
 });
+
+test("beginRealStateWindow captures userAppPid at start only and reads a running Doan.app change as undetermined", async () => {
+  const { beginRealStateWindow } = await import("./real-state.ts") as typeof import("./real-state") & {
+    beginRealStateWindow: (deps?: Record<string, unknown>) => Promise<{ userAppPid: number | null; compare(): Promise<{ verdict: string; reasons: string[] }> }>;
+  };
+  let call = 0;
+  let reads = 0;
+  const snap = (val: string) => ({ "/h/Library/Application Support/doan/ui-state.json": val });
+  const midLaunch = await beginRealStateWindow({
+    realState: async () => (++reads === 1 ? snap("a") : snap("b")),
+    keychainDump: async () => "",
+    userApps: async () => (++call === 1 ? [] : [999]),
+    observeSubjects: async (_changed: string[], window: { startMs: number }) => ({
+      "/h/Library/Application Support/doan/ui-state.json": [{ path: "/h/Library/Application Support/doan/ui-state.json", modifiedMs: window.startMs }],
+    }),
+  });
+  assert.equal(midLaunch.userAppPid, null);
+  assert.equal((await midLaunch.compare()).verdict, "fail");
+
+  let reads2 = 0;
+  const running = await beginRealStateWindow({
+    realState: async () => (++reads2 === 1 ? snap("a") : snap("b")),
+    keychainDump: async () => "",
+    userApps: async () => [123],
+    observeSubjects: async (_changed: string[], window: { startMs: number }) => ({
+      "/h/Library/Application Support/doan/ui-state.json": [{ path: "/h/Library/Application Support/doan/ui-state.json", modifiedMs: window.startMs }],
+    }),
+  });
+  assert.equal(running.userAppPid, 123);
+  const verdict = await running.compare();
+  assert.equal(verdict.verdict, "undetermined");
+  assert.match(verdict.reasons.join("\n"), /pid 123/);
+
+  let reads3 = 0;
+  const pathless = await beginRealStateWindow({
+    realState: async () => (++reads3 === 1 ? { "keychain:provider-items": "a" } : { "keychain:provider-items": "b" }),
+    keychainDump: async () => "",
+    userApps: async () => [123],
+    observeSubjects: async () => ({}),
+  });
+  assert.equal((await pathless.compare()).verdict, "fail");
+});
