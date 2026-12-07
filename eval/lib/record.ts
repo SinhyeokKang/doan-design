@@ -2,6 +2,7 @@ import { KNOWN_CONDITIONS } from "./known-conditions.ts";
 import type { Agent, Options } from "./args.ts";
 import type { JudgeCell, Result } from "./judge.ts";
 import type { Check } from "./types.ts";
+import type { RealStateVerdict } from "../../app/runtime/real-state.ts";
 
 export interface RunRecord {
   scenario: string;
@@ -47,7 +48,7 @@ export function rerunCommand(round: string, runs: RunRecord[], options: Pick<Opt
 
 const cell = (text: string) => text.replace(/\|/g, "\\|").replace(/\n/g, " ");
 
-export function summary(round: string, meta: RoundMeta, runs: RunRecord[], options: Pick<Options, "repeat" | "judge"> = { repeat: 1, judge: true }): string {
+export function summary(round: string, meta: RoundMeta, runs: RunRecord[], options: Pick<Options, "repeat" | "judge"> = { repeat: 1, judge: true }, realState?: RealStateVerdict): string {
   const condition = (run: RunRecord) => {
     const failed = run.checks.filter(check => !check.pass);
     if (run.result !== "fail" || run.timedOut || failed.length === 0) return undefined;
@@ -86,5 +87,9 @@ export function summary(round: string, meta: RoundMeta, runs: RunRecord[], optio
   }
   const reruns = rerunCommand(round, runs, options);
   if (reruns.length) lines.push("", "```", ...reruns, "```");
+  if (realState) {
+    const detail = realState.reasons.length ? `: ${realState.reasons.join("; ")}` : "";
+    lines.push("", "## Real-state", "", `${realState.verdict}${detail}`);
+  }
   return lines.join("\n") + "\n";
 }

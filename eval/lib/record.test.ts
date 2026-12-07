@@ -160,3 +160,13 @@ test("rerun commands are one per agent and carry --repeat and --no-judge as the 
   assert.deepEqual(rerunCommand("r", [missing("A", "codex", 1)], { repeat: 1, judge: false }), ["node eval/run.ts --scenarios A --agents codex --no-judge --round r-rerun-codex"]);
   assert.deepEqual(rerunCommand("r", [run("A", "codex", 1, "fail")], { repeat: 1, judge: true }), []);
 });
+
+test("summary records a round real-state verdict when provided", () => {
+  const meta = { date: "2026-12-07", versions: {}, guideSha256: "", cliVersion: "" };
+  const pass = summary("r1", meta, [run("W1", "claude", 1, "pass")], { repeat: 1, judge: true }, { verdict: "pass", reasons: [] });
+  assert.match(pass, /## Real-state[\s\S]*pass/);
+  const undetermined = summary("r1", meta, [run("W1", "claude", 1, "pass")], { repeat: 1, judge: true }, { verdict: "undetermined", reasons: ["ui-state.json changed while a user Doan.app (pid 77) was running"] });
+  assert.match(undetermined, /## Real-state[\s\S]*undetermined: ui-state\.json changed while a user Doan\.app \(pid 77\) was running/);
+  const fail = summary("r1", meta, [run("W1", "claude", 1, "pass")], { repeat: 1, judge: true }, { verdict: "fail", reasons: ["folders.json changed during the run"] });
+  assert.match(fail, /## Real-state[\s\S]*fail: folders\.json changed during the run/);
+});

@@ -79,3 +79,38 @@ test("cleanup retains the child handle after Playwright disposes its process acc
   const guard = harness.suiteGuard({ name: "disposed-fixture", timeoutMs: 30_000, closeMs: 20_000, app: () => app, verify: async () => {}, cleanup: async () => { cleaned = true; } });
   await assert.doesNotReject(guard.finish()); assert.equal(cleaned, true);
 });
+
+for (const [verdict, reasons, shouldFail, pattern] of [
+  ["pass", [], false, /real-state verification passed/],
+  ["undetermined", ["ui-state.json changed while a user Doan.app (pid 42) was running"], false, /real-state verification undetermined:.*pid 42/],
+  ["fail", ["ui-state.json changed during the run"], true, /real-state verification incomplete or failed/],
+] as const) {
+  test(`suiteGuard handles a ${verdict} real-state verdict`, async () => {
+    const root = await mkdtemp("/tmp/doan-harness-verdict-");
+    try {
+      const source = join(root, "run.mjs");
+      await writeFile(source, `
+import { suiteGuard } from ${JSON.stringify(new URL("./harness.ts", import.meta.url).href)};
+const guard = suiteGuard({
+  name: 'verdict-fixture', timeoutMs: 30_000, closeMs: 5_000, verifyMs: 5_000,
+  app: () => undefined,
+  verify: async () => ({ verdict: ${JSON.stringify(verdict)}, reasons: ${JSON.stringify(reasons)} }),
+  cleanup: async () => {},
+});
+try { await guard.finish(); console.log('FINISH_OK'); }
+catch (error) { console.error(error); process.exitCode = 1; }
+`);
+      const child = spawn(process.execPath, [source], { stdio: ["ignore", "pipe", "pipe"] });
+      let output = "";
+      child.stdout.on("data", data => { output += data; });
+      child.stderr.on("data", data => { output += data; });
+      const deadline = setTimeout(() => child.kill("SIGKILL"), 20_000);
+      const [code, signal] = await once(child, "exit"); clearTimeout(deadline);
+      assert.equal(code, shouldFail ? 1 : 0, output);
+      assert.equal(signal, null, output);
+      assert.match(output, pattern);
+      if (shouldFail) assert.doesNotMatch(output, /FINISH_OK/);
+      else assert.match(output, /FINISH_OK/);
+    } finally { await rm(root, { recursive: true, force: true }); }
+  });
+}
