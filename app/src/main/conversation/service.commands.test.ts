@@ -414,3 +414,40 @@ describe("Antigravity /compact", () => {
     expect(h.restart().read(id).commands.boundaries).toEqual([{ turnId, kind: "compacted" }]);
   });
 });
+
+// An answer to a reply question is always plain text, never judged as a built-in, card or ACP passthrough command.
+describe("reply-question answers never run as commands", () => {
+  const ask = (requestId: string, options: string[]) => ({
+    type: "question.request" as const, requestId, reply: true as const,
+    questions: [{ id: "0", header: "", question: "Which next?", options: options.map(label => ({ label })), multiSelect: false, other: true }],
+  });
+  it("sends a /compact option or Other text wrapped as text and draws no boundary now or after restart", async () => {
+    const h = fixture("antigravity");
+    const id = await h.start("hello");
+    h.service.receive(id, ask("q1", ["/compact", "Keep going"]));
+    h.service.receive(id, { type: "turn.done" }); h.exits[0]!();
+    await h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [0] } } });
+    expect(h.prompts().at(-1)).toMatch(/^The JSON below/);
+    expect(h.prompts().at(-1)).toContain('"/compact"');
+    h.inputs[1]!.boundary!("compacted");
+    h.service.receive(id, { type: "turn.done" }); h.exits[1]!();
+    expect(h.signals).toEqual([]);
+    expect(h.service.read(id).commands.boundaries).toEqual([]);
+    expect(h.restart().read(id).commands.boundaries).toEqual([]);
+  });
+  it("accepts a /plan card name and an ACP passthrough command as reply-question answers, wrapped as text", async () => {
+    const h = fixture("antigravity");
+    const id = await h.start("hello");
+    h.inputs[0]!.acpCommands!({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "goal", description: "Run goal" }] });
+    h.service.receive(id, ask("q1", ["/plan next step"]));
+    h.service.receive(id, { type: "turn.done" }); h.exits[0]!();
+    await h.service.answerQuestion(id, "q1", { outcome: "answered", answers: { "0": { selected: [0] } } });
+    expect(h.prompts().at(-1)).toMatch(/^The JSON below/);
+    expect(h.prompts().at(-1)).toContain('"/plan next step"');
+    h.service.receive(id, ask("q2", ["Other"]));
+    h.service.receive(id, { type: "turn.done" }); h.exits[1]!();
+    await h.service.answerQuestion(id, "q2", { outcome: "answered", answers: { "0": { selected: [], other: "/goal ship it" } } });
+    expect(h.prompts().at(-1)).toMatch(/^The JSON below/);
+    expect(h.prompts().at(-1)).toContain('"/goal ship it"');
+  });
+});

@@ -1,6 +1,6 @@
 import type { Provider, StoredProvider } from "../main/agentAuth/types";
 import type { BoundaryKind } from "../main/conversation/commandRecords";
-import { COMMAND_ALIASES, commandName, messageCommand, passthroughCommands, passthroughName, UNSUPPORTED_COMMANDS } from "../main/conversation/providerCommands";
+import { COMMAND_ALIASES, commandName, messageCommand, passthroughCommands, passthroughName, replyAnswerTurnIds, UNSUPPORTED_COMMANDS } from "../main/conversation/providerCommands";
 import type { ConversationEvent, SkillSummary } from "../main/conversation/types";
 import { PROVIDER_NAMES } from "./agentAuthView";
 import { composeRequest, type PresetRef } from "./homeComposer";
@@ -88,12 +88,12 @@ export const PRESET_NOTICE = "Presets don’t apply to commands";
 // turn measures the new session.
 export interface ThreadCommands { turns: ReadonlyMap<string, string>; boundaries: ReadonlyMap<string, BoundaryKind>; usageStale: boolean }
 export function threadCommands(provider: Provider, events: readonly ConversationEvent[], boundaries: ReadonlyMap<string, BoundaryKind>): ThreadCommands {
-  const turns = new Map<string, string>(), order: string[] = [], opened = new Set<string>(), measured = new Set<string>();
+  const turns = new Map<string, string>(), order: string[] = [], opened = new Set<string>(), measured = new Set<string>(), replies = replyAnswerTurnIds(events);
   for (const event of events) {
     // A message steered into a turn later is not the turn's command.
     if (event.type === "user.message" && !opened.has(event.turnId)) {
       opened.add(event.turnId); order.push(event.turnId);
-      const name = messageCommand(provider, event);
+      const name = replies.has(event.turnId) ? null : messageCommand(provider, event);
       if (name) turns.set(event.turnId, name);
     }
     if (event.type === "context.usage") measured.add(event.turnId);
@@ -111,8 +111,9 @@ export function commandTurnLabel(provider: Provider, commands: ThreadCommands, t
 
 // main leaves a conversation started by a command untitled until such a message.
 export function firstTitleMessage(provider: StoredProvider, events: readonly ConversationEvent[]): Extract<ConversationEvent, { type: "user.message" }> | undefined {
+  const replies = replyAnswerTurnIds(events);
   return events.find((event): event is Extract<ConversationEvent, { type: "user.message" }> =>
-    event.type === "user.message" && (provider === "cursor" || messageCommand(provider, event) === null));
+    event.type === "user.message" && (provider === "cursor" || replies.has(event.turnId) || messageCommand(provider, event) === null));
 }
 
 export function queuedCommand(provider: Provider, text: string, passthrough: readonly string[]): boolean {
