@@ -1,10 +1,5 @@
-// Where a revealing reply's settled part ends: the text before the split parses alone exactly as it does followed by the
-// rest, so its tree can be kept while only the rest is parsed again. 0 when there is no such place.
-//
-// The split is the start of a line, after a blank line, that nothing above can continue: it starts at column 0 and is
-// not a list item, so every list, quote, indented code and HTML block of types 6–7 has ended, and it is outside every
-// fenced code block. Text with definitions or footnotes (read from the whole document), HTML blocks of types 1–5 (which
-// run past blank lines) or an indented fence (which may sit in a list item the split ends) is never split.
+// Where a revealing reply's settled part ends: the text before it parses alone as it does followed by the rest, or 0.
+// The rules and what excludes a split: ARCHITECTURE §7 'Agent conversation runtime and IPC' 'Reveal parse'.
 const WHOLE_DOCUMENT = /\]:|\[\^|<(?:script|pre|style|textarea|!--|\?|![A-Za-z]|!\[CDATA\[)/i;
 const INDENTED_FENCE = /^[ \t]+(?:`{3,}|~{3,})/m;
 const FENCE = /^(`{3,}|~{3,})(.*)$/;
