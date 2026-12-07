@@ -6,6 +6,7 @@ import {
   cliErrorText,
   duplicateIdText,
   frameLabel,
+  heightSettled,
   INITIAL_HEIGHT,
   layoutHeight,
   MAX_HEIGHT,
@@ -411,4 +412,32 @@ test("frameLabel preserves duplicate ids as separate labels", () => {
 test("names the moved canvas, the count and the id when several canvases share it", () => {
   expect(duplicateIdText(row(".doan/canvases/checkout.html", { id: "checkout" }), 2)).toBe("checkout moved, but 2 canvases now use the ID checkout. Run doan check in a terminal.");
   expect(duplicateIdText(row(".doan/canvases/flows/cart.html", { id: "cart" }), 3)).toBe("cart moved, but 3 canvases now use the ID cart. Run doan check in a terminal.");
+});
+
+describe("heightSettled", () => {
+  const layout = (height: number, viewport: number) => ({ height, viewport });
+
+  test("settles on a layout measured at the iframe height that confirms it", () => {
+    expect(heightSettled(900, layout(900, 900))).toBe(true);
+    expect(heightSettled(900, layout(900, 901))).toBe(true);
+    expect(heightSettled(900, layout(900, 899))).toBe(true);
+  });
+
+  test("does not settle on a layout measured at another viewport", () => {
+    expect(heightSettled(900, layout(900, INITIAL_HEIGHT))).toBe(false);
+    expect(heightSettled(900, layout(900, 902))).toBe(false);
+  });
+
+  test("does not settle while the document measures another height", () => {
+    expect(heightSettled(900, layout(1200, 900))).toBe(false);
+  });
+
+  test("settles at the cap for a document taller than it", () => {
+    expect(heightSettled(MAX_HEIGHT, layout(300_000, MAX_HEIGHT))).toBe(true);
+  });
+
+  // A first layout posted before the iframe was laid out (POSTMORTEM 2026-10-26).
+  test("does not settle on a 0×0 layout", () => {
+    expect(heightSettled(INITIAL_HEIGHT, layout(0, 0))).toBe(false);
+  });
 });
