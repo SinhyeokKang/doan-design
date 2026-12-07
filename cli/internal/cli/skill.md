@@ -19,7 +19,7 @@ Stay in the Doan folder. Access linked files via `doan ls --json` `sources[].pat
 1. One HTML file under `.doan/canvases/` or `.doan/ds/` is one canvas. Use `.doan/ds/` for tokens, components and rules. A new canvas goes directly under either or, where subfolders exist, in the matching one. Make a folder only if the human asks (any depth) or you judge classifying is needed (one level, e.g. `.doan/ds/inputs/`, per service). Move canvases only if asked; suggest one if needed. Reuse served token CSS, fonts and components. Put canvas-only assets in `.doan/assets/` and link them relatively. Create it only when needed; it is served without config.
 2. Put `<meta name="doan:canvas" content="id">` in `<head>`. The id must match `^[a-z0-9]+(-[a-z0-9]+)*$`.
 3. Set board width in `<head>` with `<meta name="doan:width" content="2400">` (positive integer px, no default).
-4. Mark frames with `data-doan-frame="id"`. Optional `data-doan-title`: visible name. Leave 64 px above top-level frames for app labels; notes go beside or below.
+4. Mark frames with `data-doan-frame="id"`. Optional `data-doan-title`: visible name. Leave 32 px above top-level frames for app labels; notes go beside or below.
 5. Mark meaningful elements with `data-doan-id="id"` (recommended).
 6. Link frames to their code with `data-doan-implements="repo/relative/path"` (recommended). For screen DS elements, add `data-doan-component="<ds canvas id>/<frame id>"` (recommended); implement by following it to the DS frame's `data-doan-implements` and reusing its code component.
    After DS edits, fix only other screens' markers reported by `doan check` (rule D). DS deleted/id changed: run unscoped `doan check`.
