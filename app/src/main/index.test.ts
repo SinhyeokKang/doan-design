@@ -1311,21 +1311,103 @@ describe("menus", () => {
     expect(() => item("Undo Remove")).toThrow();
   });
 
-  // The chip field refuses Chromium's undo, so the role items could not redo it.
-  test("Edit > Undo and Redo hand a focused chip field its history step, and run the WebContents undo or redo otherwise", async () => {
-    const contents = window().webContents;
-    const run = async (label: string) => { Reflect.apply(item(label).click!, undefined, [{}, window(), {}]); await new Promise(resolve => setTimeout(resolve, 0)); };
-    contents.executeJavaScript.mockResolvedValueOnce(true);
+  test("Edit > Undo and Redo route chip fields, editable top/subframes, main-window selection and other windows", async () => {
+    const contents = window().webContents as ReturnType<typeof window>["webContents"] & { mainFrame?: unknown; focusedFrame?: unknown };
+    const run = async (label: string, target: unknown = window()) => { Reflect.apply(item(label).click!, undefined, [{}, target, {}]); await new Promise(resolve => setTimeout(resolve, 0)); };
+
+    // Focused chip field handles its own beforeinput and never runs WebContents or selection commands.
+    contents.executeJavaScript.mockResolvedValueOnce("chip");
     await run("Undo");
     expect(String(contents.executeJavaScript.mock.calls.at(-1)?.[0])).toContain('inputType: "historyUndo"');
     expect(contents.undo).not.toHaveBeenCalled();
-    contents.executeJavaScript.mockResolvedValueOnce(false);
+    expect(contents.send).not.toHaveBeenCalledWith("menu-command", "undoSelection");
+
+    // Editable element in top document runs native redo.
+    contents.executeJavaScript.mockResolvedValueOnce("editable");
     await run("Redo");
     expect(String(contents.executeJavaScript.mock.calls.at(-1)?.[0])).toContain('inputType: "historyRedo"');
     expect(contents.redo).toHaveBeenCalledTimes(1);
+
+    // Non-editable element in main window sends undoSelection / redoSelection.
+    const mainFrame = { executeJavaScript: vi.fn() };
+    contents.mainFrame = mainFrame;
+    contents.focusedFrame = mainFrame;
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Undo");
+    expect(contents.send).toHaveBeenCalledWith("menu-command", "undoSelection");
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Redo");
+    expect(contents.send).toHaveBeenCalledWith("menu-command", "redoSelection");
+
+    // Focused subframe (canvas OOPIF or nested iframe): editable -> native undo; non-editable -> selection undo.
+    const subFrame = { executeJavaScript: vi.fn(async () => true) };
+    contents.focusedFrame = subFrame;
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Undo");
+    expect(subFrame.executeJavaScript).toHaveBeenCalledTimes(1);
+    expect(contents.undo).toHaveBeenCalledTimes(1);
+
+    subFrame.executeJavaScript.mockResolvedValueOnce(false);
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Redo");
+    expect(contents.send).toHaveBeenLastCalledWith("menu-command", "redoSelection");
+
+    // Top-frame script failure falls back to native undo.
+    contents.focusedFrame = mainFrame;
     contents.executeJavaScript.mockRejectedValueOnce(new Error("gone"));
     await run("Undo");
+    expect(contents.undo).toHaveBeenCalledTimes(2);
+
+    // Another window (such as prototype) with non-editable focus runs its own native undo and never sends selection undo to main.
+    const other = new mocks.Window({});
+    const otherContents = other.webContents as unknown as typeof contents;
+    otherContents.executeJavaScript.mockResolvedValueOnce("other");
+    const sendsBefore = contents.send.mock.calls.length;
+    await run("Undo", other);
+    expect(otherContents.undo).toHaveBeenCalledTimes(1);
+    expect(contents.send.mock.calls.length).toBe(sendsBefore);
+  });
+
+  test("Edit > Undo routes subframe focus check failure, timeout and focusedFrame error to native undo", async () => {
+    const contents = window().webContents as ReturnType<typeof window>["webContents"] & { mainFrame?: unknown; focusedFrame?: unknown };
+    const mainFrame = { executeJavaScript: vi.fn() };
+    const subFrame = { executeJavaScript: vi.fn() };
+    contents.mainFrame = mainFrame;
+    contents.focusedFrame = subFrame;
+    const sendsBefore = contents.send.mock.calls.length;
+
+    // Subframe script rejection -> native undo, never selection undo.
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    subFrame.executeJavaScript.mockRejectedValueOnce(new Error("frame gone"));
+    Reflect.apply(item("Undo").click!, undefined, [{}, window(), {}]);
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(contents.undo).toHaveBeenCalledTimes(1);
+    expect(contents.send.mock.calls.length).toBe(sendsBefore);
+
+    // Subframe script timeout (>250 ms) -> native undo, never selection undo.
+    vi.useFakeTimers();
+    try {
+      contents.executeJavaScript.mockResolvedValueOnce("other");
+      subFrame.executeJavaScript.mockReturnValueOnce(new Promise(() => {}));
+      Reflect.apply(item("Undo").click!, undefined, [{}, window(), {}]);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(contents.undo).toHaveBeenCalledTimes(2);
+      expect(contents.send.mock.calls.length).toBe(sendsBefore);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Reading contents.focusedFrame throws -> native undo, never selection undo.
+    Object.defineProperty(contents, "focusedFrame", { configurable: true, get() { throw new Error("disposed"); } });
+    try {
+      contents.executeJavaScript.mockResolvedValueOnce("other");
+      Reflect.apply(item("Undo").click!, undefined, [{}, window(), {}]);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(contents.undo).toHaveBeenCalledTimes(3);
+      expect(contents.send.mock.calls.length).toBe(sendsBefore);
+    } finally {
+      Object.defineProperty(contents, "focusedFrame", { configurable: true, writable: true, value: mainFrame });
+    }
   });
 
   test("refuses bad menu states and other senders", async () => {
