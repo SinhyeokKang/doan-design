@@ -7,7 +7,7 @@ import type { FolderEntry } from "../main/view";
 // in a terminal, and stays new once it ends, so the choice never flips back under a draft.
 const hooks = vi.hoisted(() => ({
   states: [] as unknown[], refs: [] as { current: unknown }[], effects: [] as ({ deps: unknown[] | undefined; cleanup?: () => void } | undefined)[],
-  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0, dirty: false,
+  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0, dirty: false, memos: [] as ({ deps: unknown[]; value: unknown } | undefined)[], memoCursor: 0,
 }));
 vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
@@ -29,10 +29,22 @@ vi.mock("react", async original => {
       }];
     },
     useRef: (value: unknown) => { const index = hooks.refCursor++; if (!(index in hooks.refs)) hooks.refs[index] = { current: value }; return hooks.refs[index]; },
+    // Kept by call order and dependencies, as React keeps it.
+    useMemo: (create: () => unknown, deps: unknown[]) => {
+      const index = hooks.memoCursor++, kept = hooks.memos[index];
+      if (kept && deps.length === kept.deps.length && deps.every((dep, i) => Object.is(dep, kept.deps[i]))) return kept.value;
+      const value = create(); hooks.memos[index] = { deps, value }; return value;
+    },
     useEffect: effect, useLayoutEffect: effect,
   };
 });
 
+// Counts the thread's derivation: a render for any reason but a new history reuses it.
+const derived = vi.hoisted(() => ({ items: 0 }));
+vi.mock("./threadItems", async original => {
+  const actual = await original<typeof import("./threadItems")>();
+  return { ...actual, threadItems: (...args: Parameters<typeof actual.threadItems>) => { derived.items++; return actual.threadItems(...args); } };
+});
 const { CanvasConversation, CanvasConversationTitle } = await import("./CanvasConversationPanel");
 const { CanvasRun } = await import("./canvasRun");
 const { ConversationStore } = await import("./conversationStore");
@@ -44,7 +56,7 @@ const ENTRY: FolderEntry = { path: ROOT, kind: "list", servedRev: 0, canvases: [
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
 
 beforeEach(() => {
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
   vi.stubGlobal("window", { doan: { listConversationSkills: vi.fn(async () => ({ skills: [] })),
    
     onAgentAuth: vi.fn(() => () => {}), onAgentUsage: vi.fn(() => () => {}), readAgentUsage: vi.fn(async () => []),
@@ -54,7 +66,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 function render(component: () => ReactNode): ReactNode {
   for (let round = 0; round < 20; round++) {
-    hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = []; hooks.dirty = false;
+    hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.memoCursor = 0; hooks.pending = []; hooks.dirty = false;
     const tree = component();
     for (const run of hooks.pending) run();
     if (!hooks.dirty) return tree;
@@ -114,7 +126,7 @@ test("a handoff arrival waits for the receiving canvas and conversation, then is
   });
   // The render that brings the arrival still draws the old canvas's conversation; the page's layout effect then shows
   // the new canvas before the panel's effect runs.
-  hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = []; hooks.dirty = false;
+  hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.memoCursor = 0; hooks.pending = []; hooks.dirty = false;
   panel(CANVAS)();
   run.request({ root: ROOT, canvas: CANVAS }, "c-recv", null);
   run.show({ root: ROOT, canvas: CANVAS });
@@ -261,7 +273,7 @@ test("the panel hands the ring usage from its calls object", async () => {
   doan.readConversation = vi.fn(() => new Promise(() => {}));
   const summary = (owner: "doan") => ({ conversationId: "c1", root: ROOT, canvas: CANVAS, title: "t", provider: "claude", owner, fromHome: false, phase: "idle", updatedAt: "2026-11-01T14:00:00Z", lastSeq: 1 });
   for (const owner of ["doan"] as const) {
-    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
     const list = [summary(owner)] as never;
     const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
     const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
@@ -321,7 +333,7 @@ test.each(["permission", "question"] as const)("an entry's request on a waiting 
   const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
   doan.readConversation = vi.fn(async () => ({ events, lastSeq: 4, turn: "waitingPermission" }));
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
   const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
@@ -362,7 +374,7 @@ test.each(["permission", "question"] as const)("a permission arrival on a waitin
   const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
   doan.readConversation = vi.fn(async () => ({ events, lastSeq: 4, turn: "waitingPermission" }));
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
   const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
@@ -404,7 +416,7 @@ test("the fold and a question's step survive switching to another conversation a
     ? { events: [at("c-q", 1, { type: "turn.started" }), at("c-q", 2, { type: "question.request", requestId: "q1", questions })], lastSeq: 2, turn: "waitingPermission" }
     : { events: [], lastSeq: 0, turn: "idle" });
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
   const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
@@ -448,7 +460,7 @@ test("a handoff arrival with the window in the background focuses the card or th
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => false, querySelectorAll: () => [] });
   for (const { switched, drawn } of [{ switched: false, drawn: true }, { switched: true, drawn: true }, { switched: false, drawn: false }]) {
-    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
     const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
     const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
     run.show({ root: ROOT, canvas: CANVAS });
@@ -496,7 +508,7 @@ test("Edit and resend answered with the window in the background focuses the fie
   vi.stubGlobal("window", win);
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => false, querySelectorAll: () => [] });
   for (const switched of [false, true]) {
-    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
     const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
     const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
     run.show({ root: ROOT, canvas: CANVAS });
@@ -590,7 +602,7 @@ test("a read-only conversation's arrival waits until its history and owner are k
   const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
   doan.readConversation = vi.fn(() => new Promise(resolve => { answer = resolve; }));
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
   const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
@@ -630,7 +642,7 @@ test("a preset read names its catalog title once the presets are read, the id wh
   const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
   doan.readConversation = vi.fn(async () => ({ events, lastSeq: 5, turn: "idle" }));
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
   const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
   const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
   run.show({ root: ROOT, canvas: CANVAS });
@@ -652,4 +664,40 @@ test("a preset read names its catalog title once the presets are read, the id wh
   expect(verbs()).toEqual(["Read preset clarify", "Ran a command"]);
   support.presets = { v: 1, ok: true, result: { version: "1", presets: [{ id: "clarify", title: "Clarify copy", description: "", scope: "", group: "content" }] } } as never;
   expect(verbs()).toEqual(["Read preset Clarify copy", "Ran a command"]);
+});
+
+test("a render that changes no history reuses the thread's items; a new event derives them again", async () => {
+  const row = { conversationId: "c-run", title: "t", owner: "doan", provider: "claude", fromHome: false, canvas: CANVAS,
+    phase: "running", unseen: false, queued: 0, working: true, lastActivityAt: "2026-11-01T00:00:00.000Z", preview: "" };
+  const list = [row] as never;
+  const at = (seq: number, payload: Record<string, unknown>) => ({ v: 1, conversationId: "c-run", seq, turnId: "t1", at: "2026-11-01T00:00:00Z", ...payload });
+  const events = [at(1, { type: "user.message", text: "Go", anchors: [] }), at(2, { type: "turn.started" })];
+  const doan = (window as unknown as { doan: Record<string, unknown> }).doan;
+  doan.readConversation = vi.fn(async () => ({ events, lastSeq: 2, turn: "running" }));
+  vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
+  const store = new ConversationStore({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, notice: vi.fn(), changed: vi.fn() }, window.doan);
+  const run = new CanvasRun({ list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: vi.fn(), markSeen: vi.fn(), focused: () => true, changed: vi.fn() }, store);
+  run.show({ root: ROOT, canvas: CANVAS });
+  run.request({ root: ROOT, canvas: CANVAS }, "c-run", null);
+  run.sync();
+  await flush();
+  const support = Object.assign(new DockedSupport(() => {}, window.doan), { readPresets: vi.fn(), readModels: vi.fn() });
+  let now = Date.parse("2026-11-01T15:00:00");
+  const panel = () => CanvasConversation({
+    calls: window.doan as never, run, support, target: { root: ROOT, canvas: CANVAS }, canvasName: "checkout", project: "acme-web", entry: ENTRY, list, seen: new Set(),
+    prefs: null, defaults: null, now, blocked: null, frames: [], locateDisabled: false, arrival: null, onArrived: vi.fn(),
+    onLocate: vi.fn(async () => "shown" as const), pick: { pressed: false, enabled: true, reason: null, onToggle: () => {} }, composerLink: { current: null },
+    onSettings: vi.fn(), onNotice: vi.fn(),
+  });
+  render(panel);
+  await flush();
+  const before = threadProps(render(panel))!.items;
+  expect(Array.isArray(before)).toBe(true);
+  const counted = derived.items;
+  now += 1000;
+  expect(threadProps(render(panel))!.items).toBe(before);
+  expect(derived.items).toBe(counted);
+  store.event(at(3, { type: "message.delta", messageId: "m1", text: "Hi" }) as never);
+  expect(threadProps(render(panel))!.items).not.toBe(before);
+  expect(derived.items).toBeGreaterThan(counted);
 });

@@ -21,14 +21,37 @@ export const FLOATING = "[data-radix-popper-content-wrapper], .slash-popover, .d
 export const SLOT_ATTRIBUTES = ["data-accepts", "data-queue", "data-waiting", "data-notice", "data-popover"];
 // A thread scroll ends the rest only this soon after the person's input, so following new agent output does not.
 const PERSON_SCROLL_MS = 1000;
-// One 60 Hz interval less a margin no vsync jitter reaches, so 60 Hz drops nothing and 120 Hz advances every other
-// callback. The core still gets each real timestamp; an input change applies on the very next callback.
-const FRAME_MS = 1000 / 60 - 4;
+// One 60 Hz or 30 Hz interval less a margin no vsync jitter reaches, so 60 Hz drops nothing at full rate and draws
+// every other callback at rest, while 120 Hz never exceeds the active cap. The core still gets each real timestamp;
+// an input change applies on the very next callback.
+export const FRAME_MS = 1000 / 60 - 4;
+export const REST_FRAME_MS = 1000 / 30 - 4;
+// Look-down/look-up eases back to 0 with exp(-dt * 9); past this threshold the residual eye shift is sub-pixel.
+const LOOK_REST = 0.01;
 
 // overview: the Overview covers the canvas page, whose toolbar stays laid out under it, so the toolbar is no surface.
+// prototype: the prototype window keeps the full 60 fps cap at rest, as the Overview does.
 // hint only wakes the loop; the hint itself is measured as a floating element.
-export interface WorkspaceInputs { overview: boolean; folded: boolean; folding: boolean; covered: boolean; hint: boolean }
+export interface WorkspaceInputs { overview: boolean; folded: boolean; folding: boolean; covered: boolean; hint: boolean; prototype?: boolean }
 const NO_WORKSPACE: WorkspaceInputs = { overview: false, folded: false, folding: false, covered: false, hint: false };
+
+export type BuddyPage = "canvas" | "overview" | "prototype";
+export function buddyPage(workspace: Pick<WorkspaceInputs, "overview" | "prototype">): BuddyPage {
+  if (workspace.overview) return "overview";
+  if (workspace.prototype) return "prototype";
+  return "canvas";
+}
+// Rest is breathing, blinks, horizontal glances/gaze drift and the idle pose between hops; any hop, trip, conceal or
+// look-down/look-up transition keeps the full rate until settled.
+export function dockedAtRest(state: Pick<DockedState, "mounted" | "motion" | "trip" | "conceal" | "time" | "typingUntil" | "focusUntil" | "lookY">): boolean {
+  if (!state.mounted) return false;
+  if (state.motion !== null || state.trip !== null || state.conceal > 0) return false;
+  if (state.time < state.typingUntil || state.time < state.focusUntil) return false;
+  return Math.abs(state.lookY) <= LOOK_REST;
+}
+export function dockedFrameInterval(state: Pick<DockedState, "mounted" | "motion" | "trip" | "conceal" | "time" | "typingUntil" | "focusUntil" | "lookY">, page: BuddyPage): number {
+  return page === "canvas" && dockedAtRest(state) ? REST_FRAME_MS : FRAME_MS;
+}
 
 interface Target extends Omit<BuddySurface, "draw"> { draw(frame: DockedFrame): void }
 
@@ -90,7 +113,7 @@ export class DockedBuddyShell {
 
   update(next: WorkspaceInputs) {
     const now = this.workspace;
-    if (now.overview === next.overview && now.folded === next.folded && now.folding === next.folding && now.covered === next.covered && now.hint === next.hint) return;
+    if (now.overview === next.overview && now.folded === next.folded && now.folding === next.folding && now.covered === next.covered && now.hint === next.hint && !!now.prototype === !!next.prototype) return;
     if (this.live && now.hint !== next.hint) this.live.floating = null;
     this.workspace = next;
     this.wake();
@@ -284,7 +307,8 @@ export class DockedBuddyShell {
     const live = this.live;
     if (!live) return;
     live.raf = 0;
-    if (!live.urgent && now - live.advancedAt < FRAME_MS) { this.next(live); return; }
+    const interval = dockedFrameInterval(live.state, buddyPage(this.workspace));
+    if (!live.urgent && live.events.length === 0 && now - live.advancedAt < interval) { this.next(live); return; }
     live.urgent = false; live.advancedAt = now;
     const seen = this.seen(live);
     if (!seen) live.rebuilt = false;

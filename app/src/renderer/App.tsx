@@ -42,7 +42,7 @@ import { useControlFocusRecovery } from "./canvasControlFocus";
 import { CANVAS_RETRY_IDLE, canvasFailedShown, canvasRetryPressed, canvasRetrySettled } from "./canvasRetry";
 import { retryButton } from "./ListRetryButton";
 import { announcedAgain } from "./listRetry";
-import { useVisibleClock } from "./visibleClock";
+import { Clocked } from "./Clocked";
 import { useActivationFocus } from "./activationFocus";
 import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, routeCanvasPublish, type CanvasState, type CanvasWorkTarget, type PickResult } from "./CanvasController";
 import { headerMove } from "./worktreeSwitchModel";
@@ -807,8 +807,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     preview: rect => controller.current?.previewElement(rect),
     select: anchor => controller.current?.selectElement(anchor),
   }), []);
-  // Wall-clock text ("3m", "now", a time of day) is computed while rendering, and nothing re-renders App at rest.
-  const clock = useVisibleClock(1000, window.doan);
+  // Wall-clock text ("3m", "now", a time of day) is computed while rendering. Nothing re-renders App at rest: each child
+  // that shows such text gets its own one-second clock through Clocked, and this is only the time App drew them at.
+  const clock = Date.now();
   useEffect(() => { void window.doan.homeDirectory().then(setHomeDirectory).catch(console.error); }, []);
   // First run shows when main's session has no completion record; the session is the one the CLI shares, so a
   // hidden and shown window keeps it.
@@ -3405,8 +3406,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The Overview's right panel: the root's project and canvas conversations, thumbnails asked for canvas rows only. Its
   // current row follows the conversation the main column shows, not the list read.
   const listed = overview ? run.listState(overview.path) : null;
-  const canvasList: CanvasList = overview === null || listed === null ? [] : typeof listed === "string" ? listed
-    : canvasConversationRows(listed, overview.kind === "list" ? overview.canvases : [], clock, run.seenPending());
+  const canvasRows = (now: number): CanvasList => overview === null || listed === null ? [] : typeof listed === "string" ? listed
+    : canvasConversationRows(listed, overview.kind === "list" ? overview.canvases : [], now, run.seenPending());
+  const canvasList = canvasRows(clock);
   // Every viewer of a root in this window (the Overview list, the canvas panel's thread cards) shares its images.
   const thumbnailHub = useThumbnailHub(window.doan);
   const thumbs = useThumbnails(thumbnailHub, overview?.kind === "list" ? overview.path : null, typeof canvasList === "string" ? [] : canvasList.flatMap(item => item.kind === "canvas" && item.row ? [item.row] : []));
@@ -3506,7 +3508,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     view={stripShown}
     onEditOnHome={() => void run.editOnHome(shown.conversation.conversationId)}
     onDismiss={() => run.dismiss(shown.conversation.conversationId)} /></div>;
-  const shellSlots = sidebarSlots(withTerminalSlots(run.slots(), work, entries), entries, shownCanvas);
+  // A queued conversation's slot says when it sends ("tomorrow at …"), so the sidebar's clock reads it again.
+  const slotsNow = () => sidebarSlots(withTerminalSlots(run.slots(), work, entries), entries, shownCanvas);
+  const shellSlots = slotsNow();
   const sidebarId = (home: boolean) => home ? "doan-page-sidebar" : "doan-workspace-sidebar";
   // The screen's composer and a canvas row are judged as the row menu judges them: a row it could not add does not drag.
   const chipScreen: CanvasChipScreen = screen === "home" ? "home" : screen !== "workspace" ? "noComposer" : overview ? "overview" : state.open ? "canvas" : "noComposer";
@@ -3519,7 +3523,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (chipScreen === "canvas" && !rightPanelRef.current.open) foldPanel(true, "content");
     return () => composer.focus();
   };
-  const sidebar = (home: boolean) => sidebarHidden ? null : <ShellSidebar id={sidebarId(home)} cards={cards} projects={shellProjects} loaded={loadedRoot} canvas={state.shown ?? undefined} unlisted={state.unlisted} homeDirectory={homeDirectory} search={search} toggle={key => void toggleProject(key)} disclose={discloseProject} toggleGroup={toggleShellGroup} setFolders={setShellFolders} sort={setShellSort} worktree={enter} open={(root, row, listed) => openSidebarCanvas(root, row, undefined, listed)} overview={showShellOverview} action={action} remove={removeProject} reorder={reorderProject} reorderable={cardsSettled(allEntries)}
+  const sidebarConversations = { list: (root: string) => run.listState(root), shown: canvasRun.current!.showing()?.conversationId ?? null, seen: run.seenPending(), now: clock, folded: conversationsFolded,
+    bare: sidebarSlots(withTerminalSlots(new Map(), work, entries), entries, shownCanvas), fold: (folded: boolean) => { conversationsFoldTouched.current = true; setConversationsFolded(folded); },
+    open: openSidebarConversation, remove: openDelete };
+  const sidebar = (home: boolean) => sidebarHidden ? null : <Clocked calls={window.doan} at={now => ({ conversations: { ...sidebarConversations, now }, slots: slotsNow() })}><ShellSidebar id={sidebarId(home)} cards={cards} projects={shellProjects} loaded={loadedRoot} canvas={state.shown ?? undefined} unlisted={state.unlisted} homeDirectory={homeDirectory} search={search} toggle={key => void toggleProject(key)} disclose={discloseProject} toggleGroup={toggleShellGroup} setFolders={setShellFolders} sort={setShellSort} worktree={enter} open={(root, row, listed) => openSidebarCanvas(root, row, undefined, listed)} overview={showShellOverview} action={action} remove={removeProject} reorder={reorderProject} reorderable={cardsSettled(allEntries)}
     projectSettings={root => openProjectSettings(root)}
     canvasMenu={{ blocked: trashWorking, exporting: (root, path) => exporting.has(`${root}\n${path}`), exportCanvas, copyPath: copyCanvasPath, trash: openTrash }}
     markRead={{ saving: root => markingRoots.has(root), mark: (root, canvases, conversations) => void markAllRead(root, canvases, conversations) }}
@@ -3527,9 +3534,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     collapseAll={{ collapsible, collapsed: collapsedCount, run: collapseAllProjects }} addProjects={openAddProjects}
     home={home} homeCurrent={screen === "home"} goHome={() => live.current.home()} slots={shellSlots} highlight={highlight} locked={pageLocked} lockReason={lockReason} {...(onSettings ? { settings: { section: settings.section, select: selectSection, mcp: mcpShown !== false } } : {})}
     resize={{ width: shownSidebar, bounds: SIDEBAR_BOUNDS, preview: previewSidebar, onResize: width => { sidebarTouched.current = true; setSidebarSaved(width); } }}
-    conversations={{ list: root => run.listState(root), shown: canvasRun.current!.showing()?.conversationId ?? null, seen: run.seenPending(), now: clock, folded: conversationsFolded,
-      bare: sidebarSlots(withTerminalSlots(new Map(), work, entries), entries, shownCanvas), fold: folded => { conversationsFoldTouched.current = true; setConversationsFolded(folded); },
-      open: openSidebarConversation, remove: openDelete }} />;
+    conversations={sidebarConversations} /></Clocked>;
   // The Project Settings page sits under the Projects tab (page null) but leaves like the other pages.
   const anyPage = onPage || onSettings || onProjectSettings;
   const sidebarToggle = sidebarToggleView(sidebarHidden, shellSlots);
@@ -3647,7 +3652,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         ? { webp: boardExporting.has(boardExportKey(state.open.folder, state.open.row.path, "webp")), prototype: boardExporting.has(boardExportKey(state.open.folder, state.open.row.path, "prototype")) }
         : { webp: false, prototype: false } }) : []}
       setOpen={open => { if (open) return; setBoardMenuAt(null); controller.current?.boardMenuClosed(); }} returnFocus={() => viewport.current} choose={chooseBoardItem} />
-    {overview && <ProjectOverview key={overview.path} run={overviewRun.current!} support={support.current!} root={overview.path} project={projectLabel(overview.path)} entry={overview}
+    {overview && <Clocked calls={window.doan} at={now => ({ now })}><ProjectOverview key={overview.path} run={overviewRun.current!} support={support.current!} root={overview.path} project={projectLabel(overview.path)} entry={overview}
       worktrees={card?.rows ?? [overview]} slots={shellSlots} homeDirectory={homeDirectory} notice={overviewNotice?.root === overview.path ? overviewNotice.text : null}
       unavailable={null}
       list={run.listState(overview.path)} seen={run.seenPending()} composerLink={overviewComposerLink}
@@ -3658,20 +3663,20 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       onSendConversation={(provider, request) => run.send(overview.path, provider, request)}
       onAction={(name, root) => action(name, root)}
       onProjectSettings={root => openProjectSettings(root)}
-      onSettings={target => openSettings(target)} onNotice={text => toast.show(text)} onDeleteConversation={openDelete} />}
+      onSettings={target => openSettings(target)} onNotice={text => toast.show(text)} onDeleteConversation={openDelete} /></Clocked>}
     {overview && <ResizeHandle className="doan-overview-handle" label="Resize conversations" width={shownOverviewPanel} bounds={panelLimits} preview={previewPanel}
       onResize={width => { overviewTouched.current = true; setOverviewSaved(width); }} />}
-    {overview ? <div className="right-stack" inert={overlaid}><CanvasConversations key={overview.path} list={canvasList} current={overviewShown?.kind === "conversation" ? overviewShown.conversationId : null}
+    {overview ? <div className="right-stack" inert={overlaid}><Clocked calls={window.doan} at={now => ({ list: canvasRows(now) })}><CanvasConversations key={overview.path} list={canvasList} current={overviewShown?.kind === "conversation" ? overviewShown.conversationId : null}
       project={projectLabel(overview.path)} thumbnails={thumbs.thumbnails} onVisible={thumbs.onVisible}
       open={item => openOverviewRow(overview.path, item)} retry={() => run.retryList(overview.path)} listRetry={run.listRetry(overview.path)}
-      onDelete={(item, button, after) => openDelete({ conversationId: item.conversationId, root: overview.path, title: item.title, provider: item.provider, from: "canvasList", after }, button)} /></div>
+      onDelete={(item, button, after) => openDelete({ conversationId: item.conversationId, root: overview.path, title: item.title, provider: item.provider, from: "canvasList", after }, button)} /></Clocked></div>
       : <><InspectorColumn shown={inspectorShown} width={shownInspector} bounds={inspectorLimits} onHide={() => foldInspector(false)} onResize={resizeInspector} preview={previewInspector}
         selection={inspectorSelection} document={state.layout?.document ?? null} inspect={inspectCall} tree={elementTree} onNotice={text => toast.show(text)}
         onEscape={event => controller.current?.toolbarEscape(event)} />
       <ConversationPanel open={rightPanel.open} width={shownPanel} bounds={conversationLimits} onHide={() => { controller.current?.cancelPick(); foldPanel(false); }} onResize={resizePanel} preview={previewPanel}
-        title={panelTarget && <CanvasConversationTitle run={canvasRun.current!} list={panelList} canvasName={panelCanvasName} now={clock} seen={run.seenPending()}
-          title={panelTitle.title} current={panelTitle.current} onChoose={() => controller.current?.dropPendingLocate()} onDelete={openDelete} onPicked={() => queueMicrotask(() => focusConversation(document.querySelector(".doan-conv-panel"), field => field.focus()))} />}>
-        {panelTarget && entry?.kind === "list" && <CanvasConversation calls={window.doan} run={canvasRun.current!} support={support.current!} target={panelTarget} canvasName={panelCanvasName}
+        title={panelTarget && <Clocked calls={window.doan} at={now => ({ now })}><CanvasConversationTitle run={canvasRun.current!} list={panelList} canvasName={panelCanvasName} now={clock} seen={run.seenPending()}
+          title={panelTitle.title} current={panelTitle.current} onChoose={() => controller.current?.dropPendingLocate()} onDelete={openDelete} onPicked={() => queueMicrotask(() => focusConversation(document.querySelector(".doan-conv-panel"), field => field.focus()))} /></Clocked>}>
+        {panelTarget && entry?.kind === "list" && <Clocked calls={window.doan} at={now => ({ now })}><CanvasConversation calls={window.doan} run={canvasRun.current!} support={support.current!} target={panelTarget} canvasName={panelCanvasName}
           project={panelProject} entry={entry} list={panelList} seen={run.seenPending()} prefs={homeMemory}
           defaults={preferences ? preferences.preferences.newConversation : undefined} now={clock} blocked={panelBlocked} onRemember={rememberPick}
           frames={state.layout?.frames} locateDisabled={state.status !== null || state.unlisted} arrival={arrival} onArrived={seq => { panelArrived.current = seq; setArrival(current => current?.seq === seq ? null : current); }}
@@ -3679,14 +3684,14 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
           onSettings={target => openSettings(target)} onNotice={text => toast.show(text)}
           onOpenHandoff={(canvas, id) => openConversationCanvas(panelTarget.root, canvas, id, { kind: "card" })}
           onOpenOverview={id => openOverviewConversation(panelTarget.root, id)}
-          conversationListed={id => listedGrace.current!.listed(panelTarget.root, panelList, id, overviewRun.current!.listReads(panelTarget.root))} conversationTitle={id => listedTitle(panelList, id)} thumbnailHub={thumbnailHub} />}
+          conversationListed={id => listedGrace.current!.listed(panelTarget.root, panelList, id, overviewRun.current!.listReads(panelTarget.root))} conversationTitle={id => listedTitle(panelList, id)} thumbnailHub={thumbnailHub} /></Clocked>}
       </ConversationPanel></>}
     {/* Its own key space: the Overview beside it is keyed by the same root, and siblings sharing a key remount on every render. */}
     {problem && <ProblemOverlay key={`problem\n${loadedRoot}`} view={problem} details={detailsOpen} detail={detailText} pressed={retryPending ? "retry" : pressed && pressed.root === loadedRoot ? pressed.name : null}
       announcement={announcement ? `${announcement.text}${announcement.seq % 2 ? "" : "\u00a0"}` : ""} onAction={overlayAction} />}
   </main>
   {setup && <ProjectSetupDialog key={setup} root={setup} name={names.get(setup) ?? setup.split("/").at(-1) ?? setup} kept={projectKeepsLocal(allEntries, setup)} notGit={allEntries.some(entry => entry.path === setup && entry.kind === "uninitialized" && entry.notGit === true)} onClose={() => { pressEnded(setup, "setUp"); if (setupRef.current !== setup) return; setSetup(null); modalClosed(); }} onRerooted={(root, message) => { setHighlight([root]); toast.show(message); if (setupRef.current !== setup) return; choose(root); setSetup(null); modalClosed(); }} />}
-  {quickOpen && <QuickOpen entries={entries} conversations={conversationLists} currentRoot={screen === "workspace" ? loadedRoot : null} rendered={rendered} pick={pick} close={closeQuickOpen} />}
+  {quickOpen && <Clocked calls={window.doan} at={now => ({ now })}><QuickOpen now={clock} entries={entries} conversations={conversationLists} currentRoot={screen === "workspace" ? loadedRoot : null} rendered={rendered} pick={pick} close={closeQuickOpen} /></Clocked>}
   {run.removing && <dialog className="doan-dialog doan-scroll" data-ui-size="compact" role="alertdialog" aria-labelledby="project-remove-title" aria-describedby="project-remove-body" ref={node => { if (node && !node.open) node.showModal(); }} onCancel={event => { event.preventDefault(); cancelRemove(); }}
     onKeyDown={event => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); cancelRemove(); } }}>
     <div className="doan-dialog-header"><div className="doan-dialog-heading"><h3 className="doan-dialog-title" id="project-remove-title">{run.removing.title}</h3><p className="doan-dialog-description" id="project-remove-body">{run.removing.body}</p></div></div>

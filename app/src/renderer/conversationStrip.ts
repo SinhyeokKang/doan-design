@@ -21,8 +21,16 @@ export function asksPerson(kind: StripState["kind"]): kind is "permission" | "qu
   return kind === "permission" || kind === "question";
 }
 
+// Keyed by the events array: the stores replace it on every change, and the composer, the answer popover and Send now
+// each read the strip of the same history on every render. A cached strip is shared, so callers never mutate one.
+const strips = new WeakMap<readonly ConversationEvent[], StripState>();
 // The turn rules are main's fold (latest turn only, nothing after its terminal event); the strip adds what it shows.
 export function stripState(events: readonly ConversationEvent[]): StripState {
+  let strip = strips.get(events);
+  if (!strip) { strip = foldStrip(events); strips.set(events, strip); }
+  return strip;
+}
+function foldStrip(events: readonly ConversationEvent[]): StripState {
   const conversationId = events[0]?.conversationId ?? "";
   const fold = foldConversation(events, conversationId, false);
   if (fold.turnId === null) return { kind: "starting" };

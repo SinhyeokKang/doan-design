@@ -7,7 +7,7 @@ import type { FolderEntry } from "../main/view";
 // The Overview attachment host mounted with effects and calls through its own store.
 const hooks = vi.hoisted(() => ({
   states: [] as unknown[], refs: [] as { current: unknown }[], effects: [] as ({ deps: unknown[] | undefined; cleanup?: () => void } | undefined)[],
-  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0, dirty: false,
+  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0, dirty: false, memos: [] as ({ deps: unknown[]; value: unknown } | undefined)[], memoCursor: 0,
 }));
 vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
@@ -29,6 +29,12 @@ vi.mock("react", async original => {
       }];
     },
     useRef: (value: unknown) => { const index = hooks.refCursor++; if (!(index in hooks.refs)) hooks.refs[index] = { current: value }; return hooks.refs[index]; },
+    // Kept by call order and dependencies, as React keeps it.
+    useMemo: (create: () => unknown, deps: unknown[]) => {
+      const index = hooks.memoCursor++, kept = hooks.memos[index];
+      if (kept && deps.length === kept.deps.length && deps.every((dep, i) => Object.is(dep, kept.deps[i]))) return kept.value;
+      const value = create(); hooks.memos[index] = { deps, value }; return value;
+    },
     useEffect: effect, useLayoutEffect: effect,
   };
 });
@@ -43,14 +49,14 @@ const entry = { kind: "list", path: ROOT, servedRev: 0, canvases: [], git: { bra
 const waiting: ConversationSummary = { conversationId: A, title: "Checkout copy", owner: "doan", provider: "claude",
   fromHome: true, phase: "waiting", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-23T00:00:00.000Z", preview: "p" };
 beforeEach(() => {
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
   vi.stubGlobal("document", { querySelector: () => null });
 });
 afterEach(() => vi.unstubAllGlobals());
 
 function render(component: () => ReactNode): ReactNode {
   for (let round = 0; round < 20; round++) {
-    hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = []; hooks.dirty = false;
+    hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.memoCursor = 0; hooks.pending = []; hooks.dirty = false;
     const tree = component();
     for (const run of hooks.pending) run();
     if (!hooks.dirty) return tree;

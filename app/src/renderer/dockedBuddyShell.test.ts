@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { BuddyId } from "./buddies";
-import { dockedGeometry } from "./dockedBuddyCore";
-import { DockedBuddyShell, FLOATING } from "./dockedBuddyShell";
+import { createDockedState, dockedGeometry, type DockedState } from "./dockedBuddyCore";
+import { buddyPage, dockedAtRest, dockedFrameInterval, DockedBuddyShell, FLOATING, FRAME_MS, REST_FRAME_MS } from "./dockedBuddyShell";
 
 // Real Chromium behaviour (context limits, layout, Radix positions) needs the real app.
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -448,7 +448,8 @@ test("time stops while the container is not visible (opacity counted); surface c
   const draws = gl.made[0]!.draws;
   expect(draws).toBeGreaterThan(0);
   env.container.shown = false;
-  env.run(1);
+  // At rest on the canvas page the loop ticks at 30 Hz, so a visibility change with no observer is seen within two 60 Hz callbacks.
+  env.run(2);
   expect(visibility).toContainEqual({ visibilityProperty: true, opacityProperty: true });
   // Parked: no frame is pending until an input changes.
   expect(frames.size).toBe(0);
@@ -511,9 +512,10 @@ test("a window that is not natively visible (closed with the app running, or the
 });
 
 // The time model is the core's and gets every real timestamp it is given; the shell only skips frames.
-test("on a display faster than 60 Hz the running loop advances and draws at most about 60 frames a second; at 60 Hz it drops none", async () => {
-  const at = (hz: number, jitter: (i: number) => number = () => 0) => {
+test("on the Overview and prototype window the running loop advances and draws at most about 60 frames a second; at 60 Hz it drops none", async () => {
+  const at = (hz: number, workspace: { overview: boolean; prototype?: boolean }, jitter: (i: number) => number = () => 0) => {
     const env = setup();
+    env.shell.update({ ...workspace, folded: false, folding: false, covered: false, hint: false });
     env.start(); env.frame(); return env.load().then(() => {
       env.frame();
       const draws = gl.made.at(-1)!.draws;
@@ -524,14 +526,16 @@ test("on a display faster than 60 Hz the running loop advances and draws at most
       return { ticks, drawn };
     });
   };
-  // One second at 120 Hz: every callback runs (and asks for the next), but only every other one advances and draws.
-  const fast = await at(120);
-  expect(fast.ticks).toBe(120);
-  expect(fast.drawn).toBeGreaterThanOrEqual(59);
-  expect(fast.drawn).toBeLessThanOrEqual(61);
-  // 60 Hz with vsync jitter of up to ±1.5 ms: every frame draws.
-  const sixty = await at(60, i => (i % 2 ? 1.5 : -1.5));
-  expect(sixty.drawn).toBe(60);
+  for (const workspace of [{ overview: true }, { overview: false, prototype: true }]) {
+    // One second at 120 Hz: every callback runs (and asks for the next), but only every other one advances and draws.
+    const fast = await at(120, workspace);
+    expect(fast.ticks).toBe(120);
+    expect(fast.drawn).toBeGreaterThanOrEqual(59);
+    expect(fast.drawn).toBeLessThanOrEqual(61);
+    // 60 Hz with vsync jitter of up to ±1.5 ms: every frame draws.
+    const sixty = await at(60, workspace, i => (i % 2 ? 1.5 : -1.5));
+    expect(sixty.drawn).toBe(60);
+  }
   // An input change between two capped frames applies on the very next callback.
   const env = setup();
   env.start(); env.frame(); await env.load(); env.frame();
@@ -540,6 +544,120 @@ test("on a display faster than 60 Hz the running loop advances and draws at most
   for (const observer of mutationObservers) observer.callback();
   clock += 1000 / 120; env.frame(clock);
   expect(env.host().dataset.presence).toBe("hiding");
+});
+
+test("rate selection caps only the canvas page at rest to 30 fps, keeping Overview, prototype and all active motion at 60 fps", () => {
+  expect(FRAME_MS).toBeCloseTo(1000 / 60 - 4, 5);
+  expect(REST_FRAME_MS).toBeCloseTo(1000 / 30 - 4, 5);
+  expect(buddyPage({ overview: false })).toBe("canvas");
+  expect(buddyPage({ overview: true })).toBe("overview");
+  expect(buddyPage({ overview: false, prototype: true })).toBe("prototype");
+  expect(buddyPage({ overview: true, prototype: true })).toBe("overview");
+
+  const rest = (patch: Partial<DockedState> = {}): DockedState => ({
+    ...createDockedState("doany", () => 0.5),
+    mounted: true, surface: "dock", time: 10, typingUntil: 0, focusUntil: 0, lookY: 0,
+    ...patch,
+  });
+
+  // At rest on either canvas surface (including breathing, blinks and horizontal glances/gaze drift): 30 fps on canvas, 60 elsewhere.
+  for (const surface of ["dock", "tools"] as const) {
+    const idle = rest({ surface, eye: 0.3, lookX: 0.55, bodyLean: 0.015, hat: -0.01 });
+    expect(dockedAtRest(idle)).toBe(true);
+    expect(dockedFrameInterval(idle, "canvas")).toBe(REST_FRAME_MS);
+    expect(dockedFrameInterval(idle, "overview")).toBe(FRAME_MS);
+    expect(dockedFrameInterval(idle, "prototype")).toBe(FRAME_MS);
+  }
+
+  // Unmounted, hopping (small or big), tripping (hiding/waiting/arriving), concealed, or looking down/up (and easing back): 60 fps.
+  const active: [string, Partial<DockedState>][] = [
+    ["unmounted", { mounted: false }],
+    ["small hop", { motion: { start: 9.9, from: 16, to: 26, big: false, prepare: 0.14, flight: 0.28, settle: 0.22 } }],
+    ["big hop", { motion: { start: 9.9, from: 16, to: 16, big: true, prepare: 0.2, flight: 0.42, settle: 0.22 } }],
+    ["leaving trip", { trip: { destination: "tools", phase: "leaving", from: 0, at: 9.9, style: { name: "quick", delay: 0, duration: 0.24 }, wait: 0.3, idle: false, hold: false, closedAt: null, quick: false } }],
+    ["waiting trip", { trip: { destination: "tools", phase: "waiting", from: 0, at: 9.9, style: null, wait: 0.3, idle: false, hold: false, closedAt: null, quick: false } }],
+    ["arriving trip", { trip: { destination: "tools", phase: "arriving", from: 1, at: 9.9, idle: false, hold: false, closedAt: null, quick: false } }],
+    ["concealed", { conceal: 0.2 }],
+    ["typing look-down", { typingUntil: 11 }],
+    ["thread look-up", { focusUntil: 11 }],
+    ["easing back from look-down", { lookY: 0.05 }],
+    ["easing back from look-up", { lookY: -0.05 }],
+  ];
+  for (const [label, patch] of active) {
+    const state = rest(patch);
+    expect(dockedAtRest(state), label).toBe(false);
+    expect(dockedFrameInterval(state, "canvas"), label).toBe(FRAME_MS);
+  }
+  // Once lookY settles within the rest threshold, it returns to 30 fps.
+  expect(dockedAtRest(rest({ lookY: 0.005 }))).toBe(true);
+  expect(dockedFrameInterval(rest({ lookY: -0.005 }), "canvas")).toBe(REST_FRAME_MS);
+});
+
+test("on the canvas page the buddy draws at ~30 fps at rest (dock and toolbar), jumps to ~60 fps during motion or attention, and returns to ~30 fps at rest", async () => {
+  // Deterministic random keeps nextMove at 2.3 s (so the first second stays at rest).
+  vi.spyOn(Math, "random").mockReturnValue(0.5);
+  const sample = (env: ReturnType<typeof setup>, hz: number, seconds = 1, jitter: (i: number) => number = () => 0) => {
+    const before = gl.made.at(-1)!.draws;
+    const count = Math.round(hz * seconds);
+    for (let i = 0; i < count; i++) { clock += 1000 / hz + jitter(i); env.frame(clock); }
+    return gl.made.at(-1)!.draws - before;
+  };
+
+  // Canvas page at rest on the dock: ~30 fps at both 60 Hz (with ±1.5 ms jitter) and 120 Hz.
+  const dock60 = setup();
+  dock60.start(); dock60.frame(); await dock60.load(); dock60.frame();
+  const rest60 = sample(dock60, 60, 1, i => (i % 2 ? 1.5 : -1.5));
+  expect(rest60).toBeGreaterThanOrEqual(29);
+  expect(rest60).toBeLessThanOrEqual(31);
+  // Typing in the composer raises the rate to ~60 fps immediately.
+  const field = new FakeNode("div"); field.className = "composer-input";
+  const card = new FakeNode("div"); card.className = "docked"; card.append(field);
+  page.dispatch("input", { target: field });
+  const typing60 = sample(dock60, 60, 1);
+  expect(typing60).toBeGreaterThanOrEqual(59);
+  expect(typing60).toBeLessThanOrEqual(61);
+  // After typingUntil (2.2 s) and lookY ease-back (~0.5 s) finish, it returns to ~30 fps before the next hop (1.1 s after typing ends).
+  sample(dock60, 60, 1.75);
+  const backToRest = sample(dock60, 60, 0.5);
+  expect(backToRest).toBeGreaterThanOrEqual(14);
+  expect(backToRest).toBeLessThanOrEqual(16);
+  // When the scheduled hop begins right after, it jumps back to ~60 fps for the hop.
+  const hopping = sample(dock60, 60, 0.6);
+  expect(hopping).toBeGreaterThanOrEqual(34);
+  expect(hopping).toBeLessThanOrEqual(37);
+  dock60.shell.stop();
+
+  // 120 Hz on the canvas page at rest: still ~30 fps (every 4th callback).
+  const dock120 = setup();
+  dock120.start(); dock120.frame(); await dock120.load(); dock120.frame();
+  const rest120 = sample(dock120, 120, 1);
+  expect(rest120).toBeGreaterThanOrEqual(29);
+  expect(rest120).toBeLessThanOrEqual(31);
+  // Pointer over the thread applies on the very next callback and raises to ~60 fps.
+  const thread = new FakeNode("div"); thread.className = "thread-scroll";
+  page.dispatch("pointermove", { target: thread, clientX: 0, clientY: 0 });
+  const beforeThread = gl.made.at(-1)!.draws;
+  clock += 1000 / 120; dock120.frame(clock);
+  expect(gl.made.at(-1)!.draws).toBe(beforeThread + 1);
+  expect(dock120.host().dataset.state).toBe("attentive");
+  const thread120 = sample(dock120, 120, 1);
+  expect(thread120).toBeGreaterThanOrEqual(59);
+  expect(thread120).toBeLessThanOrEqual(61);
+  dock120.shell.stop();
+
+  // Canvas toolbar surface: moving there runs at ~60 fps during the trip, then settles to ~30 fps at rest.
+  const tools = setup();
+  tools.start(); tools.frame(); await tools.load(); tools.frame();
+  tools.dock.setAttribute("data-queue", "");
+  for (const observer of mutationObservers) observer.callback();
+  // During the hide + reveal trip, the buddy moves to the toolbar.
+  sample(tools, 60, 2);
+  expect(tools.ground().parentElement).toBe(tools.tools);
+  expect(tools.host().dataset.presence).toBe("shown");
+  const toolsRest = sample(tools, 60, 1);
+  expect(toolsRest).toBeGreaterThanOrEqual(29);
+  expect(toolsRest).toBeLessThanOrEqual(31);
+  tools.shell.stop();
 });
 
 test("a frame writes no style, attribute or draw that did not change", async () => {
