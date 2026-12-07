@@ -9,7 +9,7 @@ import type { ConversationThreadHandle } from "./ConversationThread";
 // request and focuses its first choice, without scrolling the thread.
 const hooks = vi.hoisted(() => ({
   states: [] as unknown[], refs: [] as { current: unknown }[], effects: [] as ({ deps: unknown[] | undefined; cleanup?: () => void } | undefined)[],
-  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0, dirty: false,
+  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0, dirty: false, memos: [] as ({ deps: unknown[]; value: unknown } | undefined)[], memoCursor: 0,
 }));
 vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
@@ -31,6 +31,12 @@ vi.mock("react", async original => {
       }];
     },
     useRef: (value: unknown) => { const index = hooks.refCursor++; if (!(index in hooks.refs)) hooks.refs[index] = { current: value }; return hooks.refs[index]; },
+    // Kept by call order and dependencies, as React keeps it.
+    useMemo: (create: () => unknown, deps: unknown[]) => {
+      const index = hooks.memoCursor++, kept = hooks.memos[index];
+      if (kept && deps.length === kept.deps.length && deps.every((dep, i) => Object.is(dep, kept.deps[i]))) return kept.value;
+      const value = create(); hooks.memos[index] = { deps, value }; return value;
+    },
     useEffect: effect, useLayoutEffect: effect,
   };
 });
@@ -52,14 +58,14 @@ const asks = {
 const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); await new Promise(resolve => setTimeout(resolve, 0)); };
 
 beforeEach(() => {
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
   vi.stubGlobal("document", { querySelector: () => null, hasFocus: () => true, querySelectorAll: () => [] });
 });
 afterEach(() => vi.unstubAllGlobals());
 
 function render(component: () => ReactNode): ReactNode {
   for (let round = 0; round < 20; round++) {
-    hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = []; hooks.dirty = false;
+    hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.memoCursor = 0; hooks.pending = []; hooks.dirty = false;
     const tree = component();
     for (const run of hooks.pending) run();
     if (!hooks.dirty) return tree;
@@ -154,7 +160,7 @@ function backgroundOverview(events: ConversationEvent[], list: ConversationSumma
 test("a waiting entry with the window in the background focuses the request again on activation, only while it shows", async () => {
   const B = "bbbbbbbb-0000-4000-8000-000000000002";
   for (const switched of ["no", "away", "back"] as const) {
-    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
     const events = [at(1, { type: "user.message", text: "Draw the checkout", anchors: [] }), at(2, { type: "turn.started" }), asks.permission];
     const { run, overview, activate } = backgroundOverview(events, [waiting, { ...waiting, conversationId: B, phase: "ended" }]);
     run.request(ROOT, A, "permission");
@@ -175,7 +181,7 @@ test("a waiting entry with the window in the background focuses the request agai
 test("Edit and resend answered with the window in the background focuses the field again on activation, only while it shows", async () => {
   const B = "bbbbbbbb-0000-4000-8000-000000000002";
   for (const switched of [false, true]) {
-    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+    hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
     const events = [at(1, { type: "user.message", text: "Draw the checkout", anchors: [] }), at(2, { type: "turn.started" }), at(3, { type: "turn.failed", code: "unknown" })];
     const { run, overview, field, activate } = backgroundOverview(events, [{ ...waiting, phase: "ended" }, { ...waiting, conversationId: B, phase: "ended" }]);
     run.request(ROOT, A, null);

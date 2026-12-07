@@ -1,5 +1,5 @@
 // Run the effect and real reducer without a DOM; native visibility arrives
-// independently from document visibility and from the interval's clock.
+// independently from document visibility and from the toast's own deadline timer.
 import { afterEach, expect, test, vi } from "vitest";
 import type { ToastEvent, ToastState } from "./toastState";
 
@@ -7,21 +7,25 @@ const hooks = vi.hoisted(() => ({
   state: null as ToastState | null,
   dispatched: [] as ToastEvent[],
   effects: [] as (() => void | (() => void))[],
+  refs: [] as { current: unknown }[], refCursor: 0,
   useReducer(reducer: (state: ToastState, event: ToastEvent) => ToastState, initial: ToastState) {
     // Keep the state across calls so a second call renders what the first one dispatched.
     hooks.state ??= initial;
     return [hooks.state, (event: ToastEvent) => { hooks.dispatched.push(event); hooks.state = reducer(hooks.state!, event); }];
   },
-  useRef<T>(initial: T) { return { current: initial }; },
+  // Kept by call order across renders, as React keeps them.
+  useRef<T>(initial: T) { return (hooks.refs[hooks.refCursor++] ??= { current: initial }) as { current: T }; },
   useEffect(effect: () => void | (() => void)) { hooks.effects.push(effect); },
 }));
 vi.mock("react", () => hooks);
-import { useToast } from "./Toast";
+import { useToast as toastHook } from "./Toast";
+// One call is one render: its refs start again from the first.
+const useToast: typeof toastHook = (...args) => { hooks.refCursor = 0; return toastHook(...args); };
 
 let cleanups: (() => void)[] = [];
 afterEach(() => {
   cleanups.splice(0).forEach(cleanup => cleanup());
-  hooks.effects = []; hooks.state = null; hooks.dispatched = [];
+  hooks.effects = []; hooks.state = null; hooks.dispatched = []; hooks.refs = [];
   vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();
 });
 
@@ -42,38 +46,43 @@ function setup() {
     stop, listeners, modal: (on: boolean) => toast.setModal(on),
     native: (visible: boolean) => native(visible),
     hidden: (hidden: boolean) => { doc.hidden = hidden; listeners.forEach(listener => listener()); },
-    tick: (elapsed: number) => { now += elapsed; vi.advanceTimersByTime(100); },
+    tick: (elapsed: number) => { now += elapsed; vi.advanceTimersByTime(elapsed); },
     jump: (elapsed: number) => { now += elapsed; },
-    remaining: () => hooks.state?.remainingMs,
+    shown: () => hooks.state?.toast !== null,
+    expired: () => hooks.state?.toast === null && hooks.state?.ended?.reason === "expired",
   };
 }
 
 test("awaits native visibility before consuming a newly shown toast", () => {
   const h = setup();
   h.tick(9000);
-  expect(h.remaining()).toBe(8000);
+  expect(h.shown()).toBe(true);
   h.native(false); h.tick(9000);
-  expect(h.remaining()).toBe(8000);
-  h.native(true); h.tick(1000);
-  expect(h.remaining()).toBe(7000);
+  expect(h.shown()).toBe(true);
+  h.native(true); h.tick(7999);
+  expect(h.shown()).toBe(true);
+  h.tick(1);
+  expect(h.expired()).toBe(true);
 });
 
 test("native hide and document hide both pause, with a fresh clock on resume", () => {
   const h = setup(); h.native(true); h.tick(1000);
   h.native(false); h.tick(10000);
-  expect(h.remaining()).toBe(7000);
+  expect(h.shown()).toBe(true);
   h.hidden(true); h.native(true); h.tick(10000);
-  expect(h.remaining()).toBe(7000);
+  expect(h.shown()).toBe(true);
   h.jump(30000); h.hidden(false); h.tick(1000);
-  expect(h.remaining()).toBe(6000);
-  h.native(false); h.jump(30000); h.native(true); h.tick(6000);
-  expect(hooks.state?.ended).toMatchObject({ reason: "expired" });
+  expect(h.shown()).toBe(true);
+  h.native(false); h.jump(30000); h.native(true); h.tick(5999);
+  expect(h.shown()).toBe(true);
+  h.tick(1);
+  expect(h.expired()).toBe(true);
 });
 
 test("document visibility cannot resume a natively hidden window, and unmount unsubscribes", () => {
   const h = setup(); h.native(true); h.native(false);
   h.hidden(true); h.hidden(false); h.tick(9000);
-  expect(h.remaining()).toBe(8000);
+  expect(h.shown()).toBe(true);
   cleanups.splice(0).forEach(cleanup => cleanup());
   expect(h.stop).toHaveBeenCalledOnce();
   expect(h.listeners.size).toBe(0);
@@ -83,11 +92,11 @@ test("document visibility cannot resume a natively hidden window, and unmount un
 test("an App modal pauses the hook clock and resumes only the remaining time", () => {
   const h = setup(); h.native(true); h.tick(2500);
   h.modal(true); h.tick(20000);
-  expect(h.remaining()).toBe(5500);
-  h.jump(30000); h.modal(false); h.tick(5400);
-  expect(h.remaining()).toBe(100);
-  h.tick(100);
-  expect(hooks.state?.ended).toMatchObject({ reason: "expired" });
+  expect(h.shown()).toBe(true);
+  h.jump(30000); h.modal(false); h.tick(5499);
+  expect(h.shown()).toBe(true);
+  h.tick(1);
+  expect(h.expired()).toBe(true);
 });
 
 test("the action sits to the right of the message as a prominent small button", () => {
@@ -124,22 +133,42 @@ test("a toast shown in an open modal dialog is drawn inside it and counts down w
   expect(inside.containerInfo).toBe(dialog);
   expect(inside.children.props.className).toContain("doan-toast");
   h.tick(3000);
-  expect(h.remaining()).toBe(5000);
   // The dialog closed: the next render draws the toast in its place and the modal holds it again.
   dialog.open = false;
   const outside = useToast().element!;
   expect(outside.props.className).toContain("doan-toast");
   rerender();
-  h.tick(3000);
-  expect(h.remaining()).toBe(5000);
+  h.tick(30000);
+  expect(h.shown()).toBe(true);
+  h.modal(false); h.tick(4999);
+  expect(h.shown()).toBe(true);
+  h.tick(1);
+  expect(h.expired()).toBe(true);
+});
+
+// No render runs for that: the dialog is watched while the toast sits in it, and the toast leaves it on its own.
+test("a toast whose dialog closes leaves it without another render", () => {
+  const h = setup(); h.native(true); h.modal(true);
+  const dialog = { nodeType: 1, open: true, isConnected: true };
+  useToast().showIn(dialog as unknown as HTMLDialogElement, "Couldn’t open the link.");
+  h.tick(1000);
+  dialog.open = false;
+  h.tick(100);
+  expect(hooks.state?.toast?.dialog).toBeUndefined();
+  h.tick(30000);
+  expect(h.shown()).toBe(true);
 });
 
 test("without an open dialog the toast is drawn in its usual place and held by the modal like any other", () => {
   const h = setup(); h.native(true); h.modal(true);
   useToast().showIn(null, "Couldn’t open the link. Settings is in the middle of a change. Finish or cancel it, then try again.");
   expect(useToast().element!.props.className).toContain("doan-toast");
-  h.tick(3000);
-  expect(h.remaining()).toBe(8000);
+  h.tick(30000);
+  expect(h.shown()).toBe(true);
+  h.modal(false); h.tick(7999);
+  expect(h.shown()).toBe(true);
+  h.tick(1);
+  expect(h.expired()).toBe(true);
 });
 
 // The pointer was on the toast inside the dialog when the dialog went. The element in the
@@ -153,13 +182,15 @@ test.each([
   useToast().showIn(dialog as unknown as HTMLDialogElement, "Couldn’t open the link. A dialog is busy and did not close. Finish it, then try again.");
   const inside = useToast().element as unknown as { children: { props: { onMouseEnter(): void } } };
   inside.children.props.onMouseEnter();
-  h.tick(3000);
-  expect(h.remaining()).toBe(8000);
+  h.tick(30000);
+  expect(h.shown()).toBe(true);
   gone(dialog);
   rerender();
   useToast();
-  h.tick(3000);
-  expect(h.remaining()).toBe(5000);
+  h.tick(7999);
+  expect(h.shown()).toBe(true);
+  h.tick(1);
+  expect(h.expired()).toBe(true);
 });
 
 test("Retry runs in place with a busy, unavailable button and a spinner, and goes or comes back when it settles", async () => {
@@ -193,9 +224,9 @@ test("Retry runs in place with a busy, unavailable button and a spinner, and goe
   expect(hooks.state?.toast).toBeNull();
 });
 
-// useReducer runs App again for every dispatch, even one whose state does not change, so the clock must not tick while
-// nothing is shown; it starts again with a toast and stops once that toast's ending is cleared.
-test("the clock dispatches no tick while no toast is shown", () => {
+// useReducer runs App again for every dispatch, even one whose state does not change: a shown toast dispatches nothing
+// while it counts down, only at its end, and no timer runs while nothing is shown.
+test("a toast counts down without a dispatch and ends at its time; no timer runs without one", () => {
   let now = 0;
   vi.useFakeTimers();
   vi.spyOn(performance, "now").mockImplementation(() => now);
@@ -203,21 +234,16 @@ test("the clock dispatches no tick while no toast is shown", () => {
   vi.stubGlobal("document", { hidden: false, querySelector: () => null, addEventListener: () => {}, removeEventListener: () => {} });
   const toast = useToast();
   for (const effect of hooks.effects) { const cleanup = effect(); if (cleanup) cleanups.push(cleanup); }
-  const ticks = () => hooks.dispatched.filter(event => event.type === "tick").length;
-  now += 1000; vi.advanceTimersByTime(1000);
-  expect(ticks()).toBe(0);
+  expect(vi.getTimerCount()).toBe(0);
   toast.show("Exported");
-  now += 300; vi.advanceTimersByTime(300);
-  expect(ticks()).toBe(3);
-  expect(hooks.state?.remainingMs).toBe(8000 - 300);
-  now += 8000; vi.advanceTimersByTime(8000);
+  const shown = hooks.state, dispatched = hooks.dispatched.length;
+  now += 7999; vi.advanceTimersByTime(7999);
+  expect(hooks.state).toBe(shown);
+  expect(hooks.dispatched.length).toBe(dispatched);
+  now += 1; vi.advanceTimersByTime(1);
   expect(hooks.state?.toast).toBeNull();
-  // One more tick clears the ending the expiry left.
-  now += 100; vi.advanceTimersByTime(100);
-  expect(hooks.state?.ended).toBeUndefined();
-  const after = ticks();
-  now += 1000; vi.advanceTimersByTime(1000);
-  expect(ticks()).toBe(after);
+  expect(hooks.state?.ended).toMatchObject({ reason: "expired" });
+  expect(vi.getTimerCount()).toBe(0);
 });
 
 // A replacing toast keeps the element (keyed by the slot), so the enter motion does not replay; its button is keyed by the toast, so
