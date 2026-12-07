@@ -762,7 +762,7 @@ describe("canvasScriptSource", () => {
     canvas.runFrame();
     canvas.fireFonts("loadingdone");
     canvas.runFrame();
-    // The second frozen layout repeats the first at the new viewport, so it is not posted again.
+    // The second frozen layout repeats the one before it exactly, so it is not posted again.
     expect(ofType(canvas, "layout").map((message) => message.height)).toEqual([7832, 7832, 7932]);
   });
 
@@ -954,9 +954,22 @@ describe("canvasScriptSource", () => {
     const canvas = fakeCanvas();
     canvas.ready();
     expect(canvas.posted).toHaveLength(1);
-    canvas.trigger("MutationObserver");
-    canvas.runFrame();
+    // Every frame changes something; nothing measured changes and the mutations never go quiet.
+    for (let frame = 0; frame < 10; frame++) {
+      canvas.trigger("MutationObserver");
+      canvas.runFrame();
+      canvas.advance(16);
+    }
     expect(canvas.posted).toHaveLength(1);
+    // Once they go quiet, one layout follows, so Find looks again at what the script changed.
+    canvas.advance(LAYOUT_QUIET_MS - 17);
+    expect(canvas.posted).toHaveLength(1);
+    canvas.advance(1);
+    expect(canvas.posted).toHaveLength(2);
+    expect(canvas.posted[1]).toEqual(canvas.posted[0]);
+    canvas.advance(1000);
+    expect(canvas.posted).toHaveLength(2);
+    canvas.posted.length = 1;
     canvas.state.height = 1300;
     canvas.html.scrollHeight = 1300;
     canvas.trigger("MutationObserver");
@@ -1076,6 +1089,8 @@ function input(fields: Partial<Omit<FakeEvent, "prevented" | "stopped" | "preven
 }
 
 const messages = (canvas: { posted: unknown[] }) => canvas.posted.map((post) => (post as { message: Record<string, unknown> }).message);
+// canvasScript's quiet time before a skipped layout is sent after all.
+const LAYOUT_QUIET_MS = 50;
 const ofType = (canvas: { posted: unknown[] }, type: string) => messages(canvas).filter((message) => message.type === type);
 // A select message names its list; the last item is the one the person acts on.
 const targetOf = (message: { targets?: unknown } | undefined) => (Array.isArray(message?.targets) ? message.targets : []).at(-1) ?? null;
@@ -1725,8 +1740,18 @@ describe("canvasScript selected rect in layout", () => {
     expect(ofType(canvas, "layout")[1]).toMatchObject({ seq: 1, selectedRects: [{ x: 10, y: -30, width: 60.5, height: 18 }] });
   });
 
+  // An inner scroller moves what Find highlights without changing the layout itself.
+  test("sends a layout after any scroll in the canvas, caught in the capture phase, once the scrolling goes quiet", () => {
+    const { canvas } = heroCanvas();
+    expect(canvas.listenerOptionsSeen.find((seen) => seen.type === "scroll")?.options).toMatchObject({ capture: true });
+    canvas.fireWindow("scroll", {});
+    canvas.runFrame();
+    canvas.advance(LAYOUT_QUIET_MS);
+    expect(ofType(canvas, "layout")).toHaveLength(1);
+  });
+
   // An inner scroller moves the selected element without resizing anything.
-  test("sends a layout after any scroll in the canvas, caught in the capture phase", () => {
+  test("sends the selected rect after a scroll moves it", () => {
     const { canvas, span } = heroCanvas();
     expect(canvas.listenerOptionsSeen.find((seen) => seen.type === "scroll")?.options).toMatchObject({ capture: true });
     click(canvas, span, { metaKey: true });

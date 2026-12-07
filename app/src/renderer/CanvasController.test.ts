@@ -2659,6 +2659,26 @@ describe("reload double buffer", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // Main's report is async IPC: one sent before the swap can arrive after it, and must still prove nothing.
+  it("a report listing two canvas iframes proves no link, even when it arrives after the swap", () => {
+    const h = shown();
+    const visited = vi.fn();
+    h.controller.linkedCanvas = visited;
+    try {
+      h.controller.command("reload");
+      h.receive({ type: "layout", document: "two", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      h.receive({ type: "layout", href: h.other.url, document: "forged", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      vi.advanceTimersByTime(RELOAD_SWAP_MS);
+      expect(h.boardFrames).toHaveLength(1);
+      h.reportFrames([h.row.url, h.other.url]);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(h.state().unlisted).toBe(true);
+      h.reportFrames([h.row.url]);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(visited).not.toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
   it("a real link the new iframe makes during the hold completes from main's report after the swap", () => {
     const h = shown();
     const visited = vi.fn();
