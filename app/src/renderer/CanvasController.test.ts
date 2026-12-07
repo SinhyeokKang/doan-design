@@ -10386,13 +10386,18 @@ describe("selection undo and redo", () => {
       h.controller.undoSelection();
       h.controller.undoSelection();
       const pendingCmd = lastSelectAnchor(h)!;
-      // Person clicks C before pendingCmd answers.
-      h.receive({ type: "select", seq: (pendingCmd.seq as number) + 1, targets: [targetC] });
+      // Person clicks C at the same seq as pendingCmd (no answer): canvas drops the command, so no select-anchor reply ever arrives.
+      h.receive({ type: "select", seq: pendingCmd.seq, targets: [targetC] });
       expect(selectionIds(h)).toEqual(["c"]);
-      // Late history reply is dropped and queued second undo never fires.
-      h.receive({ type: "select", seq: pendingCmd.seq, answer: "select-anchor", targets: [targetA] });
-      expect(selectionIds(h)).toEqual(["c"]);
+      // Queued second undo never fires.
       expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(1);
+      // A following ⌘Z is not stuck behind the dropped pendingHistory and undoes C back to B.
+      h.controller.undoSelection();
+      const nextCmd = lastSelectAnchor(h)!;
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(2);
+      expect(nextCmd.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: nextCmd.seq, answer: "select-anchor", targets: [targetB] });
+      expect(selectionIds(h)).toEqual(["b"]);
     } finally { h.controller.dispose(); }
   });
 
@@ -10562,6 +10567,85 @@ describe("selection undo and redo", () => {
       expect(selectionIds(h)).toEqual(["b"]);
       // The queued second undo must not fire while the menu/popover is open.
       expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("does not record a late controlSelection reply arriving after the 2 s timeout", async () => {
+    vi.useFakeTimers();
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+      // Undo to A so B sits in redo.
+      h.controller.undoSelection();
+      const toA = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: toA.seq, answer: "select-anchor", targets: [targetA] });
+
+      // App control selects C, then times out after 2 s before the canvas replies.
+      const ctrl = h.controller.controlSelection({ root: "/repo", path: h.row.path, document: "doc1" }, { kind: "select", anchor: { doanId: "c", selector: '[data-doan-id="c"]' } });
+      const ctrlCmd = lastSelectAnchor(h)!;
+      vi.advanceTimersByTime(2000);
+      expect((await ctrl).outcome).toBe("timeout");
+
+      // Late control reply arrives after timeout: applies C without recording or dropping redo.
+      h.receive({ type: "select", seq: ctrlCmd.seq, answer: "select-anchor", targets: [targetC] });
+      expect(selectionIds(h)).toEqual(["c"]);
+
+      // First undo returns to A (the recorded step), and redo still returns to B.
+      h.controller.undoSelection();
+      const backToA = lastSelectAnchor(h)!;
+      expect(backToA.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: backToA.seq, answer: "select-anchor", targets: [targetA] });
+
+      h.controller.redoSelection();
+      const redoToB = lastSelectAnchor(h)!;
+      expect(redoToB.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+    } finally { h.controller.dispose(); vi.useRealTimers(); }
+  });
+
+  it("ignores late select-anchor replies for history steps dropped by Hand, pick or Capture", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "clear", seq: 2 });
+
+      // Empty selection -> ⌘Z -> Hand before reply: late reply must neither select in Hand nor record.
+      h.controller.undoSelection();
+      const handCmd = lastSelectAnchor(h)!;
+      h.controller.setTool("hand");
+      h.receive({ type: "select", seq: handCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual([]);
+
+      // Empty selection -> Select -> ⌘Z -> pick before reply: late reply must neither select in pick nor record.
+      h.controller.setTool("select");
+      h.controller.undoSelection();
+      const pickCmd = lastSelectAnchor(h)!;
+      expect(pickCmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      expect(h.controller.pick()).toBe(true);
+      h.receive({ type: "select", seq: pickCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual([]);
+      h.controller.cancelPick();
+
+      // Empty selection -> ⌘Z -> Capture before reply: late reply must neither select in Capture nor record.
+      h.controller.undoSelection();
+      const captureCmd = lastSelectAnchor(h)!;
+      expect(captureCmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      expect(h.controller.startCapture()).toBe(true);
+      h.receive({ type: "select", seq: captureCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual([]);
+      h.controller.cancelCapture();
+
+      // Non-empty selection -> ⌘Z -> Capture before reply: existing selection stays and late reply is ignored.
+      h.receive({ type: "select", seq: (captureCmd.seq as number) + 1, targets: [targetA] });
+      h.receive({ type: "select", seq: (captureCmd.seq as number) + 2, targets: [targetB] });
+      h.controller.undoSelection();
+      const captureKeepCmd = lastSelectAnchor(h)!;
+      expect(captureKeepCmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      expect(h.controller.startCapture()).toBe(true);
+      h.receive({ type: "select", seq: captureKeepCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual(["b"]);
     } finally { h.controller.dispose(); }
   });
 });

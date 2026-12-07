@@ -230,6 +230,8 @@ export class CanvasController {
   // Screen px boxes over the board, pooled; only those on the area are shown.
   private findLayer: { layer: HTMLElement; hits: HTMLElement[] } | null = null;
   private controlSelected: { target: { root: string; path: string; document: string }; seq: number; answer: "select-anchor" | "select-parent"; finish(value: { outcome: string; data: unknown }): void; timer: ReturnType<typeof setTimeout> } | null = null;
+  // Kept past controlSelected's 2 s timeout so a late reply still classifies as app control rather than a person step.
+  private lastControlCommand: { seq: number; answer: "select-anchor" | "select-parent" } | null = null;
   private controlTreeRead: { target: { root: string; path: string; document: string }; seq: number; finish(value: { outcome: string; nodes?: ElementTreeMessage["nodes"]; truncated?: boolean }): void; timer: ReturnType<typeof setTimeout> } | null = null;
   private altHeld = false;
   // Whether the canvas was told ⌘ or ⇧ is down, so the app losing focus can take it back (⌘Tab sends no keyup).
@@ -381,9 +383,9 @@ export class CanvasController {
   private contextTag = 0;
   // The seq of the selection message last applied; `seq` runs ahead of it while a command waits for its reply.
   private selectionSeq = 0;
-  // In-memory selection undo/redo history for the active canvas key (findHostKey).
   private selectionHistory: { key: string; folder: string; history: SelectionHistory } | null = null;
   private pendingHistory: { direction: "undo" | "redo"; seq: number; targetIndex: number; origin: AnchorRequest[]; restoring?: boolean } | null = null;
+  private ignoredHistorySeq: number | null = null;
   private historyQueue: ("undo" | "redo")[] = [];
   // A label right-click's menu, opened once that label's frame is selected by that command's reply in that document.
   private contextAfter: { seq: number; at: MenuPoint; document: string | null; index: number; id: string; timer: ReturnType<typeof setTimeout> } | null = null;
@@ -699,8 +701,7 @@ export class CanvasController {
   // Pans do not publish state, so persistence listens here.
   viewChanged: (() => void) | null = null;
   linkedCanvas: ((root: string) => void) | null = null;
-  // Polite status line announced after an undo/redo step applies ("N selected" / "Nothing selected").
-  onSelectionStatus: ((text: string) => void) | null = null;
+  onSelectionStatus: ((text: string, selections: readonly SelectionView[]) => void) | null = null;
   // ⇧Space: App does what the toolbar's Play prototype would.
   playKey: (() => void) | null = null;
   // `onFocusLost`: the button had focus and the whole bubble is going away, so App can move focus to another visible
@@ -784,6 +785,7 @@ export class CanvasController {
     this.finishControlSelection("superseded");
     const expires = Date.now() + 2000;
     if (change.kind === "clear" || (change.kind === "parent" && escapeAction(this.state.selections.length) === "clear")) {
+      this.lastControlCommand = null;
       this.transition(() => { this.personActive(true); this.sendCommand({ type: "clear", controlDocument: target.document, controlExpires: expires }); this.clearSelection(false); this.publish(); });
       return Promise.resolve({ outcome: "cleared", data: this.controlFacts() });
     }
@@ -792,6 +794,7 @@ export class CanvasController {
       this.transition(() => { this.personActive(true); this.sendCommand({ type: answer, ...(change.kind === "select" ? change.anchor : {}), controlDocument: target.document, controlExpires: expires }); });
       const timer = setTimeout(() => this.finishControlSelection("timeout"), 2000);
       this.controlSelected = { target: { ...target }, seq: this.seq, answer, finish, timer };
+      this.lastControlCommand = { seq: this.seq, answer };
     });
   }
 
@@ -912,8 +915,9 @@ export class CanvasController {
   // The clear raises the selection seq, so a select sent before it cannot bring the selection back, and the script
   // forgets the node its layouts would report again.
   private dropSelection(): void {
-    this.dropPendingHistory();
-    if (!shouldGuardEscape(this.state.selections, this.reanchor)) return;
+    const hadPending = this.pendingHistory !== null;
+    this.dropPendingHistory(true);
+    if (!shouldGuardEscape(this.state.selections, this.reanchor) && !hadPending) return;
     this.transition(() => {
       this.sendCommand({ type: "clear" });
       this.clearSelection(false);
@@ -1102,6 +1106,8 @@ export class CanvasController {
     this.lastHref = null;
     this.jumpTo = null;
     this.seq = 0;
+    this.lastControlCommand = null;
+    this.ignoredHistorySeq = null;
     this.reanchorSeq = null;
     this.pickFrameCommand = null;
     // Seqs start again, so a request or a label's wait from the old document must not match the new one's.
@@ -1168,6 +1174,8 @@ export class CanvasController {
     this.labelHover = null;
     this.treeHover = null;
     this.treeAsked = null;
+    this.lastControlCommand = null;
+    this.ignoredHistorySeq = null;
     this.clearSelection(false);
     clearTimeout(this.loadTimer);
     clearTimeout(this.answerTimer);
@@ -1267,14 +1275,24 @@ export class CanvasController {
     // A click's selection, not a command's answer: the person's, which stops following in a work turn.
     if (!this.commandReply(message)) { this.focusOnClick(); this.personActive(true); }
     this.seq = message.seq;
-    this.selectionSeq = message.seq;
-    const isControl = this.controlSelected !== null && message.seq === this.controlSelected.seq && message.answer === this.controlSelected.answer;
+    const isControl = this.lastControlCommand !== null && message.seq === this.lastControlCommand.seq && message.answer === this.lastControlCommand.answer;
+    if (this.lastControlCommand !== null && (isControl || message.seq > this.lastControlCommand.seq || message.answer === undefined)) this.lastControlCommand = null;
     const settleControl = () => {
       const pending = this.controlSelected; if (!pending || message.seq < pending.seq) return;
       // The canvas's report of nodes it lost, at the seq of a command it has not answered yet, is no answer to it.
       if (message.answer === "kept" && message.seq === pending.seq) return;
       this.finishControlSelection(message.seq !== pending.seq || message.answer !== pending.answer ? "superseded" : message.type === "clear" ? "cleared" : message.targets.length === 0 ? "missing" : "selected");
     };
+    if (this.ignoredHistorySeq !== null) {
+      const ignored = this.ignoredHistorySeq;
+      if (message.seq === ignored && message.answer === "select-anchor") {
+        this.ignoredHistorySeq = null;
+        settleControl();
+        return;
+      }
+      if (message.seq > ignored || message.answer === undefined) this.ignoredHistorySeq = null;
+    }
+    this.selectionSeq = message.seq;
     const pendingHistory = this.pendingHistory;
     if (pendingHistory !== null && message.seq === pendingHistory.seq) {
       if (pendingHistory.restoring) {
@@ -1297,7 +1315,7 @@ export class CanvasController {
           }
           this.publish();
           settleControl();
-          this.onSelectionStatus?.(`${this.state.selections.length} selected`);
+          this.onSelectionStatus?.(`${this.state.selections.length} selected`, this.state.selections);
           this.refindHover(true);
           this.drainHistoryQueue();
           return;
@@ -1477,7 +1495,8 @@ export class CanvasController {
     this.selectionHistory = null;
   }
 
-  private dropPendingHistory(): void {
+  private dropPendingHistory(ignoreSeq = false): void {
+    if (ignoreSeq && this.pendingHistory !== null) this.ignoredHistorySeq = this.pendingHistory.seq;
     this.pendingHistory = null;
     this.historyQueue = [];
   }
@@ -1553,7 +1572,7 @@ export class CanvasController {
           this.selectionHistory = { ...this.selectionHistory, history: { ...this.selectionHistory.history, index: targetIndex } };
         }
         this.publish();
-        this.onSelectionStatus?.("Nothing selected");
+        this.onSelectionStatus?.("Nothing selected", this.state.selections);
         this.refindHover(true);
       });
       return false;
@@ -1789,7 +1808,7 @@ export class CanvasController {
   startCapture(): boolean {
     if (this.state.open === null || !this.boardShown()) return false;
     if (this.state.capturing) return true;
-    this.dropPendingHistory();
+    this.dropPendingHistory(true);
     // The capture image shows no highlight. A pick in progress already cleared it.
     if (!this.state.picking) this.clearText(true);
     this.endPick({ kind: "cancelled" });
@@ -2601,6 +2620,8 @@ export class CanvasController {
 
   private resetChannels(): void {
     this.seq = 0;
+    this.lastControlCommand = null;
+    this.ignoredHistorySeq = null;
     this.reanchorSeq = null;
     this.pickFrameCommand = null;
     this.dropPendingHistory();

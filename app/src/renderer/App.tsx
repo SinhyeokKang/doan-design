@@ -151,7 +151,7 @@ import type { PreferencesPatch, PreferencesSnapshot } from "../main/preferences"
 import { preferenceAfterPick, rememberChoice, rememberFast, rememberPermission, shouldTurnOffFast, withFastChanges, type ComposerChoice } from "./rememberChoice";
 
 // Each command names its handler; one App does not know does nothing.
-export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void; find: (name: FindCommand) => void; undoSelection?: () => void; redoSelection?: () => void }): void {
+export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void; find: (name: FindCommand) => void; undoSelection: () => void; redoSelection: () => void }): void {
   if (name === "home") to.home();
   else if (name === "find") to.find("find");
   else if (name === "findNext") to.find("findNext");
@@ -162,11 +162,13 @@ export function menuCommand(name: MenuCommand | (string & {}), to: { home: () =>
   else if (name === "newConversation") to.newConversation();
   else if (name === "pickFromCanvas") to.pickFromCanvas();
   else if (name === "quickOpen") to.quickOpen();
-  else if (name === "undoSelection") to.undoSelection?.();
-  else if (name === "redoSelection") to.redoSelection?.();
+  else if (name === "undoSelection") to.undoSelection();
+  else if (name === "redoSelection") to.redoSelection();
 }
 
 type FindCommand = "find" | "findNext" | "findPrevious";
+
+const selectionStatusKey = (items: readonly CanvasState["selections"][number][]) => items.map(item => `${item.frame?.id ?? ""}\0${item.element?.selector ?? item.path.at(-1)?.selector ?? ""}`).join("\n");
 
 // A focus move that waits (a pick's end) carries the intent it started with (POSTMORTEM 2026-10-23): it holds while
 // focus stays where the wait left it, and ends for good once focus goes anywhere else.
@@ -775,8 +777,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     };
     instance.boardMenu = { open: at => setBoardMenuAt(at), close: () => setBoardMenuAt(null) };
     instance.onToast = text => toast.show(text);
-    instance.onSelectionStatus = text => {
-      historyStatusAnnounced.current = true;
+    instance.onSelectionStatus = (text, selections) => {
+      previousSelection.current = { key: selectionStatusKey(selections), count: selections.length };
       setSelectionStatus(current => ({ text, seq: (current?.seq ?? 0) + 1 }));
     };
     instance.bubbleInspect = {
@@ -2713,7 +2715,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Alternating a trailing no-break space makes the same heading read again.
   const [announcement, setAnnouncement] = useState<{ text: string; seq: number } | null>(null);
   const [selectionStatus, setSelectionStatus] = useState<{ text: string; seq: number } | null>(null);
-  const historyStatusAnnounced = useRef(false);
+  const previousSelection = useRef({ key: "", count: 0 });
   // A sidebar drag and a composer coming or going change which rows drag and whether the board is shielded.
   const [, setChipsChanged] = useState(0);
   useEffect(() => onCanvasChips(() => setChipsChanged(n => n + 1)), []);
@@ -3536,16 +3538,12 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     shownNotice.current = state.notice;
     if (message) toast.show(message);
   }, [state.notice]);
-  const selectionListKey = selectedList.map(item => `${item.frame?.id ?? ""}\0${item.element?.selector ?? item.path.at(-1)?.selector ?? ""}`).join("\n");
-  const previousSelection = useRef({ key: "", count: 0 });
+  const selectionListKey = selectionStatusKey(selectedList);
   useEffect(() => {
-    const fromHistory = historyStatusAnnounced.current;
-    historyStatusAnnounced.current = false;
     const prev = previousSelection.current;
     const next = selectedList.length;
     if (prev.key === selectionListKey) return;
     previousSelection.current = { key: selectionListKey, count: next };
-    if (fromHistory) return;
     if (next > 1 || (prev.count > 1 && next === 1)) {
       setSelectionStatus(current => ({ text: `${next} selected`, seq: (current?.seq ?? 0) + 1 }));
     }

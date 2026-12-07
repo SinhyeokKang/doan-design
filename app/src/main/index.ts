@@ -506,23 +506,25 @@ const EDIT_FOCUS_TIMEOUT_MS = 250;
 const FRAME_EDITABLE_SCRIPT = `(() => { const el = document.activeElement; if (!el) return false;
   const tag = el.tagName; return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true; })()`;
 
+// Timeout and script failure fail safe to native undo so a busy canvas never turns field undo into selection undo.
 function frameEditable(frame: Electron.WebFrameMain): Promise<boolean> {
   return new Promise<boolean>(resolve => {
-    const timer = setTimeout(() => resolve(false), EDIT_FOCUS_TIMEOUT_MS);
+    const timer = setTimeout(() => resolve(true), EDIT_FOCUS_TIMEOUT_MS);
     try {
       void frame.executeJavaScript(FRAME_EDITABLE_SCRIPT).then(
         value => { clearTimeout(timer); resolve(value === true); },
-        () => { clearTimeout(timer); resolve(false); },
+        () => { clearTimeout(timer); resolve(true); },
       );
     } catch {
       clearTimeout(timer);
-      resolve(false);
+      resolve(true);
     }
   });
 }
 
-// The chip field keeps its own undo history and refuses Chromium's; editable fields (including OOPIF canvas frames and
-// nested iframes) run native undo/redo; non-editable focus in the main window steps canvas selection history.
+// The chip field keeps its own undo history and refuses Chromium's, so the Redo role never reached it; editable fields
+// (including OOPIF canvas frames and nested iframes) run WebContents undo/redo; non-editable focus in the main window
+// steps canvas selection history; a key the page handles is no menu key.
 function editHistory(kind: "undo" | "redo"): NonNullable<MenuItemConstructorOptions["click"]> {
   const inputType = kind === "undo" ? "historyUndo" : "historyRedo";
   const topScript = `(() => { const el = document.activeElement;
@@ -546,8 +548,8 @@ function editHistory(kind: "undo" | "redo"): NonNullable<MenuItemConstructorOpti
       let editableFocus = top === "editable";
       if (!chipField && !editableFocus && mainWindow) {
         let focused: Electron.WebFrameMain | null = null;
-        try { focused = contents.focusedFrame; } catch { focused = null; }
-        if (focused && focused !== contents.mainFrame) editableFocus = await frameEditable(focused);
+        try { focused = contents.focusedFrame; } catch { editableFocus = true; }
+        if (!editableFocus && focused && focused !== contents.mainFrame) editableFocus = await frameEditable(focused);
         if (contents.isDestroyed()) return;
       }
       const route = editHistoryRoute({ chipField, editableFocus, mainWindow });

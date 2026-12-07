@@ -1311,9 +1311,8 @@ describe("menus", () => {
     expect(() => item("Undo Remove")).toThrow();
   });
 
-  // Edit > Undo/Redo routing: chip field -> editable field (top or focused subframe) -> main window selection -> native.
   test("Edit > Undo and Redo route chip fields, editable top/subframes, main-window selection and other windows", async () => {
-    const contents = window().webContents as typeof window extends () => infer W ? W extends { webContents: infer C } ? C & { mainFrame?: unknown; focusedFrame?: unknown } : never : never;
+    const contents = window().webContents as ReturnType<typeof window>["webContents"] & { mainFrame?: unknown; focusedFrame?: unknown };
     const run = async (label: string, target: unknown = window()) => { Reflect.apply(item(label).click!, undefined, [{}, target, {}]); await new Promise(resolve => setTimeout(resolve, 0)); };
 
     // Focused chip field handles its own beforeinput and never runs WebContents or selection commands.
@@ -1367,6 +1366,48 @@ describe("menus", () => {
     await run("Undo", other);
     expect(otherContents.undo).toHaveBeenCalledTimes(1);
     expect(contents.send.mock.calls.length).toBe(sendsBefore);
+  });
+
+  test("Edit > Undo routes subframe focus check failure, timeout and focusedFrame error to native undo", async () => {
+    const contents = window().webContents as ReturnType<typeof window>["webContents"] & { mainFrame?: unknown; focusedFrame?: unknown };
+    const mainFrame = { executeJavaScript: vi.fn() };
+    const subFrame = { executeJavaScript: vi.fn() };
+    contents.mainFrame = mainFrame;
+    contents.focusedFrame = subFrame;
+    const sendsBefore = contents.send.mock.calls.length;
+
+    // Subframe script rejection -> native undo, never selection undo.
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    subFrame.executeJavaScript.mockRejectedValueOnce(new Error("frame gone"));
+    Reflect.apply(item("Undo").click!, undefined, [{}, window(), {}]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(contents.undo).toHaveBeenCalledTimes(1);
+    expect(contents.send.mock.calls.length).toBe(sendsBefore);
+
+    // Subframe script timeout (>250 ms) -> native undo, never selection undo.
+    vi.useFakeTimers();
+    try {
+      contents.executeJavaScript.mockResolvedValueOnce("other");
+      subFrame.executeJavaScript.mockReturnValueOnce(new Promise(() => {}));
+      Reflect.apply(item("Undo").click!, undefined, [{}, window(), {}]);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(contents.undo).toHaveBeenCalledTimes(2);
+      expect(contents.send.mock.calls.length).toBe(sendsBefore);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Reading contents.focusedFrame throws -> native undo, never selection undo.
+    Object.defineProperty(contents, "focusedFrame", { configurable: true, get() { throw new Error("disposed"); } });
+    try {
+      contents.executeJavaScript.mockResolvedValueOnce("other");
+      Reflect.apply(item("Undo").click!, undefined, [{}, window(), {}]);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(contents.undo).toHaveBeenCalledTimes(3);
+      expect(contents.send.mock.calls.length).toBe(sendsBefore);
+    } finally {
+      Object.defineProperty(contents, "focusedFrame", { configurable: true, writable: true, value: mainFrame });
+    }
   });
 
   test("refuses bad menu states and other senders", async () => {
