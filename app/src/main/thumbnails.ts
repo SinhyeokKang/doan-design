@@ -45,7 +45,7 @@ export interface Thumbnails {
 
 const isTemp = (name: string) => name.endsWith(".tmp");
 
-// Entries visited for one folder's served signature (50,000 take about 0.6 s). A folder serving more counts as changed
+// Entries visited for one folder's served signature. A folder serving more counts as changed
 // at every launch and served revision: a signature of part of it would miss an edit made while Doan was closed.
 const SERVED_WALK_LIMIT = 50_000;
 
