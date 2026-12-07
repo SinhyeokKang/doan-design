@@ -289,8 +289,7 @@ export function shellCommands(transcript: string): string[] {
       const end = execHeaderEnd(lines, i + 1);
       const header = lines.slice(i + 1, end + 1).join("\n");
       i = end;
-      const cwdStart = header.lastIndexOf(" in /");
-      commands.push(cwdStart === -1 ? header : header.slice(0, cwdStart));
+      commands.push(execCommand(header) ?? header);
     }
   }
   return commands;
@@ -298,14 +297,20 @@ export function shellCommands(transcript: string): string[] {
 
 // A multi-line exec header ends at ` in <cwd>` plus a status of any shape, searched up to the next `exec`. Without
 // that end it is the first line, whose open quote makes the read incomplete.
-const EXEC_STATUS = /^ [a-z]+(?: -?\d+)? in \d+(?:\.\d+)?m?s:$/;
-const INLINE_EXEC_STATUS = / in \/.* [a-z]+(?: -?\d+)? in \d+(?:\.\d+)?m?s:$/;
-function execHeaderEnd(lines: string[], first: number): number {
+export const EXEC_STATUS = /^ [a-z]+(?: -?\d+)? in \d+(?:\.\d+)?m?s:$/;
+export const INLINE_EXEC_STATUS = / in \/.* [a-z]+(?: -?\d+)? in \d+(?:\.\d+)?m?s:$/;
+export function execHeaderEnd(lines: string[], first: number): number {
   for (let j = first; j < lines.length && lines[j] !== "exec"; j++) {
     if (INLINE_EXEC_STATUS.test(lines[j]!)) return j;
     if (j > first && EXEC_STATUS.test(lines[j]!)) return / in \/\S/.test(lines[j - 1]!) ? j - 1 : first;
   }
   return first;
+}
+
+// The command is what precedes the header's trailing ` in <cwd>`; null without one.
+export function execCommand(header: string): string | null {
+  const cwdStart = header.lastIndexOf(" in /");
+  return cwdStart === -1 ? null : header.slice(0, cwdStart);
 }
 
 // Drops comments and heredoc bodies (data). A body naming doan is marked only if it also starts a process or holds a

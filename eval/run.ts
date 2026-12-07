@@ -2,7 +2,6 @@
 // node eval/run.ts [--scenarios W1,R2] [--agents claude,codex] [--repeat N] [--round <name>] [--no-judge] | --self-test [--scenarios <ids>]
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { constants } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { beginRealStateWindow, type RealStateVerdict } from "../app/runtime/real-state.ts";
@@ -16,6 +15,7 @@ import { hitLimit, runJudge } from "./lib/judge-run.ts";
 import { runLanes } from "./lib/lanes.ts";
 import { summary, type RoundMeta, type RunRecord } from "./lib/record.ts";
 import { loadScenario, renderPrompt, scenarioIds, selectIds, type LoadedScenario } from "./lib/scenario.ts";
+import { createSignalHandler, signalCode, type SignalName } from "./lib/signals.ts";
 import type { Check, Checks } from "./lib/types.ts";
 import { fakeAppErrors } from "./lib/socket.ts";
 import { copyRepo, keepCodexSessions, keepOnboardingLog, prepareWorkspace, type Workspace } from "./lib/workspace.ts";
@@ -285,18 +285,13 @@ export async function main(argv = process.argv.slice(2), deps: MainDeps = {}): P
   }
 }
 
-let interrupted: "SIGINT" | "SIGTERM" | null = null;
-const signalCode = (signal: "SIGINT" | "SIGTERM") => 128 + constants.signals[signal];
+let interrupted: SignalName | null = null;
 
-// Agents run in their own process groups, out of reach of the terminal's Ctrl-C. A signal kills them and lets main()
-// unwind through its disposals and the real-state check (POSTMORTEM 2026-11-20); a second one exits at once.
+// Agents run in their own process groups, out of reach of the terminal's Ctrl-C and hang-up. A signal kills them and
+// lets main() unwind through its disposals and the real-state check (POSTMORTEM 2026-11-20).
 if (import.meta.main) {
-  for (const signal of ["SIGINT", "SIGTERM"] as const)
-    process.on(signal, () => {
-      if (interrupted) process.exit(signalCode(interrupted));
-      interrupted = signal;
-      killRunning();
-    });
+  const handleSignal = createSignalHandler({ killRunning, exit: code => process.exit(code), onFirst: signal => { interrupted = signal; } });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => handleSignal(signal));
 
   main().then(code => { process.exitCode = code; }, error => {
     console.error(`eval: ${(error as Error).message}`);

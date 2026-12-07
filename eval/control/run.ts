@@ -2,10 +2,11 @@
 // Real Doan app conversations on the eval profile in the main checkout's .scratch/control-eval/ (docs/ARCHITECTURE.md §14 and the control-eval skill).
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync, chmodSync, mkdirSync } from "node:fs";
-import { constants, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { killRunning } from "../lib/agent.ts";
+import { createSignalHandler, signalCode, type SignalName } from "../lib/signals.ts";
 import { acquireLock, decideLock, observeLock, releaseLock, type LockRecord } from "./lock.ts";
 import type { Provider } from "./normalize.ts";
 import { judgeRecord, judgeStep } from "./judging.ts";
@@ -24,21 +25,8 @@ const run = promisify(execFile);
 const ROOT = dirname(dirname(import.meta.dirname));
 const SCENARIOS = join(import.meta.dirname, "scenarios");
 
-type SignalName = "SIGINT" | "SIGTERM" | "SIGHUP";
 let interrupted: SignalName | null = null;
 let keychain = false;
-const signalCode = (signal: SignalName) => 128 + constants.signals[signal];
-
-// First signal marks the round interrupted and kills running detached judge groups; second exits at once.
-export function createSignalHandler(deps: { killRunning: () => void; exit: (code: number) => void; onFirst: (signal: SignalName) => void }): (signal: SignalName) => void {
-  let first: SignalName | null = null;
-  return signal => {
-    if (first) { deps.exit(signalCode(first)); return; }
-    first = signal;
-    deps.onFirst(signal);
-    deps.killRunning();
-  };
-}
 
 // Acquire the lock before creating the round folder so a held lock or live app never leaves an empty folder behind.
 export async function prepareRoundDir(out: string, take: () => Promise<LockRecord>, release?: (lock: LockRecord) => Promise<unknown>): Promise<LockRecord> {

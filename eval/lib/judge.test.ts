@@ -317,6 +317,15 @@ test("doan skill and design-skill bodies in Codex stderr keep only their head an
   assert.equal(trimmed.match(/characters of doan output cut for the judge/g)?.length, 2);
 });
 
+test("a Codex exec whose status shares its ` in <cwd>` line still has its guide body cut", () => {
+  const head = "exec\n/bin/zsh -lc 'doan skill' in /private/tmp/doan-eval-x/repo succeeded in 12ms:\n";
+  const stderr = head + GUIDE.replace(/g{100}/g, "$&\n") + "\ncodex\nok\n";
+  const trimmed = trimGuideBodies(stderr);
+  assert.ok(trimmed.startsWith(head + "GUIDE-HEAD"), trimmed.slice(0, 200));
+  assert.ok(trimmed.endsWith("[doan:skill] end of guide\ncodex\nok\n"));
+  assert.equal(trimmed.match(/characters of doan output cut for the judge/g)?.length, 1);
+});
+
 test("short doan skill output and transcripts without it are unchanged", () => {
   const short = "exec\n/bin/zsh -lc 'doan skill' in /tmp/r\n succeeded in 1ms:\nshort guide\n[doan:skill] end of guide\ncodex\nok\n";
   assert.equal(trimGuideBodies(short), short);
