@@ -298,8 +298,7 @@ function swatch(row: RowView): ReactElement | null {
 
 // The row's one tooltip, opened by hover or focus when it has something to say: a cut value in full, then the token's
 // computed value, its chain, each side, where it is inherited from. Cut is measured when it would open (NameTip's rule).
-// Radix aligns to the trigger (the whole row), so the start edge reaches the value's start line through a measured offset;
-// the value's start also bounds the width, so a wide tooltip wraps instead of sliding off that line at the window's edge.
+// Radix aligns to the whole row, so a measured offset puts the start on the value's; it also bounds the width, so it wraps.
 function RowTip({ row, onEscape, children }: { row: RowView; onEscape(event: globalThis.KeyboardEvent): void; children: ReactElement }) {
   const [lines, setLines] = useState<string[] | null>(null);
   const [start, setStart] = useState({ offset: 0, left: 0 });
