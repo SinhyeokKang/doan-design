@@ -85,7 +85,7 @@ test("Antigravity reuse is shown only for a signed-in account and hides config d
 
 test.each([
   ["missing", "No Antigravity MCP config found at ~/.gemini/config/mcp_config.json. Add servers in Antigravity."],
-  ["empty", "No enabled MCP servers in ~/.gemini/config/mcp_config.json."],
+  ["empty", "No enabled URL servers in ~/.gemini/config/mcp_config.json. Add one in Antigravity."],
   ["invalid", "Couldn’t read ~/.gemini/config/mcp_config.json. Fix the file in Antigravity and reopen this page."],
 ] as const)("Antigravity reuse shows the %s config guidance", (configState, configMessage) => {
   expect(antigravityMcpSectionView({ ...AGY_MCP, configState, servers: [] }, AGY, PREFERENCES)).toMatchObject({
@@ -122,13 +122,10 @@ test.each([true, false])("a failed Antigravity save keeps the saved value and of
 test.each<{ transport: AntigravityMcpTransport; target: string; logo: string | null }>([
   { transport: "http", target: "https://mcp.notion.com/mcp", logo: "mcp-logos/notion.png" },
   { transport: "http", target: "https://MCP.ATLASSIAN.COM:8443/v1/mcp", logo: "mcp-logos/atlassian.svg" },
-  { transport: "stdio", target: 'npx -y mcp-remote "https://mcp.figma.com/mcp"', logo: "mcp-logos/figma.svg" },
-  { transport: "stdio", target: "bridge --relay https://relay.example/mcp --url=https://mcp.notion.com/mcp", logo: "mcp-logos/notion.png" },
+  { transport: "http", target: "https://mcp.figma.com/mcp", logo: "mcp-logos/figma.svg" },
   { transport: "http", target: "https://mcp.figma.com.evil.example/mcp", logo: null },
   { transport: "http", target: "https://mcp.notion.com@other.example/mcp", logo: null },
   { transport: "http", target: "not a URL", logo: null },
-  { transport: "stdio", target: "bridge mcp.notion.com", logo: null },
-  { transport: "stdio", target: "bridge --url=https://other.example/?redirect=https://mcp.notion.com/mcp", logo: null },
 ])("matches only an official URL hostname in $transport target $target", ({ transport, target, logo }) => {
   expect(antigravityMcpLogo({ transport, target })).toBe(logo);
 });

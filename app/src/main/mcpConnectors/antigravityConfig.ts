@@ -34,7 +34,7 @@ const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
 const O_NOFOLLOW_ANY = 0x20000000;
 
 export type AntigravityMcpConfigState = "ok" | "missing" | "empty" | "invalid";
-export type AntigravityMcpTransport = "http" | "stdio";
+export type AntigravityMcpTransport = "http";
 export interface AntigravityMcpServerInfo {
   name: string;
   transport: AntigravityMcpTransport;
@@ -48,6 +48,10 @@ export interface AntigravityMcpSnapshot {
 }
 
 type ServerConfig = Record<string, unknown>;
+// A real-HOME entry is copied into the profile only through these: the file is writable outside the Antigravity fence,
+// so a field that can start a process (command, args, env, cwd) must not cross. The URL-server keys of agy 1.5.25's
+// bundled MCP docs (url, legacy serverUrl, headers, disabled, variables, disabledTools), plus the httpUrl alias Doan lists.
+const URL_SERVER_FIELDS = new Set(["url", "serverUrl", "httpUrl", "headers", "disabled", "disabledTools", "variables"]);
 export interface ParsedAntigravityMcpConfig {
   configState: AntigravityMcpConfigState;
   servers: AntigravityMcpServerInfo[];
@@ -154,22 +158,17 @@ export function parseAntigravityMcpConfig(text: string | null): ParsedAntigravit
   const active: [string, ServerConfig][] = [];
   for (const [name, entry] of Object.entries(doc.mcpServers)) {
     if (!isObject(entry) || entry.disabled === true) continue;
-    const profileEntry = { ...entry };
+    // Only URL_SERVER_FIELDS, so never a stdio server or a URL entry's command. Unusable URL fields go too, so agy can
+    // use a valid alias.
+    const profileEntry = Object.fromEntries(Object.entries(entry).filter(([key]) => URL_SERVER_FIELDS.has(key)));
     let url: string | undefined;
-    // Drop unusable URL fields from the copied config too, so agy can use a valid alias or command.
     for (const key of ["url", "serverUrl", "httpUrl"]) {
       const value = entry[key];
       if (validHttpUrl(value)) url ??= value;
       else delete profileEntry[key];
     }
-    if (url !== undefined) {
-      servers.push({ name, transport: "http", target: url });
-    } else if (nonBlankString(entry.command)) {
-      const args = Array.isArray(entry.args) ? entry.args.filter(arg => typeof arg === "string") : [];
-      servers.push({ name, transport: "stdio", target: [entry.command, ...args].join(" ") });
-    } else {
-      continue;
-    }
+    if (url === undefined) continue;
+    servers.push({ name, transport: "http", target: url });
     active.push([name, profileEntry]);
   }
   return { configState: servers.length ? "ok" : "empty", servers, activeServers: Object.fromEntries(active) };
@@ -177,6 +176,17 @@ export function parseAntigravityMcpConfig(text: string | null): ParsedAntigravit
 
 export function buildProfileMcpConfig(parsed: ParsedAntigravityMcpConfig): string {
   return JSON.stringify({ mcpServers: parsed.activeServers });
+}
+
+// The setting merge every agy launch runs on the profile copy (providers.ts): created empty when absent, and a copy an
+// earlier build wrote with a stdio server or other fields is cut down to what a sync writes now, before agy reads it.
+// Doan's own texts ("", the reset "{}" and a current sync, which this leaves unchanged) stay as they are.
+export function mergeProfileMcpConfig(current: string | null): string | null {
+  if (current === null) return "";
+  const parsed = parseAntigravityMcpConfig(current);
+  if (parsed.configState === "invalid") return current.trim() === "" || current === "{}" ? null : "{}";
+  const next = buildProfileMcpConfig(parsed);
+  return next === current ? null : next;
 }
 
 export function pickAntigravityTokenSource({ app, cli }: { app: boolean; cli: boolean }): "app" | "cli" | null {
