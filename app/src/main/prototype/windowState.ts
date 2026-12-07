@@ -148,12 +148,12 @@ function usable(state: OpenState, resolve: Resolve) {
   };
 }
 
-function playTarget(state: PrototypeState, target: PrototypeTarget, size: PrototypeSize, resolve: Resolve): Step | null {
+function playTarget(state: PrototypeState, target: PrototypeTarget, size: PrototypeSize, resolve: Resolve, quiet = false): Step | null {
   const resolved = resolve(target);
   if (resolved.kind !== "present") return null;
   if (!state.open) return start(state, target, resolved, { size, create: true }, recordEntry(EMPTY_HISTORY, { target, size }, same));
-  if (sameTarget(state.target, target)) return { state, effects: [{ kind: "activate" }] };
-  return start(state, target, resolved, { size, create: false }, recordEntry(state.history, { target, size }, same));
+  if (sameTarget(state.target, target)) return { state, effects: quiet ? [] : [{ kind: "activate" }] };
+  return start(state, target, resolved, { size, create: false, ...(quiet ? { quiet: true as const } : {}) }, recordEntry(state.history, { target, size }, same));
 }
 
 // The main window's Play prototype. `size` is the parsed mark hint from its request.
@@ -162,12 +162,12 @@ export function play(state: PrototypeState, request: { target: PrototypeTarget; 
 }
 
 // A row of the window's frame drawer: only a frame the current run listed.
-export function choose(state: PrototypeState, frame: string, resolve: Resolve): Step | null {
+export function choose(state: PrototypeState, frame: string, resolve: Resolve, quiet = false): Step | null {
   if (!state.open) return null;
   const listed = state.frames.find(candidate => candidate.id === frame);
   const size = listed === undefined ? null : parsePrototypeMark(listed.size);
   if (size === null) return null;
-  return playTarget(state, { ...state.target, frame }, size, resolve);
+  return playTarget(state, { ...state.target, frame }, size, resolve, quiet);
 }
 
 // The run a link came from, as the prototype window or a play session holds it.
@@ -209,22 +209,22 @@ export function goto(state: PrototypeState, message: GotoMessage, resolve: Resol
   return start(state, target, judged.resolved, { size, create: false, quiet: true }, recordEntry(state.history, { target, size }, same));
 }
 
-function go(state: PrototypeState, direction: Direction, resolve: Resolve): Step | null {
+function go(state: PrototypeState, direction: Direction, resolve: Resolve, quiet = false): Step | null {
   if (!state.open) return null;
   const history = stepHistory(state.history, direction, usable(state, resolve));
   if (history === null) return null;
   const entry = history.entries[history.index]!;
   const resolved = resolve(entry.target);
   if (resolved.kind !== "present") return null;
-  return start(state, entry.target, resolved, { size: entry.size, create: false }, history);
+  return start(state, entry.target, resolved, { size: entry.size, create: false, ...(quiet ? { quiet: true as const } : {}) }, history);
 }
 
-export function back(state: PrototypeState, resolve: Resolve): Step | null {
-  return go(state, "back", resolve);
+export function back(state: PrototypeState, resolve: Resolve, quiet = false): Step | null {
+  return go(state, "back", resolve, quiet);
 }
 
-export function forward(state: PrototypeState, resolve: Resolve): Step | null {
-  return go(state, "forward", resolve);
+export function forward(state: PrototypeState, resolve: Resolve, quiet = false): Step | null {
+  return go(state, "forward", resolve, quiet);
 }
 
 // After every list refresh: a changed source reloads, a gone canvas is lost, and the same canvas coming back reloads.
