@@ -298,15 +298,19 @@ function swatch(row: RowView): ReactElement | null {
 
 // The row's one tooltip, opened by hover or focus when it has something to say: a cut value in full, then the token's
 // computed value, its chain, each side, where it is inherited from. Cut is measured when it would open (NameTip's rule).
+// Radix aligns to the trigger (the whole row), so the start edge reaches the value's start line through a measured offset.
 function RowTip({ row, onEscape, children }: { row: RowView; onEscape(event: globalThis.KeyboardEvent): void; children: ReactElement }) {
   const [lines, setLines] = useState<string[] | null>(null);
+  const [offset, setOffset] = useState(0);
   const node = useRef<HTMLButtonElement | null>(null);
   return <Tooltip open={lines !== null} onOpenChange={open => {
-    const next = open ? rowTooltip(row, isCut(node.current?.querySelector(".doan-insp-value") ?? null)) : [];
+    const value = node.current?.querySelector(".doan-insp-value") ?? null;
+    const next = open ? rowTooltip(row, isCut(value)) : [];
+    if (next.length > 0 && node.current && value) setOffset(value.getBoundingClientRect().left - node.current.getBoundingClientRect().left);
     setLines(next.length > 0 ? next : null);
   }}>
     <TooltipTrigger asChild ref={node}>{children}</TooltipTrigger>
-    <TooltipContent side="bottom" align="end" className="doan-insp-tip" onEscapeKeyDown={onEscape}>{lines?.map((line, index) => <span key={index}>{line}</span>)}</TooltipContent>
+    <TooltipContent side="bottom" align="start" alignOffset={offset} className="doan-insp-tip" onEscapeKeyDown={onEscape}>{lines?.map((line, index) => <span key={index}>{line}</span>)}</TooltipContent>
   </Tooltip>;
 }
 
