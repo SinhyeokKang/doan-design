@@ -312,7 +312,7 @@ interface Item extends VirtualRow { kind: ItemKind; card: number; group: boolean
 function itemPads(items: Item[]): void {
   items.forEach((item, index) => {
     const before = items[index - 1]?.kind, last = index === items.length - 1;
-    const top = item.kind === "project" ? (index ? 8 : 0) : item.kind === "head" && before === "empty" ? 8 : item.kind === "empty" ? 2 : 0;
+    const top = item.kind === "project" ? (index ? 8 : 0) : item.kind === "head" ? (before === "project" ? 2 : before === "empty" ? 8 : 0) : item.kind === "empty" ? 2 : 0;
     const bottom = last && item.kind === "empty" ? 8 : 0;
     item.pad = [top, bottom]; item.gap = top + bottom;
   });
