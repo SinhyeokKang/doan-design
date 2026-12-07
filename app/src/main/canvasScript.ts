@@ -602,13 +602,33 @@ export function canvasScript(lib: CanvasLib): void {
   const isElement = (target: unknown): target is Element => typeof target === "object" && target !== null && "nodeType" in target && target.nodeType === 1;
   // Select takes the topmost element shown at a point inside the browser's hit, a `pointer-events: none` child included,
   // which the hit test skips; a layer over the hit's siblings and one hidden by opacity (a closed menu) are passed over.
-  // Only a hit with such a direct child pays for the restyle, so one under a wrapper whose box misses the point is missed.
+  // Only such direct children of the hit, and what they hold, are restyled, so one under another wrapper is missed.
   const drawnAt = (x: number, y: number, hit: EventTarget | null): EventTarget | null => {
     if (!isElement(hit) || typeof CSSStyleSheet !== "function" || typeof document.elementsFromPoint !== "function") return hit;
-    if (!Array.from(hit.children).some(child => getComputedStyle(child).pointerEvents === "none")) return hit;
+    // Each sheet change restyles twice, so it is skipped where such a child cannot show: outside its box and
+    // its contents' (overflowing text included), unless a positioned ::before/::after in it may draw elsewhere.
+    const inside = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    const range = document.createRange();
+    const mayShow = (child: Element) => {
+      range.selectNodeContents(child);
+      if (inside(child.getBoundingClientRect()) || inside(range.getBoundingClientRect())) return true;
+      return [child, ...Array.from(child.querySelectorAll("*"))].some(el => ["::before", "::after"].some(pseudo => {
+        const style = getComputedStyle(el, pseudo);
+        return style.content !== "none" && style.content !== "normal" && (style.position === "absolute" || style.position === "fixed");
+      }));
+    };
+    const shown = Array.from(hit.children).filter(child => getComputedStyle(child).pointerEvents === "none" && mayShow(child));
+    if (shown.length === 0) return hit;
+    // A structural path in an @scope prelude restyles only those children's subtrees, with no DOM write for the
+    // canvas's MutationObservers; a global rule restyles every element and costs about five times as much.
+    const path = (el: Element) => {
+      let steps = "";
+      for (let node = el; node.parentElement !== null; node = node.parentElement) steps = `>:nth-child(${Array.prototype.indexOf.call(node.parentElement.children, node) + 1})${steps}`;
+      return `:root${steps}`;
+    };
     const sheet = new CSSStyleSheet();
     try {
-      sheet.replaceSync("*{pointer-events:auto!important}");
+      sheet.replaceSync(`@scope (${shown.map(path).join(",")}){:scope,*{pointer-events:auto!important}}`);
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     } catch {
       // A canvas that broke adoptedStyleSheets selects by the browser's own hit test.
