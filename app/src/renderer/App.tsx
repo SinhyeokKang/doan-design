@@ -3509,7 +3509,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     view={stripShown}
     onEditOnHome={() => void run.editOnHome(shown.conversation.conversationId)}
     onDismiss={() => run.dismiss(shown.conversation.conversationId)} /></div>;
-  const shellSlots = sidebarSlots(withTerminalSlots(run.slots(), work, entries), entries, shownCanvas);
+  // A queued conversation's slot says when it sends ("tomorrow at …"), so the sidebar's clock reads it again.
+  const slotsNow = () => sidebarSlots(withTerminalSlots(run.slots(), work, entries), entries, shownCanvas);
+  const shellSlots = slotsNow();
   const sidebarId = (home: boolean) => home ? "doan-page-sidebar" : "doan-workspace-sidebar";
   // The screen's composer and a canvas row are judged as the row menu judges them: a row it could not add does not drag.
   const chipScreen: CanvasChipScreen = screen === "home" ? "home" : screen !== "workspace" ? "noComposer" : overview ? "overview" : state.open ? "canvas" : "noComposer";
@@ -3525,7 +3527,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const sidebarConversations = { list: (root: string) => run.listState(root), shown: canvasRun.current!.showing()?.conversationId ?? null, seen: run.seenPending(), now: clock, folded: conversationsFolded,
     bare: sidebarSlots(withTerminalSlots(new Map(), work, entries), entries, shownCanvas), fold: (folded: boolean) => { conversationsFoldTouched.current = true; setConversationsFolded(folded); },
     open: openSidebarConversation, remove: openDelete };
-  const sidebar = (home: boolean) => sidebarHidden ? null : <Clocked calls={window.doan} at={now => ({ conversations: { ...sidebarConversations, now } })}><ShellSidebar id={sidebarId(home)} cards={cards} projects={shellProjects} loaded={loadedRoot} canvas={state.shown ?? undefined} unlisted={state.unlisted} homeDirectory={homeDirectory} search={search} toggle={key => void toggleProject(key)} disclose={discloseProject} toggleGroup={toggleShellGroup} setFolders={setShellFolders} sort={setShellSort} worktree={enter} open={(root, row, listed) => openSidebarCanvas(root, row, undefined, listed)} overview={showShellOverview} action={action} remove={removeProject} reorder={reorderProject} reorderable={cardsSettled(allEntries)}
+  const sidebar = (home: boolean) => sidebarHidden ? null : <Clocked calls={window.doan} at={now => ({ conversations: { ...sidebarConversations, now }, slots: slotsNow() })}><ShellSidebar id={sidebarId(home)} cards={cards} projects={shellProjects} loaded={loadedRoot} canvas={state.shown ?? undefined} unlisted={state.unlisted} homeDirectory={homeDirectory} search={search} toggle={key => void toggleProject(key)} disclose={discloseProject} toggleGroup={toggleShellGroup} setFolders={setShellFolders} sort={setShellSort} worktree={enter} open={(root, row, listed) => openSidebarCanvas(root, row, undefined, listed)} overview={showShellOverview} action={action} remove={removeProject} reorder={reorderProject} reorderable={cardsSettled(allEntries)}
     projectSettings={root => openProjectSettings(root)}
     canvasMenu={{ blocked: trashWorking, exporting: (root, path) => exporting.has(`${root}\n${path}`), exportCanvas, copyPath: copyCanvasPath, trash: openTrash }}
     markRead={{ saving: root => markingRoots.has(root), mark: (root, canvases, conversations) => void markAllRead(root, canvases, conversations) }}
@@ -3690,7 +3692,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       announcement={announcement ? `${announcement.text}${announcement.seq % 2 ? "" : "\u00a0"}` : ""} onAction={overlayAction} />}
   </main>
   {setup && <ProjectSetupDialog key={setup} root={setup} name={names.get(setup) ?? setup.split("/").at(-1) ?? setup} kept={projectKeepsLocal(allEntries, setup)} notGit={allEntries.some(entry => entry.path === setup && entry.kind === "uninitialized" && entry.notGit === true)} onClose={() => { pressEnded(setup, "setUp"); if (setupRef.current !== setup) return; setSetup(null); modalClosed(); }} onRerooted={(root, message) => { setHighlight([root]); toast.show(message); if (setupRef.current !== setup) return; choose(root); setSetup(null); modalClosed(); }} />}
-  {quickOpen && <QuickOpen entries={entries} conversations={conversationLists} currentRoot={screen === "workspace" ? loadedRoot : null} rendered={rendered} pick={pick} close={closeQuickOpen} />}
+  {quickOpen && <Clocked calls={window.doan} at={now => ({ now })}><QuickOpen now={clock} entries={entries} conversations={conversationLists} currentRoot={screen === "workspace" ? loadedRoot : null} rendered={rendered} pick={pick} close={closeQuickOpen} /></Clocked>}
   {run.removing && <dialog className="doan-dialog doan-scroll" data-ui-size="compact" role="alertdialog" aria-labelledby="project-remove-title" aria-describedby="project-remove-body" ref={node => { if (node && !node.open) node.showModal(); }} onCancel={event => { event.preventDefault(); cancelRemove(); }}
     onKeyDown={event => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); cancelRemove(); } }}>
     <div className="doan-dialog-header"><div className="doan-dialog-heading"><h3 className="doan-dialog-title" id="project-remove-title">{run.removing.title}</h3><p className="doan-dialog-description" id="project-remove-body">{run.removing.body}</p></div></div>
