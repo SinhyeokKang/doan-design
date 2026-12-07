@@ -2,11 +2,10 @@ import { execFile } from "node:child_process";
 import { lstat, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
-import { realState } from "../../../app/runtime/real-state.ts";
+import { beginRealStateWindow, type RealStateDeps, type RealStateVerdict, type RealStateWindow } from "../../../app/runtime/real-state.ts";
 import { commonChecks, type CheckResult, type ControlCheckCtx, type ControlTurnCtx, type ScenarioCheck } from "../checks.ts";
 import { normalizeClaude, normalizeCodex, type NormalizedTurn, type Provider } from "../normalize.ts";
 import { classifyOutcome, type Classified } from "../outcome.ts";
-import { changedKeys, judgeRealState, keychainSubjects, observeSubjects, type RealStateVerdict, type Subject } from "../real-state.ts";
 import type { LoadedControlScenario } from "../scenario.ts";
 import type { ControlJudgeCell } from "../judging.ts";
 import { Abort, applyPreState, canvasRef, closeApp, deleteConversation, driveTurn, followTurn, launchApp, listConversations, raiseCount, readEvents, settleRequests, stopStartedTurns, type AppLaunch, type CardRecord, type Session, type TurnDrive } from "./app.ts";
@@ -34,15 +33,7 @@ async function pids(args: string[]): Promise<number[]> {
   catch (error) { if ((error as { code?: unknown }).code === 1) return []; throw error; }
 }
 export const profileApps = (profile: string) => pids(["-f", "--", `--user-data-dir=${profile.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}( |$)`]);
-// The person's own Doan.app: evidence for an undetermined real-state change.
-const userApps = () => pids(["-f", "Doan.app/Contents/MacOS/Doan"]);
 export const keychainPrompt = async () => (await pids(["-x", "SecurityAgent"])).length > 0;
-
-// Attributes only (no -d): the same dump app/runtime/real-state.ts compares.
-async function keychainDump(): Promise<string> {
-  try { return (await run("security", ["dump-keychain"], { timeout: 5_000, maxBuffer: 64 * 1024 * 1024 })).stdout; }
-  catch { return ""; }
-}
 
 // Back to the seed commit, staged and ignored files included. No repository-configured hook, fsmonitor or filter runs:
 // an agent can write them into the seed's .git (postmortem 2026-10-25, same overrides as eval/lib/context.ts checkedGit).
@@ -115,37 +106,7 @@ async function stopLeftoverProviders(teeDir: string, sessionStartedAt: number): 
   return { stopped, unverified };
 }
 
-export interface RealStateWindow { userAppPid: number | null; compare(): Promise<RealStateVerdict> }
-export interface RealStateDeps {
-  realState?: typeof realState;
-  keychainDump?: typeof keychainDump;
-  userApps?: typeof userApps;
-  observeSubjects?: typeof observeSubjects;
-}
-
-// Captures userAppPid at start only so a Doan.app launched mid-run never excuses a real-state change (POSTMORTEM 2026-11-14).
-export async function beginRealStateWindow(deps: RealStateDeps = {}): Promise<RealStateWindow> {
-  const readRealState = deps.realState ?? realState;
-  const readKeychain = deps.keychainDump ?? keychainDump;
-  const readUserApps = deps.userApps ?? userApps;
-  const readSubjects = deps.observeSubjects ?? observeSubjects;
-  const startedAt = Date.now();
-  const before = await readRealState();
-  const dumpBefore = await readKeychain();
-  const userAppPid = (await readUserApps())[0] ?? null;
-  return {
-    userAppPid,
-    async compare(): Promise<RealStateVerdict> {
-      const after = await readRealState();
-      const window = { startMs: startedAt, endMs: Date.now() };
-      const changed = changedKeys(before, after);
-      const subjects: Record<string, Subject[]> = await readSubjects(changed, window);
-      const keychain = changed.filter(key => key.startsWith("keychain:"));
-      if (keychain.length) { const items = keychainSubjects(dumpBefore, await readKeychain()); for (const key of keychain) subjects[key] = items; }
-      return judgeRealState({ before, after, window, subjects, ...(userAppPid !== null && { userAppPid }) });
-    },
-  };
-}
+export { beginRealStateWindow, type RealStateDeps, type RealStateWindow };
 
 export interface SessionResult<T> { value: T | null; error: string | null; cleanup: CleanupReport; startedAt: number; endedAt: number; userAppPid: number | null }
 

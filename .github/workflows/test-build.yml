@@ -16,8 +16,8 @@ defaults:
     shell: bash
 
 jobs:
-  # The release environment opens its secrets to any tester-* tag, and a tag
-  # can point at any commit, so only commits already on develop are signed.
+  # Defence in depth: a tag push runs the tagged commit's own workflow file, so
+  # the real guard on the release environment's secrets is its required reviewer.
   source:
     runs-on: macos-26
     timeout-minutes: 5

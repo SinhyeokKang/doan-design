@@ -346,16 +346,19 @@ test("createTeeLineDecoder preserves multibyte Korean characters split across st
 });
 
 test("real-state window captures userAppPid at start only, never lowering a mid-run Doan.app launch to undetermined", async () => {
+  const { homedir } = await import("node:os");
   const { beginRealStateWindow } = await import("./round.ts");
   let call = 0;
   const userApps = async () => (++call === 1 ? [] : [999]);
-  const snap = (val: string) => ({ "userData:ui-state.json": val });
+  const appKey = join(homedir(), "Library/Application Support/doan/ui-state.json");
+  const claudeKey = join(homedir(), ".claude/skills/doan/SKILL.md");
+  const snap = (key: string, val: string) => ({ [key]: val });
   let reads = 0;
   const win = await beginRealStateWindow({
-    realState: async () => (++reads === 1 ? snap("a") : snap("b")),
+    realState: async () => (++reads === 1 ? snap(appKey, "a") : snap(appKey, "b")),
     keychainDump: async () => "",
     userApps,
-    observeSubjects: async (_changed, window) => ({ "userData:ui-state.json": [{ path: "/u", modifiedMs: window.startMs }] }),
+    observeSubjects: async (_changed, window) => ({ [appKey]: [{ path: appKey, modifiedMs: window.startMs }] }),
   });
   assert.equal(win.userAppPid, null);
   const verdict = await win.compare();
@@ -363,13 +366,22 @@ test("real-state window captures userAppPid at start only, never lowering a mid-
 
   let reads2 = 0;
   const withUserApp = await beginRealStateWindow({
-    realState: async () => (++reads2 === 1 ? snap("a") : snap("b")),
+    realState: async () => (++reads2 === 1 ? snap(appKey, "a") : snap(appKey, "b")),
     keychainDump: async () => "",
     userApps: async () => [123],
-    observeSubjects: async (_changed, window) => ({ "userData:ui-state.json": [{ path: "/u", modifiedMs: window.startMs }] }),
+    observeSubjects: async (_changed, window) => ({ [appKey]: [{ path: appKey, modifiedMs: window.startMs }] }),
   });
   assert.equal(withUserApp.userAppPid, 123);
   assert.equal((await withUserApp.compare()).verdict, "undetermined");
+
+  let reads3 = 0;
+  const claudeWithUserApp = await beginRealStateWindow({
+    realState: async () => (++reads3 === 1 ? snap(claudeKey, "a") : snap(claudeKey, "b")),
+    keychainDump: async () => "",
+    userApps: async () => [123],
+    observeSubjects: async (_changed, window) => ({ [claudeKey]: [{ path: claudeKey, modifiedMs: window.startMs }] }),
+  });
+  assert.equal((await claudeWithUserApp.compare()).verdict, "fail");
 });
 
 test("prepareRoundDir takes the lock before creating the round directory and releases it if mkdir fails", async () => {
