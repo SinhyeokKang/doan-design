@@ -161,7 +161,7 @@ export function dockedRefusal(code: string, mode: DockedMode, provider: Provider
   // Retry never runs a conversation another sign-in owns, so the notice offers a new conversation instead.
   if (Object.hasOwn(OTHER_SIGN_IN, code)) return { kind: "notice", text: OTHER_SIGN_IN[code]!(p), startNew: true };
   // Sending again gets the same refusal (a session the CLI cannot open, or a CLI below the minimum), so no retry.
-  if (code === "session_unavailable") return { kind: "notice", text: "This conversation’s session isn’t available, so it can’t continue here.", startNew: true };
+  if (code === "session_unavailable" || code === "no_session") return { kind: "notice", text: "This conversation’s session isn’t available, so it can’t continue here.", startNew: true };
   const text = SEND_ERRORS[code]?.(p) ?? "Couldn’t send your message. Try again.";
   return { kind: "notice", text };
 }
@@ -186,8 +186,8 @@ const SEND_ERRORS: Record<string, (p: string) => string> = {
   // Sending again meets the same missing or unusable install.
   cli_missing: p => `${p} isn’t installed on this Mac. Install it in Settings > Agents, then send again.`,
   runtime_unsupported: p => `Doan doesn’t support this version of ${p}. Update it, then send again.`,
-  cli_install_failed: p => `Doan couldn’t download what ${p} needs, so your message wasn’t sent. Check ${p} in Settings > Agents.`,
-  no_session: () => "This conversation has no session to continue. Start a new conversation instead.",
+  // A download that failed usually passes on a later try.
+  cli_install_failed: p => `Doan couldn’t download what ${p} needs. Check the connection and try again.`,
 };
 
 // One rule for both hosts, so the → key (takesSuggestion) reads the same answer the field draws. `empty`: no text and
