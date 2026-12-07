@@ -36,7 +36,7 @@
    - preferences를 아직 읽지 못했거나 새 Doan의 파일이면 스위치는 꺼진 채(disabled) 저장된 값 또는 기본값을 보여 준다.
    - 읽을 수 없는 파일이면 General의 notice가 보이고, 저장은 된다.
    - 저장에 실패하면 스위치는 마지막으로 저장된 값을 유지하고, 행 아래에 오류 문장과 Retry가 나온다. 문장은 "Couldn’t save your frame label choice. Your last saved choice still applies."다.
-7. 에이전트는 `doan_read_settings`의 preferences에서 값을 읽는다. 키가 없는 파일에서도 `frameLabels: true`로 읽힌다. 사람이 요청하면 `doan_change_preferences`로 바꾸고, 결과는 사람이 스위치를 바꾼 것과 같다.
+7. 에이전트는 `doan_read_settings`의 preferences에서 값을 읽는다. 키가 없는 파일에서도 `canvas: { frameLabels: true }`로 읽힌다. 사람이 요청하면 `doan_change_preferences`로 바꾸고, 결과는 사람이 스위치를 바꾼 것과 같다.
 8. 스위치는 키보드로 닿고 이름과 상태가 읽힌다. 공유 `.doan-switch`(`role="switch"`)를 쓴다.
 9. buddy 변경 뒤 24시간 동안 Buddy 행을 덮는 overlay는 이 스위치를 덮지 않는다. buddy 전환 확인창이 열려 있을 때는 그 창이 다른 입력을 막으므로 스위치도 누를 수 없다.
 

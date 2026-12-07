@@ -40,8 +40,8 @@
 | Hide UI 중 끔/켬 | 설정을 따름 |
 | 작업 turn의 working-frame marker | 프레임 링은 보이고 label 그라데이션은 없음 |
 | buddy cooldown 중 | 스위치를 누를 수 있고 overlay가 덮지 않음 |
-| 캔버스에서 label 우클릭 board menu를 연 채 에이전트가 `{frameLabels:false}` | 메뉴와 선택은 그대로, label만 사라짐 |
-| 에이전트가 Settings > General을 연 채 `{frameLabels:false}` | 스위치가 바로 끔으로 바뀜 |
+| 캔버스에서 label 우클릭 board menu를 연 채 에이전트가 `{canvas:{frameLabels:false}}` | 메뉴와 선택은 그대로, label만 사라짐 |
+| 에이전트가 Settings > General을 연 채 `{canvas:{frameLabels:false}}` | 스위치가 바로 끔으로 바뀜 |
 | 저장 실패를 흉내 냄 (preferences 경로 쓰기 불가) | 마지막 값 유지, 오류 문장과 Retry |
 | newer preferences 파일 | 스위치 disabled, label 보임 |
 | VoiceOver로 스위치 | 이름과 상태가 읽힘 |
@@ -62,7 +62,7 @@
 ## 6. 문서 승격과 정리
 
 - `docs/PRODUCT.md`(영문)에 design '결정 영향'의 PRODUCT 항목을 모두 반영한다.
-- `docs/ARCHITECTURE.md` §7 'Preferences'에 `frameLabels` 필드와 관대한 읽기 예외를 적는다.
+- `docs/ARCHITECTURE.md` §7 'Preferences'에 `canvas` 그룹(`frameLabels`)과 관대한 읽기 예외를 적는다.
 - `docs/BACKLOG.md`에 export viewer에서 label을 끄는 방법을 한 줄 남긴다.
 - draft를 `00-upcoming/`에서 `07-settings/`로 옮기고, `doan ls`와 `doan check`로 확인한다.
 - `docs/features/frame-label-setting/`을 지운다.

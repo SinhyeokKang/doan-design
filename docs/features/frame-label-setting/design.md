@@ -3,9 +3,9 @@
 ## 영향 받는 구성 요소
 
 - **app (main)**
-  - `preferences.ts`: `frameLabels`를 더한다. parse는 키가 없거나 값이 boolean이 아니면 `true`를 채운다. 그래서 snapshot에는 항상 값이 있다. patch는 boolean만 받는다.
-  - `controlOperations.ts`: `preferences` operation의 patch 타입(`Pick<PreferencesPatch, "notifications" | "updates">`)에 `"frameLabels"`를 더한다.
-  - `controlTools.ts`: `doan_change_preferences` 입력에 `frameLabels: z.boolean().optional()`을 더한다. 설명은 "…notification switches, automatic-update checks, or whether the canvas page shows frame labels (the number and name above each frame)…"처럼 고친다. `doan_read_settings` preferences는 `index.ts`의 `preferences.read()` snapshot을 그대로 돌려주므로 값이 자동으로 들어간다.
+  - `preferences.ts`: 그룹 `canvas: { frameLabels: boolean }`을 더한다. 기존 `notifications: {…}`, `updates: { autoCheck }`와 같은 그룹 객체이고, 앞으로 캔버스 보기 설정은 이 그룹에 키를 더한다(사용자 결정). parse는 `canvas`나 `frameLabels`가 없거나 boolean이 아니면 `true`를 채운다. 그래서 snapshot에는 항상 값이 있다. patch는 `canvas`의 부분 객체(`{ frameLabels?: boolean }`)를 받고 boolean만 허용한다.
+  - `controlOperations.ts`: `preferences` operation의 patch 타입(`Pick<PreferencesPatch, "notifications" | "updates">`)에 `"canvas"`를 더한다.
+  - `controlTools.ts`: `doan_change_preferences` 입력에 `canvas: z.object({ frameLabels: z.boolean().optional() }).strict().optional()`을 더한다. 기존 `notifications` 입력과 같은 모양이다. 설명은 "…notification switches, automatic-update checks, or whether the canvas page shows frame labels (the number and name above each frame)…"처럼 고친다. `doan_read_settings` preferences는 `index.ts`의 `preferences.read()` snapshot을 그대로 돌려주므로 값이 자동으로 들어간다.
 - **app (renderer)**
   - `SettingsGeneral.tsx`: Buddy 그룹 아래에 "Canvas" section과 Switch 행을 둔다. 지금은 `save`를 받지 않으므로 `SettingsPage.tsx`에서 `save` prop을 넘긴다. 스위치는 `preferences === null || notice === "newer"`일 때 끈다(`buddyChoice.ts` `buddyChoiceOff`와 같은 판단). 저장 실패는 Antigravity 스위치처럼 행 아래 오류와 Retry로 보여 준다.
   - App과 `CanvasController`: App은 `useEffect(() => controller.current?.setFrameLabels(v), [v])` 패턴으로 값을 넘긴다. controller는 `frameLabelsOn`을 가진다.
@@ -32,7 +32,7 @@
    - 키가 없으면 `true`, `false`는 `false`다.
    - boolean이 아니면 `true`로 읽고 다른 값과 파일 상태를 지킨다.
    - patch는 boolean만 받고, 다른 키와 함께 써도 다른 값을 지킨다.
-2. **control 호출** (`controlTools.test.ts`): `frameLabels`만 있는 `doan_change_preferences` 호출이 mock `operations.request`에 `{ kind: "preferences", patch: { frameLabels } }`로 닿는다. 기존 테스트의 호출 인자 확인 패턴을 따른다. `doan_read_settings` preferences 응답에 `frameLabels`가 있는지도 확인한다.
+2. **control 호출** (`controlTools.test.ts`): `canvas: { frameLabels }`만 있는 `doan_change_preferences` 호출이 mock `operations.request`에 `{ kind: "preferences", patch: { canvas: { frameLabels } } }`로 닿는다. 기존 테스트의 호출 인자 확인 패턴을 따른다. `doan_read_settings` preferences 응답에 `canvas.frameLabels`가 있는지도 확인한다.
 3. **controller** (`CanvasController.test.ts`): 끄면 label이 숨고, hover·대기 press·drag가 정리된다. 켜면 바로 다시 그린다. 첫 값이 오기 전에는 그리지 않는다.
 4. **App 연결** (`App.settings.test.tsx`): `preferences` operation이 `setFrameLabels`에 닿는다. 읽기 실패 때 `setFrameLabels(true)`를 부른다.
 
@@ -52,7 +52,7 @@
 - PRODUCT §5 item 0 'Settings storage'의 두 목록에 frame label을 더한다. 하나는 재시작 뒤 유지되는 목록이고, 다른 하나는 app control이 저장하는 목록이다.
 - PRODUCT §5 item 2 'Frame labels'에 끌 수 있다는 문장을 더한다. "Labels show while Hide UI is on"은 "(unless turned off in Settings > General)"을 붙여 고친다.
 - PRODUCT §5 item 4의 label 항목에 꺼졌을 때 label 동작이 없다는 문장을 더한다.
-- ARCHITECTURE §7 'Preferences': `frameLabels` 필드와 관대한 읽기 예외를 적는다.
+- ARCHITECTURE §7 'Preferences': `canvas` 그룹(`frameLabels`)과 관대한 읽기 예외를 적는다.
 
 ## PoC 의존
 
