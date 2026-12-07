@@ -8580,10 +8580,10 @@ describe("frame labels", () => {
   });
 });
 
-it("styles the frame label as plain text: caption-sm grey ink, accent ink hovered or selected, the marker's gradient in the text marked", () => {
+it("styles the frame label as plain text: caption-sm faint ink at rest, accent ink hovered or selected, the marker's gradient in the text marked", () => {
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   expect(css).toContain(".frame-labels { position: absolute; inset: 0; pointer-events: none; }");
-  expect(css).toContain(".frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }");
+  expect(css).toContain(".frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); color: var(--text-disabled); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }");
   expect(css).toMatch(/\.frame-label-hit \{[^}]*position: absolute;[^}]*padding-bottom: var\(--space-1h\);[^}]*pointer-events: auto;/);
   // Hover and selected look the same: accent ink, no fill and no ring.
   expect(css).toContain(".frame-label:is(.hover, .selected) { color: var(--text-accent); }");

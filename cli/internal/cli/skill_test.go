@@ -815,6 +815,8 @@ func TestSkillGuideShortenedLinesKeepConditions(t *testing.T) {
 		{"For `.doan/canvases/home.html`", []string{"`../../styles/tokens.css` for that repository file", "Recalculate relative links for nested or moved canvases."}},
 		{"1. ", []string{"in `.doan/assets/` and link them relatively", "Create it only when needed; it is served without config."}},
 		{"2. ", []string{"The id must match `^[a-z0-9]+(-[a-z0-9]+)*$`."}},
+		// The app draws a label just above each top-level frame at one screen size at any zoom; notes drawn there collide.
+		{"4. ", []string{"Leave 64 px above top-level frames for app labels; notes go beside or below."}},
 		{"11. ", []string{"If a linked stylesheet uses them on something shown, override that property in px in the canvas."}},
 		{"12. ", []string{"For an icon only in a sprite file, copy the needed `<symbol>` elements into the canvas"}},
 		{"13. ", []string{"or register it with `@property` giving `syntax: \"<url>\"`, `inherits` and an `initial-value`."}},
