@@ -428,8 +428,8 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
     for (const item of inbox.splice(0)) item.refused(new Error("not_running"));
     wake?.();
   };
-  // Any process of the same user can read the CLI's command line, so the credential reaches the control server through
-  // the CLI's environment: Claude Code expands each ${NAME} in an MCP server's env from its own.
+  // The credential stays off the CLI's command line, which is visible beyond the process: it reaches the control server
+  // through the CLI's environment, since Claude Code expands each ${NAME} in an MCP server's env from its own.
   const control = input.control?.();
   const q = query({ prompt: messages(), options: {
     ...(input.sources?.length ? { additionalDirectories: agentDirectories("claude", input.permissionMode ?? "default", input.sources.map(source => source.path)) } : {}),

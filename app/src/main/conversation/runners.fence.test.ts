@@ -101,7 +101,7 @@ it("wraps every fenced Claude turn and list read in sandbox-exec and passes sand
     expect(settingsOf()).toMatchObject({ sandbox: { enabled: false }, autoMemoryEnabled: false });
   }
 }, 20000);
-// Any process of the same user reads another's command line, fenced or not, but not its environment.
+// A command line is visible beyond its process; an environment is not.
 it("gives a Claude turn its control credential through the environment, never on its command line", async () => {
   const root = temp(), exec = fakeExec(root), command = fakeClaude(root);
   const control = { command: "/doan", args: ["_control"], env: { DOAN_CONTROL_SOCKET: "/tmp/doan-sock/app.sock", DOAN_CONTROL_KEY: "secret-key" } };

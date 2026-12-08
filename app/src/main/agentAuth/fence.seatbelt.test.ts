@@ -230,7 +230,6 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
   });
 });
 
-// Keychain items an agent CLI writes with the security tool read back without a prompt from any process that runs it.
 // Grok Build and Antigravity keep their sign-in in a vault file and get no Keychain; Claude Code and Codex read their own
 // items in the fence, and Copilot keeps it until probed without.
 const keychainOpen = usable && spawnSync("/usr/bin/security", ["list-keychains"]).status === 0;
