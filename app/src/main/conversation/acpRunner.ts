@@ -211,7 +211,8 @@ const REDACTIONS: [RegExp, string][] = [
   [/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]*)?/g, "[redacted]"],
   [/\b(bearer|basic|token)\s+[^\s"',;]+/gi, "$1 [redacted]"],
   [/\b(https?:\/\/[^\s?#"'<>]+)[?#][^\s"'<>]*/gi, "$1?[redacted]"],
-  [/(["']?[A-Za-z_-]*(?:token|secret|passw(?:or)?d|authorization|api[_-]?key|cookie|credential)[A-Za-z_-]*["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)/gi, '$1"[redacted]"'],
+  // A name starts at a word start and is taken whole once a secret word is in it: the line is untrusted and long.
+  [/(?<![A-Za-z_-])(["']?(?=[A-Za-z_-]*?(?:token|secret|passw(?:or)?d|authorization|api[_-]?key|cookie|credential))(?=([A-Za-z_-]+))\2["']?\s*[:=]\s*)("[^"]*"|'[^']*'|[^\s,;}]+)/gi, '$1"[redacted]"'],
   // No slash: a path's folders would join into one run.
   [/[A-Za-z0-9+_=-]{40,}/g, "[redacted]"],
 ];

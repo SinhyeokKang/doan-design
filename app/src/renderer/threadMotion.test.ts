@@ -168,6 +168,14 @@ describe("revealStep", () => {
 });
 
 describe("revealBoundary", () => {
+  test("a long row under a table head is judged in linear time", () => {
+    for (const row of [`${" ".repeat(40_000)}x`, `|---${" ".repeat(40_000)}x`, `${"|- ".repeat(40_000)}x`, `${" ".repeat(40_000)}|---`]) {
+      const text = `| a | b |\n${row}\nmore`;
+      const began = performance.now();
+      revealBoundary(text, 0, 5, false);
+      expect(performance.now() - began).toBeLessThan(500);
+    }
+  });
   test("cuts at a word's end, with its following space", () => {
     const text = "The action now reads Add a card.";
     expect(revealBoundary(text, 0, 6, false)).toBe(11);

@@ -608,8 +608,8 @@ test("a subtle button directly on the Agent/Project glass takes the step capsule
   const { readFileSync } = await import("node:fs");
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   // --affordance-subtle is about the glass's own colour mid-window, so the subtle fill vanishes there. Panels, the Welcome surface
-  // and hover/pressed/disabled keep the DS fills.
-  expect(css).toContain('.ob-overlay:not(.ob-welcome) .ob-scene .doan-button[data-ui-variant="subtle"]:not(:hover, :active, :disabled, .doan-panel *, .doan-dialog *) { background: var(--affordance-backdrop-hover); }');
+  // and hover/pressed/disabled (native or data-disabled) keep the DS fills; a busy one keeps this fill under the pointer too.
+  expect(css).toContain('.ob-overlay:not(.ob-welcome) .ob-scene .doan-button[data-ui-variant="subtle"]:is(:not(:hover, :active), [aria-busy="true"]):not(:disabled, [data-disabled], .doan-panel *, .doan-dialog *) { background: var(--affordance-backdrop-hover); }');
 });
 
 test("the steps scroll as one full-width surface around the 560px column, with the thin scroll bar", async () => {
