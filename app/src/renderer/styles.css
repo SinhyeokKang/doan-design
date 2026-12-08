@@ -821,7 +821,7 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
    never the only signal. */
 .composer-permission { gap: var(--space-1h); font-weight: var(--type-weight-regular); }
 .composer-permission svg:not(.chev) { width: var(--size-icon-sm); height: var(--size-icon-sm); }
-/* Two classes outrank the shared disabled ink, so Full access keeps its danger ink while a send is pending. */
+/* Two classes outrank the shared disabled ink, so Full access keeps its danger ink when disabled. */
 :is(.doan-button.composer-permission, .doan-button.settings-select)[data-mode="bypass"] { color: var(--text-danger); }
 :is(.composer-permission, .settings-select)[data-mode="bypass"] .chev { color: currentColor; }
 /* Full access from Claude Code's settings: the stored mode stays Ask first, so data-mode is never bypass. */
