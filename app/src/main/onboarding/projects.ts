@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, join } from "node:path";
 import type { DiscoveredRoot, InspectedRoot, OnboardingProject, ProjectRoots, OnboardingChange, OnboardingOperationErrorCode, OnboardingStorage } from "../../formats/types";
 import { gitChildren, hasGitEntry } from "../addProjects";
 import type { LsTarget } from "../cli";
-import { homeOrAbove, type FolderState } from "../folderState";
+import { homeOrAbove, type FolderState, type InitOutcome } from "../folderState";
 import type { ProjectInitResult } from "../shell";
 import { EXCLUDE_LABEL } from "../storage";
 import { openDecision } from "../view";
@@ -289,6 +289,13 @@ function setupFailure(code: string, root: string, deps: ProjectDeps): ProjectOut
   return failed(code === "local_not_git" || code === "local_exclude_failed" || code === "git_missing" ? code : "init_failed");
 }
 
+// A separate-folder setup's init outcome: the CLI's code reaches the agent as a plain setup's does.
+export function separateSetupFailure(outcome: Exclude<InitOutcome, { kind: "success" }>, root: string, deps: ProjectDeps): ProjectOutcome {
+  if (outcome.kind === "cliError") return { ok: false, code: "init_failed", detail: outcome.reason };
+  const mapped = setupFailure(outcome.code, root, deps);
+  return mapped.ok ? mapped : { ...mapped, detail: outcome.message };
+}
+
 async function register(path: string, initialize: boolean, deps: ProjectDeps, storage: "local" | null, gitInit = false, worktreeRoot?: string): Promise<ProjectOutcome> {
   const stored = worktreeRoot ? await deps.saveRoot(path, worktreeRoot) : await deps.add(path);
   if (stored === null) return worktreeRoot ? saveFailure(path) : failed("project_unavailable");
@@ -327,6 +334,7 @@ export interface CloneDeps extends ProjectDeps {
   git(): Promise<{ git: string; env: Record<string, string> } | null>;
   setupSeparate?: () => Promise<ProjectOutcome>;
   run?: (request: CloneRequest) => Promise<CloneResult>;
+  aside?: string;
 }
 // A recorded leftover counts as removed only when it is confirmed absent; an unreadable path may still be there.
 export async function leftoverPresent(path: string): Promise<boolean> {
@@ -335,11 +343,11 @@ export async function leftoverPresent(path: string): Promise<boolean> {
 
 export type CheckoutOutcome = { ok: true; path: string } | Extract<ProjectOutcome, { ok: false }> | { ok: false; cancelled: true };
 // The download alone: the published checkout, registered and set up by nobody. The window checks it as a picked folder.
-export async function cloneCheckout(url: string, destination: string, signal: AbortSignal, deps: Pick<CloneDeps, "git" | "run">, commit?: () => boolean): Promise<CheckoutOutcome> {
+export async function cloneCheckout(url: string, destination: string, signal: AbortSignal, deps: Pick<CloneDeps, "git" | "run" | "aside">, commit?: () => boolean): Promise<CheckoutOutcome> {
   const located = await deps.git();
   if (located === null) return { ok: false, code: "git_missing" };
   if (signal.aborted) return { ok: false, cancelled: true };
-  const result = await (deps.run ?? runClone)({ git: located.git, url, destination, env: located.env, signal, ...(commit ? { commit } : {}) });
+  const result = await (deps.run ?? runClone)({ git: located.git, url, destination, env: located.env, signal, ...(commit ? { commit } : {}), ...(deps.aside ? { aside: deps.aside } : {}) });
   if (result.kind === "cancelled") return { ok: false, cancelled: true };
   if (result.kind === "failed") return result.code === "cleanup_failed" ? { ok: false, code: result.code, leftovers: result.leftovers } : { ok: false, code: result.code };
   return { ok: true, path: result.destination };

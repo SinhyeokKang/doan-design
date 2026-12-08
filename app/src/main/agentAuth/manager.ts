@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, lstatSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { accessSync, constants, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ACP_PROTOCOL_VERSION, AcpConnection, AcpError } from "../conversation/acp";
 import { CodexDispatcher, RpcError } from "../conversation/dispatcher";
@@ -62,8 +61,8 @@ const LINK_POLL_MS = 100;
 // does not behave as `claudeLink` expects.
 const HOOK_LINK_MS = 10_000;
 const LINK_DIR_PREFIX = "doan-auth-link-";
-// A running login's directory is minutes old at most; the margin keeps another doan instance's live one.
-const STALE_LINK_DIR_MS = 60 * 60 * 1000;
+// A running login's directory is minutes old at most; the margin keeps one that is still in use.
+const STALE_TEMP_DIR_MS = 60 * 60 * 1000;
 // An ACP run answers a cancel within 5 s before its group is stopped (acpRunner); SIGKILL follows 500 ms after SIGTERM.
 const DRAIN_MS = 15_000;
 const IDENTITY_MS = 5000;
@@ -286,10 +285,10 @@ export class AuthManager {
   }
 
   // listing, mcp and usage hold the profile like a run but are not conversations: a sign-out or replacement stops them
-  // (stopRuns) without stop_required. added: extra environment, such as the MCP sign-in's link file.
-  async acquire(provider: Provider, use: "run" | "listing" | "mcp" | "usage" = "run", added: Record<string, string> = {}): Promise<Lease> {
+  // (stopRuns) without stop_required.
+  async acquire(provider: Provider, use: "run" | "listing" | "mcp" | "usage" = "run"): Promise<Lease> {
     this.admit(provider);
-    const { command, env: launched, profileDir, promptSuggestion } = await this.launch(provider, undefined, added);
+    const { command, env: launched, profileDir, promptSuggestion } = await this.launch(provider);
     // agy starts its own sign-in through `open` when its token is unusable; the shim records that instead (acpRunner).
     const shim = provider === "antigravity" ? this.options.storage.ownedScript(AGY_OPEN.name, AGY_OPEN.script) : null;
     if (shim?.includes(":")) throw new Error("browser_hook_unusable");
@@ -355,7 +354,7 @@ export class AuthManager {
         seen.add(url); this.options.onPrompt?.({ provider, attemptId, owner, url });
       };
       let accepted = false, missing = false, deadline: ReturnType<typeof setTimeout> | undefined;
-      const hooked = auth.hookLink ? hookLinks(raw => {
+      const hooked = auth.hookLink ? hookLinks(join(this.options.storage.root, "tmp"), raw => {
         const url = auth.hookLink!(raw);
         if (!url) { console.error(`doan: ${provider} sign-in ignored a browser-hook link it does not accept: ${describeLink(raw)}`); return; }
         accepted = true; clearTimeout(deadline); show(url);
@@ -579,14 +578,14 @@ export class AuthManager {
     const { command, env, profileDir } = await this.launch(provider, attemptId);
     if (this.stopRequests.has(attemptId)) throw new Cancelled();
     const adapter = this.adapters[provider];
-    const launch = this.options.fence && profileFencedCommand(provider, this.options.fence, profileDir, command, [...adapter.args, ...adapter.acp!.args]);
-    if (!launch) throw new Error("the fence could not be built");
     const shim = this.options.storage.ownedScript(AGY_OPEN.name, AGY_OPEN.script);
     if (shim.includes(":")) throw new Error("browser_hook_unusable");
-    const hooked = hookLinks(raw => {
+    const hooked = hookLinks(join(this.options.storage.root, "tmp"), raw => {
       const link = signInLink(raw);
       if (link && onLink(link)) child.stop();
     });
+    const launch = this.options.fence && profileFencedCommand(provider, { ...this.options.fence, authLink: hooked.file }, profileDir, command, [...adapter.args, ...adapter.acp!.args]);
+    if (!launch) { hooked.close(); throw new Error("the fence could not be built"); }
     let child: AuthProcess;
     try { child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env: { ...env, ...hooked.env, PATH: `${dirname(shim)}:${env.PATH}` }, input: true }); }
     catch (error) { hooked.close(); throw error; }
@@ -875,15 +874,22 @@ export class AuthManager {
   }
 }
 
-// The hook leaves each link on its own line in a file only this login is given; polling it needs nothing from the CLI.
-// The MCP connector sign-in uses it too (mcpConnectors/service.ts).
-export function hookLinks(onLink: (raw: string) => void): { env: Record<string, string>; close(): void } {
-  const dir = mkdtempSync(join(tmpdir(), LINK_DIR_PREFIX)), file = join(dir, "links");
+// Doan's own temporary directory: under agent-auth, which the fence closes, so a fenced agent can neither write a sign-in's
+// link file nor plant files in a temporary CODEX_HOME or a tree Doan is removing there.
+export const authTempDir = (userData: string) => join(userData, "agent-auth", "tmp");
+
+// The hook leaves each link on its own line in a file only this login is given (the fence reopens it to that process
+// alone, fence.ts AUTH_LINK); polling it needs nothing from the CLI. The MCP connector sign-in uses it too.
+export function hookLinks(tmp: string, onLink: (raw: string) => void): { env: Record<string, string>; file: string; close(): void } {
+  mkdirSync(tmp, { recursive: true, mode: 0o700 });
+  const dir = mkdtempSync(join(tmp, LINK_DIR_PREFIX)), file = join(dir, "links");
+  // Made before the process starts, so its fence can name the resolved file.
+  writeFileSync(file, "", { flag: "wx", mode: 0o600 });
   let read = 0;
   const timer = setInterval(() => {
     let text: string;
-    // Any process of the person's can put a FIFO, a link or a huge file at this path, and main polls it: such a file
-    // reads as no link yet. The cap only bounds what main reads; a real file holds a few links.
+    // The process the link is for can still put a FIFO, a link or a huge file at this path, and main polls it: such a
+    // file reads as no link yet. The cap only bounds what main reads; a real file holds a few links.
     try { text = readRegularFileNoFollowSync(file, 1024 * 1024).toString("utf8"); } catch { return; }
     const end = text.lastIndexOf("\n");
     if (end < read) return;
@@ -891,7 +897,7 @@ export function hookLinks(onLink: (raw: string) => void): { env: Record<string, 
     read = end + 1;
   }, LINK_POLL_MS);
   timer.unref();
-  return { env: { [AUTH_LINK_FILE]: file }, close: () => { clearInterval(timer); rmSync(dir, { recursive: true, force: true }); } };
+  return { env: { [AUTH_LINK_FILE]: file }, file, close: () => { clearInterval(timer); rmSync(dir, { recursive: true, force: true }); } };
 }
 
 // Query values (state, challenge) stay out of the log; the host, path and parameter names are what show a changed CLI.
@@ -901,19 +907,21 @@ function describeLink(raw: string): string {
   return `${url.origin}${url.pathname} params=[${[...url.searchParams.keys()].join(",")}]${redirect ? ` redirect=${redirect.origin}${redirect.pathname}` : ""}`;
 }
 
-// An app crash skips hookLinks' close(). lstat and rmSync never follow a link, and a younger directory may belong to a
-// sign-in another doan instance is running.
-export function removeStaleLinkDirs(tmp = tmpdir(), uid = process.getuid?.()): void {
+// Run at start, before any conversation: a Codex permission profile denies only the agent-auth entries that exist when
+// its server starts. Also removes what a crash left (link files, a pending logout's CODEX_HOME, a tree being removed);
+// lstat and rmSync never follow a link, and a younger directory may still be in use.
+export function prepareTempDir(tmp: string, uid = process.getuid?.()): void {
+  try { mkdirSync(tmp, { recursive: true, mode: 0o700 }); } catch (error) { console.error("doan: Doan's temporary directory could not be made", message(error)); }
   try {
     for (const entry of readdirSync(tmp, { withFileTypes: true })) {
-      if (!entry.name.startsWith(LINK_DIR_PREFIX) || !entry.isDirectory()) continue;
+      if (!entry.isDirectory()) continue;
       const path = join(tmp, entry.name);
       try {
         const info = lstatSync(path);
-        if (info.isDirectory() && info.uid === uid && Date.now() - info.mtimeMs > STALE_LINK_DIR_MS) rmSync(path, { recursive: true, force: true });
-      } catch (error) { console.error("doan: a leftover sign-in link directory could not be removed", message(error)); }
+        if (info.isDirectory() && info.uid === uid && Date.now() - info.mtimeMs > STALE_TEMP_DIR_MS) rmSync(path, { recursive: true, force: true });
+      } catch (error) { console.error("doan: a leftover temporary directory could not be removed", message(error)); }
     }
-  } catch (error) { console.error("doan: leftover sign-in link directories could not be listed", message(error)); }
+  } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error("doan: leftover temporary directories could not be listed", message(error)); }
 }
 
 // A committed replacement still running its MCP step admits nothing; readers see it busy until then.

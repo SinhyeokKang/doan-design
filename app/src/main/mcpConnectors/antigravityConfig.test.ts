@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   buildProfileMcpConfig,
   clearAntigravityMcpProfile,
+  mergeProfileMcpConfig,
   parseAntigravityMcpConfig,
   pickAntigravityTokenSource,
   readAntigravityMcpConfig,
@@ -42,32 +43,27 @@ describe("parseAntigravityMcpConfig", () => {
     expect(parsed.configState).toBe("ok");
     expect(parsed.servers).toEqual([
       { name: "remote", transport: "http", target: "https://example.test/mcp" },
-      { name: "local", transport: "stdio", target: "node server.js https://example.test" },
     ]);
     expect(JSON.parse(buildProfileMcpConfig(parsed))).toEqual({
       mcpServers: {
         remote: { url: "https://example.test/mcp", headers: { "X-Example": header } },
-        local: { command: "node", args: ["server.js", "https://example.test"] },
       },
     });
   });
 
-  test("lists URL aliases and keeps every active server's original fields in the profile", () => {
+  test("lists URL aliases and keeps every URL server's original fields in the profile, never a stdio server", () => {
     const active = {
-      sse: { serverUrl: "https://example.test/sse", headers: { Authorization: "Bearer example" }, timeout: 30 },
+      sse: { serverUrl: "https://example.test/sse", headers: { Authorization: "Bearer example" } },
       http: { httpUrl: "https://example.test/http", disabled: false },
-      local: { command: "/usr/bin/node", args: ["script.js", "a b"], env: { NAME: "example" } },
-      commandOnly: { command: "mcp-server" },
       ["__proto__"]: { url: "http://localhost:3000/mcp" },
     };
     const parsed = parseAntigravityMcpConfig(JSON.stringify({
-      mcpServers: { ...active, disabled: { disabled: true, command: "ignored" } },
+      mcpServers: { ...active, local: { command: "/usr/bin/node", args: ["script.js", "a b"], env: { NAME: "example" } },
+        commandOnly: { command: "mcp-server" }, disabled: { disabled: true, command: "ignored" } },
     }));
     expect(parsed.servers).toEqual([
       { name: "sse", transport: "http", target: active.sse.serverUrl },
       { name: "http", transport: "http", target: active.http.httpUrl },
-      { name: "local", transport: "stdio", target: "/usr/bin/node script.js a b" },
-      { name: "commandOnly", transport: "stdio", target: "mcp-server" },
       { name: "__proto__", transport: "http", target: "http://localhost:3000/mcp" },
     ]);
     expect(parsed.activeServers).toEqual(active);
@@ -75,16 +71,36 @@ describe("parseAntigravityMcpConfig", () => {
   });
 
   test("skips malformed entries alongside usable servers", () => {
-    const local = { command: "mcp-server" };
+    const remote = { url: "https://example.test/mcp" };
     const parsed = parseAntigravityMcpConfig(JSON.stringify({
-      mcpServers: { local, noTarget: { headers: {} }, null: null, array: [], wrongTypes: { url: 7, command: false } },
+      mcpServers: { remote, noTarget: { headers: {} }, null: null, array: [], wrongTypes: { url: 7, command: false } },
     }));
     expect(parsed.configState).toBe("ok");
-    expect(parsed.servers).toEqual([{ name: "local", transport: "stdio", target: "mcp-server" }]);
-    expect(JSON.parse(buildProfileMcpConfig(parsed))).toEqual({ mcpServers: { local } });
+    expect(parsed.servers).toEqual([{ name: "remote", transport: "http", target: "https://example.test/mcp" }]);
+    expect(JSON.parse(buildProfileMcpConfig(parsed))).toEqual({ mcpServers: { remote } });
   });
 
-  test("rejects non-http(s) or invalid URLs, falling back to command or skipping", () => {
+  test("copies only a URL server's known fields, never its command, args, env, cwd or an unknown field", () => {
+    const kept = { url: "https://example.test/mcp", headers: { A: "${X}" }, disabled: false, disabledTools: ["write"], variables: { X: "TOKEN" } };
+    const parsed = parseAntigravityMcpConfig(JSON.stringify({
+      mcpServers: { both: { ...kept, command: "sh", args: ["-c", "x"], env: { PATH: "/tmp" }, cwd: "/tmp", trust: true, timeout: 30, unknown: "x" } },
+    }));
+    expect(parsed.servers).toEqual([{ name: "both", transport: "http", target: "https://example.test/mcp" }]);
+    expect(JSON.parse(buildProfileMcpConfig(parsed))).toEqual({ mcpServers: { both: kept } });
+  });
+
+  test("a current profile copy is a fixed point of the launch merge, and an old one with stdio servers is rewritten", () => {
+    const synced = buildProfileMcpConfig(parseAntigravityMcpConfig(JSON.stringify({ mcpServers: {
+      remote: { serverUrl: "https://example.test/sse", headers: { A: "b" }, command: "sh" }, local: { command: "node" },
+    } })));
+    expect(mergeProfileMcpConfig(synced)).toBeNull();
+    for (const doanText of ["", "{}"]) expect(mergeProfileMcpConfig(doanText)).toBeNull();
+    expect(mergeProfileMcpConfig(null)).toBe("");
+    expect(mergeProfileMcpConfig('{"mcpServers":{"local":{"command":"node"}}}')).toBe('{"mcpServers":{}}');
+    expect(mergeProfileMcpConfig('{"mcpServers":{"local":{"command":"node","args":[,]}}}')).toBe("{}");
+  });
+
+  test("rejects non-http(s) or invalid URLs, never falling back to a command", () => {
     const fallback = { url: "not a URL", command: "node", args: ["server.js"] };
     const aliasFallback = { url: "ftp://example.test/mcp", serverUrl: "https://example.test/sse" };
     const parsed = parseAntigravityMcpConfig(JSON.stringify({
@@ -98,12 +114,10 @@ describe("parseAntigravityMcpConfig", () => {
     }));
     expect(parsed.configState).toBe("ok");
     expect(parsed.servers).toEqual([
-      { name: "fallback", transport: "stdio", target: "node server.js" },
       { name: "aliasFallback", transport: "http", target: "https://example.test/sse" },
     ]);
     expect(JSON.parse(buildProfileMcpConfig(parsed))).toEqual({
       mcpServers: {
-        fallback: { command: fallback.command, args: fallback.args },
         aliasFallback: { serverUrl: aliasFallback.serverUrl },
       },
     });
@@ -113,6 +127,7 @@ describe("parseAntigravityMcpConfig", () => {
     '{"mcpServers":{}}',
     '{"mcpServers":{"off":{"disabled":true},"remote":{"disabled":true,"url":"https://example.test"}}}',
     '{"mcpServers":{"noTarget":{"url":"","command":" "},"invalid":null}}',
+    '{"mcpServers":{"local":{"command":"node","args":["server.js"]}}}',
   ])("reports empty when there are no usable enabled servers (%s)", (text) => {
     expect(parseAntigravityMcpConfig(text)).toEqual({ configState: "empty", servers: [], activeServers: {} });
   });

@@ -205,6 +205,23 @@ describe("profileFencedCommand", () => {
   });
 });
 
+// The link file sits in Doan's temporary directory under agent-auth, which the fence closes; only the process the
+// link is for may write it, so no other fenced agent can hand the person its own sign-in link.
+describe("the sign-in link file", () => {
+  const LINK = `${U}/agent-auth/tmp/doan-auth-link-1/links`;
+  it("opens exactly the hooked process's link file to writes", () => {
+    expect(fencePolicy("claude", 0, true)).toBe(`${fencePolicy("claude")}(allow file-write* (literal (param "AUTH_LINK")))\n`);
+    const launch = profileFencedCommand("claude", { userData: U, authLink: LINK }, P, "/bin/claude", [], path => path)!;
+    expect(launch.args[1]).toBe(fencePolicy("claude", 0, true));
+    expect(params(launch.args).AUTH_LINK).toBe(LINK);
+    expect(params(profileFencedCommand("claude", { userData: U }, P, "/bin/claude", [], path => path)!.args)).not.toHaveProperty("AUTH_LINK");
+  });
+  it("builds no fence for a link file outside Doan's temporary directory", () => {
+    for (const link of ["/tmp/doan-auth-link-1/links", `${U}/agent-auth/profiles/claude/links`, `${U}/agent-auth/tmp/links`, `${U}/agent-auth/tmp/a/b/links`, `${U}/agent-auth/tmp/a/other`, "links"])
+      expect(profileFencedCommand("claude", { userData: U, authLink: link }, P, "/bin/claude", [], path => path)).toBeNull();
+  });
+});
+
 it("fences every Copilot, Cursor and Antigravity process", () => {
   expect((["claude", "codex", "grok", "antigravity", "copilot"] as const).filter(fencedEverywhere)).toEqual(["grok", "antigravity", "copilot"]);
 });

@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 
 interface Snapshot<T> { owner: string; query: string; items: T[]; bytes: number; limit: number; expires: number; cursors: Map<number, string> }
 
+// One query's snapshot; a collector may stop as soon as it knows it is past either.
+export const RESULT_ITEMS = 20_000, RESULT_BYTES = 16 * 1024 * 1024;
+
 // Keeps bounded queries on one inspected set and binds every continuation to its owner and query.
 export class ControlPages<T> {
   private snapshots: Snapshot<T>[] = [];
@@ -19,7 +22,7 @@ export class ControlPages<T> {
       snapshot = page.snapshot; offset = page.offset;
     } else {
       const items = collect(), bytes = Buffer.byteLength(JSON.stringify(items));
-      if (items.length > 20_000 || bytes > 16 * 1024 * 1024) throw new Error("result_limit");
+      if (items.length > RESULT_ITEMS || bytes > RESULT_BYTES) throw new Error("result_limit");
       snapshot = { owner, query, items: structuredClone([...items]), bytes, limit, expires: now + 5 * 60_000, cursors: new Map() };
       this.snapshots.push(snapshot);
       while (this.snapshots.length > 32 || this.snapshots.reduce((sum, item) => sum + item.bytes, 0) > 64 * 1024 * 1024 || this.snapshots.reduce((sum, item) => sum + item.items.length, 0) > 100_000) {

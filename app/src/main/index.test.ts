@@ -85,6 +85,8 @@ const mocks = await vi.hoisted(async () => {
     // The callback main gave the service for a running turn's stage.
     stageConversation: undefined as ((signal: unknown) => void) | undefined,
     tasksConversation: undefined as ((signal: unknown) => void) | undefined,
+    // What main gave the prototype window, so a test can drive its close callback.
+    prototypeDeps: undefined as undefined | { closed(contents: number, replaced: boolean): void },
     // The conversation service main created, so a test can pin what main asks it.
     conversationService: undefined as { list(root: string): unknown[] } | undefined,
     preferences: { read: vi.fn(), current: vi.fn(), update: vi.fn(), buddyKey: vi.fn() },
@@ -113,6 +115,7 @@ const mocks = await vi.hoisted(async () => {
     runtime: { socket: "/tmp/doan-x/app.sock", token: "t", file: "/tmp/doan-index-test/runtime.json", disposeSync: vi.fn() },
     startRuntime: vi.fn(),
     sessionOn: vi.fn(),
+    clearCache: vi.fn(async () => {}),
     onBeforeRequest: vi.fn(),
     windowDebugger: { mainFrame: vi.fn(), sessionOf: vi.fn() },
     createWindowDebugger: vi.fn(),
@@ -148,7 +151,7 @@ vi.mock("electron", () => ({
   dialog: mocks.dialog,
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => mocks.ipc.set(channel, handler) },
   Menu: { buildFromTemplate: mocks.menu, setApplicationMenu: vi.fn() },
-  session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(), setDevicePermissionHandler: vi.fn(), on: mocks.sessionOn, webRequest: { onBeforeRequest: mocks.onBeforeRequest } } },
+  session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(), setDevicePermissionHandler: vi.fn(), on: mocks.sessionOn, clearCache: mocks.clearCache, webRequest: { onBeforeRequest: mocks.onBeforeRequest } } },
   webFrameMain: { fromId: vi.fn() },
   webContents: { getFocusedWebContents: () => null },
   nativeTheme: mocks.nativeTheme,
@@ -199,10 +202,10 @@ vi.mock("./uiState", () => ({ createUiStateStore: mocks.createUiStateStore }));
 const launchCa = vi.hoisted(() => ({ restore: vi.fn(), trust: vi.fn() }));
 vi.mock("./launchEnv", async (importOriginal) => ({ ...await importOriginal<typeof import("./launchEnv")>(), restoreLaunchdCaCerts: launchCa.restore, trustExtraCaCerts: launchCa.trust }));
 // The first tool-facts probe and the usage service's triggers, observed where index.ts wires them.
-const usageProbe = vi.hoisted(() => ({ read: undefined as undefined | (() => Promise<unknown>), triggers: [] as unknown[] }));
+const usageProbe = vi.hoisted(() => ({ read: undefined as undefined | (() => Promise<unknown>), triggers: [] as unknown[], authIpc: undefined as undefined | { changed(): void } }));
 vi.mock("./agentAuth/ipc", async (importOriginal) => {
   const original = await importOriginal<typeof import("./agentAuth/ipc")>();
-  return { ...original, AuthIpc: class extends original.AuthIpc { override read() { return usageProbe.read ? usageProbe.read() as ReturnType<InstanceType<typeof original.AuthIpc>["read"]> : super.read(); } } };
+  return { ...original, AuthIpc: class extends original.AuthIpc { constructor(...args: ConstructorParameters<typeof original.AuthIpc>) { super(...args); usageProbe.authIpc = this; } override read() { return usageProbe.read ? usageProbe.read() as ReturnType<InstanceType<typeof original.AuthIpc>["read"]> : super.read(); } } };
 });
 vi.mock("./agentAuth/usageService", async (importOriginal) => {
   const original = await importOriginal<typeof import("./agentAuth/usageService")>();
@@ -227,6 +230,7 @@ vi.mock("./renderWindow", async (original) => ({ ...await original<typeof import
 vi.mock("./prototypeWindow", async (importOriginal) => {
   const original = await importOriginal<typeof import("./prototypeWindow")>();
   return { ...original, createPrototypeWindow: (deps: Parameters<typeof original.createPrototypeWindow>[0]) => {
+    mocks.prototypeDeps = deps;
     const prototype = original.createPrototypeWindow(deps);
     const controller = { ...prototype.controller, rootsRemoved: (roots: readonly string[]) => { mocks.prototypeRootsRemoved(roots); prototype.controller.rootsRemoved(roots); } };
     return { ...prototype, controller, destroyForQuit: () => { mocks.prototypeDestroyForQuit(); prototype.destroyForQuit(); } };
@@ -722,6 +726,71 @@ test.each(["render-process-gone", "did-navigate", "closed"])("the sidebar sectio
   expect(await sidebarSection()).toEqual({ ready: false });
 });
 
+// A replaced renderer has not applied the launch restore again; v6, v10 and v11 never ask it, so they keep answering.
+const LISTED = [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }];
+function socketState() {
+  return mocks.startRuntime.mock.calls[0]?.[1] as {
+    open(request: unknown): Promise<{ ok: boolean; error?: { code: string } }>;
+    playPrototype(request: unknown): { ok: boolean; error?: { code: string } };
+    renderCheck(request: unknown): { ok: boolean; error?: { code: string } };
+  };
+}
+const lostRenderer = (event: string) => { if (event === "closed") window().emit(event); else window().webContents.emit(event); };
+test.each(["render-process-gone", "did-navigate", "closed"])("doan open waits for the renderer's next ready after %s", async (event) => {
+  mocks.shell.entries.mockReturnValue(LISTED);
+  await invoke("deep-link:ready", window().webContents, null);
+  lostRenderer(event);
+  expect((await socketState().open({ v: 4, token: "t", root: "/repo", path: ".doan/canvases/gone.html" })).error?.code).toBe("not_ready");
+});
+test.each(["render-process-gone", "did-navigate"])("a link waits for the renderer's next ready after %s", async (event) => {
+  mocks.shell.entries.mockReturnValue(LISTED);
+  const contents = window().webContents;
+  await invoke("deep-link:ready", contents, null);
+  contents.emit(event);
+  mocks.app.emit("open-url", { preventDefault: vi.fn() }, "doan://open?root=%2Frepo&canvas=.doan%2Fcanvases%2Fa.html");
+  expect(contents.send.mock.calls.some(([channel]) => channel === "deep-link:open")).toBe(false);
+  await invoke("deep-link:ready", contents, null);
+  expect(contents.send).toHaveBeenCalledWith("deep-link:open", { kind: "navigate", root: "/repo", canvas: ".doan/canvases/a.html" });
+});
+describe("a completed launch", () => {
+  beforeAll(() => { launchCompletion = COMPLETE; });
+  afterAll(() => { launchCompletion = { kind: "missing" }; });
+  test.each(["render-process-gone", "did-navigate"])("v6 and v11 still answer after %s, since neither asks the renderer", async (event) => {
+    mocks.shell.entries.mockReturnValue(LISTED);
+    expect(socketState().playPrototype({ v: 6, token: "t", root: "/repo", path: ".doan/canvases/gone.html", frame: "home", mark: "390x844" }).error?.code).toBe("not_ready");
+    await invoke("deep-link:ready", window().webContents, null);
+    window().webContents.emit(event);
+    expect(socketState().playPrototype({ v: 6, token: "t", root: "/repo", path: ".doan/canvases/gone.html", frame: "home", mark: "390x844" }).error?.code).toBe("canvas_not_found");
+    expect(socketState().renderCheck({ v: 11, token: "t", op: "play-open", root: "/repo", path: ".doan/canvases/gone.html", frame: "home", width: 390, height: 844 }).error?.code).toBe("canvas_not_found");
+  });
+});
+test.each(["render-process-gone", "did-navigate", "closed"])("the main window's thumbnail visibility goes with its renderer on %s", (event) => {
+  lostRenderer(event);
+  expect(mocks.thumbnails.viewerClosed).toHaveBeenCalledWith("main");
+});
+
+test("an auth change tells the conversation service every provider's connection", async () => {
+  const { ConversationService } = await import("./conversation/service");
+  const { PROVIDERS } = await import("./agentAuth/types");
+  const changed = vi.spyOn(ConversationService.prototype, "connectionChanged");
+  onTestFinished(() => changed.mockRestore());
+  if (!usageProbe.authIpc) throw new Error("no auth IPC");
+  usageProbe.authIpc.changed();
+  expect(new Set(changed.mock.calls.map(([provider]) => provider))).toEqual(new Set(PROVIDERS));
+});
+
+// Old and new prototype windows report visibility apart, so closing a replaced one leaves the new one's marks.
+test.each([false, true])("closing a prototype window drops only its own thumbnail visibility (replaced: %s)", (replaced) => {
+  if (!mocks.prototypeDeps) throw new Error("no prototype window deps");
+  mocks.prototypeDeps.closed(7, replaced);
+  expect(mocks.thumbnails.viewerClosed.mock.calls).toEqual([["prototype:7"]]);
+});
+
+// Served files are revalidated within a run, so Chromium keeps them on disk under that run's token URLs.
+test("drops the served files an earlier run left in the HTTP cache", () => {
+  expect(mocks.clearCache).toHaveBeenCalledOnce();
+});
+
 test("cancels every download in the session", () => {
   const handler = mocks.sessionOn.mock.calls.find(([name]) => name === "will-download")?.[1] as ((event: { preventDefault(): void }) => void) | undefined;
   if (!handler) throw new Error("no will-download handler");
@@ -1124,7 +1193,7 @@ test.each([false, true])("hiding and showing the window keeps the first-run sess
 // Built from the operation names so a search for the channel literals finds only live code.
 const REMOVED_SETUP_CHANNELS = ["read", "run", "answer", "check-again", "status"].map(op => `setup:${op}`);
 test("the old wizard and Connections channels are gone; folder choice and install pages stay", () => {
-  for (const channel of ["onboarding:get-open", "onboarding:read", "onboarding:run", "onboarding:answer", "onboarding:close", "onboarding:open-project",
+  for (const channel of ["onboarding:check", "onboarding:get-open", "onboarding:read", "onboarding:run", "onboarding:answer", "onboarding:close", "onboarding:open-project",
     ...REMOVED_SETUP_CHANNELS]) expect(mocks.ipc.has(channel)).toBe(false);
   expect(mocks.ipc.has("setup:open-external")).toBe(true);
   expect(mocks.ipc.has("setup:open-install")).toBe(true);
@@ -1248,21 +1317,103 @@ describe("menus", () => {
     expect(() => item("Undo Remove")).toThrow();
   });
 
-  // The chip field refuses Chromium's undo, so the role items could not redo it.
-  test("Edit > Undo and Redo hand a focused chip field its history step, and run the WebContents undo or redo otherwise", async () => {
-    const contents = window().webContents;
-    const run = async (label: string) => { Reflect.apply(item(label).click!, undefined, [{}, window(), {}]); await new Promise(resolve => setTimeout(resolve, 0)); };
-    contents.executeJavaScript.mockResolvedValueOnce(true);
+  test("Edit > Undo and Redo route chip fields, editable top/subframes, main-window selection and other windows", async () => {
+    const contents = window().webContents as ReturnType<typeof window>["webContents"] & { mainFrame?: unknown; focusedFrame?: unknown };
+    const run = async (label: string, target: unknown = window()) => { Reflect.apply(item(label).click!, undefined, [{}, target, {}]); await new Promise(resolve => setTimeout(resolve, 0)); };
+
+    // Focused chip field handles its own beforeinput and never runs WebContents or selection commands.
+    contents.executeJavaScript.mockResolvedValueOnce("chip");
     await run("Undo");
     expect(String(contents.executeJavaScript.mock.calls.at(-1)?.[0])).toContain('inputType: "historyUndo"');
     expect(contents.undo).not.toHaveBeenCalled();
-    contents.executeJavaScript.mockResolvedValueOnce(false);
+    expect(contents.send).not.toHaveBeenCalledWith("menu-command", "undoSelection");
+
+    // Editable element in top document runs native redo.
+    contents.executeJavaScript.mockResolvedValueOnce("editable");
     await run("Redo");
     expect(String(contents.executeJavaScript.mock.calls.at(-1)?.[0])).toContain('inputType: "historyRedo"');
     expect(contents.redo).toHaveBeenCalledTimes(1);
+
+    // Non-editable element in main window sends undoSelection / redoSelection.
+    const mainFrame = { executeJavaScript: vi.fn() };
+    contents.mainFrame = mainFrame;
+    contents.focusedFrame = mainFrame;
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Undo");
+    expect(contents.send).toHaveBeenCalledWith("menu-command", "undoSelection");
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Redo");
+    expect(contents.send).toHaveBeenCalledWith("menu-command", "redoSelection");
+
+    // Focused subframe (canvas OOPIF or nested iframe): editable -> native undo; non-editable -> selection undo.
+    const subFrame = { executeJavaScript: vi.fn(async () => true) };
+    contents.focusedFrame = subFrame;
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Undo");
+    expect(subFrame.executeJavaScript).toHaveBeenCalledTimes(1);
+    expect(contents.undo).toHaveBeenCalledTimes(1);
+
+    subFrame.executeJavaScript.mockResolvedValueOnce(false);
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    await run("Redo");
+    expect(contents.send).toHaveBeenLastCalledWith("menu-command", "redoSelection");
+
+    // Top-frame script failure falls back to native undo.
+    contents.focusedFrame = mainFrame;
     contents.executeJavaScript.mockRejectedValueOnce(new Error("gone"));
     await run("Undo");
+    expect(contents.undo).toHaveBeenCalledTimes(2);
+
+    // Another window (such as prototype) with non-editable focus runs its own native undo and never sends selection undo to main.
+    const other = new mocks.Window({});
+    const otherContents = other.webContents as unknown as typeof contents;
+    otherContents.executeJavaScript.mockResolvedValueOnce("other");
+    const sendsBefore = contents.send.mock.calls.length;
+    await run("Undo", other);
+    expect(otherContents.undo).toHaveBeenCalledTimes(1);
+    expect(contents.send.mock.calls.length).toBe(sendsBefore);
+  });
+
+  test("Edit > Undo routes subframe focus check failure, timeout and focusedFrame error to native undo", async () => {
+    const contents = window().webContents as ReturnType<typeof window>["webContents"] & { mainFrame?: unknown; focusedFrame?: unknown };
+    const mainFrame = { executeJavaScript: vi.fn() };
+    const subFrame = { executeJavaScript: vi.fn() };
+    contents.mainFrame = mainFrame;
+    contents.focusedFrame = subFrame;
+    const sendsBefore = contents.send.mock.calls.length;
+
+    // Subframe script rejection -> native undo, never selection undo.
+    contents.executeJavaScript.mockResolvedValueOnce("other");
+    subFrame.executeJavaScript.mockRejectedValueOnce(new Error("frame gone"));
+    Reflect.apply(item("Undo").click!, undefined, [{}, window(), {}]);
+    await new Promise(resolve => setTimeout(resolve, 0));
     expect(contents.undo).toHaveBeenCalledTimes(1);
+    expect(contents.send.mock.calls.length).toBe(sendsBefore);
+
+    // Subframe script timeout (>250 ms) -> native undo, never selection undo.
+    vi.useFakeTimers();
+    try {
+      contents.executeJavaScript.mockResolvedValueOnce("other");
+      subFrame.executeJavaScript.mockReturnValueOnce(new Promise(() => {}));
+      Reflect.apply(item("Undo").click!, undefined, [{}, window(), {}]);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(contents.undo).toHaveBeenCalledTimes(2);
+      expect(contents.send.mock.calls.length).toBe(sendsBefore);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    // Reading contents.focusedFrame throws -> native undo, never selection undo.
+    Object.defineProperty(contents, "focusedFrame", { configurable: true, get() { throw new Error("disposed"); } });
+    try {
+      contents.executeJavaScript.mockResolvedValueOnce("other");
+      Reflect.apply(item("Undo").click!, undefined, [{}, window(), {}]);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(contents.undo).toHaveBeenCalledTimes(3);
+      expect(contents.send.mock.calls.length).toBe(sendsBefore);
+    } finally {
+      Object.defineProperty(contents, "focusedFrame", { configurable: true, writable: true, value: mainFrame });
+    }
   });
 
   test("refuses bad menu states and other senders", async () => {

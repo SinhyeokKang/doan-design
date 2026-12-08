@@ -1,5 +1,5 @@
-import { randomBytes } from "node:crypto";
-import { constants } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { constants, type BigIntStats } from "node:fs";
 import { open, realpath, type FileHandle } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { extname } from "node:path";
@@ -56,6 +56,11 @@ const TYPES: Record<string, string> = {
   ".otf": "font/otf",
 };
 
+// From the open file's identity and times: ctime also moves when a rewrite puts the old size and mtime back.
+function entityTag(stat: BigIntStats): string {
+  return `"${createHash("sha256").update(`${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`).digest("hex").slice(0, 32)}"`;
+}
+
 export async function startServer(onResponse: (record: ResponseRecord) => void = () => {}): Promise<LocalServer> {
   const token = randomBytes(32).toString("hex");
   const folders = new Map<string, ServedFolder>();
@@ -104,16 +109,26 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
     try {
       const stat = await file.stat({ bigint: true });
       if (!stat.isFile()) return notFound(res);
+      const extension = extname(realFile).toLowerCase();
+      // A document is never reused: its response record needs the bytes sent. Every other file is revalidated, so a
+      // reload does not resend an unchanged font or image.
+      const etag = extension === ".html" ? null : entityTag(stat);
+      const caching: Record<string, string> = etag === null ? { "Cache-Control": "no-store" } : { "Cache-Control": "no-cache", ETag: etag };
+      if (etag !== null && req.headers["if-none-match"] === etag) {
+        res.writeHead(304, { ...caching, "Access-Control-Allow-Origin": "null" });
+        res.end();
+        return;
+      }
       const marker = randomBytes(24).toString("hex");
       const record: ResponseRecord = { marker, root: folder.root, path: virtual ? prefix + rel : rel, hash: null, complete: false, stable: false };
-      const eligible = !virtual && req.method === "GET" && extname(realFile).toLowerCase() === ".html";
+      const eligible = !virtual && req.method === "GET" && extension === ".html";
       const publish = () => { if (eligible) onResponse({ ...record }); };
       publish();
       res.writeHead(200, {
         "X-Doan-Response": marker,
-        "Content-Type": TYPES[extname(realFile).toLowerCase()] ?? "application/octet-stream",
+        "Content-Type": TYPES[extension] ?? "application/octet-stream",
         "Content-Length": stat.size.toString(),
-        "Cache-Control": "no-store",
+        ...caching,
         // The sandboxed iframe's origin is opaque, and Chromium fetches fonts and
         // module scripts in CORS mode, so in-scope files need this (ARCHITECTURE §3).
         "Access-Control-Allow-Origin": "null",

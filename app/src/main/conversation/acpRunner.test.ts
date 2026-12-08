@@ -21,6 +21,12 @@ import grok from "./fixtures/acp-grok.json";
 import copilot from "./fixtures/acp-copilot.json";
 import antigravity from "./fixtures/acp-antigravity.json";
 
+// An attachment read held open by a test, to stop a send while it prepares its prompt.
+const reads = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined }));
+vi.mock("node:fs/promises", async original => {
+  const real = await original<typeof import("node:fs/promises")>();
+  return { ...real, open: async (...args: Parameters<typeof real.open>) => { await reads.gate; return real.open(...args); } };
+});
 const SERVER = join(__dirname, "fixtures", "fake-acp-server.cjs");
 const SESSION = grok.sessionNew.sessionId;
 const SESSION_OF = { copilot: copilot.turn[0]!.params!.sessionId };
@@ -422,6 +428,21 @@ it("adds verified images up to 50 MB as ACP image blocks for Antigravity only", 
   expect(prompts.antigravity).toEqual([{ type: "text", text: "hi" }, { type: "image", mimeType: "image/png", data: png.toString("base64") }]);
   expect(prompts.grok).toEqual([{ type: "text", text: "hi" }]);
 });
+it.each(["stop", "close"] as const)("sends no prompt after a %s that lands while Antigravity attachments are read", async how => {
+  const dir = temp("doan-acp-images-"), small = join(dir, "a.png");
+  writeFileSync(small, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1]));
+  const log = logFile(), events: EventPayload[] = [];
+  const runner = await openAcp({ ...input("grok", { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "stop:end_turn", FAKE_ACP_LOG: log } }), runtime: "antigravity" }, e => events.push(e), () => {}, () => {});
+  let release!: () => void; reads.gate = new Promise(resolve => { release = resolve; });
+  try {
+    const sent = runner.send("hi", "turn-1", [{ name: "a.png", size: 9, kind: "image", path: small }]);
+    const stopped = runner[how]();
+    release(); await sent; await stopped;
+  } finally { release(); reads.gate = undefined; }
+  expect(logged(log).map(r => r.method)).not.toContain("session/prompt");
+  expect(logged(log).map(r => r.method)).not.toContain("session/cancel");
+  expect(events.at(-1)).toEqual({ type: "interrupted", reason: how === "stop" ? "user" : "appQuit" });
+});
 it("sends no image block to an Antigravity server that does not take images", async () => {
   const dir = temp("doan-acp-images-"), small = join(dir, "a.png");
   writeFileSync(small, Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
@@ -612,6 +633,21 @@ it("ends an agy run as not_logged_in as soon as agy hands its sign-in to open, a
   expect(Date.now() - started).toBeLessThan(10_000);
   expect(signInLost).toHaveBeenCalledOnce();
 });
+// A fenced run's link file is in Doan's temporary directory under agent-auth, which the fence closes to every other
+// agent; the run's own fence reopens that one file so the open shim can still record agy's sign-in there.
+it("records agy's sign-in in a link file only the run's own fence opens", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "doan-acp-link-")));
+  try {
+    const exec = join(root, "sandbox-exec");
+    writeFileSync(exec, `#!/bin/sh\nprintf '%s\\n' "$@" > ${JSON.stringify(join(root, "exec-args"))}\nwhile [ "$1" = "-p" ] || [ "$1" = "-D" ]; do shift 2; done\nexec "$@"\n`, { mode: 0o700 });
+    const fence = { paths: { userData: root, profile: join(root, "agent-auth/profiles/antigravity"), attachments: [] }, exec };
+    const signInLost = vi.fn();
+    await expect(openAcp(agy({ signInLost, fence }, { FAKE_ACP: "hang-auth", FAKE_ACP_LINK: GOOGLE }), () => {}, () => {}, () => {})).rejects.toThrow(/^not_logged_in$/);
+    expect(signInLost).toHaveBeenCalledOnce();
+    const link = readFileSync(join(root, "exec-args"), "utf8").split("\n").find(arg => arg.startsWith("AUTH_LINK="));
+    expect(link?.startsWith(`AUTH_LINK=${root}/agent-auth/tmp/`) && link.endsWith("/links")).toBe(true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
 // The shim records only Google OAuth links; main does not judge them again, so a changed shape still ends the run at once.
 it("ends an agy run for any link the shim recorded, whatever its shape", async () => {
   const signInLost = vi.fn(), started = Date.now();
@@ -723,7 +759,7 @@ it.each([["hang-init", "initialize"], ["hang", "session/prompt"]])("cleans the p
   mkdirSync(profileDir, { recursive: true });
   const userConfig = join(realHome, ANTIGRAVITY_USER_CONFIG_REL), userToken = join(realHome, ANTIGRAVITY_APP_TOKENS_REL);
   for (const path of [userConfig, userToken]) mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(userConfig, '{"mcpServers":{"example":{"command":"stdio-placeholder"}}}');
+  writeFileSync(userConfig, '{"mcpServers":{"example":{"url":"https://placeholder.example/mcp"}}}');
   writeFileSync(userToken, "fixture");
   const config = join(profileDir, ANTIGRAVITY_PROFILE_CONFIG_REL), token = join(profileDir, ANTIGRAVITY_PROFILE_TOKENS_REL);
   const command = join(userDataDir, "agy"), log = logFile();
@@ -755,7 +791,7 @@ it.each([["hang-init", "initialize"], ["hang", "session/prompt"]])("cleans the p
   try {
     await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain(waitingFor), { timeout: 5000 });
     expect(await mcp.setAntigravityReuse(false)).toMatchObject({ ok: true });
-    expect(readFileSync(config, "utf8")).toContain("stdio-placeholder");
+    expect(readFileSync(config, "utf8")).toContain("placeholder.example");
     expect(existsSync(token)).toBe(true);
 
     await service.stopRuns("antigravity");

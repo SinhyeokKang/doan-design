@@ -4,6 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { AppControl, canvasRefused, contextView, messageForm, shownCanvasAfter, type ControlHost } from "./controlTools";
 import { HANDOFF_TEXT_LIMIT } from "./conversation/handoff";
 import type { ControlCaller } from "./controlAuthority";
+import { parsePreferences } from "./preferences";
 
 // The tools an in-app agent can discover; a change here is a change to PRODUCT In scope 10.
 const TOOLS = [
@@ -305,7 +306,7 @@ describe("messageForm", () => {
 });
 
 describe("canvasRefused", () => {
-  it.each(["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "chain_return", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request"])("returns %s as an ordinary refused result", code => {
+  it.each(["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "chain_return", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project"])("returns %s as an ordinary refused result", code => {
     expect(canvasRefused(code)).toEqual({ refused: code });
     expect(canvasRefused(new Error(code))).toEqual({ refused: code });
   });
@@ -379,6 +380,26 @@ describe("the canvas message forms", () => {
     expect((await call(tools.get("doan_send_message")!.handler, { root: "/repo", canvas: { path }, text: "Go" })).structuredContent).toEqual({ refused: "caller_expired" });
     expect((await call(tools.get("doan_start_conversation")!.handler, { root: "/repo", mode: "project", text: "Go" })).structuredContent).toEqual({ status: "blocked", error: { code: "caller_expired" } });
   });
+  // A file that cannot go must refuse the call, not turn an accepted operation into blocked after the turn.
+  it.each([
+    ["doan_start_conversation", { mode: "project" }],
+    ["doan_send_message", { conversationId: "target" }],
+  ] as const)("checks %s's operation-form files when the call is made and refuses at once", async (name, form) => {
+    for (const code of ["attachment_missing", "attachment_unreadable", "file_outside_project"]) {
+      const h = setup();
+      h.read.mockImplementation(() => { throw new Error(code); });
+      const result = await call(h.tools.get(name)!.handler, { root: "/repo", ...form, text: "Go", files: ["brief.txt"] });
+      expect(result.structuredContent).toEqual({ status: "blocked", error: { code } });
+      expect(h.operations.afterTurn).not.toHaveBeenCalled();
+    }
+    const h = setup();
+    h.operations.afterTurn.mockReturnValue({ operationId: "op", status: "accepted" });
+    await call(h.tools.get(name)!.handler, { root: "/repo", ...form, text: "Go", files: ["brief.txt"] });
+    expect(h.read).toHaveBeenCalledWith("/repo", ["brief.txt"]);
+    // The check holds nothing past the call; the files are read again after the turn.
+    expect(h.dispose).toHaveBeenCalledOnce();
+    expect(h.operations.afterTurn).toHaveBeenCalledOnce();
+  });
   it("keeps the project start and the explicit send as operations, and both tools as writes", async () => {
     const h = setup();
     h.operations.afterTurn.mockReturnValue({ operationId: "op", status: "accepted" });
@@ -397,7 +418,7 @@ describe("the canvas message forms", () => {
       expect(description).toContain("a path that is not a canvas file under .doan/canvases/");
       expect(description).toContain("After any other refusal, do not ask again in this turn");
       // Every code a canvas form can return, its caller's refusal included, is named with its meaning.
-      for (const code of ["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "file_outside_project", "project_not_open", "failed"])
+      for (const code of ["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project", "project_not_open", "failed"])
         expect(description, `${name} ${code}`).toMatch(new RegExp(`\\b${code} \\(`));
     }
     expect(tools.get("doan_start_conversation")!.config.description).toContain("a canvas this turn created in .doan/canvases/");
@@ -424,6 +445,80 @@ describe("the canvas message forms", () => {
       expect(parsed.error!.issues[0]!.message).toContain("{canvas: {path, id}} alone");
       expect(schema.safeParse({ root: "/repo", canvas: { path: ".doan/canvases/a.html" }, text: "Go", anchors: [{ canvas: { path: ".doan/canvases/b.html", id: "b" } }, { frame: { id: "f" } }] }).success).toBe(true);
     }
+  });
+});
+
+// POSTMORTEM 2026-12-06: a path argument takes the forms its siblings take (relative to the project or absolute).
+describe("the canvas path arguments of the document, export and Trash tools", () => {
+  const path = ".doan/canvases/b.html";
+  const setup = () => {
+    const document = vi.fn(async (_root: string, at: string) => at === path ? { generation: "ABCDEF0123456789", fingerprint: "f" } : null);
+    const inspect = vi.fn(async () => ({ ok: true })), trashInspect = vi.fn(async () => ({ kind: "ready", expectedState: "a".repeat(64) }));
+    const h = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [{ path }] }], document, inspect, trash: { inspect: trashInspect } } as unknown as Partial<ControlHost>);
+    h.operations.request.mockReturnValue({ operationId: "op", status: "accepted" });
+    return { ...h, document, inspect, trashInspect };
+  };
+  it.each([path, `/repo/${path}`, `/repo/./.doan/canvases/x/../b.html`])("reads, inspects, exports and inspects for Trash %s as the listed canvas", async given => {
+    const h = setup();
+    expect((await call(h.tools.get("doan_get_document")!.handler, { root: "/repo", path: given })).structuredContent).toEqual({ data: { root: "/repo", path, generation: "ABCDEF0123456789", fingerprint: "f" } });
+    expect((await call(h.tools.get("doan_inspect")!.handler, { root: "/repo", path: given, generation: "ABCDEF0123456789", selector: "h1" })).structuredContent).toEqual({ data: { ok: true } });
+    expect(h.inspect).toHaveBeenCalledWith("/repo", path, "h1");
+    await call(h.tools.get("doan_export")!.handler, { root: "/repo", path: given, format: "html" });
+    expect(h.operations.request).toHaveBeenLastCalledWith(expect.anything(), { kind: "export", root: "/repo", path, format: "html" });
+    expect((await call(h.tools.get("doan_inspect_trash")!.handler, { root: "/repo", paths: [given] })).structuredContent).toEqual({ items: [{ path, kind: "ready", expectedState: "a".repeat(64) }] });
+    expect(h.trashInspect).toHaveBeenCalledWith({ root: "/repo", path });
+    await call(h.tools.get("doan_trash_canvases")!.handler, { root: "/repo", targets: [{ path: given, expectedState: "a".repeat(64) }] });
+    expect(h.operations.request).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ kind: "confirm_batch", resource: "canvas", targets: [expect.objectContaining({ id: path })] }), expect.any(Function));
+  });
+  it("names nothing for a path outside the project, and counts two spellings of one canvas as one", async () => {
+    const h = setup();
+    for (const given of ["/other/.doan/canvases/b.html", "../other/.doan/canvases/b.html"]) {
+      expect((await call(h.tools.get("doan_get_document")!.handler, { root: "/repo", path: given })).structuredContent).toEqual({ status: "blocked", error: { code: "document_not_shown" } });
+      expect((await call(h.tools.get("doan_export")!.handler, { root: "/repo", path: given, format: "html" })).structuredContent).toEqual({ status: "blocked", error: { code: "not_found" } });
+    }
+    expect((await call(h.tools.get("doan_trash_canvases")!.handler, { root: "/repo", targets: [{ path, expectedState: "a".repeat(64) }, { path: `/repo/${path}`, expectedState: "a".repeat(64) }] })).structuredContent).toEqual({ status: "blocked", error: { code: "state_changed" } });
+  });
+  it.each([
+    ["doan_change_view", { document: "1-2", change: { kind: "command", command: "fit" } }, "view"],
+    ["doan_change_selection", { document: "1-2", change: { kind: "clear" } }, "selection"],
+    ["doan_capture_area", { document: "1-2", composerKey: "k" }, "capture"],
+    ["doan_get_element_tree", { document: "1-2" }, "tree"],
+    ["doan_copy_selection_text", { document: "1-2" }, "copy_text"],
+    ["doan_read_selection_text", { document: "1-2" }, "read_text"],
+    ["doan_locate", { document: "1-2", anchor: { frame: "hero" } }, "locate"],
+    ["doan_open_new_composer", {}, "new_composer"],
+  ] as const)("passes %s an absolute canvas path as the project-relative one the renderer compares", async (name, rest, kind) => {
+    const h = setup();
+    const result = await call(h.tools.get(name)!.handler, { root: "/repo", path: `/repo/${path}`, ...rest });
+    expect(result.structuredContent, JSON.stringify(result.structuredContent)).toMatchObject({ operationId: "op" });
+    expect(h.operations.request).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ kind, root: "/repo", path }));
+  });
+  it("controls the prototype run of an absolute canvas path", async () => {
+    const control = vi.fn(() => true);
+    const h = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [{ path }] }], prototype: { control, snapshot: () => null } } as unknown as Partial<ControlHost>);
+    await call(h.tools.get("doan_change_prototype")!.handler, { root: "/repo", path: `/repo/${path}`, gen: 1, change: { kind: "reload" } });
+    expect(control).toHaveBeenCalledWith({ root: "/repo", path, gen: 1 }, { kind: "reload" });
+  });
+  it("filters conversations, start drafts and canvases by an absolute canvas or folder path as by the relative one", async () => {
+    const row = { conversationId: "c1", title: "Hero", provider: "codex", phase: "ended", lastActivityAt: "2026-12-07T00:00:00.000Z", canvas: { path, id: "b" } };
+    const inspectStartDraft = vi.fn(() => null);
+    const h = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [{ path, id: "b" }, { path: ".doan/ds/button.html", id: "button" }] }], fingerprint: async () => ({ fingerprint: "f" }),
+      conversations: { list: () => [{ conversationId: "target" }], controlList: () => [row], inspectStartDraft } } as unknown as Partial<ControlHost>);
+    for (const canvas of [path, `/repo/${path}`, "b"]) {
+      const listed = (await call(h.tools.get("doan_list_conversations")!.handler, { root: "/repo", limit: 10, filter: { canvas } })).structuredContent;
+      expect((listed.items as unknown[]).length, canvas).toBe(1);
+    }
+    await call(h.tools.get("doan_read_start_draft")!.handler, { root: "/repo", canvas: { path: `/repo/${path}` }, limit: 10 });
+    expect(inspectStartDraft).toHaveBeenCalledWith("/repo", { path });
+    for (const folder of [".doan/canvases", "/repo/.doan/canvases/"]) {
+      const listed = (await call(h.tools.get("doan_list_canvases")!.handler, { root: "/repo", folder, limit: 10 })).structuredContent;
+      expect((listed.items as { path: string }[]).map(item => item.path), folder).toEqual([path]);
+    }
+  });
+  it("says each of them takes a path relative to the project or absolute", () => {
+    const tools = registered().tools;
+    for (const name of ["doan_list_conversations", "doan_read_start_draft", "doan_list_canvases", "doan_get_document", "doan_inspect", "doan_export", "doan_inspect_trash", "doan_trash_canvases", "doan_change_view", "doan_change_selection", "doan_capture_area", "doan_get_element_tree", "doan_copy_selection_text", "doan_read_selection_text", "doan_locate", "doan_open_new_composer", "doan_change_prototype"])
+      expect(tools.get(name)!.config.description, name).toContain("relative to the project or absolute");
   });
 });
 
@@ -498,5 +593,74 @@ describe("doan_get_context sidebar section", () => {
   });
   it("leaves sidebar state out of doan_get_view", () => {
     expect(registered().tools.get("doan_get_view")!.config.description).not.toContain("sidebar folders");
+  });
+});
+
+// Settings > General's frame label switch (PRODUCT §5 item 2 'Frame labels'), read and changed only when asked.
+describe("frame label preference", () => {
+  it.each([true, false])("doan_change_preferences sends canvas.frameLabels=%s alone as a preferences patch", async frameLabels => {
+    const { tools, operations } = registered();
+    const tool = tools.get("doan_change_preferences")!;
+    expect(tool.config.inputSchema.safeParse({ canvas: { frameLabels } }).success).toBe(true);
+    await call(tool.handler, { canvas: { frameLabels } });
+    expect(operations.request).toHaveBeenCalledWith(caller("default"), { kind: "preferences", patch: { canvas: { frameLabels } } });
+  });
+  it("doan_change_preferences takes only a boolean frameLabels in canvas, and names frame labels", () => {
+    const tool = registered().tools.get("doan_change_preferences")!;
+    for (const canvas of [{ frameLabels: "off" }, { grid: true }, { frameLabels: true, grid: true }, true]) expect(tool.config.inputSchema.safeParse({ canvas }).success, JSON.stringify(canvas)).toBe(false);
+    expect(tool.config.description).toContain("frame labels");
+  });
+  it("doan_read_settings preferences include the switch, on for a file without it", async () => {
+    const { tools } = registered({ settings: { preferences: () => parsePreferences(JSON.stringify({ v: 1 })) } } as unknown as Partial<ControlHost>);
+    const result = await call(tools.get("doan_read_settings")!.handler, { sections: ["preferences"], limit: 12 });
+    const json = (result.structuredContent.items as { json: string }[]).map(item => item.json).join("");
+    expect(JSON.parse(json).preferences.canvas).toEqual({ frameLabels: true });
+  });
+});
+
+describe("conversation search and wait", () => {
+  const search = (events: unknown[], rows = 3) => {
+    const read = vi.fn((_id: string) => ({ events }));
+    const list = () => Array.from({ length: rows }, (_, i) => ({ conversationId: `c${i}`, title: "t" }));
+    const { tools } = registered({ conversations: { list, read } } as unknown as Partial<ControlHost>);
+    return { read, run: () => call(tools.get("doan_search_conversations")!.handler, { root: "/repo", kind: "transcript", query: "needle", limit: 12 }) };
+  };
+  it("stops reading histories once the matches pass the record limit", async () => {
+    const { read, run } = search(Array.from({ length: 15_000 }, (_, seq) => ({ seq, type: "message.delta", text: "needle" })));
+    expect((await run()).structuredContent).toEqual({ status: "blocked", error: { code: "result_limit" } });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  it("stops once the matched records pass the byte limit", async () => {
+    // Matches carry only a snippet, so the byte limit needs a long query's own length in each.
+    const query = "n".repeat(500);
+    const events = Array.from({ length: 9_000 }, (_, seq) => ({ seq, type: "message.delta", text: `${"x".repeat(200)}${query}${"y".repeat(2_000)}` }));
+    const read = vi.fn((_id: string) => ({ events }));
+    const list = () => Array.from({ length: 4 }, (_, i) => ({ conversationId: `c${i}`, title: "t" }));
+    const { tools } = registered({ conversations: { list, read } } as unknown as Partial<ControlHost>);
+    const result = await call(tools.get("doan_search_conversations")!.handler, { root: "/repo", kind: "transcript", query, limit: 12 });
+    expect(result.structuredContent).toEqual({ status: "blocked", error: { code: "result_limit" } });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  it("still names an unreadable history among the matches", async () => {
+    const read = vi.fn((id: string) => { if (id === "c0") throw new Error("Invalid conversation event"); return { events: [{ seq: 1, type: "message.delta", text: "needle" }] }; });
+    const { tools } = registered({ conversations: { list: () => [{ conversationId: "c0" }, { conversationId: "c1" }], read } } as unknown as Partial<ControlHost>);
+    const result = await call(tools.get("doan_search_conversations")!.handler, { root: "/repo", kind: "transcript", query: "needle", limit: 12 });
+    const items = result.structuredContent.items as { key: string; json: string }[];
+    expect(items.map(item => item.key)).toEqual(["c0", "c1:1"]);
+    expect(JSON.parse(items[0]!.json)).toEqual({ conversationId: "c0", error: "unreadable" });
+  });
+  const wait = (handler: Handler, args: Record<string, unknown> = {}) => call(handler, { root: "/repo", conversationId: "target", afterSeq: 4, timeoutMs: 5000, ...args });
+  it("polls the last seq and reads the history only for its answer", async () => {
+    const lastSeq = vi.fn().mockReturnValueOnce(4).mockReturnValueOnce(4).mockReturnValue(5);
+    const read = vi.fn(() => ({ lastSeq: 5, turn: "streaming", tasks: [] })), list = vi.fn(() => []);
+    const { tools } = registered({ conversations: { lastSeq, read, list } } as unknown as Partial<ControlHost>);
+    expect((await wait(tools.get("doan_wait_conversation")!.handler)).structuredContent).toEqual({ data: { lastSeq: 5, turn: "streaming", tasks: [], changed: true } });
+    expect(lastSeq.mock.calls).toEqual([["/repo", "target"], ["/repo", "target"], ["/repo", "target"]]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(list).not.toHaveBeenCalled();
+  });
+  it("refuses a conversation its project does not list", async () => {
+    const { tools } = registered({ conversations: { lastSeq: () => null, read: vi.fn(), list: () => [] } } as unknown as Partial<ControlHost>);
+    expect((await wait(tools.get("doan_wait_conversation")!.handler)).structuredContent).toEqual({ status: "blocked", error: { code: "conversation_not_found" } });
   });
 });

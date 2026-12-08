@@ -1,32 +1,9 @@
-import { object } from "./sessions";
-import { LIMITS } from "./messageText";
+import { LIMITS, optional, string, validAnchor } from "./messageText";
 import { HANDOFF_TEXT_LIMIT, type HandoffGuidance } from "./handoff";
-import { canvasKind } from "../../formats/canvasPath";
-import { CANVAS_ID } from "./replyAnchor";
 import type { Anchor, AttachmentRecord, Canvas, HandoffVia } from "./types";
 
 // Defined in messageText.ts so the renderer can read the limits without importing this module (POSTMORTEM 2026-10-30).
-export { LIMITS };
-function string(value: unknown, limit: number, empty = false): value is string {
-  return typeof value === "string" && (empty || value.length > 0) && value.length <= limit && !value.includes("\0");
-}
-function optional(value: unknown, limit: number): boolean { return value === undefined || string(value, limit, true); }
-function keys(value: Record<string, unknown>, allowed: string[]): boolean { return Object.keys(value).every(key => allowed.includes(key)); }
-export function validAnchor(value: unknown): value is Anchor {
-  // canvasKind's listing rule is stricter than store.ts validCanvas's path check; importing store here would be a cycle.
-  if (object(value) && value.canvas !== undefined) {
-    return keys(value, ["canvas"]) && object(value.canvas) && keys(value.canvas, ["path", "id"]) && string(value.canvas.path, LIMITS.path) &&
-      canvasKind(value.canvas.path) !== null && string(value.canvas.id, LIMITS.label) && CANVAS_ID.test(value.canvas.id);
-  }
-  if (!object(value) || !keys(value, ["frame", "element", "point"]) || (!value.frame && !value.element && !value.point)) return false;
-  if (value.element && value.point) return false;
-  if (value.frame !== undefined && (!object(value.frame) || !keys(value.frame, ["id", "title"]) || !string(value.frame.id, LIMITS.label) || !optional(value.frame.title, LIMITS.label))) return false;
-  if (value.element !== undefined && (!object(value.element) || !keys(value.element, ["doanId", "selector", "text", "tag"]) ||
-      !string(value.element.selector, LIMITS.selector) || !optional(value.element.doanId, LIMITS.label) || !optional(value.element.text, LIMITS.excerpt) || !optional(value.element.tag, LIMITS.label))) return false;
-  if (value.point !== undefined && (!object(value.point) || !keys(value.point, ["frameId", "dx", "dy"]) ||
-      !optional(value.point.frameId, LIMITS.label) || typeof value.point.dx !== "number" || !Number.isFinite(value.point.dx) || typeof value.point.dy !== "number" || !Number.isFinite(value.point.dy))) return false;
-  return true;
-}
+export { LIMITS, validAnchor };
 export function anchorTokens(text: string, anchors: readonly unknown[]): number[] | null {
   if (!string(text, LIMITS.text, true) || anchors.length > LIMITS.anchors || !anchors.every(validAnchor)) return null;
   const tokens: number[] = [];

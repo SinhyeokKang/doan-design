@@ -69,3 +69,27 @@ test("resetSeed goes back to the recorded seed commit after an agent commit, and
     assert.equal(existsSync(join(repo, "nested")), false);
   } finally { rmSync(repo, { recursive: true, force: true }); }
 });
+
+test("resetSeed ignores a planted core.worktree and refuses a replaced .git gitfile", async () => {
+  const repo = seedRepo();
+  const outside = mkdtempSync(join(tmpdir(), "doan-control-outside-"));
+  try {
+    const seed = await seedCommit(repo);
+    writeFileSync(join(outside, "keep.txt"), "precious\n");
+    git(repo, "config", "core.worktree", outside);
+    writeFileSync(join(repo, "notes.txt"), "dirty\n");
+    writeFileSync(join(repo, "untracked.txt"), "junk\n");
+    await resetSeed(repo, seed);
+    assert.equal(readFileSync(join(outside, "keep.txt"), "utf8"), "precious\n");
+    assert.equal(readFileSync(join(repo, "notes.txt"), "utf8"), "seed\n");
+    assert.equal(existsSync(join(repo, "untracked.txt")), false);
+
+    rmSync(join(repo, ".git"), { recursive: true, force: true });
+    writeFileSync(join(repo, ".git"), `gitdir: ${outside}\n`);
+    await assert.rejects(resetSeed(repo, seed), /\.git/);
+    assert.equal(readFileSync(join(outside, "keep.txt"), "utf8"), "precious\n");
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+    rmSync(outside, { recursive: true, force: true });
+  }
+});

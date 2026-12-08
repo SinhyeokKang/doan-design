@@ -517,11 +517,12 @@ test("v10 checks access before rendering and consumes a single file-side target'
         if (target.element === "login" || target.frame === "form") {
           assert.equal(result.state, "done");
           assert.equal((await ask({ ...read, offset: result.bytes })).error.code, "bad_request");
-          const chunk = await ask({ ...read, offset: 4 });
+          assert.equal((await ask({ ...read, offset: 4 })).error.code, "bad_request");
+          const chunk = await ask(read);
           const fixture = readFileSync(join(import.meta.dirname, "fixtures/render.webp"));
           assert.equal(result.bytes, fixture.length);
-          assert.equal(chunk.offset, 4);
-          assert.deepEqual(Buffer.from(chunk.data, "base64"), fixture.subarray(4));
+          assert.equal(chunk.offset, 0);
+          assert.deepEqual(Buffer.from(chunk.data, "base64"), fixture);
         } else assert.equal(result.error.code, "target_not_found");
         assert.equal((await ask(status)).error.code, "result_expired");
         assert.equal((await ask(read)).error.code, "result_expired");
@@ -607,6 +608,44 @@ test("v14 active answers strip root and keep html/text on the last item only", a
         ok: true,
         result: { selections: [{ canvas: second.canvas, frame: second.frame, element: second.element }] },
       });
+    } finally { await app.close(); }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("v11 and v13 answer render and play even when a scenario has no playback.json", async () => {
+  const dir = mkdtempSync("/tmp/doan-eval-v13-");
+  const root = join(dir, "repo"), path = ".doan/canvases/board.html";
+  try {
+    mkdirSync(join(root, ".doan/canvases"), { recursive: true });
+    writeFileSync(join(root, path), `<section data-doan-frame="home"><button data-doan-id="go" data-doan-goto="next">Next</button></section><section data-doan-frame="next"></section>`);
+    const app = await startFakeApp({ dir, root, selection: null });
+    try {
+      const { socket, token } = JSON.parse(readFileSync(app.runtimePath, "utf8"));
+      const ask = (fields: Record<string, unknown>) => exchange(socket, JSON.stringify({ token, ...fields }));
+      const started = await ask({ v: 13, op: "render-start", root, path, frame: "home" });
+      assert.equal(started.v, 13);
+      assert.equal(started.ok, true);
+      const done = await ask({ v: 13, op: "status", requestId: started.requestId });
+      assert.equal(done.v, 13);
+      assert.equal(done.state, "done");
+      assert.equal(done.scale, 1);
+      assert.equal((await ask({ v: 13, op: "read", requestId: started.requestId, part: 0, offset: 4 })).error.code, "bad_request");
+      const chunk = await ask({ v: 13, op: "read", requestId: started.requestId, part: 0, offset: 0 });
+      assert.equal(chunk.v, 13);
+      assert.equal(chunk.ok, true);
+      assert.deepEqual(Buffer.from(chunk.data, "base64").subarray(0, 8), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+
+      const opened = await ask({ v: 11, op: "play-open", root, path, frame: "home", width: 390, height: 844 });
+      assert.equal(opened.v, 11);
+      assert.equal(opened.ok, true);
+      const openDone = await ask({ v: 11, op: "status", requestId: opened.requestId });
+      assert.equal(openDone.state, "done");
+      assert.equal(openDone.frame, "home");
+      const acted = await ask({ v: 11, op: "play-act", session: openDone.session, action: { kind: "click", selector: "button[data-doan-id='go']" } });
+      const actDone = await ask({ v: 11, op: "status", requestId: acted.requestId });
+      assert.equal(actDone.frame, "next");
+      assert.deepEqual(actDone.link, { goto: "next", outcome: "moved" });
+      assert.equal((await ask({ v: 11, op: "play-close", session: openDone.session })).ok, true);
     } finally { await app.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

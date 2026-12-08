@@ -30,7 +30,7 @@ function legacyInspection(operation: OnboardingOperation): OnboardingOperation {
 }
 
 export const ONBOARDING_CHANNELS = {
-  start: "onboarding:start", status: "onboarding:status", check: "onboarding:check", cancel: "onboarding:cancel",
+  start: "onboarding:start", status: "onboarding:status", cancel: "onboarding:cancel",
   inspect: "onboarding:inspect", select: "onboarding:select", clone: "onboarding:clone", complete: "onboarding:complete",
   changed: "onboarding:changed",
 } as const;
@@ -229,7 +229,8 @@ export class OnboardingService {
   // Only the attempt this operation started: the window's own sign-ins share the owner but have no operation here.
   private async cancel(operationId: string, window: boolean): Promise<OnboardingResponse> {
     const tracked = this.book.get(operationId, window);
-    if (!tracked) return refuse("operation_not_found");
+    // A retired operation is finished: cancel reports it as status does.
+    if (!tracked) return this.book.find(operationId, window) ? this.book.reply("cancel", operationId) : refuse("operation_not_found");
     const auth = this.options.auth, owner = this.options.mainOwner(), provider = tracked.operation.provider;
     if (auth && owner !== null && provider && tracked.operation.kind === "sign_in" && tracked.attemptId !== null &&
       !tracked.cancelling && !TERMINAL.has(tracked.operation.state)) {

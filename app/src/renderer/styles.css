@@ -52,6 +52,8 @@ code, kbd { font-family: var(--type-family); }
 .area { position: relative; overflow: hidden; background: var(--surface-inset); }
 .board { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .board iframe { display: block; border: 0; }
+/* The transformed board is a stacking context, so -1 keeps the old iframe inside it, under the in-flow new one. */
+.board iframe.outgoing { position: absolute; left: 0; top: 0; z-index: -1; }
 /* Keep the overlay's marks below canvas chrome. Only the size bubble's buttons and the frame labels take the pointer. */
 .overlay { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
 /* Above the board, iframe and marks but under the agent glow and canvas chrome, which stay clickable. A child of the
@@ -139,7 +141,8 @@ code, kbd { font-family: var(--type-family); }
 /* Its display would beat the hidden attribute. */
 .frame-label-hit[hidden] { display: none; }
 .area[data-picking] .frame-label-hit { cursor: crosshair; }
-.frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }
+/* Under the contrast targets on purpose, so a note authored just above a frame stays in front of its name. */
+.frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); color: var(--text-disabled); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }
 .frame-label:is(.hover, .selected) { color: var(--text-accent); }
 /* Only the name takes the ellipsis; the Play icon and the number (its space kept by pre) stay whole, as in the viewer. */
 .frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); margin-inline-end: var(--space-1); }
@@ -509,6 +512,8 @@ body:has(.shell-top) { background: transparent; }
 :root { --doan-inspector-width: 0px; }
 /* The inspector panel's inner width, set on the element menu when it opens. */
 :root { --doan-insp-panel-width: 280px; }
+/* The viewport x of the inspector row value a row tooltip starts at, set on the tooltip when it opens. */
+:root { --doan-insp-tip-start: 0px; }
 /* The buddy slot's hop, 0 on the floor to 1 at the apex; the rig writes it on the slot each frame (doany.css floor shadow). */
 :root { --hop-lift: 0; }
 /* The sidebar's width: App sets the remembered one on the root element, so every shell follows it (sidebarSize.ts). */
@@ -557,8 +562,8 @@ body:has(.shell-top) { background: transparent; }
 .shell-projects-action[aria-disabled="true"] { color: var(--text-disabled); cursor: default; }
 /* Above the shared icon-button hover and pressed fills, which skip only [data-disabled]. */
 .shell-side .shell-projects-head > .shell-projects-action.doan-icon-button[aria-disabled="true"]:is(:hover, :active) { background: transparent; }
-/* Each item's wrapper holds the space around it as padding (8px between project blocks, 2px above and 8px under an
-   empty group's line) and is what the list measures, so the rows inside keep no vertical margin. */
+/* A wrapper's padding is the space around its item (8px between project blocks, 2px above a project's first group head,
+   2px above and 8px under an empty group's line). The list measures wrappers, so rows keep no vertical margin. */
 .shell-tree { position: relative; }
 .shell-tree-item { display: flow-root; }
 .shell-side .row { display: flex; align-items: center; gap: 8px; height: 32px; min-height: 32px; padding: 0 8px; border-radius: 8px; font: 400 14px/20px var(--type-family); color: var(--text-subtle); position: relative; white-space: nowrap; cursor: pointer; }
@@ -1756,6 +1761,7 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-insp-menu [role="tree"] { width: max-content; min-width: 100%; }
 .doan-insp-menu[data-ui-variant="tree"] .doan-menu-item > .name { flex: none; overflow: visible; text-overflow: clip; }
 .doan-insp-tip > span { display: block; }
+.doan-tooltip.doan-insp-tip { max-width: min(384px, calc(100vw - var(--doan-insp-tip-start) - var(--space-4))); }
 .doan-insp-loading { display: flex; align-items: center; justify-content: center; gap: var(--space-2); padding: var(--space-8) var(--space-4); color: var(--text-subtle); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 .doan-insp-failed { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); color: var(--text-danger); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); }
 .doan-insp-failed > span { flex: 1; min-width: 0; }
@@ -1836,6 +1842,10 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 @media (forced-colors: active) { .conversation-thread .msg-actions .doan-icon-button[data-disabled] { color: GrayText; } }
 .conversation-thread .msg-actions .doan-icon-button svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .mark.jump-highlight.jump-point { border-radius: 50%; }
+.mark.jump-highlight.jump-hidden { border-style: dashed; border-color: var(--text-accent); box-shadow: none; animation: frame-jump-fade 1.2s linear forwards; }
+.mark.jump-highlight.jump-hidden::before { display: none; }
+@media (prefers-reduced-motion: reduce) { .mark.jump-highlight.jump-hidden { animation: none; } }
+@media (forced-colors: active) { .mark.jump-highlight.jump-hidden { border-width: 3px; border-color: Highlight; box-shadow: none; } }
 /* .moving enables the slide only for 220ms after the working frame changes, as screen-px pan and zoom must not lag.
    No fade. .still: the conversation waits for an answer. */
 .mark.jump-highlight.working { z-index: -1; animation: doan-work-glow 2.4s var(--ease-state) infinite; }

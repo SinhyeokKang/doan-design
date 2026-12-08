@@ -1103,3 +1103,15 @@ it("answers list through the sender's row filter when one is given", async () =>
     expect(await handle(false, "list", { root: "/repo" }, rows as never)).toEqual({ error: "bad_request" });
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+it("gives a waiting reader the last seq only for a conversation its root lists", () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
+  try {
+    const store = new ConversationStore(dir), id = "00000000-0000-4000-8000-000000000001";
+    store.save([{ conversationId: id, root: "/repo", title: "t", owner: { kind: "legacy-external" }, session: { runtime: "codex", origin: "new", sessionId: "s", configDir: "/profile", cwd: "/repo" } }]);
+    store.append(id, "t", { type: "turn.started" });
+    const service = new ConversationService(store, vi.fn(), vi.fn(), () => {});
+    expect(service.lastSeq("/repo", id)).toBe(1);
+    expect(service.lastSeq("/other", id)).toBeNull();
+    expect(service.lastSeq("/repo", "00000000-0000-4000-8000-000000000002")).toBeNull();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

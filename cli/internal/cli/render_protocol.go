@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,9 @@ type checkClient struct {
 	end     time.Time
 	ctx     Context
 	command string
+	// root and spec are what refusal messages name: the project, and the canvas or play session asked about.
+	root string
+	spec checkSpec
 	// The job's socket version: 13 for a render, which names its scale, until an earlier app refuses it; 11 for play.
 	v int
 }
@@ -40,6 +44,9 @@ func (c checkClient) failure(code, message string) *Error {
 		steps = []string{"Check the path with doan ls and check for duplicate canvas ids with doan check"}
 	case "target_not_found":
 		steps = []string{"Check that the target occurs once in the loaded canvas"}
+		if c.spec.session != "" {
+			steps = []string{"Check where the link leads, then reopen the prototype with doan play open"}
+		}
 	case "target_empty", "target_too_large":
 		steps = []string{"Choose a visible target with both sides between 1 and 8,191 CSS pixels"}
 	case "selector_invalid", "selector_not_found", "selector_ambiguous":
@@ -57,6 +64,74 @@ func (c checkClient) failure(code, message string) *Error {
 		message = "Doan returned " + code
 	}
 	return &Error{Code: code, Message: message, NextSteps: steps}
+}
+
+// refusal words the app's refusal of job. Only busy keeps the app's text, which alone says what blocks
+// (ARCHITECTURE §4 'CLI reader').
+func (c checkClient) refusal(job, code, appMessage string) *Error {
+	// A render and play open name a canvas; every other play command names its session.
+	session := "play session " + c.spec.session
+	label := c.spec.kind + " " + c.spec.id
+	target := "The " + label + " in " + c.spec.path
+	if c.spec.session != "" {
+		target = "The current frame of " + session
+	}
+	kind, _ := c.spec.action["kind"].(string)
+	selector, _ := c.spec.action["selector"].(string)
+	var message string
+	switch code {
+	case "busy":
+		message = appMessage
+	case "bad_token":
+		message = "Doan rejected the token in its runtime file"
+	case "project_not_open":
+		message = notOpenMessage(c.root)
+	case "canvas_not_found":
+		message = "Doan has no canvas " + c.spec.path + " in " + quoteName(filepath.Base(c.root))
+	case "target_not_found":
+		message = "Doan found no " + label + " in the canvas it loaded from " + c.spec.path
+		// On a session the app sends this only when a followed link leads nowhere, and closes the session.
+		if c.spec.session != "" {
+			message = "A link in " + session + " led to a canvas or frame Doan could not find, so the session closed"
+		}
+	case "target_empty":
+		message = target + " has no width or height"
+	case "target_too_large":
+		message = target + " is larger than " + renderSideLimit + " on a side"
+	case "render_failed":
+		switch job {
+		case "play-open":
+			message = "Doan could not open a play session on " + c.spec.path
+		case "play-act":
+			message = "Doan could not finish the " + kind + " action in " + session
+		case "play-render":
+			message = "Doan could not render " + session
+		default:
+			message = "Doan could not render " + c.spec.path
+		}
+	case "result_expired":
+		switch {
+		case job == "play-open":
+			message = "Doan no longer has the play session it opened on " + c.spec.path
+		case job == "play-act":
+			message = "Doan no longer has the result of the " + kind + " action in " + session
+		case c.spec.session != "":
+			message = "Doan no longer has the image of " + session
+		default:
+			message = "Doan no longer has the image of the " + label + " in " + c.spec.path
+		}
+	case "session_not_found":
+		message = "Doan has no open " + session
+	case "selector_invalid":
+		message = "The selector " + quoteName(selector) + " is not a valid CSS selector"
+	case "selector_not_found":
+		message = "No element in the current frame of " + session + " matches the selector " + quoteName(selector)
+	case "selector_ambiguous":
+		message = "More than one element in the current frame of " + session + " matches the selector " + quoteName(selector)
+	case "target_hidden":
+		message = "The element matching " + quoteName(selector) + " is not visible in the viewport of " + session
+	}
+	return c.failure(code, message)
 }
 
 func checkRefusalAllowed(op, job, code string) bool {
@@ -133,7 +208,7 @@ func (c checkClient) ask(req map[string]any, job string, deadline time.Time) (ma
 		if !checkRefusalAllowed(op, job, code) {
 			return nil, mismatch
 		}
-		return nil, c.failure(code, err["message"].(string))
+		return nil, c.refusal(job, code, err["message"].(string))
 	}
 	switch op {
 	case "read":

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FolderEntry } from "../main/view";
-import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, MEASURE_ANSWER_MS, routeCanvasPublish, viewOnlyChange } from "./CanvasController";
+import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, MEASURE_ANSWER_MS, RELOAD_HOLD_MS, RELOAD_SWAP_MS, routeCanvasPublish, viewOnlyChange } from "./CanvasController";
 import { boardToScreen, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, screenToBoard } from "./viewport";
 import { unavailableCanvasMessage } from "./quickOpen";
 import { SELECTION_LOST } from "./selection";
@@ -20,7 +20,7 @@ it("updates the board synchronously without notifying React during pan", () => {
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => ({ x: 0, y: 0, left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, toJSON: () => ({}) }) });
   const board = { style: { transform: "", visibility: "" }, hidden: false, prepend: vi.fn() };
   const changed = vi.fn();
-  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null);
+  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null, () => () => {});
   controller.wheel({ dx: 10, dy: 20, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
   expect(board.style.transform).toBe("translate(-10px, -20px) scale(1)");
   expect(changed).not.toHaveBeenCalled();
@@ -32,7 +32,7 @@ it("notifies React only when the rounded zoom percentage changes", () => {
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => ({ x: 0, y: 0, left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, toJSON: () => ({}) }) });
   const board = { style: { transform: "", visibility: "" }, hidden: false, prepend: vi.fn() };
   const changed = vi.fn();
-  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null);
+  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null, () => () => {});
   const zoom = (dy: number) => controller.wheel({ dx: 0, dy, ctrl: true, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
   zoom(-0.1);
   expect(changed).not.toHaveBeenCalled();
@@ -65,7 +65,7 @@ describe("zoom to a scale", () => {
     vi.stubGlobal("window", new EventTarget());
     const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
     const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
-    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null);
+    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null, () => () => {});
     try {
       controller.zoomTo(2);
       expect(controller.currentView().scale).toBe(1);
@@ -104,7 +104,7 @@ function loadedController() {
   const viewport = Object.assign(new EventTarget(), { clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
   const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
   const changed = vi.fn();
-  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null);
+  const controller = new CanvasController(viewport, board, { append: vi.fn() }, changed, vi.fn(), fakeLayer(), async () => null, () => () => {});
   const row = { path: ".doan/canvases/a.html", url: "http://localhost/a.html", width: 600 };
   controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [row] }]);
   controller.openCanvas("/repo", row);
@@ -165,7 +165,8 @@ interface FakeMark {
 
 // Each load gets its own iframe (and window) so messages can be sent from the
 // old or the new document.
-function selectionHarness() {
+// frameLabels: the switch App passes on from preferences; null is before App has read them.
+function selectionHarness({ frameLabels = true }: { frameLabels?: boolean | null } = {}) {
   const host = Object.assign(new EventTarget(), { getSelection: (): Selection | null => null });
   vi.stubGlobal("window", host);
   // Node has no animation frames; the queue runs only when a test asks for the next frame.
@@ -174,7 +175,11 @@ function selectionHarness() {
   // A cancelled frame still runs here; the code under test drops a stale one itself.
   vi.stubGlobal("cancelAnimationFrame", () => {});
   const nextFrame = () => { for (const callback of animationFrames.splice(0)) callback(0); };
-  const frames: (EventTarget & { contentWindow: { postMessage: ReturnType<typeof vi.fn> }; style: Record<string, string> })[] = [];
+  type FakeFrame = EventTarget & { contentWindow: { postMessage: ReturnType<typeof vi.fn> }; style: Record<string, string>; inert: boolean; className: string; remove: ReturnType<typeof vi.fn> };
+  const frames: FakeFrame[] = [];
+  // The iframes in the board, first child first, as prepend, replaceWith and remove leave them.
+  const boardFrames: FakeFrame[] = [];
+  const unboard = (frame: FakeFrame) => { const at = boardFrames.indexOf(frame); if (at >= 0) boardFrames.splice(at, 1); };
   const marks: FakeMark[] = [];
   const parents = new WeakMap<FakeMark, FakeMark>();
   const detach = (child: FakeMark) => {
@@ -221,7 +226,9 @@ function selectionHarness() {
         marks.push(mark);
         return mark;
       }
-      const frame = Object.assign(new EventTarget(), { contentWindow: { postMessage: vi.fn() }, style: {}, setAttribute: vi.fn(), remove: vi.fn(), replaceWith: vi.fn() });
+      const frame: FakeFrame = Object.assign(new EventTarget(), { contentWindow: { postMessage: vi.fn() }, style: {}, inert: false, className: "", setAttribute: vi.fn(),
+        remove: vi.fn(() => unboard(frame)),
+        replaceWith: vi.fn((next: FakeFrame) => { const at = boardFrames.indexOf(frame); if (at >= 0) { unboard(next); boardFrames.splice(boardFrames.indexOf(frame), 1, next); } }) });
       frames.push(frame);
       return frame;
     },
@@ -229,7 +236,7 @@ function selectionHarness() {
   vi.stubGlobal("document", doc);
   vi.stubGlobal("KeyboardEvent", class extends Event { key: string; constructor(type: string, init: KeyboardEventInit = {}) { super(type, init); this.key = init.key ?? ""; } });
   const viewport = Object.assign(new EventTarget(), { nodeType: 1, clientWidth: 800, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, x: 0, y: 0, width: 800, height: 600 }) as DOMRect });
-  const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
+  const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn((...nodes: unknown[]) => { for (const node of nodes as FakeFrame[]) if (frames.includes(node)) { unboard(node); boardFrames.unshift(node); } }) };
   const overlay = { append: vi.fn() };
   const changed = vi.fn();
   const send = vi.fn();
@@ -237,14 +244,17 @@ function selectionHarness() {
   // Where main says the OS cursor is, in the window's content coordinates; the viewport spans 0,0 to 800,600.
   const cursor = { at: { x: 400, y: 300 } as { x: number; y: number } | null };
   const pointer = vi.fn(async () => cursor.at);
-  const controller = new CanvasController(viewport, board, overlay, changed, send, layer, pointer);
+  // Main's report of the canvas iframes' committed URLs; `layout` below reports its href first, as a real navigation does.
+  let reportFrames: (urls: readonly string[]) => void = () => {};
+  const controller = new CanvasController(viewport, board, overlay, changed, send, layer, pointer, listener => { reportFrames = listener; return () => { reportFrames = () => {}; }; });
+  if (frameLabels !== null) controller.setFrameLabels(frameLabels);
   const row = { path: ".doan/canvases/a.html", id: "a", url: "http://localhost/t/k/f/.doan/canvases/a.html", width: 600 };
   const other = { ...row, path: ".doan/canvases/b.html", id: "b", url: "http://localhost/t/k/f/.doan/canvases/b.html" };
   controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [row, other] }]);
   controller.openCanvas("/repo", row);
   const current = () => frames.at(-1)!;
   const receive = (data: Record<string, unknown>, frame = current()) => host.dispatchEvent(Object.assign(new Event("message"), { data: { href: row.url, viewport: 150, ...data }, origin: "null", source: frame.contentWindow }));
-  const layout = (over: Record<string, unknown> = {}) => receive({ type: "layout", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }], truncated: false, ...over });
+  const layout = (over: Record<string, unknown> = {}) => { reportFrames([String(over.href ?? row.url)]); receive({ type: "layout", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }], truncated: false, ...over }); };
   const target = { rect: { x: 10, y: 20, width: 60, height: 18 }, tag: "span", frame: { id: "hero" }, frameIndex: 1, element: { doanId: "cta", selector: '[data-doan-id="cta"]', html: "<span>x</span>" }, path: [{ label: "cta", selector: '[data-doan-id="cta"]', doanId: "cta" }] };
   // `target` stands for the one-item `targets` list; null for the empty one.
   const select = (seq: number, { target: one = target, ...rest }: Record<string, unknown> = {}) => receive({ type: "select", seq, targets: one === null ? [] : [one], ...rest });
@@ -253,7 +263,7 @@ function selectionHarness() {
   const markOf = (kind: string) => marks.find((mark) => mark.className.split(" ").includes(kind) && !mark.className.startsWith("frame-label"));
   const state = () => changed.mock.lastCall?.[0];
   layout();
-  return { controller, changed, send, frames, current, receive, layout, select, key, markOf, state, row, other, target, overlay, host, viewport, board, layer, doc, cursor, pointer, marks, nextFrame };
+  return { controller, changed, send, frames, boardFrames, current, receive, layout, select, key, markOf, state, row, other, target, overlay, host, viewport, board, layer, doc, cursor, pointer, marks, nextFrame, reportFrames: (urls: readonly string[]) => reportFrames(urls) };
 }
 
 // The canvas's answer to Esc's step past the outermost frame: a clear at the step's seq.
@@ -274,6 +284,18 @@ it("binds app-control view writes to the shown canvas document and omits selecte
   h.layout({ document: "two" });
   expect(h.controller.controlView({ root: "/repo", path: h.row.path, document: "one" }, { kind: "tool", tool: "hand" })).toBe(false);
   h.controller.dispose();
+});
+
+it("cuts app-control selected text at 10,000 units without splitting a surrogate pair", async () => {
+  const h = selectionHarness(); h.layout({ document: "doc" });
+  try {
+    h.receive({ type: "text-range", document: "doc", epoch: 0, dragging: false, rects: [{ x: 10, y: 20, width: 50, height: 18 }], text: `${"a".repeat(9_999)}😀b` });
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    const read = h.controller.controlText({ root: "/repo", path: h.row.path, document: "doc" }) as { outcome: string; text: string; truncated: boolean };
+    expect(read.outcome).toBe("read");
+    expect(read.text).toBe("a".repeat(9_999));
+    expect(read.truncated).toBe(true);
+  } finally { h.controller.dispose(); }
 });
 
 it("reports app-control selection only after the matching answer and rejects a replaced document", async () => {
@@ -723,6 +745,26 @@ describe("selection", () => {
       h.controller.wheel({ dx: 10, dy: 20, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
       expect(h.markOf("selected")?.style).toMatchObject({ left: "100px", top: "80px" });
       expect(h.changed).not.toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
+  // A pan step moves the marks; their class, label text and roles stay as they were and are not written again.
+  it("a wheel pan writes no unchanged class, label text or role on the marks", () => {
+    const h = selectionHarness();
+    try {
+      h.select(1);
+      h.controller.wheel({ dx: 10, dy: 20, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      const writes: string[] = [];
+      for (const mark of h.marks) {
+        for (const key of ["className", "textContent"] as const) {
+          let value = mark[key];
+          Object.defineProperty(mark, key, { configurable: true, get: () => value, set: (next: string) => { writes.push(`${key}=${next}`); value = next; } });
+        }
+        Object.assign(mark, { setAttribute: (name: string) => writes.push(`set ${name}`), removeAttribute: (name: string) => writes.push(`remove ${name}`) });
+      }
+      for (let step = 0; step < 3; step++) h.controller.wheel({ dx: 10, dy: 20, ctrl: false, meta: false, deltaMode: 0 }, { x: 200, y: 100 });
+      expect(h.markOf("selected")?.style).toMatchObject({ left: "70px", top: "20px" });
+      expect(writes).toEqual([]);
     } finally { h.controller.dispose(); }
   });
 
@@ -2326,6 +2368,25 @@ describe("a canvas moved with the same id", () => {
     } finally { h.controller.dispose(); }
   });
 
+  it("keeps an active find across a canvas move (same ID) and ends it when the ID at the shown path changes", () => {
+    const h = movedHarness();
+    try {
+      const views: Array<{ query: string | null }> = [];
+      h.controller.onFind(view => views.push({ query: view.query }));
+      h.controller.find("Pay", { x: 0, y: 0, width: 800, height: 600 });
+      expect(h.controller.findView().query).toBe("Pay");
+      // Moving the same canvas to another path keeps the find active and re-runs it on the moved document.
+      h.controller.updateEntries(h.list(h.moved, h.other));
+      expect(h.controller.findView().query).toBe("Pay");
+      h.layout({ href: h.moved.url, document: "moved-doc" });
+      expect(h.current().contentWindow.postMessage.mock.calls.some(c => c[0].type === "find" && c[0].query === "Pay")).toBe(true);
+      // Changing the ID at the shown path ends the find.
+      h.controller.updateEntries(h.list({ ...h.moved, id: "different-id", rev: 9 }, h.other));
+      expect(h.controller.findView().query).toBeNull();
+      expect(views.at(-1)).toEqual({ query: null });
+    } finally { h.controller.dispose(); }
+  });
+
   it("shows the selection-lost notice when the moved document no longer has the anchor", () => {
     const h = movedHarness();
     try {
@@ -2506,6 +2567,369 @@ describe("layout height without animation frames (150 px reload stall)", () => {
       h.layout({ document: "two", viewport: 2600, height: 2600 });
       vi.advanceTimersByTime(1000);
       expect(measures()).toEqual([{ type: "measure" }]);
+    } finally { h.controller.dispose(); }
+  });
+});
+
+// A new iframe element has no surface for Chromium to hold, so the shown one stays, inert, until the new height settles.
+describe("reload double buffer", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+  type H = ReturnType<typeof selectionHarness>;
+  // A canvas shown at `height`: its first layout at the initial viewport, the one that confirms the height, and the hold.
+  const settle = (h: H, height: number, over: Record<string, unknown> = {}) => {
+    h.layout({ height, ...over });
+    h.layout({ height, viewport: height, ...over });
+    vi.advanceTimersByTime(RELOAD_HOLD_MS);
+  };
+  const shown = () => { vi.useFakeTimers(); const h = selectionHarness(); settle(h, 900, { document: "one" }); return h; };
+  const rightClick = (h: H) => {
+    const down = Object.assign(new Event("pointerdown"), { button: 2, ctrlKey: false, shiftKey: false });
+    Object.defineProperty(down, "target", { value: h.viewport });
+    h.host.dispatchEvent(down);
+    h.viewport.dispatchEvent(new Event("contextmenu"));
+  };
+
+  it("keeps the shown iframe in place and inert under the new inert one until a hold after the new height settles", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      const next = h.current();
+      expect(next).not.toBe(old);
+      expect(h.boardFrames).toEqual([next, old]);
+      expect(old.remove).not.toHaveBeenCalled();
+      expect(old).toMatchObject({ inert: true, className: "outgoing", style: { height: "900px" } });
+      expect(next).toMatchObject({ inert: true, className: "", style: { height: "150px" } });
+      expect(h.state().status).toBeNull();
+      h.layout({ document: "two", height: 900 });
+      expect(next.style.height).toBe("900px");
+      expect(h.boardFrames).toEqual([next, old]);
+      expect(next.inert).toBe(true);
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS - 1);
+      expect(h.boardFrames).toEqual([next, old]);
+      vi.advanceTimersByTime(1);
+      expect(h.boardFrames).toEqual([next]);
+      expect(next.inert).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("takes messages only from the new iframe while the old one stays", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      h.receive({ type: "layout", document: "one", height: 4000, viewport: 900, frames: [], truncated: false }, old);
+      h.receive({ type: "select", seq: 1, targets: [h.target] }, old);
+      expect(h.current().style.height).toBe("150px");
+      expect(h.state().selection).toBeNull();
+      expect(h.boardFrames).toEqual([h.current(), old]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // ARCHITECTURE §3 'Untrusted messages': main's frame report is window-wide, so during the hold the outgoing iframe's
+  // own navigation to a sibling must not prove that sibling for a layout the new iframe forges.
+  it("a linked layout from the new iframe stays unproven while the outgoing one holds, and after the swap until main reports", () => {
+    const h = shown();
+    const visited = vi.fn();
+    h.controller.linkedCanvas = visited;
+    const forged = () => h.receive({ type: "layout", href: h.other.url, document: "forged", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+    try {
+      h.controller.command("reload");
+      const next = h.current();
+      h.receive({ type: "layout", document: "two", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      expect(h.boardFrames).toHaveLength(2);
+      // The outgoing iframe navigates itself to the sibling: main sees both URLs among the window's canvas iframes.
+      h.reportFrames([h.row.url, h.other.url]);
+      forged();
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(h.state().shown).toBeNull();
+      expect(h.state().unlisted).toBe(true);
+      expect(visited).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(RELOAD_SWAP_MS);
+      expect(h.boardFrames).toEqual([next]);
+      // Main's report from before the swap still names the removed iframe's sibling.
+      forged();
+      expect(h.state().open.canvas).toBe(h.row.path);
+      h.reportFrames([h.row.url]);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(h.state().unlisted).toBe(true);
+      expect(visited).not.toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
+  // Main's report is async IPC: one sent before the swap can arrive after it, and must still prove nothing.
+  it("a report listing two canvas iframes proves no link, even when it arrives after the swap", () => {
+    const h = shown();
+    const visited = vi.fn();
+    h.controller.linkedCanvas = visited;
+    try {
+      h.controller.command("reload");
+      h.receive({ type: "layout", document: "two", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      h.receive({ type: "layout", href: h.other.url, document: "forged", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      vi.advanceTimersByTime(RELOAD_SWAP_MS);
+      expect(h.boardFrames).toHaveLength(1);
+      h.reportFrames([h.row.url, h.other.url]);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(h.state().unlisted).toBe(true);
+      h.reportFrames([h.row.url]);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(visited).not.toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
+  // A same-document navigation (a hash change) takes an iframe out of main's committed frames while its document lives,
+  // so a one-frame report during the hold can name only the outgoing iframe's own navigation.
+  it("a one-frame report during the hold proves no link", () => {
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      h.receive({ type: "layout", document: "two", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      h.reportFrames([h.other.url]);
+      h.receive({ type: "layout", href: h.other.url, document: "forged", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      expect(h.boardFrames).toHaveLength(2);
+      expect(h.state().open.canvas).toBe(h.row.path);
+      expect(h.state().unlisted).toBe(true);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a real link the new iframe makes during the hold completes from main's report after the swap", () => {
+    const h = shown();
+    const visited = vi.fn();
+    h.controller.linkedCanvas = visited;
+    try {
+      h.controller.command("reload");
+      h.receive({ type: "layout", document: "two", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      h.reportFrames([h.row.url, h.other.url]);
+      h.receive({ type: "layout", href: h.other.url, document: "b1", height: 900, viewport: 900, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+      expect(h.state().open.canvas).toBe(h.row.path);
+      vi.advanceTimersByTime(RELOAD_SWAP_MS);
+      h.reportFrames([h.other.url]);
+      expect(h.state().open.canvas).toBe(h.other.path);
+      expect(h.state().shown).toBe(h.other.path);
+      expect(visited).toHaveBeenCalledExactlyOnceWith("/repo");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("swaps once the cap after the first layout passes when the height never settles", () => {
+    vi.useFakeTimers();
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      const next = h.current();
+      h.layout({ document: "two", height: 900 });
+      vi.advanceTimersByTime(RELOAD_SWAP_MS / 2);
+      // A later unsettled layout does not restart the cap.
+      h.layout({ document: "two", height: 1200, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_SWAP_MS / 2 - 1);
+      expect(h.boardFrames).toHaveLength(2);
+      vi.advanceTimersByTime(1);
+      expect(h.boardFrames).toEqual([next]);
+      expect(next.inert).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  // A settled layout comes before the new surface at that height is drawn (blank at CPU x4 in the real app).
+  it("another height during the hold starts it again from that height's settled layout", () => {
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      const next = h.current();
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS / 2);
+      h.layout({ document: "two", height: 1200, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      expect(h.boardFrames).toHaveLength(2);
+      h.layout({ document: "two", height: 1200, viewport: 1200 });
+      // A repeated settled layout does not push the swap back.
+      vi.advanceTimersByTime(RELOAD_HOLD_MS / 2);
+      h.layout({ document: "two", height: 1200, viewport: 1200 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS / 2);
+      expect(h.boardFrames).toEqual([next]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("drops the old iframe when the new document never lays out and the canvas fails", () => {
+    vi.useFakeTimers();
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      vi.advanceTimersByTime(FIRST_LAYOUT_TIMEOUT_MS);
+      expect(h.state().status).toBe("failed");
+      expect(h.boardFrames).toEqual([h.current()]);
+      expect(old.remove).toHaveBeenCalled();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("opening another canvas drops every iframe at once, mid-reload or not", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      h.controller.openCanvas("/repo", h.other);
+      expect(h.boardFrames).toEqual([h.current()]);
+      expect(h.boardFrames).not.toContain(old);
+      settle(h, 900, { href: h.other.url, document: "three" });
+      h.controller.openCanvas("/repo", h.row);
+      expect(h.boardFrames).toEqual([h.current()]);
+      expect(h.current().inert).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("keeps no old iframe when nothing was shown: a reload after a failure or before the first layout", () => {
+    vi.useFakeTimers();
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      vi.advanceTimersByTime(FIRST_LAYOUT_TIMEOUT_MS);
+      h.controller.command("reload");
+      expect(h.boardFrames).toEqual([h.current()]);
+      expect(h.current()).toMatchObject({ inert: false, className: "" });
+      h.controller.openCanvas("/repo", h.other);
+      h.controller.command("reload");
+      expect(h.boardFrames).toEqual([h.current()]);
+      expect(h.current()).toMatchObject({ inert: false, className: "" });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("reloads in a row keep only the first shown iframe and leave no middle one behind", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.controller.command("reload");
+      const last = h.current();
+      expect(h.boardFrames).toEqual([last, old]);
+      expect(old).toMatchObject({ inert: true, className: "outgoing" });
+      settle(h, 900, { document: "four" });
+      expect(h.boardFrames).toEqual([last]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // A write burst: the replaced document's hold or cap must not drop the old iframe under the next one at 150 px.
+  it("a reload mid-hold or mid-cap restarts both for the next document", () => {
+    const h = shown();
+    try {
+      const old = h.current();
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      h.controller.command("reload");
+      vi.advanceTimersByTime(RELOAD_SWAP_MS);
+      expect(h.boardFrames).toEqual([h.current(), old]);
+      h.layout({ document: "three", height: 900 });
+      vi.advanceTimersByTime(RELOAD_SWAP_MS / 2);
+      h.controller.command("reload");
+      vi.advanceTimersByTime(RELOAD_SWAP_MS / 2);
+      expect(h.boardFrames).toEqual([h.current(), old]);
+      settle(h, 900, { document: "four" });
+      expect(h.boardFrames).toEqual([h.current()]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // Hand reaches the canvas only by messages, so `inert` alone does not keep it out of the new document.
+  it("Hand asks neither document about text while the old iframe stays: a press pans at once and hover asks nothing", () => {
+    const h = shown();
+    const layerEvent = (type: string, over: Record<string, unknown>) => h.layer.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 1, pointerId: 1, clientX: 0, clientY: 0, ...over }));
+    const asked = () => h.frames.flatMap(frame => frame.contentWindow.postMessage.mock.calls.map(call => (call[0] as { type: string }).type)).filter(type => type === "text-press" || type === "text-at" || type === "text-move");
+    try {
+      h.controller.setTool("hand");
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      for (const frame of h.frames) frame.contentWindow.postMessage.mockClear();
+      layerEvent("pointermove", { clientX: 100, clientY: 100, buttons: 0 });
+      h.nextFrame();
+      const before = h.board.style.transform;
+      layerEvent("pointerdown", { clientX: 100, clientY: 100 });
+      layerEvent("pointermove", { clientX: 130, clientY: 90 });
+      layerEvent("pointerup", { clientX: 130, clientY: 90, buttons: 0 });
+      expect(asked()).toEqual([]);
+      expect(h.board.style.transform).not.toBe(before);
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      expect(h.boardFrames).toEqual([h.current()]);
+      layerEvent("pointerdown", { clientX: 100, clientY: 100 });
+      expect(asked()).toEqual(["text-press"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // The first layout's search for a resting pointer's target finds nothing over an inert iframe.
+  it("asks for the hover under a resting pointer again at the swap", async () => {
+    const h = shown();
+    const hoverAts = () => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as { type: string }).filter(message => message.type === "hover-at");
+    try {
+      h.controller.command("reload");
+      h.layout({ document: "two", height: 900 });
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(hoverAts()).toEqual([]);
+      (h.doc as { elementFromPoint?: () => unknown }).elementFromPoint = () => h.current();
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+      expect(hoverAts()).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("leaves no iframe when the canvas closes mid-reload", () => {
+    const h = shown();
+    try {
+      h.controller.command("reload");
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 1, canvases: [h.other] }]);
+      expect(h.state().open).toBeNull();
+      expect(h.boardFrames).toEqual([]);
+    } finally { h.controller.dispose(); }
+  });
+
+  // Both iframes are inert, so a press over the canvas lands on the board: it is not a margin press.
+  it("a click or right-click on the board while the old iframe stays keeps the selection and opens no menu", () => {
+    const h = shown();
+    try {
+      h.select(1, { document: "one" });
+      h.controller.command("reload");
+      h.viewport.dispatchEvent(Object.assign(new Event("click"), { button: 0 }));
+      rightClick(h);
+      expect(h.state().selection).not.toBeNull();
+      settle(h, 900, { document: "two" });
+      h.viewport.dispatchEvent(Object.assign(new Event("click"), { button: 0 }));
+      expect(h.state().selection).toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a pick, Capture area and the Space hand go on across the old iframe's stay", () => {
+    const h = shown();
+    try {
+      h.controller.pick();
+      h.controller.command("reload");
+      const next = h.current();
+      h.layout({ document: "two", height: 900 });
+      expect(next.contentWindow.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: "pick-start", document: "two" }), "*");
+      expect(h.boardFrames).toHaveLength(2);
+      h.layout({ document: "two", height: 900, viewport: 900 });
+      vi.advanceTimersByTime(RELOAD_HOLD_MS);
+      expect(h.state().picking).toBe(true);
+      expect(h.boardFrames).toEqual([next]);
+      expect(next).toMatchObject({ inert: false, style: { pointerEvents: "none" } });
+      h.controller.cancelPick();
+      h.controller.startCapture();
+      h.controller.command("reload");
+      expect(h.state().capturing).toBe(true);
+      expect(h.boardFrames).toHaveLength(2);
+      settle(h, 900, { document: "three" });
+      expect(h.state().capturing).toBe(true);
+      expect(h.boardFrames).toEqual([h.current()]);
+      h.controller.cancelCapture();
+      h.controller.command("reload");
+      // The hand layer sits above both iframes.
+      h.host.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code: "Space", key: " " }));
+      expect(h.layer.hidden).toBe(false);
+      expect(h.boardFrames).toHaveLength(2);
+      settle(h, 900, { document: "four" });
+      expect(h.boardFrames).toEqual([h.current()]);
     } finally { h.controller.dispose(); }
   });
 });
@@ -2732,6 +3156,53 @@ it("reports a completed listed iframe link once, excluding reloads and unlisted 
   } finally { h.controller.dispose(); }
 });
 
+// ARCHITECTURE §3 'Untrusted messages': a canvas can post a layout naming a sibling canvas without navigating; only
+// main's committed frame URL makes another canvas the open one.
+it("a layout naming another listed canvas moves the open canvas only once main reports the iframe shows it", () => {
+  const h = selectionHarness();
+  const visited = vi.fn();
+  h.controller.linkedCanvas = visited;
+  try {
+    h.layout({ document: "a1" });
+    h.receive({ type: "layout", href: h.other.url, document: "forged", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }, { id: "hero", x: 0, y: 20, width: 10, height: 10 }], truncated: false });
+    expect(h.state().open.canvas).toBe(h.row.path);
+    // Until main says which document it is, it is no listed canvas: control tools, find and picks refuse it.
+    expect(h.state().shown).toBeNull();
+    expect(h.state().unlisted).toBe(true);
+    expect(h.controller.controlText({ root: "/repo", path: h.row.path, document: "forged" })).toEqual({ outcome: "changed" });
+    expect(visited).not.toHaveBeenCalled();
+    // A selection in the forged document is still canvas A's for main and `doan active`.
+    h.select(1, { href: h.other.url });
+    expect(JSON.stringify(h.send.mock.lastCall)).toContain(h.row.path);
+    expect(JSON.stringify(h.send.mock.lastCall)).not.toContain(h.other.path);
+    // Main still sees canvas A in the iframe.
+    h.reportFrames([h.row.url]);
+    expect(h.state().open.canvas).toBe(h.row.path);
+    expect(visited).not.toHaveBeenCalled();
+    // A real link: main's commit can come after the new document's first layout.
+    h.reportFrames([h.other.url]);
+    expect(h.state().open.canvas).toBe(h.other.path);
+    expect(h.state().shown).toBe(h.other.path);
+    expect(h.state().unlisted).toBe(false);
+    expect(visited).toHaveBeenCalledExactlyOnceWith("/repo");
+    h.reportFrames([h.other.url]);
+    expect(visited).toHaveBeenCalledTimes(1);
+  } finally { h.controller.dispose(); }
+});
+
+// The previous iframe's commit says nothing about a new one: a canvas opened from the list cannot name the canvas it
+// replaced before main reports its own commit.
+it("a newly opened canvas naming the canvas it replaced stays the open one until main reports that commit", () => {
+  const h = selectionHarness();
+  try {
+    h.layout({ document: "a1" });
+    h.controller.openCanvas("/repo", h.other);
+    h.receive({ type: "layout", href: h.row.url, document: "b-forged", height: 150, frames: [{ id: "intro", x: 0, y: 0, width: 10, height: 10 }], truncated: false });
+    expect(h.state().open.canvas).toBe(h.other.path);
+    expect(h.state().shown).toBeNull();
+  } finally { h.controller.dispose(); }
+});
+
 it("opens another canvas of the open root at once, and only tells `opened` for the open canvas itself", () => {
   const h = selectionHarness();
   try {
@@ -2756,7 +3227,7 @@ describe("first Fit", () => {
     vi.stubGlobal("document", { createElement: () => frame });
     const viewport = Object.assign(new EventTarget(), { clientWidth: width, clientHeight: 600, focus: vi.fn(), getBoundingClientRect: () => new DOMRect() });
     const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
-    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null);
+    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null, () => () => {});
     const row = { path: ".doan/canvases/a.html", url: "http://localhost/a.html", width: 1200 };
     const other = { ...row, path: ".doan/canvases/b.html", url: "http://localhost/b.html" };
     controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 0, canvases: [row, other] }, { path: "/other", kind: "list", servedRev: 0, canvases: [other] }]);
@@ -3457,6 +3928,25 @@ describe("chip locate", () => {
       expect(Object.keys(query(h).targets[0])).not.toContain("selector");
       answer(h, { doanId: ["n1"] });
       expect(settled).toHaveBeenCalledExactlyOnceWith("shown");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("outlines a found but hidden target with a dashed outline of its own box, and a visible one with the solid outline", () => {
+    const h = loaded();
+    try {
+      const hiddenSettled = vi.fn();
+      h.controller.locate({ element: { doanId: "clipped" } }, hiddenSettled);
+      answer(h, { doanId: ["n1"] }, [{ node: "n1", x: 240, y: 80, width: 120, height: 60, clip: { x: 0, y: 0, width: 100, height: 100 } }]);
+      expect(hiddenSettled).toHaveBeenCalledExactlyOnceWith("shown");
+      const hiddenMark = h.markOf("jump-highlight");
+      expect(hiddenMark?.className).toBe("mark jump-highlight jump-hidden");
+
+      const visibleSettled = vi.fn();
+      h.controller.locate({ element: { doanId: "shown" } }, visibleSettled);
+      answer(h, { doanId: ["n2"] }, [{ node: "n2", x: 20, y: 80, width: 120, height: 60, clip: { x: 0, y: 0, width: 100, height: 100 } }]);
+      expect(visibleSettled).toHaveBeenCalledExactlyOnceWith("shown");
+      const visibleMark = h.marks.filter(mark => mark.className.split(" ").includes("jump-highlight")).at(-1);
+      expect(visibleMark?.className).toBe("mark jump-highlight");
     } finally { h.controller.dispose(); }
   });
 
@@ -4314,7 +4804,7 @@ describe("hand tool", () => {
       // Main is asked once, by the reload's own hover re-find under a resting pointer, never as a click's focus check.
       expect(h.pointer).toHaveBeenCalledOnce();
       expect(h.viewport.focus).not.toHaveBeenCalled();
-    } finally { h.controller.dispose(); }
+    } finally { h2.controller.dispose(); }
   });
 
   it("does not move focus when main fails or answers late, when focus moved meanwhile, or when a pick or a newer click came first", async () => {
@@ -7033,7 +7523,7 @@ describe("canvas area's left edge moves", () => {
     // Object.assign would copy a getter's value once.
     Object.defineProperty(viewport, "clientWidth", { get: () => edge.width });
     const board = { style: { transform: "", visibility: "" }, hidden: true, prepend: vi.fn() };
-    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null);
+    const controller = new CanvasController(viewport, board, { append: vi.fn() }, vi.fn(), vi.fn(), fakeLayer(), async () => null, () => () => {});
     // A ResizeObserver reports every observed element once after observe().
     (resized as (() => void) | null)?.();
     const row = { path: ".doan/canvases/a.html", url: "http://localhost/a.html", width: 1200 };
@@ -7768,13 +8258,18 @@ describe("frame labels", () => {
     const autoReload = (h: H, rev: number) => h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: rev, canvases: [h.row, h.other] }]);
 
     it("is dropped when the reload's first layout comes from another listed canvas, whose unmeasured layout shows no old label", () => {
+      vi.useFakeTimers();
       const h = harness();
       try {
         h.controller.command("reload");
         click(h, 0);
         labelled(h, { href: h.other.url, document: "d2", frames: zero(FRAMES) });
-        expect(h.state().open?.canvas).toBe(h.other.path);
         expect(shown(h)).toEqual([]);
+        // No report proves a link while the outgoing iframe stays; main's report after the swap does.
+        expect(h.state().open?.canvas).toBe(h.row.path);
+        vi.advanceTimersByTime(RELOAD_SWAP_MS);
+        h.reportFrames([h.other.url]);
+        expect(h.state().open?.canvas).toBe(h.other.path);
         labelled(h, { href: h.other.url, document: "d2" });
         expect(picks(h)).toEqual([]);
       } finally { h.controller.dispose(); }
@@ -8322,6 +8817,98 @@ describe("frame labels", () => {
     });
   });
 
+  // Settings > General's Show frame labels (PRODUCT §5 item 2 'Frame labels').
+  describe("turned off in Settings", () => {
+    const ALL = [0, 1, 2, 3, 4];
+
+    it("draws none before App passes the first value, then draws the measured labels at once", () => {
+      const h = selectionHarness({ frameLabels: null });
+      try {
+        labelled(h);
+        expect(shown(h)).toEqual([]);
+        h.controller.setFrameLabels(true);
+        expect(shown(h)).toEqual(ALL);
+        expect(text(h, 0)).toBe("1. Plans");
+      } finally { h.controller.dispose(); }
+    });
+
+    it("stays without labels when the first value is off", () => {
+      const h = selectionHarness({ frameLabels: false });
+      try {
+        labelled(h);
+        expect(shown(h)).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("hides every label at once and shows them again at once from the kept layout", () => {
+      const h = harness();
+      try {
+        expect(shown(h)).toEqual(ALL);
+        h.controller.setFrameLabels(false);
+        expect(shown(h)).toEqual([]);
+        h.controller.zoomTo(2);
+        expect(shown(h)).toEqual([]);
+        labelled(h);
+        expect(shown(h)).toEqual([]);
+        h.controller.setFrameLabels(true);
+        expect(shown(h)).toEqual([0, 1, 2, 3, 4, 5]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("keeps the selection and the view", () => {
+      const h = harness();
+      try {
+        h.select(1, frameTarget("plans", 0, { x: 0, y: 100, width: 200, height: 120 }));
+        const view = h.controller.currentView();
+        h.current().contentWindow.postMessage.mockClear();
+        h.controller.setFrameLabels(false);
+        expect(h.state().selection).toMatchObject({ frame: { id: "plans" } });
+        expect(h.controller.currentView()).toEqual(view);
+        expect(posted(h).filter(message => message.type !== "hover-leave")).toEqual([]);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("ends a label's hover: the canvas hears hover-leave and the hover mark goes", () => {
+      const h = harness();
+      try {
+        fire(hit(h, 1), "pointerenter");
+        answer(h, { x: 250, y: 100, width: 200, height: 120 });
+        expect(h.markOf("hover")!.hidden).toBe(false);
+        h.controller.setFrameLabels(false);
+        expect(posted(h).at(-1)).toMatchObject({ type: "hover-leave" });
+        expect(h.markOf("hover")!.hidden).toBe(true);
+      } finally { h.controller.dispose(); }
+    });
+
+    it("drops a label press held across a reload, so the new layout selects nothing", () => {
+      const h = harness();
+      try {
+        h.controller.command("reload");
+        click(h, 2);
+        h.controller.setFrameLabels(false);
+        h.controller.setFrameLabels(true);
+        labelled(h);
+        expect(picks(h)).toEqual([]);
+        expect(h.state().selection).toBeNull();
+      } finally { h.controller.dispose(); }
+    });
+
+    it("cancels a label drag, and the next label release presses again", () => {
+      const h = harness();
+      try {
+        const data = { types: [] as string[], setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: "" };
+        fire(hit(h, 0), "pointerdown", { clientX: 10, clientY: 10 });
+        fire(hit(h, 0), "dragstart", { clientX: 10, clientY: 10, dataTransfer: data });
+        expect(canvasDragging()).toBe(true);
+        h.controller.setFrameLabels(false);
+        expect(canvasDragging()).toBe(false);
+        h.controller.setFrameLabels(true);
+        click(h, 0);
+        expect(picks(h)).toHaveLength(1);
+      } finally { h.controller.dispose(); }
+    });
+  });
+
   describe("marked", () => {
     const work = (frame: string, waiting = false) => ({ source: "terminal:claude:s1", key: "terminal:t1", frame, waiting });
 
@@ -8387,10 +8974,10 @@ describe("frame labels", () => {
   });
 });
 
-it("styles the frame label as plain text: caption-sm grey ink, accent ink hovered or selected, the marker's gradient in the text marked", () => {
+it("styles the frame label as plain text: caption-sm faint ink at rest, accent ink hovered or selected, the marker's gradient in the text marked", () => {
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   expect(css).toContain(".frame-labels { position: absolute; inset: 0; pointer-events: none; }");
-  expect(css).toContain(".frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }");
+  expect(css).toContain(".frame-label { display: flex; align-items: center; box-sizing: border-box; max-width: 100%; height: var(--type-caption-sm-line-height); color: var(--text-disabled); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; }");
   expect(css).toMatch(/\.frame-label-hit \{[^}]*position: absolute;[^}]*padding-bottom: var\(--space-1h\);[^}]*pointer-events: auto;/);
   // Hover and selected look the same: accent ink, no fill and no ring.
   expect(css).toContain(".frame-label:is(.hover, .selected) { color: var(--text-accent); }");
@@ -10110,6 +10697,456 @@ describe("multi-select", () => {
       h.receive({ type: "select", seq: 2, answer: "select-anchor", targets: [targetA] });
       expect(h.state().selections).toHaveLength(1);
       expect(h.state().notice).toBe("");
+    } finally { h.controller.dispose(); }
+  });
+});
+
+describe("selection undo and redo", () => {
+  const mkTarget = (id: string, frameId = "hero", frameIndex = 1, element = true) => element
+    ? {
+      rect: { x: 10, y: 20, width: 60, height: 18 }, tag: "div", frame: { id: frameId }, frameIndex,
+      element: { doanId: id, selector: `[data-doan-id="${id}"]`, html: `<div>${id}</div>` },
+      path: [{ label: id, selector: `[data-doan-id="${id}"]`, doanId: id }],
+    }
+    : {
+      rect: { x: 0, y: 20, width: 100, height: 100 }, tag: "section", frame: { id: frameId }, frameIndex,
+      path: [{ label: frameId, selector: `[data-doan-frame="${frameId}"]` }],
+    };
+  const targetA = mkTarget("a");
+  const targetB = mkTarget("b");
+  const targetC = mkTarget("c");
+  const frameIntro = mkTarget("intro", "intro", 0, false);
+  const frameHero = mkTarget("hero", "hero", 1, false);
+  const posted = (h: ReturnType<typeof selectionHarness>) => h.current().contentWindow.postMessage.mock.calls.map(c => c[0] as Record<string, unknown>);
+  const lastSelectAnchor = (h: ReturnType<typeof selectionHarness>) => posted(h).filter(m => m.type === "select-anchor").at(-1);
+  const selectionIds = (h: ReturnType<typeof selectionHarness>) => (h.state().selections as { element?: { doanId?: string } }[]).map(s => s.element?.doanId);
+
+  it("records click, Shift-click add/remove, Esc step, Esc multi-clear, blank click clear, frame pick and selectElement", () => {
+    const h = selectionHarness();
+    const statuses: string[] = [];
+    h.controller.onSelectionStatus = text => statuses.push(text);
+    try {
+      h.layout({ document: "doc1" });
+      // Click A, Shift-click add B, Shift-click remove B (back to A).
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetA, targetB] });
+      h.receive({ type: "select", seq: 3, targets: [targetA] });
+      // Esc step to parent frame hero.
+      h.key("Escape");
+      const escSeq = posted(h).filter(m => m.type === "select-parent").at(-1)!.seq as number;
+      h.receive({ type: "select", seq: escSeq, answer: "select-parent", targets: [frameHero] });
+      // Frame drawer pick intro (pickFrameCommand).
+      h.controller.selectFrame(0, "intro");
+      const pickSeq = posted(h).filter(m => m.type === "pick-frame").at(-1)!.seq as number;
+      h.receive({ type: "select", seq: pickSeq, targets: [frameIntro] });
+      // Element menu / Find ⌘Return selectElement C.
+      h.controller.selectElement({ doanId: "c", selector: '[data-doan-id="c"]' });
+      const elemSeq = lastSelectAnchor(h)!.seq as number;
+      h.receive({ type: "select", seq: elemSeq, answer: "select-anchor", targets: [targetC] });
+      // Blank click clear inside canvas.
+      h.receive({ type: "clear", seq: elemSeq + 1 });
+
+      // Walk back through every recorded step.
+      h.controller.undoSelection();
+      let cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "c", selector: '[data-doan-id="c"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetC] });
+      expect(statuses.at(-1)).toBe("1 selected");
+
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ frame: "intro", selector: '[data-doan-frame="intro"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [frameIntro] });
+
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ frame: "hero", selector: '[data-doan-frame="hero"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [frameHero] });
+
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetA] });
+
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetA, targetB] });
+      expect(statuses.at(-1)).toBe("2 selected");
+
+      // Multi-selection Esc clear (escapeNow) records empty step and can be undone.
+      h.key("Escape");
+      expect(h.state().selections).toEqual([]);
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetA, targetB] });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("does not record controlSelection, reanchor replies, kept, cap refusals, Hand or pick clears", async () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+
+      // App control selects C: unrecorded, so first undo returns to B, second to A.
+      const ctrl = h.controller.controlSelection({ root: "/repo", path: h.row.path, document: "doc1" }, { kind: "select", anchor: { doanId: "c", selector: '[data-doan-id="c"]' } });
+      const ctrlCmd = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: ctrlCmd.seq, answer: "select-anchor", targets: [targetC] });
+      await ctrl;
+
+      // kept and refused:"cap" do not record.
+      h.receive({ type: "select", seq: (ctrlCmd.seq as number) + 1, answer: "kept", targets: [targetC] });
+      h.receive({ type: "select", seq: (ctrlCmd.seq as number) + 2, refused: "cap", targets: [targetC] });
+
+      // Reload reanchor reply does not record.
+      h.controller.command("reload");
+      h.layout({ document: "doc2" });
+      const reanchorCmd = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: reanchorCmd.seq, answer: "select-anchor", targets: [targetC] });
+
+      h.controller.undoSelection();
+      let cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetB] });
+
+      // Switch to Hand (clears selection, unrecorded) then back to Select: undo restores B.
+      h.controller.setTool("hand");
+      expect(h.state().selections).toEqual([]);
+      h.controller.setTool("select");
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetB] });
+
+      // Start pick (clears selection, unrecorded) then cancel: undo restores B.
+      h.controller.pick();
+      h.controller.cancelPick();
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetB] });
+
+      // Next undo steps back to A.
+      h.controller.undoSelection();
+      cmd = lastSelectAnchor(h)!;
+      expect(cmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: cmd.seq, answer: "select-anchor", targets: [targetA] });
+    } finally { h.controller.dispose(); }
+  });
+
+  it("queues a second ⌘Z arriving before the first reply and applies both in order", () => {
+    const h = selectionHarness();
+    const statuses: string[] = [];
+    h.controller.onSelectionStatus = text => statuses.push(text);
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+      h.receive({ type: "select", seq: 3, targets: [targetC] });
+
+      h.controller.undoSelection();
+      h.controller.undoSelection();
+      const sentBeforeReply = posted(h).filter(m => m.type === "select-anchor");
+      expect(sentBeforeReply).toHaveLength(1);
+      expect(sentBeforeReply[0]!.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+
+      h.receive({ type: "select", seq: sentBeforeReply[0]!.seq, answer: "select-anchor", targets: [targetB] });
+      const sentAfterFirst = posted(h).filter(m => m.type === "select-anchor");
+      expect(sentAfterFirst).toHaveLength(2);
+      expect(sentAfterFirst[1]!.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+
+      h.receive({ type: "select", seq: sentAfterFirst[1]!.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual(["a"]);
+      expect(statuses).toEqual(["1 selected", "1 selected"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("drops pending history command and queue if a person clicks before the reply arrives", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+
+      h.controller.undoSelection();
+      h.controller.undoSelection();
+      const pendingCmd = lastSelectAnchor(h)!;
+      // Person clicks C at the same seq as pendingCmd (no answer): canvas drops the command, so no select-anchor reply ever arrives.
+      h.receive({ type: "select", seq: pendingCmd.seq, targets: [targetC] });
+      expect(selectionIds(h)).toEqual(["c"]);
+      // Queued second undo never fires.
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(1);
+      // A following ⌘Z is not stuck behind the dropped pendingHistory and undoes C back to B.
+      h.controller.undoSelection();
+      const nextCmd = lastSelectAnchor(h)!;
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(2);
+      expect(nextCmd.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: nextCmd.seq, answer: "select-anchor", targets: [targetB] });
+      expect(selectionIds(h)).toEqual(["b"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("drops pending history command and queue on a same-URL document token change while keeping history", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+
+      h.controller.undoSelection();
+      h.controller.undoSelection();
+      // Canvas replaces its own document at the same URL (new document token).
+      h.layout({ document: "doc2" });
+      const reanchorCmd = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: reanchorCmd.seq, answer: "select-anchor", targets: [targetB] });
+      // History survived: a fresh undo steps back to A.
+      h.controller.undoSelection();
+      const afterReloadCmd = lastSelectAnchor(h)!;
+      expect(afterReloadCmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: afterReloadCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual(["a"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("skips all-missing steps without a toast and restores the pre-undo selection when no step remains", () => {
+    const h = selectionHarness();
+    const toasts: string[] = [];
+    const statuses: string[] = [];
+    h.controller.onToast = text => toasts.push(text);
+    h.controller.onSelectionStatus = text => statuses.push(text);
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+      h.receive({ type: "select", seq: 3, targets: [targetC] });
+
+      // Undo from C -> tries B -> all missing -> skips to A -> applies A without toast.
+      h.controller.undoSelection();
+      const tryB = lastSelectAnchor(h)!;
+      expect(tryB.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: tryB.seq, answer: "select-anchor", targets: [] });
+
+      const tryA = lastSelectAnchor(h)!;
+      expect(tryA.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: tryA.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual(["a"]);
+      expect(toasts).toEqual([]);
+      expect(h.state().notice).toBe("");
+      expect(statuses).toEqual(["1 selected"]);
+
+      // Redo from A -> tries B (missing) -> tries C (missing) -> no step remains -> restores A without toast/status.
+      h.controller.redoSelection();
+      const redoB = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: redoB.seq, answer: "select-anchor", targets: [] });
+      const redoC = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: redoC.seq, answer: "select-anchor", targets: [] });
+      const restoreA = lastSelectAnchor(h)!;
+      expect(restoreA.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: restoreA.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual(["a"]);
+      expect(toasts).toEqual([]);
+      expect(h.state().notice).toBe("");
+      expect(statuses).toEqual(["1 selected"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("clears via clear command on an empty step without re-recording, and keeps original anchors after partial match", () => {
+    const h = selectionHarness();
+    const statuses: string[] = [];
+    h.controller.onSelectionStatus = text => statuses.push(text);
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA, targetB] });
+      h.receive({ type: "select", seq: 2, targets: [targetC] });
+
+      // Undo to [A, B], canvas finds only A: applies A, keeps [A, B] in history.
+      h.controller.undoSelection();
+      const first = lastSelectAnchor(h)!;
+      expect(first.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: first.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual(["a"]);
+      expect(statuses).toEqual(["1 selected"]);
+
+      // Redo to C, then undo again: step still asks for both A and B.
+      h.controller.redoSelection();
+      const toC = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: toC.seq, answer: "select-anchor", targets: [targetC] });
+      h.controller.undoSelection();
+      const again = lastSelectAnchor(h)!;
+      expect(again.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: again.seq, answer: "select-anchor", targets: [targetA, targetB] });
+
+      // Undo to entries[0] (empty): sends clear directly, announces Nothing selected, and does not re-record empty.
+      h.controller.undoSelection();
+      expect(posted(h).at(-1)).toMatchObject({ type: "clear" });
+      expect(h.state().selections).toEqual([]);
+      expect(statuses.at(-1)).toBe("Nothing selected");
+      // Redo returns to [A, B] (empty was not re-recorded as a new person clear).
+      h.controller.redoSelection();
+      const back = lastSelectAnchor(h)!;
+      expect(back.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }, { doanId: "b", selector: '[data-doan-id="b"]' }]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("clears history when findHostKey changes and keeps it across reload, same-ID move and Overview round-trip", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+
+      // Same-ID move preserves history.
+      const movedRow = { ...h.row, path: ".doan/canvases/moved.html", url: "http://localhost/t/k/f/.doan/canvases/moved.html" };
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 1, canvases: [movedRow, h.other] }]);
+      h.layout({ document: "doc2", href: movedRow.url });
+      const reanchorCmd = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: reanchorCmd.seq, href: movedRow.url, answer: "select-anchor", targets: [targetB] });
+      h.controller.undoSelection();
+      const afterMove = lastSelectAnchor(h)!;
+      expect(afterMove.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: afterMove.seq, href: movedRow.url, answer: "select-anchor", targets: [targetA] });
+
+      // Overview -> same canvas preserves history; undo restores A (selection before leaving).
+      h.controller.showOverview();
+      h.controller.openCanvas("/repo", movedRow);
+      h.layout({ document: "doc3", href: movedRow.url });
+      h.controller.undoSelection();
+      const afterOverview = lastSelectAnchor(h)!;
+      expect(afterOverview.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: afterOverview.seq, href: movedRow.url, answer: "select-anchor", targets: [targetA] });
+
+      // Same path with changed canvas ID clears history.
+      const reIdRow = { ...movedRow, id: "different-id" };
+      h.controller.updateEntries([{ path: "/repo", kind: "list", servedRev: 2, canvases: [reIdRow, h.other] }]);
+      h.layout({ document: "doc4", href: reIdRow.url });
+      const beforeCount = posted(h).filter(m => m.type === "select-anchor").length;
+      h.controller.undoSelection();
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(beforeCount);
+
+      // Switching to another canvas and back clears history.
+      h.receive({ type: "select", seq: 1, href: reIdRow.url, targets: [targetA] });
+      h.controller.openCanvas("/repo", h.other);
+      h.layout({ document: "doc5", href: h.other.url });
+      h.controller.openCanvas("/repo", reIdRow);
+      h.layout({ document: "doc6", href: reIdRow.url });
+      const countBack = posted(h).filter(m => m.type === "select-anchor").length;
+      h.controller.undoSelection();
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(countBack);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("drops queued history steps if an overlay opens or a drag starts before the pending reply arrives", () => {
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+      h.receive({ type: "select", seq: 3, targets: [targetC] });
+
+      h.controller.undoSelection();
+      h.controller.undoSelection();
+      const firstCmd = lastSelectAnchor(h)!;
+      // A menu/popover opens while waiting for the first undo reply.
+      (h.doc as { querySelector: () => unknown }).querySelector = () => ({});
+      h.receive({ type: "select", seq: firstCmd.seq, answer: "select-anchor", targets: [targetB] });
+      expect(selectionIds(h)).toEqual(["b"]);
+      // The queued second undo must not fire while the menu/popover is open.
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(1);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("does not record a late controlSelection reply arriving after the 2 s timeout", async () => {
+    vi.useFakeTimers();
+    const h = selectionHarness();
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "select", seq: 2, targets: [targetB] });
+      // Undo to A so B sits in redo.
+      h.controller.undoSelection();
+      const toA = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: toA.seq, answer: "select-anchor", targets: [targetA] });
+
+      // App control selects C, then times out after 2 s before the canvas replies.
+      const ctrl = h.controller.controlSelection({ root: "/repo", path: h.row.path, document: "doc1" }, { kind: "select", anchor: { doanId: "c", selector: '[data-doan-id="c"]' } });
+      const ctrlCmd = lastSelectAnchor(h)!;
+      vi.advanceTimersByTime(2000);
+      expect((await ctrl).outcome).toBe("timeout");
+
+      // Late control reply arrives after timeout: applies C without recording or dropping redo.
+      h.receive({ type: "select", seq: ctrlCmd.seq, answer: "select-anchor", targets: [targetC] });
+      expect(selectionIds(h)).toEqual(["c"]);
+
+      // First undo returns to A (the recorded step), and redo still returns to B.
+      h.controller.undoSelection();
+      const backToA = lastSelectAnchor(h)!;
+      expect(backToA.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      h.receive({ type: "select", seq: backToA.seq, answer: "select-anchor", targets: [targetA] });
+
+      h.controller.redoSelection();
+      const redoToB = lastSelectAnchor(h)!;
+      expect(redoToB.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+    } finally { h.controller.dispose(); vi.useRealTimers(); }
+  });
+
+  it("drops pending history with a clear on Hand or pick, and lets an in-flight step complete when Capture starts", () => {
+    const h = selectionHarness();
+    const statuses: string[] = [];
+    h.controller.onSelectionStatus = text => statuses.push(text);
+    try {
+      h.layout({ document: "doc1" });
+      h.receive({ type: "select", seq: 1, targets: [targetA] });
+      h.receive({ type: "clear", seq: 2 });
+
+      // Empty selection -> ⌘Z -> Hand before reply: clear advances seq and late reply neither selects nor records.
+      h.controller.undoSelection();
+      const handCmd = lastSelectAnchor(h)!;
+      h.controller.setTool("hand");
+      h.receive({ type: "select", seq: handCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual([]);
+
+      // Empty selection -> Select -> ⌘Z -> pick before reply: clear advances seq and late reply neither selects nor records.
+      h.controller.setTool("select");
+      h.controller.undoSelection();
+      const pickCmd = lastSelectAnchor(h)!;
+      expect(pickCmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      expect(h.controller.pick()).toBe(true);
+      h.receive({ type: "select", seq: pickCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual([]);
+      h.controller.cancelPick();
+
+      // Non-empty selection -> ⌘Z (+ queued second ⌘Z) -> Capture before reply:
+      // Capture keeps the selection, so the in-flight step completes normally (renderer, outline, inspector and canvas agree)
+      // while any queued follow-up step is dropped during capture.
+      h.receive({ type: "select", seq: (pickCmd.seq as number) + 2, targets: [targetA] });
+      h.receive({ type: "select", seq: (pickCmd.seq as number) + 3, targets: [targetB] });
+      const sentBeforeCapture = posted(h).filter(m => m.type === "select-anchor").length;
+      h.controller.undoSelection();
+      h.controller.undoSelection();
+      const captureCmd = lastSelectAnchor(h)!;
+      expect(captureCmd.anchors).toEqual([{ doanId: "a", selector: '[data-doan-id="a"]' }]);
+      expect(h.controller.startCapture()).toBe(true);
+
+      h.receive({ type: "select", seq: captureCmd.seq, answer: "select-anchor", targets: [targetA] });
+      expect(selectionIds(h)).toEqual(["a"]);
+      expect(h.state().selection?.element?.doanId).toBe("a");
+      expect(statuses).toEqual(["1 selected"]);
+      expect(posted(h).filter(m => m.type === "select-anchor")).toHaveLength(sentBeforeCapture + 1);
+
+      // Exiting Capture keeps the index at A (redo returns to B) and a Shift-click from the canvas's [A] base agrees.
+      h.controller.cancelCapture();
+      h.controller.redoSelection();
+      const redoToB = lastSelectAnchor(h)!;
+      expect(redoToB.anchors).toEqual([{ doanId: "b", selector: '[data-doan-id="b"]' }]);
+      h.receive({ type: "select", seq: redoToB.seq, answer: "select-anchor", targets: [targetB] });
+      h.controller.undoSelection();
+      const backToA = lastSelectAnchor(h)!;
+      h.receive({ type: "select", seq: backToA.seq, answer: "select-anchor", targets: [targetA] });
+      h.receive({ type: "select", seq: (backToA.seq as number) + 1, targets: [targetA, targetC] });
+      expect(selectionIds(h)).toEqual(["a", "c"]);
     } finally { h.controller.dispose(); }
   });
 });

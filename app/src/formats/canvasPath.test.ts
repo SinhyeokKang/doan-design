@@ -1,7 +1,19 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { CANVAS_DIRS, canvasDir, canvasKind } from "./canvasPath";
+import { CANVAS_DIRS, canvasDir, canvasKind, sameCanvas } from "./canvasPath";
+
+// Main binds a conversation to a canvas and the renderer lists it by this one rule.
+test.each([
+  ["the same id at another path", { path: "a.html", id: "x" }, { path: "b.html", id: "x" }, true],
+  ["another id at the same path", { path: "a.html", id: "x" }, { path: "a.html", id: "y" }, false],
+  ["an id on one side only", { path: "a.html", id: "x" }, { path: "a.html" }, false],
+  ["the same path without ids", { path: "a.html" }, { path: "a.html" }, true],
+  ["another path without ids", { path: "a.html" }, { path: "b.html" }, false],
+])("sameCanvas: %s", (_name, a, b, same) => {
+  expect(sameCanvas(a, b)).toBe(same);
+  expect(sameCanvas(b, a)).toBe(same);
+});
 
 describe("canvasKind", () => {
   test.each([

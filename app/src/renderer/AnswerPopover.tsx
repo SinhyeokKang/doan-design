@@ -1,4 +1,5 @@
 import { Fragment, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { imeEcho, imeEnded, imeKey } from "./imeEcho";
 import { ChevronDown, ChevronUp, CircleStop } from "lucide-react";
 import type { StoredProvider } from "../main/agentAuth/types";
 import { QUESTION_LIMITS, type Question } from "../main/conversation/question";
@@ -62,7 +63,9 @@ const arrowKeys = {
   onKeyDown: (event: { key: string }) => { if (ARROWS.has(event.key)) arrowing = true; },
   onKeyUp: (event: { key: string }) => { if (ARROWS.has(event.key)) arrowing = false; },
 };
-const composing = (event: KeyboardEvent) => event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+// Module state as `arrowing`: keys arrive one at a time, and the popover has no hooks.
+const ime = imeEcho();
+const composing = (event: KeyboardEvent) => imeKey(ime, event.key, event.nativeEvent) !== null;
 
 // Not modal: it never takes focus by itself and outside focus does not close it. No hooks: the draft, the fold and focus
 // are the thread's, and focus finds `data-entry`.
@@ -76,7 +79,8 @@ export function AnswerPopover(props: AnswerPopoverProps) {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Escape") return;
     event.stopPropagation();
-    if (collapsed || event.defaultPrevented || composing(event)) return;
+    // The IME check comes first so a composing Esc a tooltip already took still arms the echo guard.
+    if (composing(event) || collapsed || event.defaultPrevented) return;
     event.preventDefault();
     props.onEscape();
   };
@@ -87,7 +91,7 @@ export function AnswerPopover(props: AnswerPopoverProps) {
     if (event.repeat && (event.key === "Enter" || event.key === " ") && !typing) event.preventDefault();
   };
   return <div className={`ap${locked ? " is-locked" : ""}`} id={regionId} role="region" aria-labelledby={titleId} data-item={item.key} data-collapsed={collapsed ? "" : undefined}
-    ref={props.rootRef} onKeyDown={onKeyDown} onKeyDownCapture={onKeyDownCapture} onPointerDown={() => { arrowing = false; }}>
+    ref={props.rootRef} onKeyDown={onKeyDown} onKeyDownCapture={onKeyDownCapture} onCompositionEnd={() => imeEnded(ime)} onPointerDown={() => { arrowing = false; }}>
     {props.announce > 0 && <span key={props.announce} className="sr-only" role="alert">{title}</span>}
     {/* One subtree per request: focus left on an ended request's control must not stay on the next one's in its place. */}
     <Fragment key={item.key}>{collapsed

@@ -4,18 +4,20 @@ import { canvasStem } from "../renderer/canvasTree";
 import { MAX_SCALE, MIN_SCALE } from "../renderer/viewport";
 import { parseGitHubUrl } from "./onboarding/repository";
 import { publicConnectorFacts } from "./controlPublic";
+import { PROVIDERS } from "./agentAuth/types";
+import { MCP_PROVIDERS } from "./mcpConnectors/presets";
 import type { ConfigReply } from "./configBridge";
 import { projectConfigState } from "../renderer/projectSettingsRules";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { requireAgentMessagePermission, type ControlCaller } from "./controlAuthority";
-import { ControlPages } from "./controlPages";
+import { ControlPages, RESULT_BYTES, RESULT_ITEMS } from "./controlPages";
 import { ControlReads } from "./controlReads";
 import type { ControlOperations } from "./controlOperations";
 import type { ControlAttachments } from "./controlAttachments";
 import { validAnchor } from "./conversation/prompt";
-import { HANDOFF_TEXT_LIMIT, blankMessage, canvasRequestPath, heldReferences } from "./conversation/handoff";
+import { HANDOFF_TEXT_LIMIT, blankMessage, canvasRequestPath, heldReferences, projectRelative } from "./conversation/handoff";
 import type { AgentMessageContent, ConversationService } from "./conversation/service";
 import type { Anchor, HandoffVia } from "./conversation/types";
 import type { Selection } from "../formats/types";
@@ -84,9 +86,9 @@ const page = { limit: z.number().int().min(1).max(100).default(50), cursor: z.st
 // The canvas script's document token (`documentToken` in canvasScript.ts) and the CDP loader id doan_get_document
 // returns look nothing alike, so an identifier of the other kind is refused with a code naming its source rather than as a changed document.
 const VIEW_DOCUMENT = /^\d+-[\d.e-]+$/, GENERATION = /^[0-9A-F]+$/i;
-const VIEW_DOCUMENT_NOTE = " `document` is canvas.document from doan_get_view, not a canvas id or doan_get_document's generation.";
+const VIEW_DOCUMENT_NOTE = " `document` is canvas.document from doan_get_view, not a canvas id or doan_get_document's generation; path is relative to the project or absolute.";
 function viewDocument(document: string): void { if (!VIEW_DOCUMENT.test(document)) throw new Error("document_not_from_get_view"); }
-const provider = z.enum(["claude", "codex", "grok", "antigravity", "copilot"]);
+const provider = z.enum(PROVIDERS);
 const canvas = z.object({ path: z.string().min(1).max(4096), id: z.string().optional() }).strict();
 // Named in the input error too: zod's default "Invalid input" does not say what one anchor may hold.
 const ANCHOR_SHAPE = "Each anchor is one place: {canvas: {path, id}} alone for a whole canvas, or frame, element or point (not element with point) with no canvas key; put a canvas and a frame in separate anchors.";
@@ -104,7 +106,7 @@ const messageText = z.string().min(1).max(HANDOFF_TEXT_LIMIT);
 const canvasOutput = z.union([z.object({ requested: z.literal(true), canvas: z.object({ path: z.string() }) }), z.object({ refused: z.string() })]);
 // Every code a canvas form returns, with what to do next: input errors may be fixed and called once more; a judgement
 // refusal is not asked again in the same turn.
-const CANVAS_REFUSALS = "If it is refused for its input, fix that and call once more: bad_request (blank text, both or neither targets, mode \"project\" with canvas, or a path that is not a canvas file under .doan/canvases/), root_mismatch (root is not this conversation's project; use context.root), attachment_missing (a file in files is gone; drop it or give its current path), file_outside_project (a file is outside the project and its sources; drop it). After any other refusal, do not ask again in this turn, and say in your reply that it did not happen and why: same_canvas (this conversation's own canvas), already_requested (this turn already asked for that path), plan_mode (Plan mode allows no handoff or send), chain_one (a turn another conversation's message started may pass work on only once), chain_limit (a chain ends at five conversations), not_running (this turn cannot hand off or send, such as a report turn Claude Code started itself), caller_expired (this turn is over), project_not_open (the project is not open in Doan), session_unavailable (this conversation's provider session is unavailable), failed (Doan could not take the request).";
+const CANVAS_REFUSALS = "If it is refused for its input, fix that and call once more: bad_request (blank text, both or neither targets, mode \"project\" with canvas, or a path that is not a canvas file under .doan/canvases/), root_mismatch (root is not this conversation's project; use context.root), attachment_missing (a file in files is gone; drop it or give its current path), attachment_unreadable (a file in files is there but cannot be attached, such as one that is not a regular file or folder, named as an image but not one, too large or unreadable; drop it), file_outside_project (a file is outside the project and its sources; drop it). After any other refusal, do not ask again in this turn, and say in your reply that it did not happen and why: same_canvas (this conversation's own canvas), already_requested (this turn already asked for that path), plan_mode (Plan mode allows no handoff or send), chain_one (a turn another conversation's message started may pass work on only once), chain_limit (a chain ends at five conversations), not_running (this turn cannot hand off or send, such as a report turn Claude Code started itself), caller_expired (this turn is over), project_not_open (the project is not open in Doan), session_unavailable (this conversation's provider session is unavailable), failed (Doan could not take the request).";
 // Both message tools take these references; the paths are read against context.root (controlAttachments.ts).
 const MESSAGE_REFERENCES = "files: paths absolute or relative to the project root, inside the project or its sources. " + ANCHOR_SHAPE;
 const START_DESCRIPTION = "Hand work off to a canvas: Doan starts a new conversation on it, whether the canvas is new or already existed. Or start a project conversation. Canvas form: give root (context.root) and canvas.path (relative to the project or absolute; no id) of a canvas this turn created in .doan/canvases/, or of an existing canvas the person told you to hand the work off to; use the path you wrote this turn or one from doan_list_canvases. Doan takes the request now and, after this turn ends normally, starts a conversation on that canvas with this conversation's provider, model and permission mode. It returns {requested} or {refused: code} at once: do not wait for the new conversation, finish your turn. " + CANVAS_REFUSALS + " Project form: mode \"project\" starts a project conversation after this turn ends normally and returns an operation; report it as accepted. text, anchors and files reach the new conversation as your message, not the person's. " + MESSAGE_REFERENCES;
@@ -129,7 +131,7 @@ const prototypeChange = z.union([
 const errorOutput = z.object({ status: z.literal("blocked"), error: z.object({ code: z.string() }) });
 const pageOutput = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
 const operationOutput = z.object({ operationId: z.string(), status: z.enum(["accepted", "waiting_for_user", "running", "completed", "partial", "cancelled", "blocked", "failed"]), targetCount: z.number().optional(), requiresSourceTurnCompletion: z.literal(true).optional(), data: z.unknown().optional(), next: z.string().optional() });
-const failureCodes = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "file_outside_project", "result_limit", "not_ready", "not_listed"]);
+const failureCodes = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project", "result_limit", "not_ready", "not_listed"]);
 
 // Agents read a bare accepted receipt as done, so an unfinished operation says what is left in the result itself.
 function unfinishedNext(value: Record<string, unknown>): string | undefined {
@@ -153,12 +155,20 @@ export function messageForm(tool: "doan_start_conversation" | "doan_send_message
   if (args.canvas && args.conversationId === undefined) return { kind: "canvas", via: "send", path: args.canvas.path };
   return !args.canvas && args.conversationId !== undefined ? { kind: "explicit_send", conversationId: args.conversationId } : { kind: "bad_request" };
 }
-const canvasCodes = new Set(["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "chain_return", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "file_outside_project", "project_not_open"]);
+const canvasCodes = new Set(["same_canvas", "already_requested", "plan_mode", "chain_one", "chain_limit", "chain_return", "not_running", "root_mismatch", "caller_expired", "session_unavailable", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project", "project_not_open"]);
 // A canvas-form refusal is an ordinary result, not isError, so a provider does not draw it as a failed call.
 export function canvasRefused(error: unknown): { refused: string } {
   const code = error instanceof Error ? error.message : error;
   return { refused: typeof code === "string" && canvasCodes.has(code) ? code : "failed" };
 }
+
+// An operation-form message's files are refused at the call, as the canvas form's are; they are read again after the turn.
+function admitFiles(attachments: ControlAttachments, root: string, files: readonly string[] | undefined): void {
+  if (files?.length) attachments.read(root, files).dispose();
+}
+
+// A listed canvas path as the project-relative one the listing holds; a path outside the project stays as given and matches no row.
+function canvasPath(root: string, path: string): string { return projectRelative(root, path) ?? path; }
 
 // Rejects malformed references without dropping them or treating marker-like agent text as a person's message.
 function messageAnchors(values: unknown[]): Anchor[] {
@@ -279,9 +289,9 @@ export class AppControl {
       { target: z.object({ name: id, expectedState: z.string().regex(/^[a-f0-9]{64}$/) }).strict() }, operationOutput, false, (args, caller) =>
         this.host.operations.request(caller, { kind: "connector_remove", target: args.target }, () => this.host.connectors.controlRemove(args.target), true));
     tool("doan_inspect_connector", "Inspect a connector action target with an opaque endpoint proof and actual provider/account generations. URL authentication fields and command arguments are not returned.",
-      { provider: z.enum(["claude", "codex"]), name: id }, z.object({ data: z.unknown() }), true, args => { const target = this.host.connectors.connectorTarget(args.provider, args.name); if (!target) throw new Error("state_changed"); return { data: target }; });
+      { provider: z.enum(MCP_PROVIDERS), name: id }, z.object({ data: z.unknown() }), true, args => { const target = this.host.connectors.connectorTarget(args.provider, args.name); if (!target) throw new Error("state_changed"); return { data: target }; });
     tool("doan_connector_action", "Only when the person asks. Connect, reconnect, disconnect, cancel, retry or reopen the existing connector authorization link. Use the opaque target from doan_inspect_connector, including its provider connector and account generations. OAuth remains person-owned; operation results report the settled public state, and changes apply through the existing next-turn connector lifecycle.",
-      { target: z.object({ provider: z.enum(["claude", "codex"]), name: id, serverState: z.string().regex(/^[a-f0-9]{64}$/), generation: z.number().int().nonnegative(), accountGeneration: z.number().int().nonnegative() }).strict(),
+      { target: z.object({ provider: z.enum(MCP_PROVIDERS), name: id, serverState: z.string().regex(/^[a-f0-9]{64}$/), generation: z.number().int().nonnegative(), accountGeneration: z.number().int().nonnegative() }).strict(),
         action: z.enum(["connect", "reconnect", "disconnect", "cancel", "retry", "open_link"]) }, operationOutput, false, (args, caller) =>
         this.host.operations.startFromUi(caller, { kind: "connector", ...args }, () => this.host.connectors.control(args.target, args.action)));
     tool("doan_open_settings", "Only when the person asks. Open an existing Settings category or provider row. Human permission choices and login steps remain in that UI.",
@@ -306,11 +316,13 @@ export class AppControl {
       ]) }, operationOutput, false, (args, caller) => this.host.operations.request(caller, { kind: "defaults", change: args.change.kind === "provider" ? { kind: "provider", value: args.change.value, ...(args.change.generation !== undefined ? { generation: args.change.generation } : {}) } : args.change, ...(args.expected !== undefined ? { expected: args.expected } : {}) }));
     tool("doan_change_buddy", "Request a Buddy switch through Settings' existing human confirmation and 24-hour cooldown. The requested Buddy is saved only after the person confirms.",
       { buddy: z.enum(BUDDY_IDS) }, operationOutput, false, (args, caller) => this.host.operations.request(caller, { kind: "buddy", buddy: args.buddy }));
-    tool("doan_change_preferences", "Only when the person asks. Save explicit notification switches or automatic-update checks through the existing validated preference workflow.",
-      { notifications: z.object({ enabled: z.boolean().optional(), approval: z.boolean().optional(), finished: z.boolean().optional(), failed: z.boolean().optional() }).strict().optional(), autoCheckUpdates: z.boolean().optional() }, operationOutput, false, (args, caller) => {
-        if (!args.notifications && args.autoCheckUpdates === undefined) throw new Error("bad_request");
+    tool("doan_change_preferences", "Only when the person asks. Save explicit notification switches, automatic-update checks, or whether the canvas page shows frame labels (the number and name above each frame) through the existing validated preference workflow.",
+      { notifications: z.object({ enabled: z.boolean().optional(), approval: z.boolean().optional(), finished: z.boolean().optional(), failed: z.boolean().optional() }).strict().optional(), autoCheckUpdates: z.boolean().optional(),
+        canvas: z.object({ frameLabels: z.boolean().optional() }).strict().optional() }, operationOutput, false, (args, caller) => {
+        const frameLabels = args.canvas?.frameLabels;
+        if (!args.notifications && args.autoCheckUpdates === undefined && frameLabels === undefined) throw new Error("bad_request");
         const notifications = args.notifications ? Object.fromEntries(Object.entries(args.notifications).filter(([, value]) => value !== undefined)) : undefined;
-        return this.host.operations.request(caller, { kind: "preferences", patch: { ...(notifications ? { notifications } : {}), ...(args.autoCheckUpdates !== undefined ? { updates: { autoCheck: args.autoCheckUpdates } } : {}) } });
+        return this.host.operations.request(caller, { kind: "preferences", patch: { ...(notifications ? { notifications } : {}), ...(args.autoCheckUpdates !== undefined ? { updates: { autoCheck: args.autoCheckUpdates } } : {}), ...(frameLabels !== undefined ? { canvas: { frameLabels } } : {}) } });
       });
     tool("doan_app_action", "Only when the person asks. Copy fixed version/setup details, send a test notification, open macOS notification settings, fixed provider installation help, or the current update's release notes. No arbitrary URL or command is accepted.",
       { action: z.enum(["copy_details", "test_notification", "notification_settings", "install", "install_page", "release_notes"]), provider: provider.optional() }, operationOutput, false, (args, caller) => {
@@ -343,17 +355,17 @@ export class AppControl {
           const work = this.host.work(args.root); return [...work.terminal.flatMap((item, index) => chunks(`terminal:${index}`, item)), ...work.conversations.flatMap((item, index) => chunks(`conversation:${index}`, item))];
         }, Math.min(args.limit, 12), cursor);
       });
-    tool("doan_list_conversations", "List a fixed page of conversation summaries. Activity means the last recorded history event; unknown times never match an age cutoff.", {
+    tool("doan_list_conversations", "List a fixed page of conversation summaries; filter.canvas is a canvas id or a path relative to the project or absolute. Activity means the last recorded history event; unknown times never match an age cutoff.", {
       root, ...page, filter: z.object({ title: z.string().max(500).optional(), provider: provider.optional(), canvas: z.string().max(4096).optional(), phase: z.enum(["running", "waiting", "ended"]).optional(), unread: z.boolean().optional(), error: z.boolean().optional(), usageLimitWaiting: z.boolean().optional(), background: z.boolean().optional(), activityBefore: z.string().datetime().optional(), timeBasis: z.literal("last_history_event").optional() }).strict().optional(),
       order: z.enum(["activity_asc", "activity_desc", "title"]).default("activity_desc"),
     }, pageOutput.extend({ timestampBasis: z.literal("last_history_event") }), true, (args, caller) => {
-      this.project(args.root); const { cursor, ...query } = args, filter = args.filter;
+      this.project(args.root); const { cursor, ...query } = args, filter = args.filter, canvasFilter = filter?.canvas && canvasPath(args.root, filter.canvas);
       if (filter?.activityBefore && filter.timeBasis !== "last_history_event") throw new Error("time_basis_required");
       const result = this.conversations.read(caller.conversationId, JSON.stringify(query), () => {
         const rows = this.host.conversations.controlList(args.root).filter(row => {
           if (filter?.title && !row.title.toLowerCase().includes(filter.title.trim().toLowerCase())) return false;
           if (filter?.provider && row.provider !== filter.provider) return false;
-          if (filter?.canvas && row.canvas?.id !== filter.canvas && row.canvas?.path !== filter.canvas) return false;
+          if (filter?.canvas && row.canvas?.id !== filter.canvas && row.canvas?.path !== canvasFilter) return false;
           if (filter?.phase && row.phase !== filter.phase) return false;
           if (filter?.unread !== undefined && row.unseen !== filter.unread) return false;
           if (filter?.error !== undefined && !!row.readError !== filter.error) return false;
@@ -395,24 +407,40 @@ export class AppControl {
         this.project(args.root); const { cursor, ...query } = args;
         return this.records.read(caller.conversationId, JSON.stringify(["search", query]), () => {
           const term = args.query.toLocaleLowerCase();
-          return this.host.conversations.list(args.root).flatMap(row => {
-            if (args.kind === "title") return row.title.toLocaleLowerCase().includes(term) ? chunks(row.conversationId, { conversationId: row.conversationId, title: row.title, canvas: row.canvas ?? null }) : [];
-            try {
-              return this.host.conversations.read(row.conversationId).events.flatMap(event => {
-                const text = JSON.stringify(event), at = text.toLocaleLowerCase().indexOf(term);
-                return at < 0 ? [] : chunks(`${row.conversationId}:${event.seq}`, { conversationId: row.conversationId, seq: event.seq, type: event.type, snippet: text.slice(Math.max(0, at - 160), at + args.query.length + 320) }, event.seq);
-              });
-            } catch { return chunks(row.conversationId, { conversationId: row.conversationId, error: "unreadable" }); }
-          });
+          const found: RecordChunk[] = []; let length = 0;
+          // The records' text alone is shorter than the snapshot's bytes, so this never refuses a result that would fit.
+          const take = (records: RecordChunk[]) => {
+            for (const record of records) { found.push(record); length += record.json.length; }
+            if (found.length > RESULT_ITEMS || length > RESULT_BYTES) throw new Error("result_limit");
+          };
+          for (const row of this.host.conversations.list(args.root)) {
+            if (args.kind === "title") {
+              if (row.title.toLocaleLowerCase().includes(term)) take(chunks(row.conversationId, { conversationId: row.conversationId, title: row.title, canvas: row.canvas ?? null }));
+              continue;
+            }
+            let events;
+            try { events = this.host.conversations.read(row.conversationId).events; }
+            catch { take(chunks(row.conversationId, { conversationId: row.conversationId, error: "unreadable" })); continue; }
+            for (const event of events) {
+              const text = JSON.stringify(event), at = text.toLocaleLowerCase().indexOf(term);
+              if (at >= 0) take(chunks(`${row.conversationId}:${event.seq}`, { conversationId: row.conversationId, seq: event.seq, type: event.type, snippet: text.slice(Math.max(0, at - 160), at + args.query.length + 320) }, event.seq));
+            }
+          }
+          return found;
         }, Math.min(args.limit, 12), cursor);
       });
     tool("doan_wait_conversation", "Observe an existing conversation for at most ten seconds. Returns new records or current turn/task facts without sending a message or marking it read.",
       { root, conversationId: id, afterSeq: z.number().int().min(0), timeoutMs: z.number().int().min(0).max(10000).default(1000) }, z.object({ data: z.unknown() }), true, async (args, _caller, signal) => {
         const until = Date.now() + args.timeoutMs;
         for (;;) {
-          if (signal.aborted) throw new Error("cancelled"); this.conversation(args.root, args.conversationId);
-          const read = this.host.conversations.read(args.conversationId);
-          if (read.lastSeq > args.afterSeq || Date.now() >= until) return { data: { lastSeq: read.lastSeq, turn: read.turn, tasks: read.tasks, changed: read.lastSeq > args.afterSeq } };
+          if (signal.aborted) throw new Error("cancelled"); this.project(args.root);
+          // Neither list() nor read() while polling: both read a changed history whole.
+          const lastSeq = this.host.conversations.lastSeq(args.root, args.conversationId);
+          if (lastSeq === null) throw new Error("conversation_not_found");
+          if (lastSeq > args.afterSeq || Date.now() >= until) {
+            const read = this.host.conversations.read(args.conversationId);
+            return { data: { lastSeq: read.lastSeq, turn: read.turn, tasks: read.tasks, changed: read.lastSeq > args.afterSeq } };
+          }
           try { await delay(Math.min(250, until - Date.now()), undefined, { signal }); } catch { throw new Error("cancelled"); }
         }
       });
@@ -441,11 +469,11 @@ export class AppControl {
           const draft = this.host.conversations.inspectControl(args.conversationId).draft; return draft ? chunks("draft", draft) : [];
         }, Math.min(args.limit, 12), cursor);
       });
-    tool("doan_read_start_draft", "Inspect a recoverable project/canvas start draft without taking it from its composer.",
+    tool("doan_read_start_draft", "Inspect a recoverable project/canvas start draft without taking it from its composer; canvas.path is relative to the project or absolute.",
       { root, canvas: canvas.optional(), ...page }, pageOutput, true, (args, caller) => {
         this.project(args.root); const { cursor, ...query } = args;
         return this.records.read(caller.conversationId, JSON.stringify(["start-draft", query]), () => {
-          const draft = this.host.conversations.inspectStartDraft(args.root, args.canvas ? { path: args.canvas.path, ...(args.canvas.id !== undefined ? { id: args.canvas.id } : {}) } : undefined); return draft ? chunks("draft", draft) : [];
+          const draft = this.host.conversations.inspectStartDraft(args.root, args.canvas ? { path: canvasPath(args.root, args.canvas.path), ...(args.canvas.id !== undefined ? { id: args.canvas.id } : {}) } : undefined); return draft ? chunks("draft", draft) : [];
         }, Math.min(args.limit, 12), cursor);
       });
     tool("doan_delete_conversations", "Request one human confirmation of the fixed inspected targets. Changed, busy or missing items are skipped. Provider session files stay.",
@@ -501,6 +529,7 @@ export class AppControl {
         this.project(args.root);
         const anchors = messageAnchors(args.anchors ?? []);
         if (form.kind !== "project_start") throw new Error("bad_request");
+        admitFiles(this.host.attachments, args.root, args.files);
         let start: (content?: AgentMessageContent) => Promise<{ conversationId: string }>;
         return this.host.operations.afterTurn(caller, async () => {
           let references: ReturnType<ControlAttachments["read"]> | undefined;
@@ -520,6 +549,7 @@ export class AppControl {
         requireAgentMessagePermission(caller.permissionMode);
         this.conversation(args.root, form.conversationId);
         const anchors = messageAnchors(args.anchors ?? []);
+        admitFiles(this.host.attachments, args.root, args.files);
         let send: (content?: AgentMessageContent) => Promise<{ conversationId: string; queued: boolean }>;
         return this.host.operations.afterTurn(caller, async () => {
           let references: ReturnType<ControlAttachments["read"]> | undefined;
@@ -535,11 +565,12 @@ export class AppControl {
     tool("doan_get_skills", "Read actual project skills and supported built-in commands for a provider. Defaults to this conversation's provider and project; name another provider to read its skills.", { root: root.optional(), provider: provider.optional() }, z.object({ data: z.unknown() }), true, async (args, caller) => {
       const at = args.root ?? caller.root; this.project(at); return { data: await this.host.skills.skills(at, args.provider ?? caller.provider) };
     });
-    tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state and inspected read proofs within an explicit project or folder.",
+    tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state and inspected read proofs within an explicit project or folder (relative to the project or absolute).",
       { root, folder: z.string().max(4096).optional(), query: z.string().max(500).optional(), unread: z.boolean().optional(), ...page }, pageOutput, true, async (args, caller) => {
         const entry = this.project(args.root); if (entry.kind !== "list") throw new Error("project_not_open");
         const { cursor, ...query } = args;
-        const rows = entry.canvases.filter(row => (!args.folder || row.path.startsWith(args.folder.replace(/\/$/, "") + "/")) && (!args.query || row.path.toLowerCase().includes(args.query.toLowerCase())) && (args.unread === undefined || !!row.unseen === args.unread));
+        const folder = args.folder && canvasPath(args.root, args.folder.replace(/\/$/, ""));
+        const rows = entry.canvases.filter(row => (!folder || row.path.startsWith(folder + "/")) && (!args.query || row.path.toLowerCase().includes(args.query.toLowerCase())) && (args.unread === undefined || !!row.unseen === args.unread));
         const inspected = cursor ? [] : await Promise.all(rows.map(async row => {
           const hash = await this.host.fingerprint(args.root, row.path);
           return { root: args.root, path: row.path, ...(row.id ? { id: row.id } : {}), ...(row.width ? { width: row.width } : {}), ...(row.frames ? { frames: row.frames } : {}), ...(row.unseen ? { unseen: row.unseen } : {}), fingerprint: hash?.fingerprint ?? null };
@@ -549,14 +580,14 @@ export class AppControl {
           readToken: this.reads.capture(caller.conversationId, { kind: "canvas", root: args.root, id: row.id, path: row.path, fingerprint: row.fingerprint }),
         } : {}) })) };
       });
-    tool("doan_inspect_trash", "Inspect fixed canvas paths for a later confirmed Trash request. The returned state binds file identity and bytes; busy or unsafe files are refused.",
+    tool("doan_inspect_trash", "Inspect fixed canvas paths (relative to the project or absolute) for a later confirmed Trash request. The returned state binds file identity and bytes; busy or unsafe files are refused.",
       { root, paths: z.array(z.string().min(1).max(4096)).min(1).max(100) }, z.object({ items: z.array(z.unknown()) }), true, async args => {
         this.project(args.root);
-        return { items: await Promise.all(args.paths.map(async path => ({ path, ...await this.host.trash.inspect({ root: args.root, path }) }))) };
+        return { items: await Promise.all(args.paths.map(given => canvasPath(args.root, given)).map(async path => ({ path, ...await this.host.trash.inspect({ root: args.root, path }) }))) };
       });
-    tool("doan_trash_canvases", "Request one human confirmation for inspected canvas files. Each file is checked again immediately before moving it to the macOS Trash.",
+    tool("doan_trash_canvases", "Request one human confirmation for inspected canvas files (paths relative to the project or absolute). Each file is checked again immediately before moving it to the macOS Trash.",
       { root, targets: z.array(z.object({ path: z.string().min(1).max(4096), expectedState: z.string().regex(/^[a-f0-9]{64}$/) }).strict()).min(1).max(100) }, operationOutput, false, (args, caller) => {
-        const entry = this.project(args.root), fixed = structuredClone(args.targets);
+        const entry = this.project(args.root), fixed = args.targets.map(target => ({ path: canvasPath(args.root, target.path), expectedState: target.expectedState }));
         if (entry.kind !== "list" || new Set(fixed.map(target => target.path)).size !== fixed.length) throw new Error("state_changed");
         const targets = fixed.map(target => {
           const row = entry.canvases.find(row => row.path === target.path); if (!row) throw new Error("not_found");
@@ -568,17 +599,18 @@ export class AppControl {
           return { status: items.every(item => item.kind === "trashed") ? "completed" : "partial", data: { items } };
         });
       });
-    tool("doan_get_document", "Read the actual currently shown canvas generation. Another canvas must be opened explicitly (the CLI `doan open`) before inspecting it.",
+    tool("doan_get_document", "Read the actual currently shown canvas generation; path is relative to the project or absolute. Another canvas must be opened explicitly (the CLI `doan open`) before inspecting it.",
       { root, path: z.string().min(1).max(4096) }, z.object({ data: z.unknown() }), true, async args => {
-        this.project(args.root); const document = await this.host.document(args.root, args.path);
-        if (!document) throw new Error("document_not_shown"); return { data: { root: args.root, path: args.path, ...document } };
+        this.project(args.root); const path = canvasPath(args.root, args.path), document = await this.host.document(args.root, path);
+        if (!document) throw new Error("document_not_shown"); return { data: { root: args.root, path, ...document } };
       });
-    tool("doan_inspect", "Read computed layout, typography, colors, tokens and inheritance from a selector on the identified shown generation. `generation` is generation from doan_get_document, not doan_get_view's canvas.document.",
+    tool("doan_inspect", "Read computed layout, typography, colors, tokens and inheritance from a selector on the identified shown generation; path is relative to the project or absolute. `generation` is generation from doan_get_document, not doan_get_view's canvas.document.",
       { root, path: z.string().min(1).max(4096), generation: id, selector: z.string().min(1).max(4096) }, z.object({ data: z.unknown() }), true, async args => {
         this.project(args.root); if (!GENERATION.test(args.generation)) throw new Error("generation_not_from_get_document");
-        if ((await this.host.document(args.root, args.path))?.generation !== args.generation) throw new Error("document_changed");
-        const data = await this.host.inspect(args.root, args.path, args.selector);
-        if ((await this.host.document(args.root, args.path))?.generation !== args.generation) throw new Error("document_changed");
+        const path = canvasPath(args.root, args.path);
+        if ((await this.host.document(args.root, path))?.generation !== args.generation) throw new Error("document_changed");
+        const data = await this.host.inspect(args.root, path, args.selector);
+        if ((await this.host.document(args.root, path))?.generation !== args.generation) throw new Error("document_changed");
         return { data };
       });
     // Visible prototype facts never expose the local serving token embedded in the iframe URL.
@@ -588,18 +620,18 @@ export class AppControl {
     };
     tool("doan_get_prototype", "Read the visible prototype's current run, frames, links, mode, panel and readiness independently of any CLI play session.",
       {}, z.object({ data: z.unknown() }), true, () => ({ data: prototypeFacts() }));
-    tool("doan_change_prototype", "Only when the person asks. Apply visible Back, Forward, frame choice, reload, Close, Fit/Responsive or panel state only to the inspected canvas/run.",
+    tool("doan_change_prototype", "Only when the person asks. Apply visible Back, Forward, frame choice, reload, Close, Fit/Responsive or panel state only to the inspected canvas/run; path is relative to the project or absolute.",
       { root, path: z.string().min(1).max(4096), gen: z.number().int().min(0), change: prototypeChange }, z.object({ status: z.enum(["completed", "blocked"]), data: z.unknown() }), false, args => {
         this.project(args.root);
         const change = args.change.kind === "panel" ? { kind: "panel" as const, open: args.change.open, ...(args.change.width !== undefined ? { width: args.change.width } : {}) } : args.change;
-        const applied = this.host.prototype.control(args, change);
+        const applied = this.host.prototype.control({ root: args.root, path: canvasPath(args.root, args.path), gen: args.gen }, change);
         return { status: applied ? "completed" : "blocked", data: { applied, prototype: prototypeFacts() } };
       });
-    tool("doan_export", "Request canvas HTML, prototype HTML or frame/element WebP export through the app's human Save dialog. Completion reports the actual write, cancellation or refusal; the agent supplies no output path.",
+    tool("doan_export", "Request canvas HTML, prototype HTML or frame/element WebP export through the app's human Save dialog; path is the canvas, relative to the project or absolute. Completion reports the actual write, cancellation or refusal; the agent supplies no output path.",
       { root, path: z.string().min(1).max(4096), format: z.enum(["html", "prototype", "webp"]), frame: id.optional(), element: id.optional() }, operationOutput, false, (args, caller) => {
-        const entry = this.project(args.root); if (entry.kind !== "list" || !entry.canvases.some(row => row.path === args.path)) throw new Error("not_found");
+        const entry = this.project(args.root), path = canvasPath(args.root, args.path); if (entry.kind !== "list" || !entry.canvases.some(row => row.path === path)) throw new Error("not_found");
         if ((args.frame && args.element) || (args.format === "prototype" && !args.frame) || (args.format === "webp" && !args.frame && !args.element)) throw new Error("bad_request");
-        return this.host.operations.request(caller, { kind: "export", root: args.root, path: args.path, format: args.format, ...(args.frame ? { frame: args.frame } : {}), ...(args.element ? { element: args.element } : {}) });
+        return this.host.operations.request(caller, { kind: "export", root: args.root, path, format: args.format, ...(args.frame ? { frame: args.frame } : {}), ...(args.element ? { element: args.element } : {}) });
       });
     tool("doan_reveal_export", "Show in Finder only the output recorded by this conversation's completed export operation.",
       { operationId: z.string().uuid() }, z.object({ status: z.literal("completed") }), false, (args, caller) => {
@@ -611,19 +643,19 @@ export class AppControl {
       {}, operationOutput, true, (_args, caller) => this.host.operations.request(caller, { kind: "read_view" }));
     tool("doan_change_view", "Only when the person asks. Apply a zoom, pan, tool or view command only to the exact shown document returned by doan_get_view. A zoom scale is a factor: 1 is 100%, 1.5 is 150% (0.05 to 4). Read its actual result with doan_get_operation." + VIEW_DOCUMENT_NOTE,
       { root, path: z.string().min(1).max(4096), document: id, change: viewChange }, operationOutput, false, (args, caller) => {
-        this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "view", ...args });
+        this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "view", ...args, path: canvasPath(args.root, args.path) });
       });
     tool("doan_change_selection", "Only when the person asks. Select a single element/frame, step to its ancestor (clears when several items are selected) or clear selection on the exact shown document. Use it only when the person asks to select; to show where something is, use doan_locate. Completion waits for its actual selection answer." + VIEW_DOCUMENT_NOTE,
       { root, path: z.string().min(1).max(4096), document: id, change: selectionChange }, operationOutput, false, (args, caller) => {
         this.project(args.root); viewDocument(args.document);
         if (args.change.kind === "select" && !Object.values(args.change.anchor).some(Boolean)) throw new Error("bad_request");
         const change = args.change.kind === "select" ? { kind: "select" as const, anchor: Object.fromEntries(Object.entries(args.change.anchor).filter(([, value]) => value !== undefined)) } : args.change;
-        return this.host.operations.request(caller, { kind: "selection", root: args.root, path: args.path, document: args.document, change });
+        return this.host.operations.request(caller, { kind: "selection", root: args.root, path: canvasPath(args.root, args.path), document: args.document, change });
       });
     tool("doan_capture_area", "Only when the person asks. Start the existing human area-capture interaction on the inspected canvas and composer key from doan_get_view. The person drags the area; its image is added to that composer only after the target is rechecked. No message is sent and changing document/composer refuses the capture." + VIEW_DOCUMENT_NOTE,
-      { root, path: z.string().min(1).max(4096), document: id, composerKey: z.string().min(1).max(8192) }, operationOutput, false, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "capture", ...args }); });
-    tool("doan_open_new_composer", "Only when the person asks. Open the existing New conversation composer on the identified shown Overview or canvas (path required for a canvas). Existing drafts stay in their own composers. This sends nothing; saved start-draft recovery uses the normal composer workflow.",
-      { root, path: z.string().min(1).max(4096).optional() }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "new_composer", root: args.root, ...(args.path !== undefined ? { path: args.path } : {}) }); });
+      { root, path: z.string().min(1).max(4096), document: id, composerKey: z.string().min(1).max(8192) }, operationOutput, false, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "capture", ...args, path: canvasPath(args.root, args.path) }); });
+    tool("doan_open_new_composer", "Only when the person asks. Open the existing New conversation composer on the identified shown Overview or canvas (path required for a canvas, relative to the project or absolute). Existing drafts stay in their own composers. This sends nothing; saved start-draft recovery uses the normal composer workflow.",
+      { root, path: z.string().min(1).max(4096).optional() }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "new_composer", root: args.root, ...(args.path !== undefined ? { path: canvasPath(args.root, args.path) } : {}) }); });
     tool("doan_recover_composer_draft", "Only when the person asks. Recover a saved returned/start draft into the identified shown composer from doan_get_view. Wait for file-reference recovery and preserve the person's current typing by merging after it. An already recovered or absent saved draft returns none. This does not send a message.",
       { root, composerKey: z.string().min(1).max(8192) }, operationOutput, false, (args, caller) => { this.project(args.root); return this.host.operations.request(caller, { kind: "recover_draft", ...args }, undefined, true); });
     tool("doan_restore_failed_request", "Only when the person asks. Restore the identified shown conversation's failed or stopped person request into its editable composer. The existing Replace draft dialog requires the person's decision when needed; Replace takes the draft as it stands at that decision. Reject agent-origin requests and do not send. Retrieve the final operation outcome after the source turn completes.",
@@ -638,15 +670,15 @@ export class AppControl {
         z.object({ kind: z.literal("model"), value: z.string().max(512).nullable() }).strict(), z.object({ kind: z.literal("effort"), value: id }).strict(), z.object({ kind: z.literal("fast"), on: z.boolean() }).strict(),
       ]) }, operationOutput, false, (args, caller) => { this.conversation(args.root, args.target.conversationId); return this.host.operations.request(caller, { kind: "composer_choice", ...args }); });
     tool("doan_get_element_tree", "Read the existing inspector's bounded element tree of the last selected element's frame without changing selection or replacing its listener; with nothing selected it is blocked as no_selection. Read the completed operation's nodes." + VIEW_DOCUMENT_NOTE,
-      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "tree", ...args }); });
+      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "tree", ...args, path: canvasPath(args.root, args.path) }); });
     tool("doan_copy_selection_text", "Only when the person asks. Copy the actual selected canvas text range to the clipboard through the existing plain-text copy workflow. Pin its shown document; this copies the full current range and does not alter the composer or focus." + VIEW_DOCUMENT_NOTE,
-      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, false, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "copy_text", ...args }); });
+      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, false, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "copy_text", ...args, path: canvasPath(args.root, args.path) }); });
     tool("doan_read_selection_text", "Read bounded selected canvas text from an identified shown document. It is returned as data and does not alter the clipboard or composer." + VIEW_DOCUMENT_NOTE,
-      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "read_text", ...args }); });
+      { root, path: z.string().min(1).max(4096), document: id }, operationOutput, true, (args, caller) => { this.project(args.root); viewDocument(args.document); return this.host.operations.request(caller, { kind: "read_text", ...args, path: canvasPath(args.root, args.path) }); });
     tool("doan_locate", "Only when the person asks. Locate and highlight a frame or element without changing selection or the composer. Use this to show where a frame or element is; doan_change_selection is only for selecting. The request is bound to the shown document." + VIEW_DOCUMENT_NOTE,
       { root, path: z.string().min(1).max(4096), document: id, anchor: elementAnchor }, operationOutput, false, (args, caller) => {
         this.project(args.root); viewDocument(args.document); if (!Object.values(args.anchor).some(Boolean)) throw new Error("bad_request");
-        return this.host.operations.request(caller, { kind: "locate", root: args.root, path: args.path, document: args.document, anchor: Object.fromEntries(Object.entries(args.anchor).filter(([, value]) => value !== undefined)) });
+        return this.host.operations.request(caller, { kind: "locate", root: args.root, path: canvasPath(args.root, args.path), document: args.document, anchor: Object.fromEntries(Object.entries(args.anchor).filter(([, value]) => value !== undefined)) });
       });
     tool("doan_change_screen", "Only when the person asks. Use Home, Overview, navigation history, Quick Open or an identified conversation through the existing main-window workflow.",
       { destination: z.enum(["home", "overview", "back", "forward", "quick_open", "conversation"]), root: root.optional(), conversationId: id.optional() }, operationOutput, false, (args, caller) => {

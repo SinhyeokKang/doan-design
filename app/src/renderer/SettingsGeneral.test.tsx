@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { DEFAULT_PREFERENCES, type PreferencesSnapshot } from "../main/preferences";
+import { DEFAULT_PREFERENCES, type PreferencesPatch, type PreferencesSnapshot, type PreferencesWriteReply } from "../main/preferences";
 import type { BuddySelection } from "./buddySelection";
 
 // Settings > General's confirmed switch and 24-hour lock, hooks as plain state: no DOM, so handlers are called on the element
@@ -79,9 +79,10 @@ const selection = (patch: Partial<BuddySelection> = {}): BuddySelection => ({ sh
 
 let nodes: ReactElement<Record<string, unknown>>[];
 let onLock: ReturnType<typeof vi.fn<(locked: boolean) => void>>;
+let save: ReturnType<typeof vi.fn<(patch: PreferencesPatch) => Promise<PreferencesWriteReply | null>>>;
 function render(buddy: BuddySelection, preferences: PreferencesSnapshot | null = snapshot(), control?: Parameters<typeof SettingsGeneral>[0]["control"]) {
   hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0;
-  nodes = all(SettingsGeneral({ preferences, buddy, onLock, ...(control ? { control } : {}) }));
+  nodes = all(SettingsGeneral({ preferences, buddy, onLock, save, ...(control ? { control } : {}) }));
   return nodes;
 }
 function effects() { const pending = hooks.pending; hooks.pending = []; for (const run of pending) run(); }
@@ -94,7 +95,7 @@ const lock = () => nodes.find(element => element.props.className === "buddy-lock
 const rowFocus = (id: string) => focused[`.settings-panel .buddy-rows input[value="${id}"]`];
 const buddyFocus = () => focused[".settings-panel .buddy-lock .doany"];
 
-beforeEach(() => { onLock = vi.fn<(locked: boolean) => void>(); });
+beforeEach(() => { onLock = vi.fn<(locked: boolean) => void>(); save = vi.fn(async () => null); });
 
 describe("asking before a switch", () => {
   test("revoked app-control admission preserves Buddy selection without saving", async () => {
@@ -103,6 +104,15 @@ describe("asking before a switch", () => {
     (button("Switch to Popo").props.onClick as () => void)(); await settle();
     expect(buddy.select).not.toHaveBeenCalled(); expect(buddy.shown).toBe("doany");
     expect(control.finish).toHaveBeenCalledWith("cancelled", { reason: "request_expired" });
+  });
+
+  test("a write admission that fails to answer releases the confirmation and the lock, like a refused one", async () => {
+    const buddy = selection(), control = { id: "lost", buddy: "popo" as const, shown: vi.fn(), begin: vi.fn(async () => { throw new Error("reloaded"); }), finish: vi.fn() };
+    render(buddy, snapshot(), control); effects(); render(buddy, snapshot(), control); effects();
+    (button("Switch to Popo").props.onClick as () => void)(); await settle();
+    expect(buddy.select).not.toHaveBeenCalled();
+    expect(control.finish).toHaveBeenCalledWith("cancelled", { reason: "request_expired" });
+    expect(onLock).toHaveBeenLastCalledWith(false);
   });
 
   test("app control presents the same confirmation and saves only after human confirmation and write admission", async () => {
@@ -129,7 +139,7 @@ describe("asking before a switch", () => {
     expect(dialog()!.props).toMatchObject({ role: "alertdialog", "aria-label": "Switch to Popo?" });
     expect(words(nodes.find(element => element.type === "h3" && element.props.className === "doan-dialog-title")!.props.children)).toBe("Switch to Popo?");
     expect(words(nodes.find(element => element.props.className === "doan-dialog-description")!.props.children)).toBe("You can’t change your buddy again for 24 hours.");
-    expect(nodes.filter(element => element.type === "button").map(element => words(element.props.children))).toEqual(["Cancel", "Switch to Popo"]);
+    expect(nodes.filter(element => element.type === "button" && element.props.role !== "switch").map(element => words(element.props.children))).toEqual(["Cancel", "Switch to Popo"]);
     expect(nodes.filter(element => element.type === "input").find(input => input.props.checked)!.props.value).toBe("doany");
     expect(buddy.select).not.toHaveBeenCalled();
     expect(onLock).toHaveBeenLastCalledWith(true);
@@ -374,6 +384,72 @@ describe("the lock", () => {
     expect(nodes.filter(element => element.type === "input").every(input => input.props.disabled === true)).toBe(true);
     render(selection({ shown: "popo", lockedUntil: NOW + 5 * H }), null);
     expect(lock()).toBeUndefined();
+  });
+});
+
+// Settings > General's Canvas group (PRODUCT §5 item 2 'Frame labels').
+describe("Show frame labels", () => {
+  const labels = (frameLabels: boolean, notice: PreferencesSnapshot["notice"] = null): PreferencesSnapshot => ({ preferences: { ...DEFAULT_PREFERENCES, buddy: "doany", canvas: { frameLabels } }, notice });
+  const toggle = () => nodes.find(element => element.props.role === "switch")!;
+  const press = () => (toggle().props.onClick as () => void)();
+  const error = () => nodes.find(element => element.props.id === "settings-frame-labels-error");
+  const retry = () => nodes.find(element => element.type === "button" && words(element.props.children) === "Retry");
+  const ERROR = "Couldn’t save your frame label choice. Your last saved choice still applies.";
+
+  test("sits in a Canvas section after Buddy's, outside the buddy group and its lock", () => {
+    render(selection({ shown: "popo", lockedUntil: NOW + 5 * H }), labels(true));
+    const titles = nodes.filter(element => element.type === "h2").map(element => words(element.props.children));
+    expect(titles).toEqual(["Buddy", "Canvas"]);
+    const group = nodes.find(element => element.props.className === "doan-settings-group buddy-locked")!;
+    expect(all(group.props.children as ReactNode).some(element => element.props.role === "switch")).toBe(false);
+    expect(toggle().props.disabled).toBeFalsy();
+    expect(toggle().props.inert).toBeUndefined();
+  });
+
+  test("is a named switch with its description, checked as saved", () => {
+    render(selection(), labels(true));
+    expect(toggle()).toMatchObject({ type: "button", props: { className: "doan-switch", role: "switch", "aria-checked": true, "aria-label": "Show frame labels" } });
+    expect(nodes.some(element => words(element.props.children) === "The number and name above each frame on a canvas. Exported canvases still show them.")).toBe(true);
+    render(selection(), labels(false));
+    expect(toggle().props["aria-checked"]).toBe(false);
+  });
+
+  test("a press saves the other value", async () => {
+    render(selection(), labels(true));
+    press();
+    await settle();
+    expect(save).toHaveBeenCalledWith({ canvas: { frameLabels: false } });
+    render(selection(), labels(false));
+    press();
+    expect(save).toHaveBeenLastCalledWith({ canvas: { frameLabels: true } });
+  });
+
+  test("off while preferences are unread or from a newer Doan, showing the saved or default value; an unreadable file still saves", () => {
+    render(selection(), null);
+    expect(toggle().props).toMatchObject({ disabled: true, "aria-checked": true });
+    render(selection(), labels(false, "newer"));
+    expect(toggle().props).toMatchObject({ disabled: true, "aria-checked": false });
+    render(selection(), labels(true, "broken"));
+    expect(toggle().props.disabled).toBeFalsy();
+  });
+
+  test("a failed save keeps the saved value and shows the error with Retry, which saves the same change again", async () => {
+    for (const reply of [null, { ok: false, reason: "write_failed", snapshot: labels(true) } as const]) {
+      save.mockReset(); save.mockResolvedValue(reply);
+      hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+      render(selection(), labels(true));
+      press();
+      await settle();
+      render(selection(), labels(true));
+      expect(toggle().props["aria-checked"]).toBe(true);
+      expect(words(error()?.props.children)).toBe(ERROR);
+      save.mockResolvedValueOnce({ ok: true, snapshot: labels(false) });
+      (retry()!.props.onClick as () => void)();
+      await settle();
+      expect(save.mock.calls).toEqual([[{ canvas: { frameLabels: false } }], [{ canvas: { frameLabels: false } }]]);
+      render(selection(), labels(false));
+      expect(error()).toBeUndefined();
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { keychainState } from "../../app/runtime/real-state.ts";
@@ -9,6 +9,8 @@ import { changedKeys, judgeRealState, keychainSubjects, keyPath, observeSubjects
 const START = Date.UTC(2026, 11, 3, 12, 0, 0);
 const END = Date.UTC(2026, 11, 3, 12, 5, 0);
 const window = { startMs: START, endMs: END };
+const HOME = homedir();
+const USER_DATA_DIR = join(HOME, "Library/Application Support/doan");
 
 // One `security dump-keychain` block, attributes only (same shape as app/runtime/real-state.test.ts).
 const item = (service: string, account: string, modified: string) => `keychain: "/Users/someone/Library/Keychains/login.keychain-db"
@@ -49,15 +51,14 @@ test("a normal token refresh passes: provider credentials compare only presence 
   assert.deepEqual(keychainSubjects(base, refreshed), []);
 });
 
-test("a Keychain item another process created while a user Doan.app ran is undetermined, with its reason", () => {
+test("a Keychain item created inside the run window fails even while /Applications/Doan.app ran", () => {
   const after = base + item("Claude Code-credentials-0a1b2c3d", "someone", "20261203120200");
   const subjects = keychainSubjects(base, after);
   assert.deepEqual(subjects, [{ keychainItem: "Claude Code-credentials-0a1b2c3d|someone", modifiedMs: Date.UTC(2026, 11, 3, 12, 2, 0) }]);
   const result = judgeRealState({ before: { "keychain:provider-items": keychainHash(base) }, after: { "keychain:provider-items": keychainHash(after) },
     window, userAppPid: 4242, subjects: { "keychain:provider-items": subjects } });
-  assert.equal(result.verdict, "undetermined");
+  assert.equal(result.verdict, "fail");
   assert.match(result.reasons.join("\n"), /keychain:provider-items/);
-  assert.match(result.reasons.join("\n"), /pid 4242/);
 });
 
 test("a Keychain item modified outside the run window is undetermined without a running Doan.app", () => {
@@ -85,13 +86,13 @@ test("a pathless leak stays FAIL even while a user Doan.app was running", () => 
   assert.equal(empty.verdict, "fail");
 });
 
-test("a disappeared Keychain item has no modification date, so only a running Doan.app makes it undetermined", () => {
+test("a disappeared Keychain item has no modification date and fails even with a running Doan.app", () => {
   const after = item("Claude Code-credentials", "someone", "20261201000000");
   const subjects = keychainSubjects(base, after);
   assert.deepEqual(subjects, [{ keychainItem: "doan Safe Storage|doan Key" }]);
   const facts = { before: { k: "a" }, after: { k: "b" }, window, subjects: { k: subjects } };
   assert.equal(judgeRealState(facts).verdict, "fail");
-  assert.equal(judgeRealState({ ...facts, userAppPid: 7 }).verdict, "undetermined");
+  assert.equal(judgeRealState({ ...facts, userAppPid: 7 }).verdict, "fail");
 });
 
 test("a path changed inside the run window fails; outside it is undetermined; at the window edges it counts as inside", () => {
@@ -106,14 +107,21 @@ test("a path changed inside the run window fails; outside it is undetermined; at
   assert.equal(judgeRealState(facts(undefined)).verdict, "fail");
 });
 
-test("a path change without observed subjects falls back to the key's own path, which a running Doan.app explains", () => {
-  const key = "/h/.claude.json:mcpServers";
-  assert.equal(judgeRealState({ before: { [key]: "a" }, after: { [key]: "b" }, window }).verdict, "fail");
-  assert.equal(judgeRealState({ before: { [key]: "a" }, after: { [key]: "b" }, window, userAppPid: 9 }).verdict, "undetermined");
+test("a path change without observed subjects falls back to the key's own path; only app userData becomes undetermined while Doan.app runs", () => {
+  const appKey = join(USER_DATA_DIR, "ui-state.json");
+  assert.equal(judgeRealState({ before: { [appKey]: "a" }, after: { [appKey]: "b" }, window }).verdict, "fail");
+  const appUndetermined = judgeRealState({ before: { [appKey]: "a" }, after: { [appKey]: "b" }, window, userAppPid: 9 });
+  assert.equal(appUndetermined.verdict, "undetermined");
+  assert.match(appUndetermined.reasons.join("\n"), /pid 9/);
+
+  const claudeKey = join(HOME, ".claude.json:mcpServers");
+  assert.equal(judgeRealState({ before: { [claudeKey]: "a" }, after: { [claudeKey]: "b" }, window }).verdict, "fail");
+  assert.equal(judgeRealState({ before: { [claudeKey]: "a" }, after: { [claudeKey]: "b" }, window, userAppPid: 9 }).verdict, "fail");
 });
 
 test("one failing change fails the whole comparison beside undetermined ones", () => {
-  const result = judgeRealState({ before: { "/h/a": "1", "keychain:provider-items": "x" }, after: { "/h/a": "2", "keychain:provider-items": "y" },
+  const appKey = join(USER_DATA_DIR, "ui-state.json");
+  const result = judgeRealState({ before: { [appKey]: "1", "keychain:provider-items": "x" }, after: { [appKey]: "2", "keychain:provider-items": "y" },
     window, userAppPid: 9 });
   assert.equal(result.verdict, "fail");
   assert.equal(result.reasons.length, 2);

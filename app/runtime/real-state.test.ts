@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { promisify } from "node:util";
@@ -305,4 +305,69 @@ test("real-state fingerprints every userData entry main names", async () => {
   assert.ok(named.has("conversation-runtime.json"), "the scan missed a name joined to userData through a constant");
   assert.ok(named.size >= 10, `the scan found only ${[...named].join(", ")}`);
   for (const name of named) assert.ok(USER_DATA.includes(name), `${name} is written under userData but not in the real-state snapshot`);
+});
+
+test("beginRealStateWindow captures userAppPid at start only and reads only app-owned paths as undetermined", async () => {
+  const { beginRealStateWindow, installedDoanPids }: typeof import("./real-state") = await import(new URL("./real-state.ts", import.meta.url).href);
+  const home = homedir();
+  const appPath = join(home, "Library/Application Support/doan/ui-state.json");
+  const claudeSkill = join(home, ".claude/skills/doan/SKILL.md");
+  let call = 0;
+  let reads = 0;
+  const snap = (key: string, val: string) => ({ [key]: val });
+  const midLaunch = await beginRealStateWindow({
+    realState: async () => (++reads === 1 ? snap(appPath, "a") : snap(appPath, "b")),
+    keychainDump: async () => "",
+    userApps: async () => (++call === 1 ? [] : [999]),
+    observeSubjects: async (_changed: string[], window: { startMs: number }) => ({
+      [appPath]: [{ path: appPath, modifiedMs: window.startMs }],
+    }),
+  });
+  assert.equal(midLaunch.userAppPid, null);
+  assert.equal((await midLaunch.compare()).verdict, "fail");
+
+  let reads2 = 0;
+  const running = await beginRealStateWindow({
+    realState: async () => (++reads2 === 1 ? snap(appPath, "a") : snap(appPath, "b")),
+    keychainDump: async () => "",
+    userApps: async () => [123],
+    observeSubjects: async (_changed: string[], window: { startMs: number }) => ({
+      [appPath]: [{ path: appPath, modifiedMs: window.startMs }],
+    }),
+  });
+  assert.equal(running.userAppPid, 123);
+  const verdict = await running.compare();
+  assert.equal(verdict.verdict, "undetermined");
+  assert.match(verdict.reasons.join("\n"), /pid 123/);
+
+  // Non-app paths (agent homes, skills, Keychain items) stay fail even while /Applications/Doan.app is running.
+  let reads3 = 0;
+  const agentSkill = await beginRealStateWindow({
+    realState: async () => (++reads3 === 1 ? snap(claudeSkill, "a") : snap(claudeSkill, "b")),
+    keychainDump: async () => "",
+    userApps: async () => [123],
+    observeSubjects: async (_changed: string[], window: { startMs: number }) => ({
+      [claudeSkill]: [{ path: claudeSkill, modifiedMs: window.startMs }],
+    }),
+  });
+  assert.equal((await agentSkill.compare()).verdict, "fail");
+
+  let reads4 = 0;
+  const pathless = await beginRealStateWindow({
+    realState: async () => (++reads4 === 1 ? { "keychain:provider-items": "a" } : { "keychain:provider-items": "b" }),
+    keychainDump: async () => "",
+    userApps: async () => [123],
+    observeSubjects: async () => ({}),
+  });
+  assert.equal((await pathless.compare()).verdict, "fail");
+
+  // Only the installed /Applications/Doan.app executable counts; dist and isolated copies do not.
+  assert.deepEqual(installedDoanPids([
+    "  101 /Applications/Doan.app/Contents/MacOS/Doan",
+    "  102 /Applications/Doan.app/Contents/MacOS/Doan -psn_0_12345",
+    "  103 /Applications/Doan.app/Contents/MacOS/Doan --user-data-dir=/tmp/isolated",
+    "  104 /Applications/Doan.app/Contents/Frameworks/Doan Helper.app/Contents/MacOS/Doan Helper",
+    "  105 /Users/someone/repo/app/dist/mac-arm64/Doan.app/Contents/MacOS/Doan",
+    "  106 /tmp/home/Applications/Doan.app/Contents/MacOS/Doan",
+  ].join("\n")), [101, 102]);
 });

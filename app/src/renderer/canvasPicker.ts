@@ -67,15 +67,25 @@ export function targetAnchor(target: Omit<SelectTarget, "rect">): Anchor | null 
 
 export interface ChipReply {
   candidates: { doanId?: readonly string[]; selector?: readonly string[] | null; frame?: readonly string[] };
-  rects: ReadonlyMap<string, Rect>;
+  // `clip`: what the node's clipping ancestors let show (canvasMessage's PinGeometry).
+  rects: ReadonlyMap<string, Rect & { clip?: Rect }>;
 }
 export type ChipTarget =
   | { kind: "unavailable" }
   | { kind: "missing" }
-  | { kind: "node"; node: string; rect: Rect }
+  | { kind: "node"; node: string; rect: Rect; hidden?: true }
   | { kind: "point"; node: string; x: number; y: number };
 
 const unique = (nodes: readonly string[] | null | undefined) => (nodes?.length === 1 ? nodes[0]! : null);
+
+// What Locate centres on and outlines (POSTMORTEM 2026-11-19). A target that shows nothing (fully clipped by ancestors,
+// display:none, opacity:0 or visibility:hidden) keeps its own box and is marked hidden for a dashed outline.
+function shownRect({ clip, ...rect }: Rect & { clip?: Rect }): { rect: Rect; hidden: boolean } {
+  if (clip === undefined) return { rect, hidden: false };
+  const x = Math.max(rect.x, clip.x), y = Math.max(rect.y, clip.y);
+  const width = Math.min(rect.x + rect.width, clip.x + clip.width) - x, height = Math.min(rect.y + rect.height, clip.y + clip.height) - y;
+  return width > 0 && height > 0 ? { rect: { x, y, width, height }, hidden: false } : { rect, hidden: true };
+}
 
 // reply null: locate is disabled. A point goes missing once its frame is gone.
 export function resolveChipTarget(anchor: Anchor, reply: ChipReply | null): ChipTarget {
@@ -83,11 +93,15 @@ export function resolveChipTarget(anchor: Anchor, reply: ChipReply | null): Chip
   if (anchor.element) {
     const node = (anchor.element.doanId ? unique(reply.candidates.doanId) : null) ?? unique(reply.candidates.selector);
     const rect = node === null ? undefined : reply.rects.get(node);
-    return node !== null && rect ? { kind: "node", node, rect } : { kind: "missing" };
+    if (node === null || !rect) return { kind: "missing" };
+    const shown = shownRect(rect);
+    return { kind: "node", node, rect: shown.rect, ...(shown.hidden ? { hidden: true as const } : {}) };
   }
   const node = unique(reply.candidates.frame);
   const rect = node === null ? undefined : reply.rects.get(node);
   if (node === null || !rect) return { kind: "missing" };
   if (anchor.point) return { kind: "point", node, x: rect.x + anchor.point.dx, y: rect.y + anchor.point.dy };
-  return anchor.frame ? { kind: "node", node, rect } : { kind: "missing" };
+  if (!anchor.frame) return { kind: "missing" };
+  const shown = shownRect(rect);
+  return { kind: "node", node, rect: shown.rect, ...(shown.hidden ? { hidden: true as const } : {}) };
 }

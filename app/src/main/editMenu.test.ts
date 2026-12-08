@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { editMenuInput, editMenuItems, editMenuTemplate, fieldCheckScript, lookUpLabel, type ContextMenuParamsLike, type EditMenuInput, type EditMenuItem } from "./editMenu";
+import { editHistoryRoute, editMenuInput, editMenuItems, editMenuTemplate, fieldCheckScript, lookUpLabel, type ContextMenuParamsLike, type EditMenuInput, type EditMenuItem } from "./editMenu";
 
 const ALL = { canCut: true, canCopy: true, canPaste: true, canSelectAll: true };
 
@@ -286,5 +286,25 @@ describe("editMenuTemplate", () => {
     expect(target.showDefinitionForSelection).toHaveBeenCalledOnce();
     expect(target.copy).toHaveBeenCalledOnce();
     expect(target.executeJavaScript).not.toHaveBeenCalled();
+  });
+});
+
+describe("editHistoryRoute", () => {
+  test("routes a focused chip field to chip before everything else", () => {
+    expect(editHistoryRoute({ chipField: true, editableFocus: true, mainWindow: true })).toBe("chip");
+    expect(editHistoryRoute({ chipField: true, editableFocus: false, mainWindow: false })).toBe("chip");
+  });
+
+  test("routes any editable field (top document or canvas iframe) to native undo/redo", () => {
+    expect(editHistoryRoute({ chipField: false, editableFocus: true, mainWindow: true })).toBe("native");
+    expect(editHistoryRoute({ chipField: false, editableFocus: true, mainWindow: false })).toBe("native");
+  });
+
+  test("routes non-editable focus in the main window to selection history", () => {
+    expect(editHistoryRoute({ chipField: false, editableFocus: false, mainWindow: true })).toBe("selection");
+  });
+
+  test("routes non-editable focus in another window (such as prototype) to native undo/redo", () => {
+    expect(editHistoryRoute({ chipField: false, editableFocus: false, mainWindow: false })).toBe("native");
   });
 });

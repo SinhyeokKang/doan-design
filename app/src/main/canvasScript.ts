@@ -555,6 +555,7 @@ export function canvasScript(lib: CanvasLib): void {
   let shift = false;
   let handMode = false;
   let hoverQueued = false;
+  let hoverAt: { x: number; y: number; target: EventTarget | null } | null = null;
   // When the last pointer activity was posted (performance.now()).
   let activityAt = -Infinity;
   let lastHover = JSON.stringify([0, null]);
@@ -599,6 +600,72 @@ export function canvasScript(lib: CanvasLib): void {
 
   const isRoot = (el: unknown) => el === document.documentElement || el === document.body;
   const isElement = (target: unknown): target is Element => typeof target === "object" && target !== null && "nodeType" in target && target.nodeType === 1;
+  // Select takes the topmost element shown at a point inside the browser's hit, a `pointer-events: none` child included,
+  // which the hit test skips; a layer over the hit's siblings and one hidden by opacity (a closed menu) are passed over.
+  // Only such direct children of the hit, and what they hold, are restyled, so one under another wrapper is missed.
+  // A none element that paints nothing itself (a transparent connector layer, an <svg> box) is no target: the press falls
+  // to what it draws, else to the hit.
+  const drawnAt = (x: number, y: number, hit: EventTarget | null): EventTarget | null => {
+    if (!isElement(hit) || typeof CSSStyleSheet !== "function" || typeof document.elementsFromPoint !== "function") return hit;
+    const isSvg = (el: Element) => el.localName === "svg" && el.namespaceURI === "http://www.w3.org/2000/svg";
+    // The computed alpha of `rgba(…, 0)` or `color(… / 0)`; `rgb(0, 0, 0)` is opaque.
+    const clear = (color: string) => color === "transparent" || /^rgba\(.*,\s*0(\.0+)?\)$|\/\s*0(\.0+)?\)$/.test(color);
+    // From the element's own computed style only: SVG shapes paint by fill and stroke, replaced and native-looking
+    // elements always paint, and a ::before/::after with content counts as painting wherever it sits.
+    const paints = (el: Element) => {
+      if (el.namespaceURI !== "http://www.w3.org/1999/xhtml") return !isSvg(el);
+      if (["img", "video", "canvas", "iframe", "embed", "object"].includes(el.localName)) return true;
+      const style = getComputedStyle(el);
+      const edge = (part: string) => parseFloat(style.getPropertyValue(`${part}-width`)) > 0 && style.getPropertyValue(`${part}-style`) !== "none" && !clear(style.getPropertyValue(`${part}-color`));
+      return !clear(style.backgroundColor) || style.backgroundImage !== "none" || style.boxShadow !== "none" || style.appearance !== "none"
+        || ["border-top", "border-right", "border-bottom", "border-left", "outline"].some(edge)
+        || Array.from(el.childNodes).some(node => node.nodeType === 3 && /\S/.test(node.nodeValue ?? ""))
+        || ["::before", "::after"].some(pseudo => !["none", "normal"].includes(getComputedStyle(el, pseudo).content));
+    };
+    // Each sheet change restyles twice, so it is skipped where such a child cannot show: outside the box of every
+    // element in it that paints and its text (overflow included), unless a positioned ::before/::after may draw elsewhere.
+    const inside = (r: DOMRect) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    const range = document.createRange();
+    const mayShow = (child: Element) => {
+      range.selectNodeContents(child);
+      // Each rect alone: the union of a drawing's shapes covers the empty space between them.
+      if (Array.from(range.getClientRects()).some(inside)) return true;
+      return [child, ...Array.from(child.querySelectorAll("*"))].some(el => (inside(el.getBoundingClientRect()) && paints(el)) || ["::before", "::after"].some(pseudo => {
+        const style = getComputedStyle(el, pseudo);
+        return style.content !== "none" && style.content !== "normal" && (style.position === "absolute" || style.position === "fixed");
+      }));
+    };
+    const shown = Array.from(hit.children).filter(child => getComputedStyle(child).pointerEvents === "none" && mayShow(child));
+    if (shown.length === 0) return hit;
+    // A structural path in an @scope prelude restyles only those children's subtrees, with no DOM write for the
+    // canvas's MutationObservers; a global rule restyles every element and costs about five times as much.
+    const path = (el: Element) => {
+      let steps = "";
+      for (let node = el; node.parentElement !== null; node = node.parentElement) steps = `>:nth-child(${Array.prototype.indexOf.call(node.parentElement.children, node) + 1})${steps}`;
+      return `:root${steps}`;
+    };
+    const sheet = new CSSStyleSheet();
+    try {
+      // An older browser without @scope drops the scoped rule, so it pays for the global one.
+      // An <svg> stays none even where it only inherited none from a wrapper the sheet turns auto.
+      sheet.replaceSync(typeof CSSScopeRule === "function"
+        ? `@scope (${shown.map(path).join(",")}){:scope,*{pointer-events:auto!important}:scope:is(svg),svg{pointer-events:none!important}}`
+        : "*{pointer-events:auto!important}svg{pointer-events:none!important}");
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    } catch {
+      // A canvas that broke adoptedStyleSheets selects by the browser's own hit test.
+      return hit;
+    }
+    try {
+      for (const el of document.elementsFromPoint(x, y)) {
+        if (el === hit) return hit;
+        if (hit.contains(el) && (typeof el.checkVisibility !== "function" || el.checkVisibility({ opacityProperty: true })) && paints(el)) return el;
+      }
+      return hit;
+    } finally {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(adopted => adopted !== sheet);
+    }
+  };
   const isText = (node: unknown): node is Text => typeof node === "object" && node !== null && "nodeType" in node && node.nodeType === 3;
   const isEditable = (el: Element) => "isContentEditable" in el && el.isContentEditable === true;
   // Every overlay mark, and the size and measurements read from it, is the part of the element that shows.
@@ -917,7 +984,23 @@ export function canvasScript(lib: CanvasLib): void {
   const stylesheetPending = () => document.readyState !== "complete" && Array.from(document.querySelectorAll<HTMLLinkElement>('link[rel~="stylesheet" i][href]:not([rel~="alternate" i])')).some(
     link => !link.sheet && !link.disabled && !failedSheets.has(link) && (!link.media || matchMedia(link.media).matches),
   );
-  const send = () => {
+  // What the last layout said, so an animation frame that changes nothing measured posts nothing. A skipped one is
+  // sent after all once the mutations go quiet: any layout makes Find look again (ARCHITECTURE §3 'Find').
+  const LAYOUT_QUIET_MS = 50;
+  let lastLayout: string | null = null;
+  let quietAt: number | null = null;
+  let quietTimer = false;
+  const sendWhenQuiet = () => {
+    if (quietTimer || quietAt === null) return;
+    quietTimer = true;
+    setTimeout(() => {
+      quietTimer = false;
+      if (quietAt === null) return;
+      if (performance.now() < quietAt) sendWhenQuiet();
+      else send();
+    }, quietAt - performance.now());
+  };
+  const send = (skipSame = false) => {
     if (firstLayoutAt === null) {
       // Unstyled frame rects can already be nonzero. Resizing to that height can also
       // make the stylesheet's later growth look like a document chasing its viewport.
@@ -956,7 +1039,15 @@ export function canvasScript(lib: CanvasLib): void {
       message.seq = seq;
       message.selectedRects = rects;
     }
-    post(message);
+    const text = JSON.stringify(message);
+    if (skipSame && text === lastLayout) {
+      quietAt = performance.now() + LAYOUT_QUIET_MS;
+      sendWhenQuiet();
+    } else {
+      quietAt = null;
+      post(message);
+    }
+    lastLayout = text;
     refreshText();
   };
 
@@ -967,7 +1058,7 @@ export function canvasScript(lib: CanvasLib): void {
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      send();
+      send(true);
     });
   };
 
@@ -1089,7 +1180,7 @@ export function canvasScript(lib: CanvasLib): void {
     } else if (type === "hover-at" && typeof x === "number" && typeof y === "number") {
       // The pointer rests where the app names (this document's client px) and no move will come to say what is under
       // it; the dedupe value is emptied as after a leave, so the same rect is sent again.
-      hoverEl = document.elementFromPoint(x, y);
+      hoverEl = drawnAt(x, y, document.elementFromPoint(x, y));
       lastHover = "";
       postHover();
     } else if (type === "hover-frame") {
@@ -1497,6 +1588,23 @@ export function canvasScript(lib: CanvasLib): void {
     { passive: false, capture: true },
   );
 
+  // Chromium sends a disabled form control (and what it holds) no click, so a still press on one is chosen on its
+  // pointerup, and a click that comes anyway is swallowed.
+  const insideDisabled = (el: Element) => {
+    for (let node: Element | null = el; node !== null; node = node.parentElement) if ("disabled" in node && node.disabled === true) return true;
+    return false;
+  };
+  let quietPress: { pointerId: number; target: Element; screen: { x: number; y: number } } | null = null;
+  let quietClick = false;
+  const clickAt = (event: MouseEvent) => {
+    const target = drawnAt(event.clientX, event.clientY, event.target);
+    if (picking !== null) {
+      pickAt(target, event.shiftKey ? { x: event.clientX, y: event.clientY } : null);
+      return;
+    }
+    if (event.shiftKey && (handMode || spaceHeld)) return;
+    if (!isElement(target) || target.isConnected) choose(target, event.metaKey, event.shiftKey);
+  };
   // A plain primary press is selection and never reaches the canvas, so links, inputs, native text selection and :focus
   // stay inert; ⌥ passes through, and only trusted input counts. Right and Ctrl presses prevent focus but never select.
   const linkOf = (target: EventTarget | null) => {
@@ -1512,7 +1620,11 @@ export function canvasScript(lib: CanvasLib): void {
         if (!event.isTrusted) return;
         // Every press, ⌥, right and Ctrl included, tells the app the canvas was pressed: the app's document never sees
         // a press inside this frame, and its open lists close on a press anywhere outside them.
-        if (type === "pointerdown") post({ type: "press" });
+        if (type === "pointerdown") {
+          post({ type: "press" });
+          quietClick = false;
+          quietPress = null;
+        }
         if (type !== "pointerdown" && (event.button !== 0 || event.ctrlKey)) return;
         // ⌥ picks like a plain click while picking, so nothing reaches the canvas then.
         if (event.altKey && picking === null) {
@@ -1536,17 +1648,30 @@ export function canvasScript(lib: CanvasLib): void {
         } else if (type === "click" && dragClick) {
           // The click that ends a text drag selects nothing, and picks nothing when a pick started during the drag.
           dragClick = false;
-        } else if (type === "click" && picking !== null) {
-          pickAt(event.target, event.shiftKey ? { x: event.clientX, y: event.clientY } : null);
+        } else if (type === "click" && quietClick) {
+          quietClick = false;
         } else if (type === "click") {
-          if (event.shiftKey && (handMode || spaceHeld)) return;
-          const target = event.target;
-          if (!isElement(target) || target.isConnected) choose(target, event.metaKey, event.shiftKey);
+          clickAt(event);
         }
       },
       { capture: true },
     );
   }
+  // Before the drag listeners' pointerup, so a drag past 4 px is still marked as one here.
+  addEventListener(
+    "pointerup",
+    (event: PointerEvent) => {
+      const press = quietPress;
+      quietPress = null;
+      if (!event.isTrusted || press === null || event.pointerId !== press.pointerId || event.target !== press.target) return;
+      // ⌥ held at the release passes through as on a click; a press that moved 4 px is a drag, not a click.
+      if (event.altKey && picking === null) return;
+      if (lib.textDragState("press", press.screen, { x: event.screenX, y: event.screenY }, TEXT_DRAG_PX) === "drag") return;
+      quietClick = true;
+      clickAt(event);
+    },
+    { capture: true },
+  );
 
   let spaceHeld = false;
 
@@ -1609,10 +1734,14 @@ export function canvasScript(lib: CanvasLib): void {
       meta = event.metaKey;
       shift = event.shiftKey;
       hoverEl = event.target;
+      hoverAt = textDrag?.state === "drag" ? null : { x: event.clientX, y: event.clientY, target: event.target };
       if (hoverQueued) return;
       hoverQueued = true;
       requestAnimationFrame(() => {
         hoverQueued = false;
+        // Once a frame; a hover changed meanwhile (wheel, leave, key) keeps its own target.
+        if (hoverAt !== null && hoverEl === hoverAt.target) hoverEl = drawnAt(hoverAt.x, hoverAt.y, hoverAt.target);
+        hoverAt = null;
         postHover();
       });
     },
@@ -1745,9 +1874,10 @@ export function canvasScript(lib: CanvasLib): void {
     return false;
   };
   // Where a text drag may start: a Text caret whose glyph beside it is under the press, or whose own element was pressed.
-  // `ibeam` (a press in the selected node) takes only a glyph under the text cursor, so the rest drags the selection's chip.
+  // `selected` (a press in the selected nodes) takes only a glyph: inside a selected frame, any glyph of an element in it;
+  // otherwise one under the text cursor. The rest drags the selection's chip.
   // Fields, editable text, nested iframes and Shadow DOM hosts have no caret here; a frame's background, no boundary.
-  const textAt = (x: number, y: number, target: unknown, ibeam = false): { node: Text; offset: number; boundary: Element } | null => {
+  const textAt = (x: number, y: number, target: unknown, selected: readonly Element[] | null = null): { node: Text; offset: number; boundary: Element } | null => {
     if (typeof document.caretPositionFromPoint !== "function") return null;
     const caret = document.caretPositionFromPoint(x, y);
     const text = caret?.offsetNode;
@@ -1755,7 +1885,9 @@ export function canvasScript(lib: CanvasLib): void {
     const parent = text.parentElement;
     if (parent === null || insideField(parent)) return null;
     const glyph = glyphHolds(text, caret.offset - 1, x, y) || glyphHolds(text, caret.offset, x, y);
-    if (ibeam ? !glyph || !["auto", "text"].includes(getComputedStyle(parent).cursor) : !glyph && target !== parent) return null;
+    let inFrame = false;
+    for (let el = parent.parentElement; selected !== null && el !== null && !inFrame; el = el.parentElement) inFrame = isFrame(el) && selected.includes(el);
+    if (selected === null ? !glyph && target !== parent : !glyph || (!inFrame && !["auto", "text"].includes(getComputedStyle(parent).cursor))) return null;
     const chain: Element[] = [];
     for (let el: Element | null = parent; el !== null && !isRoot(el); el = el.parentElement) chain.push(el);
     const at = lib.textBoundary(chain.map(isFrame), parent.querySelector("[data-doan-frame]") !== null);
@@ -1763,8 +1895,8 @@ export function canvasScript(lib: CanvasLib): void {
     if (boundary === undefined) return null;
     return { node: text, offset: caret.offset, boundary };
   };
-  const textStart = (event: PointerEvent, ibeam = false): Omit<TextDrag, "state" | "remote" | "press"> | null => {
-    const start = textAt(event.clientX, event.clientY, event.target, ibeam);
+  const textStart = (event: PointerEvent, selected: readonly Element[] | null = null): Omit<TextDrag, "state" | "remote" | "press"> | null => {
+    const start = textAt(event.clientX, event.clientY, event.target, selected);
     return start === null ? null : { ...start, pointerId: event.pointerId, screen: { x: event.screenX, y: event.screenY } };
   };
 
@@ -1772,6 +1904,7 @@ export function canvasScript(lib: CanvasLib): void {
   // would stack the overlay's alpha over the lines.
   const textRects = (range: Range): Rect[] => {
     const rects: Rect[] = [];
+    const chains = new Map<Element, ClipBox[]>();
     const root = range.commonAncestorContainer;
     const walker = document.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
     for (let node = root.nodeType === 3 ? root : walker.nextNode(); node !== null && rects.length < MAX_TEXT_RECTS; node = walker.nextNode()) {
@@ -1780,9 +1913,14 @@ export function canvasScript(lib: CanvasLib): void {
       part.selectNodeContents(node);
       if (node === range.startContainer) part.setStart(node, range.startOffset);
       if (node === range.endContainer) part.setEnd(node, range.endOffset);
+      const holder = node.parentElement;
+      let chain = holder === null ? [] : chains.get(holder);
+      if (chain === undefined && holder !== null) { chain = clipChain(holder); chains.set(holder, chain); }
       for (const r of Array.from(part.getClientRects())) {
-        if (r.width <= 0 || r.height <= 0) continue;
-        rects.push({ x: r.left, y: r.top, width: r.width, height: r.height });
+        // Static: a text node is never positioned, and its parent's own overflow clips it.
+        const shown = lib.visibleRect({ x: r.left, y: r.top, width: r.width, height: r.height }, "static", chain ?? []);
+        if (shown.width <= 0 || shown.height <= 0) continue;
+        rects.push(shown);
         if (rects.length === MAX_TEXT_RECTS) break;
       }
     }
@@ -1892,7 +2030,7 @@ export function canvasScript(lib: CanvasLib): void {
     // The hover hid through the drag and the pointer may rest where it was before; without emptying the dedupe value the
     // same rect would never be sent again.
     lastHover = "";
-    hoverEl = point === null ? null : document.elementFromPoint(point.x, point.y);
+    hoverEl = point === null ? null : drawnAt(point.x, point.y, document.elementFromPoint(point.x, point.y));
     postHover();
   };
 
@@ -2034,7 +2172,7 @@ export function canvasScript(lib: CanvasLib): void {
     }
     // Clear the hover dedupe key so a pointer resting over a board element gets its hover outline back at once.
     lastHover = "";
-    hoverEl = point === null ? null : document.elementFromPoint(point.x, point.y);
+    hoverEl = point === null ? null : drawnAt(point.x, point.y, document.elementFromPoint(point.x, point.y));
     postHover();
   };
   const selectionDragCommand = (data: Record<string, unknown>) => {
@@ -2054,6 +2192,8 @@ export function canvasScript(lib: CanvasLib): void {
     (event: PointerEvent) => {
       // Every primary press ends the last range, ⌥ and ⌘ included; right and Ctrl presses keep it.
       if (!event.isTrusted || event.button !== 0 || event.ctrlKey) return;
+      const target = event.target;
+      if ((!event.altKey || picking !== null) && isElement(target) && insideDisabled(target)) quietPress = { pointerId: event.pointerId, target, screen: { x: event.screenX, y: event.screenY } };
       if (selectionDrag !== null) endSelectionDrag(true, null);
       dragClick = false;
       if (textRange !== null || textDrag !== null) {
@@ -2062,9 +2202,10 @@ export function canvasScript(lib: CanvasLib): void {
       }
       if (event.metaKey || event.altKey || event.shiftKey || picking !== null || spaceHeld) return;
       const list = pending === null ? currentList() : [];
-      const pressTarget = isElement(event.target) ? event.target : null;
+      const drawn = drawnAt(event.clientX, event.clientY, event.target);
+      const pressTarget = isElement(drawn) ? drawn : null;
       const armed = list.length > 0 && pressTarget !== null && list.some((sel) => withinSelection(sel, pressTarget)) && list.some(hasValidFrame);
-      const start = textStart(event, armed);
+      const start = textStart(event, armed ? list : null);
       if (start !== null) {
         rangePress = ++pressCount;
         textDrag = { ...start, state: "press", remote: false, press: rangePress };
@@ -2156,7 +2297,7 @@ export function canvasScript(lib: CanvasLib): void {
       event.preventDefault();
       event.stopPropagation();
       if (held || picking !== null || pending !== null) return;
-      const target = event.target;
+      const target = drawnAt(event.clientX, event.clientY, event.target);
       if (!isElement(target) || !target.isConnected) return;
       const list = currentList();
       const keep = list.some((sel) => lib.contextStep(sel, target, event.metaKey).keep);
@@ -2242,8 +2383,36 @@ export function chipAnchors(documentToken: string, selected: () => { element: El
       return { id: target.id, candidates };
     });
     const rects = Array.from(nodes, ([node, el]) => {
-      const rect = el.getBoundingClientRect();
+      let rect = el.getBoundingClientRect();
       let left = 0, top = 0, right = innerWidth, bottom = innerHeight;
+      let skippedBy: Element | null = null;
+      for (let child: Element = el, ancestor = el.parentElement; ancestor; child = ancestor, ancestor = ancestor.parentElement) {
+        if (ancestor.localName === "details" && !ancestor.hasAttribute("open") &&
+          !(child.localName === "summary" && Array.from(ancestor.children).find(c => c.localName === "summary") === child)) {
+          skippedBy = ancestor;
+        }
+        if (styleOf(ancestor).contentVisibility === "hidden") skippedBy = ancestor;
+      }
+      if (skippedBy !== null) {
+        right = left;
+        const box = skippedBy.getBoundingClientRect();
+        if (box.width > 0 && box.height > 0) rect = box;
+      }
+      if (rect.width <= 0 || rect.height <= 0) {
+        // A boxless target (display:none, closed <details>) stays hidden (zero clip) and outlines its nearest
+        // box-bearing ancestor, falling back to its frame, rather than flashing at the board origin.
+        right = left;
+        const frameEl = el.closest("[data-doan-frame]");
+        for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement; a = a.parentElement) {
+          const box = a.getBoundingClientRect();
+          if (box.width > 0 && box.height > 0) { rect = box; break; }
+          if (a === frameEl) break;
+        }
+        if ((rect.width <= 0 || rect.height <= 0) && frameEl) {
+          const box = frameEl.getBoundingClientRect();
+          if (box.width > 0 && box.height > 0) rect = box;
+        }
+      }
       for (let ancestor: Element | null = el; ancestor; ancestor = ancestor.parentElement) {
         const style = styleOf(ancestor);
         if (style.display === "none" || style.opacity === "0" ||

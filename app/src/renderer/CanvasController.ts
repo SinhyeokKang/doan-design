@@ -5,7 +5,7 @@ import type { ViewCommand } from "../main/index";
 import type { ControlViewChange, ControlSelectionChange } from "../main/controlOperations";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import { acceptCanvasMessage, type CanvasRect, type LayoutMessage, type SelectionMessage } from "./canvasMessage";
-import { canvasAtHref, canvasViewUpdate, INITIAL_HEIGHT, layoutHeight, MAX_HEIGHT, sameDocument, TrashMarks, type OpenCanvas } from "./canvasView";
+import { canvasAtHref, canvasViewUpdate, heightSettled, INITIAL_HEIGHT, layoutHeight, sameDocument, TrashMarks, type OpenCanvas } from "./canvasView";
 import { switchTarget } from "./switchTarget";
 import { emptyViewMemory, forgetPath, initialView, movedViewMemory, prunedViewMemory, shouldRecord, showsAnyFrame, type RememberedView, type ViewMemory } from "./viewMemory";
 import { bubbleAction, type BubbleAction } from "./bubbleItems";
@@ -31,10 +31,15 @@ import { beginCanvasDrag, beginPointerChipDrag, cancelPointerChipDrag, canvasDra
 import { chipNode, multiChipGhostNode } from "./chipField";
 import { boardPointToApp, canStartSelectionDrag, type PointerDragCursor } from "./selectionDrag";
 import { contextAllowed, contextOpens, keyboardMenuAt, type ContextOpenState } from "./boardMenu";
+import { findHostKey, selectionHistoryAllowed } from "./findRules";
+import { emptySelectionHistory, historyReply, recordPerson, redoStep, undoStep, type SelectionHistory } from "./selectionHistory";
 import type { MenuPoint } from "./contextMenu";
 
 export const MEASURE_ANSWER_MS = 1000;
 const REMEASURE_MS = 50;
+// Two frames share the canvas URL while the old one stays, and main proves neither shown then (seenProof.ts).
+export const RELOAD_SWAP_MS = 20 * REMEASURE_MS;
+export const RELOAD_HOLD_MS = 250;
 // A later cursor reading may no longer be where the click was.
 const CLICK_CURSOR_MS = 500;
 // A label's selection reply comes within milliseconds; a later one is no longer the right-click's.
@@ -156,15 +161,31 @@ const MIN_FIND_HIT = 6;
 const FIND_SETTLE_MS = 300;
 export type OpenTarget = { frame: string } | { element: string } | { anchor: Anchor };
 
+// The marks redraw on every pan step; an unchanged class, text or attribute written again still costs style work.
+const setClass = (element: HTMLElement, value: string) => { if (element.className !== value) element.className = value; };
+const setText = (element: HTMLElement, value: string) => { if (element.textContent !== value) element.textContent = value; };
+const setAttribute = (element: HTMLElement, name: string, value: string | null) => {
+  if (element.getAttribute(name) === value) return;
+  if (value === null) element.removeAttribute(name);
+  else element.setAttribute(name, value);
+};
+
 // React owns the surrounding shell; only this controller owns the board's children.
 export class CanvasController {
   private state = initialCanvasState();
   private entries: FolderEntry[] = [];
   private frame: HTMLIFrameElement | null = null;
+  // The iframe shown before a reload, kept inert under the new one until a hold after its height settles (or the cap):
+  // a new element has no surface for Chromium to hold, so dropping the old one at once blanks the board.
+  private outgoing: HTMLIFrameElement | null = null;
+  private swapTimer: ReturnType<typeof setTimeout> | undefined;
+  private holdTimer: ReturnType<typeof setTimeout> | undefined;
   private frameHeight = INITIAL_HEIGHT;
   private frameWidth = 0;
   private view: View = { x: 0, y: 0, scale: 1 };
   private lastHref: string | null = null;
+  private committedUrls: readonly string[] = [];
+  private stopCanvasFrames: () => void;
   private loading = false;
   private loadTimer: ReturnType<typeof setTimeout> | undefined;
   private answerTimer: ReturnType<typeof setTimeout> | undefined;
@@ -180,7 +201,7 @@ export class CanvasController {
   private jumpRect: CanvasRect | null = null;
   // The frame the jump highlight is on, for its label.
   private jumpFrame: FrameKey | null = null;
-  private jumpKind: "rect" | "point" = "rect";
+  private jumpKind: "rect" | "point" | "hidden" = "rect";
   private jumpMark: HTMLElement | null = null;
   private viewResize: ResizeObserver | null = null;
   private viewportLeft: number | null = null;
@@ -226,6 +247,8 @@ export class CanvasController {
   // Screen px boxes over the board, pooled; only those on the area are shown.
   private findLayer: { layer: HTMLElement; hits: HTMLElement[] } | null = null;
   private controlSelected: { target: { root: string; path: string; document: string }; seq: number; answer: "select-anchor" | "select-parent"; finish(value: { outcome: string; data: unknown }): void; timer: ReturnType<typeof setTimeout> } | null = null;
+  // Kept past controlSelected's 2 s timeout so a late reply still classifies as app control rather than a person step.
+  private lastControlCommand: { seq: number; answer: "select-anchor" | "select-parent" } | null = null;
   private controlTreeRead: { target: { root: string; path: string; document: string }; seq: number; finish(value: { outcome: string; nodes?: ElementTreeMessage["nodes"]; truncated?: boolean }): void; timer: ReturnType<typeof setTimeout> } | null = null;
   private altHeld = false;
   // Whether the canvas was told ⌘ or ⇧ is down, so the app losing focus can take it back (⌘Tab sends no keyup).
@@ -377,6 +400,9 @@ export class CanvasController {
   private contextTag = 0;
   // The seq of the selection message last applied; `seq` runs ahead of it while a command waits for its reply.
   private selectionSeq = 0;
+  private selectionHistory: { key: string; folder: string; history: SelectionHistory } | null = null;
+  private pendingHistory: { direction: "undo" | "redo"; seq: number; targetIndex: number; origin: AnchorRequest[]; restoring?: boolean } | null = null;
+  private historyQueue: ("undo" | "redo")[] = [];
   // A label right-click's menu, opened once that label's frame is selected by that command's reply in that document.
   private contextAfter: { seq: number; at: MenuPoint; document: string | null; index: number; id: string; timer: ReturnType<typeof setTimeout> } | null = null;
   // The app's last press was a right or Ctrl press on the board margin, so the area's next `contextmenu` is that press's,
@@ -464,7 +490,7 @@ export class CanvasController {
       this.showJump(spot, "point");
     } else {
       this.view = locating.anchor.element ? elementView(target.rect, size, FIT_INSET, this.view) : fitFrame(target.rect, size, FIT_INSET, this.view);
-      this.showJump(target.rect, "rect", locating.anchor.element ? null : this.topFrameNamed(locating.anchor.frame?.id));
+      this.showJump(target.rect, target.hidden ? "hidden" : "rect", locating.anchor.element ? null : this.topFrameNamed(locating.anchor.frame?.id));
     }
     this.applyView();
     locating.settled("shown");
@@ -480,7 +506,10 @@ export class CanvasController {
     private layer: Pick<HTMLElement, "hidden" | "dataset" | "addEventListener" | "removeEventListener" | "setPointerCapture" | "releasePointerCapture" | "hasPointerCapture" | "after">,
     // Window content coordinates; null when main cannot tell.
     private pointer: () => Promise<{ x: number; y: number } | null>,
+    // Main's report of the URLs the canvas iframes committed (CDP); returns the unsubscribe.
+    canvasFrames: (listener: (urls: readonly string[]) => void) => () => void,
   ) {
+    this.stopCanvasFrames = canvasFrames(urls => this.framesCommitted(urls));
     if (typeof ResizeObserver !== "undefined" && "nodeType" in viewport) {
       this.viewResize = new ResizeObserver(this.viewportResized);
       this.viewResize.observe(viewport as unknown as Element);
@@ -517,6 +546,7 @@ export class CanvasController {
   };
 
   dispose(): void {
+    this.stopCanvasFrames();
     this.finishControlSelection("cancelled"); this.finishControlTree("cancelled");
     this.endSelectionDrag(false, false);
     this.dropBubbleReturn();
@@ -622,10 +652,11 @@ export class CanvasController {
     this.applySelectionEffect(update);
     switch (update.kind) {
       case "reload":
-        // Another canvas id at this path is another canvas: like opening one, it ends the pick and capture mode.
-        if (update.idChanged) { this.endPick({ kind: "cancelled" }); this.endCaptureWithBoard(); this.dropLabels(); this.viewMemory = forgetPath(this.viewMemory, open.folder, open.canvas); }
+        // Another canvas id at this path is another canvas: like opening one, it ends the pick, capture and find.
+        if (update.idChanged) { this.endPick({ kind: "cancelled" }); this.endCaptureWithBoard(); this.endFind(); this.dropLabels(); this.viewMemory = forgetPath(this.viewMemory, open.folder, open.canvas); }
         this.state.error = "";
         this.state.open = { ...open, row: update.canvas };
+        this.syncSelectionHistory(this.state.open);
         this.load(update.canvas, false);
         break;
       case "moved": {
@@ -633,6 +664,7 @@ export class CanvasController {
         this.state.error = "";
         this.state.open = { folder: open.folder, canvas: to, row: update.canvas };
         this.state.shown = to;
+        this.syncSelectionHistory(this.state.open);
         this.viewMemory = movedViewMemory(this.viewMemory, open.folder, open.canvas, to);
         if (this.pendingLocate?.folder === open.folder && this.pendingLocate.path === open.canvas) this.pendingLocate = { ...this.pendingLocate, path: to };
         // The view stays and the selection is asked for again.
@@ -650,6 +682,7 @@ export class CanvasController {
         this.state.open = null;
         this.state.shown = null;
         this.state.error = "";
+        this.clearSelectionHistory();
         this.dropFrame();
         if (update.reason === "missing" || update.reason === "duplicateId") this.canvasRemoved?.({ folder: open.folder, row: open.row, duplicates: update.reason === "duplicateId" ? update.count : null });
         this.state.status = update.reason === "closed" ? "empty" : "missing";
@@ -684,6 +717,7 @@ export class CanvasController {
   // Pans do not publish state, so persistence listens here.
   viewChanged: (() => void) | null = null;
   linkedCanvas: ((root: string) => void) | null = null;
+  onSelectionStatus: ((text: string, selections: readonly SelectionView[]) => void) | null = null;
   // ⇧Space: App does what the toolbar's Play prototype would.
   playKey: (() => void) | null = null;
   // `onFocusLost`: the button had focus and the whole bubble is going away, so App can move focus to another visible
@@ -747,7 +781,9 @@ export class CanvasController {
   controlText(target: { root: string; path: string; document: string }) {
     if (!this.controlMatches(target)) return { outcome: "changed" };
     const text = this.canvasText ?? this.state.selection?.element?.text ?? "";
-    return { outcome: "read", text: text.slice(0, 10000), truncated: text.length > 10000 };
+    // The cut counts UTF-16 units and must not leave half a surrogate pair.
+    const last = text.charCodeAt(9999), end = last >= 0xd800 && last <= 0xdbff ? 9999 : 10000;
+    return { outcome: "read", text: text.slice(0, end), truncated: text.length > 10000 };
   }
 
   // Copies the actual canvas text range only while its inspected document is still interactive.
@@ -761,9 +797,11 @@ export class CanvasController {
   // Selection completion waits for the exact command answer; document replacement and newer intent end the wait.
   controlSelection(target: { root: string; path: string; document: string }, change: ControlSelectionChange): Promise<{ outcome: string; data: unknown }> {
     if (!this.controlMatches(target)) return Promise.resolve({ outcome: "changed", data: null });
+    this.dropPendingHistory();
     this.finishControlSelection("superseded");
     const expires = Date.now() + 2000;
     if (change.kind === "clear" || (change.kind === "parent" && escapeAction(this.state.selections.length) === "clear")) {
+      this.lastControlCommand = null;
       this.transition(() => { this.personActive(true); this.sendCommand({ type: "clear", controlDocument: target.document, controlExpires: expires }); this.clearSelection(false); this.publish(); });
       return Promise.resolve({ outcome: "cleared", data: this.controlFacts() });
     }
@@ -772,6 +810,7 @@ export class CanvasController {
       this.transition(() => { this.personActive(true); this.sendCommand({ type: answer, ...(change.kind === "select" ? change.anchor : {}), controlDocument: target.document, controlExpires: expires }); });
       const timer = setTimeout(() => this.finishControlSelection("timeout"), 2000);
       this.controlSelected = { target: { ...target }, seq: this.seq, answer, finish, timer };
+      this.lastControlCommand = { seq: this.seq, answer };
     });
   }
 
@@ -859,6 +898,21 @@ export class CanvasController {
     if (!covered) this.refindHover();
   }
 
+  // Settings > General's Show frame labels. Off until App has read preferences, so labels turned off never flash.
+  private frameLabelsOn = false;
+  setFrameLabels(on: boolean): void {
+    if (on === this.frameLabelsOn) return;
+    this.frameLabelsOn = on;
+    // Not dropLabels: the measured labels stay, so turning them back on draws them without waiting for a layout.
+    if (!on) {
+      if (this.labelDrag) this.labelDragEnd();
+      this.labelLeave();
+      this.labelGesture = null;
+      this.pendingLabel = null;
+    }
+    this.drawLabels();
+  }
+
   // While picking they cancel the pick first; V and H still change nothing then.
   setTool(tool: CanvasTool): void {
     this.cancelPick();
@@ -892,7 +946,9 @@ export class CanvasController {
   // The clear raises the selection seq, so a select sent before it cannot bring the selection back, and the script
   // forgets the node its layouts would report again.
   private dropSelection(): void {
-    if (!shouldGuardEscape(this.state.selections, this.reanchor)) return;
+    const hadPending = this.pendingHistory !== null;
+    this.dropPendingHistory();
+    if (!shouldGuardEscape(this.state.selections, this.reanchor) && !hadPending) return;
     this.transition(() => {
       this.sendCommand({ type: "clear" });
       this.clearSelection(false);
@@ -933,6 +989,8 @@ export class CanvasController {
     const row = overview || entry.kind !== "list" ? undefined : switchTarget(sameCanvas ? open?.row.id : undefined, entry.canvases, this.viewMemory.lastPath.get(folder));
     if (row) this.openCanvasNow(folder, row);
     else {
+      if (this.selectionHistory !== null && this.selectionHistory.folder !== folder) this.clearSelectionHistory();
+      else this.dropPendingHistory();
       this.recordView();
       this.dropFrame();
       this.state = initialCanvasState();
@@ -944,6 +1002,7 @@ export class CanvasController {
   showOverview(shown?: () => void): void {
     if (!this.state.open) { this.cancelWorkspaceOpen(); shown?.(); return; }
     this.transition(() => {
+      this.dropPendingHistory();
       this.recordView();
       this.dropFrame();
       this.state = initialCanvasState();
@@ -1013,6 +1072,7 @@ export class CanvasController {
     this.state.open = { folder, canvas: row.path, row };
     this.state.shown = row.path;
     this.state.error = "";
+    this.syncSelectionHistory(this.state.open);
     // Opening a canvas is the person's moment: following waits a full rest after it.
     this.lastPersonMove = Date.now();
     this.load(row, true, opening && !opening.firstFit ? opening.view : undefined);
@@ -1033,16 +1093,20 @@ export class CanvasController {
     this.resetAnchors();
     this.textEpoch = 0;
     this.resetText();
+    this.dropPendingHistory();
     this.applySelectionEffect({ kind: fresh ? "otherCanvas" : "reload" });
     this.refindOnLoad = !fresh;
     if (row.width === undefined) {
       this.pendingFrame?.found?.(false);
+      this.clearSelectionHistory();
       this.dropFrame();
       this.state.status = "noWidth";
       this.state.message = "Couldn’t read a valid board width. Run doan check in a terminal to diagnose the canvas.";
       this.publish();
       return;
     }
+    // The replaced iframe's commit proves nothing about this one (markShown).
+    this.committedUrls = [];
     const next = document.createElement("iframe");
     next.setAttribute("sandbox", "allow-scripts");
     // Tab walking into the canvas's own controls drew their focus rings and made Chromium scroll the canvas area,
@@ -1062,7 +1126,16 @@ export class CanvasController {
       this.view = view ?? fitWidth(row.width, this.viewportSize(), FIT_INSET);
       this.firstFit = view ? null : this.view;
       this.applyView("app");
+    } else if (this.outgoing === null && this.state.status === null && !this.loading) {
+      this.outgoing = this.frame;
+      this.outgoing.inert = true;
+      this.outgoing.className = "outgoing";
+      next.inert = true;
+      this.board.prepend(next);
+      this.frame = next;
     } else {
+      // The first shown iframe already stays, or nothing was shown: the replaced one goes at once.
+      next.inert = this.outgoing !== null;
       this.frame.replaceWith(next);
       this.frame = next;
       if (this.state.status === "failed") this.state.status = "loading";
@@ -1073,6 +1146,7 @@ export class CanvasController {
     this.lastHref = null;
     this.jumpTo = null;
     this.seq = 0;
+    this.lastControlCommand = null;
     this.reanchorSeq = null;
     this.pickFrameCommand = null;
     // Seqs start again, so a request or a label's wait from the old document must not match the new one's.
@@ -1092,8 +1166,13 @@ export class CanvasController {
     clearTimeout(this.answerTimer);
     clearTimeout(this.remeasureTimer);
     clearTimeout(this.loadTimer);
+    // The replaced document's hold and cap would drop the kept iframe over this one's first layout.
+    clearTimeout(this.swapTimer);
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
     this.loadTimer = setTimeout(() => {
       if (!this.loading || this.frame === null) return;
+      this.dropOutgoing();
       this.jumpTo = null;
       this.board.style.visibility = "hidden";
       this.state.status = "failed";
@@ -1102,6 +1181,7 @@ export class CanvasController {
       this.pickAfterLoad = null;
       this.pendingLabel = null;
       this.pendingLocate = null;
+      this.clearSelectionHistory();
       this.applySelectionEffect({ kind: "loadFailed" });
       this.endPick({ kind: "cancelled" });
       this.publish();
@@ -1128,6 +1208,7 @@ export class CanvasController {
     this.pendingLocate = null;
     this.state.currentFrame = null;
     this.resetAnchors();
+    this.dropOutgoing();
     this.frame?.remove();
     this.frame = null;
     this.state.layout = null;
@@ -1138,12 +1219,28 @@ export class CanvasController {
     this.labelHover = null;
     this.treeHover = null;
     this.treeAsked = null;
+    this.lastControlCommand = null;
     this.clearSelection(false);
     clearTimeout(this.loadTimer);
     clearTimeout(this.answerTimer);
     clearTimeout(this.remeasureTimer);
     this.board.hidden = true;
     this.state.unlisted = false;
+  }
+
+  private dropOutgoing(): void {
+    clearTimeout(this.swapTimer);
+    clearTimeout(this.holdTimer);
+    this.holdTimer = undefined;
+    this.outgoing?.remove();
+    this.outgoing = null;
+    if (this.frame) this.frame.inert = false;
+  }
+
+  // The first layout's search for the target under a resting pointer found nothing over the inert iframe.
+  private swapOutgoing(): void {
+    this.dropOutgoing();
+    this.refindHover();
   }
 
   private frameLoaded(target: HTMLIFrameElement): void {
@@ -1154,6 +1251,7 @@ export class CanvasController {
       if (this.frame === null) return;
       this.state.layout = null;
       this.jumpTo = null;
+      this.clearSelectionHistory();
       this.applySelectionEffect({ kind: "unlisted" });
       this.state.shown = null;
       this.state.unlisted = true;
@@ -1237,13 +1335,59 @@ export class CanvasController {
     if (!this.commandReply(message)) { this.focusOnClick(); this.personActive(true); }
     this.seq = message.seq;
     this.selectionSeq = message.seq;
+    const isControl = this.lastControlCommand !== null && message.seq === this.lastControlCommand.seq && message.answer === this.lastControlCommand.answer;
+    if (this.lastControlCommand !== null && (isControl || message.seq > this.lastControlCommand.seq || message.answer === undefined)) this.lastControlCommand = null;
     const settleControl = () => {
       const pending = this.controlSelected; if (!pending || message.seq < pending.seq) return;
       // The canvas's report of nodes it lost, at the seq of a command it has not answered yet, is no answer to it.
       if (message.answer === "kept" && message.seq === pending.seq) return;
       this.finishControlSelection(message.seq !== pending.seq || message.answer !== pending.answer ? "superseded" : message.type === "clear" ? "cleared" : message.targets.length === 0 ? "missing" : "selected");
     };
-    if (message.type === "clear") { this.clearSelection(false); this.publish(); settleControl(); return; }
+    const pendingHistory = this.pendingHistory;
+    if (pendingHistory !== null && message.seq === pendingHistory.seq) {
+      if (pendingHistory.restoring) {
+        if (message.type === "select" && message.answer === "select-anchor" && message.refused === undefined) {
+          this.pendingHistory = null;
+          if (message.targets.length > 0) this.applySelectionTargets(message.targets, verdict);
+          else this.clearSelection(false);
+          this.publish();
+          settleControl();
+          this.drainHistoryQueue();
+          return;
+        }
+      } else {
+        const reply = historyReply(message, pendingHistory, pendingHistory.origin);
+        if (reply === "apply" && message.type === "select") {
+          this.pendingHistory = null;
+          this.applySelectionTargets(message.targets, verdict);
+          if (this.selectionHistory !== null) {
+            this.selectionHistory = { ...this.selectionHistory, history: { ...this.selectionHistory.history, index: pendingHistory.targetIndex } };
+          }
+          this.publish();
+          settleControl();
+          this.onSelectionStatus?.(`${this.state.selections.length} selected`, this.state.selections);
+          this.refindHover(true);
+          this.drainHistoryQueue();
+          return;
+        }
+        if (reply === "skip") {
+          this.pendingHistory = null;
+          settleControl();
+          if (!this.advanceSkippedHistory(pendingHistory.direction, pendingHistory.targetIndex, pendingHistory.origin)) this.drainHistoryQueue();
+          return;
+        }
+      }
+    }
+    if (message.type === "clear") {
+      if (message.answer !== "kept" && !isControl) {
+        this.dropPendingHistory();
+        this.recordPersonSelection([]);
+      }
+      this.clearSelection(false);
+      this.publish();
+      settleControl();
+      return;
+    }
     // Check cap refusal before empty-targets so the 33rd Shift-click keeps the 32 selected items intact.
     if (message.refused === "cap") {
       this.onToast?.(SELECTION_CAP_TEXT);
@@ -1268,15 +1412,11 @@ export class CanvasController {
       return;
     }
     if (message.targets.length === 0) { this.applySelectionEffect({ kind: "anchorLost" }); this.publish(); settleControl(); return; }
-    this.reanchor = null;
-    this.reanchorSeq = null;
-    this.markHidden = false;
-    this.selectedRects = verdict === "apply" ? message.targets.map(item => item.rect) : [];
-    this.selectedRect = unionRect(this.selectedRects);
-    this.state.selections = message.targets.map(({ rect: _rect, ...view }) => view);
-    this.state.selection = lastSelection(this.state.selections);
-    this.state.notice = "";
-    this.drawMarks();
+    this.applySelectionTargets(message.targets, verdict);
+    if (message.answer !== "kept" && !isControl) {
+      this.dropPendingHistory();
+      this.recordPersonSelection(anchorRequests(this.state.selections));
+    }
     this.publish();
     settleControl();
     const view = this.state.selection;
@@ -1367,6 +1507,7 @@ export class CanvasController {
       return;
     }
     this.transition(() => {
+      this.dropPendingHistory();
       this.personActive(true);
       this.sendCommand({ type: "select-parent" });
     });
@@ -1375,10 +1516,138 @@ export class CanvasController {
   // The person's deselect, which stops following in a work turn.
   private escapeNow(): void {
     if (this.state.selections.length === 0 && this.reanchor === null) return;
+    this.dropPendingHistory();
+    this.recordPersonSelection([]);
     this.personActive(true);
     this.sendCommand({ type: "clear" });
     this.clearSelection(false);
     this.publish();
+  }
+
+  undoSelection(context?: { modal?: boolean; overlay?: boolean; pageLocked?: boolean }): void {
+    this.requestSelectionHistory("undo", context);
+  }
+
+  redoSelection(context?: { modal?: boolean; overlay?: boolean; pageLocked?: boolean }): void {
+    this.requestSelectionHistory("redo", context);
+  }
+
+  private syncSelectionHistory(open: CanvasState["open"]): void {
+    const key = findHostKey(open);
+    if (key === null || open === null) return;
+    if (this.selectionHistory !== null && this.selectionHistory.key === key) return;
+    this.dropPendingHistory();
+    this.selectionHistory = { key, folder: open.folder, history: emptySelectionHistory() };
+  }
+
+  private clearSelectionHistory(): void {
+    this.dropPendingHistory();
+    this.selectionHistory = null;
+  }
+
+  private dropPendingHistory(): void {
+    this.pendingHistory = null;
+    this.historyQueue = [];
+  }
+
+  private recordPersonSelection(anchors: readonly AnchorRequest[]): void {
+    if (this.selectionHistory === null) return;
+    this.selectionHistory = { ...this.selectionHistory, history: recordPerson(this.selectionHistory.history, anchors) };
+  }
+
+  private applySelectionTargets(targets: readonly import("./canvasMessage").SelectTarget[], verdict: "apply" | "applyWithoutRect"): void {
+    this.reanchor = null;
+    this.reanchorSeq = null;
+    this.markHidden = false;
+    this.selectedRects = verdict === "apply" ? targets.map(item => item.rect) : [];
+    this.selectedRect = unionRect(this.selectedRects);
+    this.state.selections = targets.map(({ rect: _rect, ...view }) => view);
+    this.state.selection = lastSelection(this.state.selections);
+    this.state.notice = "";
+    this.drawMarks();
+  }
+
+  private canStepHistory(context?: { modal?: boolean; overlay?: boolean; pageLocked?: boolean }): boolean {
+    if (this.frame === null || this.loading || this.state.unlisted || this.selectionHistory === null) return false;
+    return selectionHistoryAllowed({
+      canvasPage: this.onCanvasPage(),
+      covered: this.covered,
+      modal: context?.modal === true,
+      overlay: context?.overlay === true || this.overlayOpen(),
+      picking: this.state.picking,
+      capturing: this.state.capturing,
+      tool: this.tool,
+      spaceDragging: this.spaceHeld || this.drag !== null,
+      textDragging: this.textDragging || this.selectTextDragging(),
+      labelDragging: this.labelDrag,
+      selectionDragging: this.selectionDragging(),
+      reanchoring: this.reanchor !== null,
+      pageLocked: context?.pageLocked === true,
+    });
+  }
+
+  private requestSelectionHistory(direction: "undo" | "redo", context?: { modal?: boolean; overlay?: boolean; pageLocked?: boolean }): void {
+    if (!this.canStepHistory(context)) return;
+    this.historyQueue.push(direction);
+    if (this.pendingHistory === null) this.drainHistoryQueue();
+  }
+
+  private drainHistoryQueue(): void {
+    while (this.pendingHistory === null && this.historyQueue.length > 0) {
+      if (!this.canStepHistory()) {
+        this.historyQueue = [];
+        return;
+      }
+      const direction = this.historyQueue.shift()!;
+      const origin = anchorRequests(this.state.selections);
+      const step = direction === "undo"
+        ? undoStep(this.selectionHistory!.history, origin)
+        : redoStep(this.selectionHistory!.history);
+      if (step === null) continue;
+      this.beginHistoryStep(direction, step.index, step.anchors, origin);
+    }
+  }
+
+  private beginHistoryStep(direction: "undo" | "redo", targetIndex: number, anchors: AnchorRequest[], origin: AnchorRequest[]): boolean {
+    if (anchors.length === 0) {
+      if (origin.length === 0) {
+        return this.advanceSkippedHistory(direction, targetIndex, origin);
+      }
+      this.transition(() => {
+        this.personActive(true);
+        this.sendCommand({ type: "clear" });
+        this.clearSelection(false);
+        if (this.selectionHistory !== null) {
+          this.selectionHistory = { ...this.selectionHistory, history: { ...this.selectionHistory.history, index: targetIndex } };
+        }
+        this.publish();
+        this.onSelectionStatus?.("Nothing selected", this.state.selections);
+        this.refindHover(true);
+      });
+      return false;
+    }
+    this.transition(() => {
+      this.personActive(true);
+      this.sendCommand({ type: "select-anchor", anchors });
+      this.pendingHistory = { direction, seq: this.seq, targetIndex, origin };
+    });
+    return true;
+  }
+
+  private advanceSkippedHistory(direction: "undo" | "redo", failedIndex: number, origin: AnchorRequest[]): boolean {
+    if (this.selectionHistory === null) return false;
+    const nextIndex = direction === "undo" ? failedIndex - 1 : failedIndex + 1;
+    const entries = this.selectionHistory.history.entries;
+    if (nextIndex >= 0 && nextIndex < entries.length) {
+      return this.beginHistoryStep(direction, nextIndex, entries[nextIndex]!.map(a => ({ ...a })), origin);
+    }
+    // No valid step remains: restore the pre-undo selection because the canvas already dropped it on empty select-anchor.
+    if (origin.length === 0) return false;
+    this.transition(() => {
+      this.sendCommand({ type: "select-anchor", anchors: origin });
+      this.pendingHistory = { direction, seq: this.seq, targetIndex: this.selectionHistory!.history.index, origin, restoring: true };
+    });
+    return true;
   }
 
   // The tree has its own channel, so no selection, hover or pick seq moves. False when no listed canvas has laid out.
@@ -1418,6 +1687,7 @@ export class CanvasController {
     if (this.frame === null || this.loading || this.state.unlisted) return;
     this.treeHover = null;
     this.transition(() => {
+      this.dropPendingHistory();
       this.personActive(true);
       this.sendCommand({ type: "select-anchor", ...anchor });
     });
@@ -1924,11 +2194,11 @@ export class CanvasController {
   // OS cursor point (hover-at) and the canvas finds what is under it.
   private refindOnLoad = false;
   private refindSeq: number | null = null;
-  private refindHover(): void {
-    if (this.hoverRect !== null || this.loading || this.frame === null) return;
+  private refindHover(force = false): void {
+    if ((!force && this.hoverRect !== null) || this.loading || this.frame === null) return;
     const frame = this.frame;
     this.pointer().then(point => {
-      if (point === null || frame !== this.frame || this.hoverRect !== null || this.loading || !this.onCanvasPage() || this.covered) return;
+      if (point === null || frame !== this.frame || (!force && this.hoverRect !== null) || this.loading || !this.onCanvasPage() || this.covered) return;
       if (this.layerShown || this.captureShown || this.textDragging || this.selectionDragging() || this.overlayOpen()) return;
       const area = this.viewport.getBoundingClientRect();
       if (point.x < area.left || point.x >= area.right || point.y < area.top || point.y >= area.bottom) return;
@@ -2018,6 +2288,8 @@ export class CanvasController {
   private clickOnMargin = (event: MouseEvent): void => {
     if (!Object.is(event.target, this.viewport) && !Object.is(event.target, this.board)) return;
     if (this.labelGesture !== null) { this.labelGesture = null; return; }
+    // Both iframes are inert while the old one stays, so a press over the canvas lands here.
+    if (this.outgoing !== null) return;
     if (event.button !== 0 || event.ctrlKey || event.altKey) return;
     // The board margin is outside every frame: picking goes on and the selection stays.
     if (this.state.picking) return;
@@ -2111,7 +2383,7 @@ export class CanvasController {
     this.secondaryPress = false;
     if (!Object.is(event.target, this.viewport) && !Object.is(event.target, this.board)) return;
     if (pointer) {
-      if (!this.state.picking) this.clearOnEscape();
+      if (!this.state.picking && this.outgoing === null) this.clearOnEscape();
       return;
     }
     if (Object.is(event.target, this.viewport) && Object.is(document.activeElement, this.viewport) && this.openFromKeyboard()) event.preventDefault();
@@ -2194,7 +2466,8 @@ export class CanvasController {
     if (handPress) this.clearText();
     // Only the canvas can tell whether a plain press is on text, so the pan waits for its answer (onTextHit); a press
     // with a modifier pans at once.
-    const asks = handPress && !event.metaKey && !event.altKey && !event.shiftKey && this.frame !== null && !this.loading && this.pickDocument !== null;
+    // Hand reaches the canvas by message, which `inert` does not stop, so it asks nothing while the old iframe stays.
+    const asks = handPress && !event.metaKey && !event.altKey && !event.shiftKey && this.frame !== null && !this.loading && this.pickDocument !== null && this.outgoing === null;
     this.drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, mode: asks ? "asking" : "pan", probe: asks ? ++this.textProbe : 0, held: { x: 0, y: 0 } };
     if (asks) this.post({ type: "text-press", epoch: this.textEpoch, ...this.boardPointAt(event.clientX, event.clientY), sx: event.clientX, sy: event.clientY, probe: this.textProbe });
     this.syncLayer();
@@ -2233,7 +2506,7 @@ export class CanvasController {
     requestAnimationFrame(() => {
       const at = this.hoverPoint;
       this.hoverPoint = null;
-      if (at === null || this.drag !== null || !this.layerShown || this.tool !== "hand" || this.spaceHeld || this.loading || this.pickDocument === null) return;
+      if (at === null || this.drag !== null || !this.layerShown || this.tool !== "hand" || this.spaceHeld || this.loading || this.pickDocument === null || this.outgoing !== null) return;
       this.hoverProbe = ++this.textProbe;
       this.post({ type: "text-at", ...this.boardPointAt(at.x, at.y), probe: this.hoverProbe });
     });
@@ -2313,7 +2586,13 @@ export class CanvasController {
     // A layout that does not confirm the current height needs another, which the canvas sends on an animation frame an
     // off-screen iframe never gets. `measure` is answered without one.
     clearTimeout(this.remeasureTimer);
-    if (Math.abs(message.viewport - this.frameHeight) > 1 || Math.min(message.height, MAX_HEIGHT) !== this.frameHeight) {
+    // A settled layout can come before the new document's surface at that height is drawn, so the swap holds after it;
+    // another height starts the hold again, and the cap bounds the wait.
+    if (heightSettled(this.frameHeight, message)) {
+      if (this.outgoing !== null && this.holdTimer === undefined) this.holdTimer = setTimeout(() => this.swapOutgoing(), RELOAD_HOLD_MS);
+    } else {
+      clearTimeout(this.holdTimer);
+      this.holdTimer = undefined;
       const frame = this.frame;
       this.remeasureTimer = setTimeout(() => { if (frame === this.frame) this.post({ type: "measure" }); }, REMEASURE_MS);
     }
@@ -2339,6 +2618,7 @@ export class CanvasController {
     if (first) {
       this.loading = false;
       clearTimeout(this.loadTimer);
+      if (this.outgoing !== null) this.swapTimer = setTimeout(() => this.swapOutgoing(), RELOAD_SWAP_MS);
       this.board.style.visibility = "";
       this.state.status = null;
       if (this.reanchor !== null) { this.sendCommand({ type: "select-anchor", anchors: this.reanchor }); this.reanchorSeq = this.seq; }
@@ -2398,8 +2678,10 @@ export class CanvasController {
 
   private resetChannels(): void {
     this.seq = 0;
+    this.lastControlCommand = null;
     this.reanchorSeq = null;
     this.pickFrameCommand = null;
+    this.dropPendingHistory();
     this.dropContextWait();
     this.contextTag++;
     this.selectionSeq = 0;
@@ -2420,19 +2702,36 @@ export class CanvasController {
     if (label !== undefined) this.sendHoverCommand({ type: "hover-frame", index: label.index, id: label.frame.id });
   }
 
+  // A real link's layout can come before main's report of the commit; the report then completes the link.
+  private framesCommitted(urls: readonly string[]): void {
+    this.committedUrls = urls;
+    if (this.lastHref === null || this.loading || !this.markShown(this.lastHref) || this.state.open === null) return;
+    this.linkedCanvas?.(this.state.open.folder);
+    this.publish();
+  }
+
   private markShown(href: string): boolean {
     const open = this.state.open;
     if (open === null) return false;
     const entry = this.entries.find(candidate => candidate.path === open.folder);
     if (entry?.kind !== "list") return false;
     const row = canvasAtHref(entry.canvases, href);
+    // The canvas can post any href (ARCHITECTURE §3 'Untrusted messages'): another canvas is shown only once main saw
+    // the iframe commit it, and until then the document is no listed canvas. The report lists committed frames, and a
+    // same-document navigation takes a live one out, so only a one-frame report with no outgoing iframe proves it.
+    if (row !== undefined && row.path !== open.canvas && !(this.outgoing === null && this.committedUrls.length === 1 && sameDocument(this.committedUrls[0]!, row.url))) {
+      this.state.shown = null; this.state.unlisted = true;
+      return false;
+    }
     const linked = row !== undefined && row.path !== open.canvas;
     if (linked) {
       this.state.open = { folder: open.folder, canvas: row.path, row };
+      this.syncSelectionHistory(this.state.open);
       if (row.width !== undefined) this.setFrameWidth(row.width);
     }
     this.state.shown = row?.path ?? null;
     this.state.unlisted = row === undefined;
+    if (this.state.unlisted) this.clearSelectionHistory();
     return linked;
   }
 
@@ -2465,6 +2764,7 @@ export class CanvasController {
   }
 
   private pickFrame(index: number, id: string, shift = false): void {
+    this.dropPendingHistory();
     this.sendCommand({ type: "pick-frame", index, id, ...(shift ? { shift: true } : {}) });
     this.pickFrameCommand = { seq: this.seq, id };
   }
@@ -2478,14 +2778,14 @@ export class CanvasController {
   }
 
   // frame: the frame it is on, whose label is marked meanwhile.
-  private showJump(rect: CanvasRect, kind: "rect" | "point" = "rect", frame: FrameKey | null = null): void {
+  private showJump(rect: CanvasRect, kind: "rect" | "point" | "hidden" = "rect", frame: FrameKey | null = null): void {
     this.clearJump();
     this.jumpRect = rect;
     this.jumpKind = kind;
     // A fresh element restarts the CSS animation even for repeated jumps.
     this.jumpMark?.remove();
     this.jumpMark = document.createElement("div");
-    this.jumpMark.className = kind === "point" ? "mark jump-highlight jump-point" : "mark jump-highlight";
+    this.jumpMark.className = kind === "point" ? "mark jump-highlight jump-point" : kind === "hidden" ? "mark jump-highlight jump-hidden" : "mark jump-highlight";
     this.underLabels(this.jumpMark);
     this.jumpFrame = frame;
     this.drawLabels();
@@ -3057,7 +3357,7 @@ export class CanvasController {
   // Names and states: only what changed is written, as a reload's redraws must not touch hidden or className
   // (POSTMORTEM 2026-11-11). Places are placeLabels'.
   private drawLabels(): void {
-    const frames = this.boardShown() && this.state.layout !== null ? this.labelFrames : NO_LABELS;
+    const frames = this.frameLabelsOn && this.boardShown() && this.state.layout !== null ? this.labelFrames : NO_LABELS;
     if (this.labels === null) {
       if (frames.length === 0) return;
       const layer = document.createElement("div");
@@ -3483,8 +3783,8 @@ export class CanvasController {
     }
     for (let i = rects.length; i < this.marks.items.length; i++) this.marks.items[i]!.hidden = true;
     place(this.marks.selected, selected);
-    this.marks.hover.className = measured === null ? "mark hover" : "mark hover measuring";
-    this.marks.selected.className = measured === null ? "mark selected" : "mark selected measuring";
+    setClass(this.marks.hover, measured === null ? "mark hover" : "mark hover measuring");
+    setClass(this.marks.selected, measured === null ? "mark selected" : "mark selected measuring");
     this.placeSize(this.marks.size, selected, active);
     this.drawMeasure(measured);
     this.drawLabels();
@@ -3550,15 +3850,10 @@ export class CanvasController {
     }
     if (selected !== null) {
       const count = this.state.selections.length;
-      bubble.label.textContent = count > 1 ? `${count} selected · ${sizeLabel(selected)}` : sizeLabel(selected);
-      size.className = play ? "dims playable" : "dims";
-      if (count > 1) {
-        size.setAttribute("role", "group");
-        size.setAttribute("aria-label", `${count} selected`);
-      } else {
-        size.removeAttribute("role");
-        size.removeAttribute("aria-label");
-      }
+      setText(bubble.label, count > 1 ? `${count} selected · ${sizeLabel(selected)}` : sizeLabel(selected));
+      setClass(size, play ? "dims playable" : "dims");
+      setAttribute(size, "role", count > 1 ? "group" : null);
+      setAttribute(size, "aria-label", count > 1 ? `${count} selected` : null);
     }
     this.moveBubbleFocus(selected !== null, onPlay ? "play" : onAdd ? "add" : onInspect ? "inspect" : null);
   }

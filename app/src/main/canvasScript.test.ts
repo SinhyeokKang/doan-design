@@ -762,7 +762,8 @@ describe("canvasScriptSource", () => {
     canvas.runFrame();
     canvas.fireFonts("loadingdone");
     canvas.runFrame();
-    expect(ofType(canvas, "layout").map((message) => message.height)).toEqual([7832, 7832, 7832, 7932]);
+    // The second frozen layout repeats the one before it exactly, so it is not posted again.
+    expect(ofType(canvas, "layout").map((message) => message.height)).toEqual([7832, 7832, 7932]);
   });
 
   // An iframe outside the visible area gets no animation frames, and after a confirming layout the renderer pulls no
@@ -931,6 +932,8 @@ describe("canvasScriptSource", () => {
   test("batches several triggers in one frame into one layout, and queues again after it", () => {
     const canvas = fakeCanvas();
     canvas.ready();
+    const grow = (height: number) => { canvas.state.height = height; canvas.html.scrollHeight = height; };
+    grow(1300);
     for (const kind of ["ResizeObserver", "MutationObserver", "resize", "load", "MutationObserver"] as const) canvas.trigger(kind);
     expect(canvas.animationFrames).toHaveLength(1);
     expect(canvas.posted).toHaveLength(1);
@@ -938,10 +941,46 @@ describe("canvasScriptSource", () => {
     expect(canvas.posted).toHaveLength(2);
     canvas.runFrame();
     expect(canvas.posted).toHaveLength(2);
+    grow(1400);
     canvas.trigger("resize");
     expect(canvas.animationFrames).toHaveLength(1);
     canvas.runFrame();
     expect(canvas.posted).toHaveLength(3);
+  });
+
+  // A canvas animating with script mutates the DOM every frame; a layout identical to the last one sent tells the
+  // renderer nothing. `measure` is still answered, since the renderer asks it for a confirmation.
+  test("an animation-frame layout identical to the last one sent is not posted, while measure still answers", () => {
+    const canvas = fakeCanvas();
+    canvas.ready();
+    expect(canvas.posted).toHaveLength(1);
+    // Every frame changes something; nothing measured changes and the mutations never go quiet.
+    for (let frame = 0; frame < 10; frame++) {
+      canvas.trigger("MutationObserver");
+      canvas.runFrame();
+      canvas.advance(16);
+    }
+    expect(canvas.posted).toHaveLength(1);
+    // Once they go quiet, one layout follows, so Find looks again at what the script changed.
+    canvas.advance(LAYOUT_QUIET_MS - 17);
+    expect(canvas.posted).toHaveLength(1);
+    canvas.advance(1);
+    expect(canvas.posted).toHaveLength(2);
+    expect(canvas.posted[1]).toEqual(canvas.posted[0]);
+    canvas.advance(1000);
+    expect(canvas.posted).toHaveLength(2);
+    canvas.posted.length = 1;
+    canvas.state.height = 1300;
+    canvas.html.scrollHeight = 1300;
+    canvas.trigger("MutationObserver");
+    canvas.runFrame();
+    expect(canvas.posted).toHaveLength(2);
+    canvas.trigger("MutationObserver");
+    canvas.runFrame();
+    expect(canvas.posted).toHaveLength(2);
+    canvas.fromParent({ type: "measure" });
+    expect(canvas.posted).toHaveLength(3);
+    expect(canvas.posted[2]).toEqual(canvas.posted[1]);
   });
 
   test("installs once per document", () => {
@@ -1050,6 +1089,8 @@ function input(fields: Partial<Omit<FakeEvent, "prevented" | "stopped" | "preven
 }
 
 const messages = (canvas: { posted: unknown[] }) => canvas.posted.map((post) => (post as { message: Record<string, unknown> }).message);
+// canvasScript's quiet time before a skipped layout is sent after all.
+const LAYOUT_QUIET_MS = 50;
 const ofType = (canvas: { posted: unknown[] }, type: string) => messages(canvas).filter((message) => message.type === type);
 // A select message names its list; the last item is the one the person acts on.
 const targetOf = (message: { targets?: unknown } | undefined) => (Array.isArray(message?.targets) ? message.targets : []).at(-1) ?? null;
@@ -1689,8 +1730,7 @@ describe("canvasScript independent command channels", () => {
 describe("canvasScript selected rect in layout", () => {
   test("adds seq and the selected rect to each layout while something is selected", () => {
     const { canvas, span } = heroCanvas();
-    canvas.trigger("resize");
-    canvas.runFrame();
+    canvas.fromParent({ type: "measure" });
     expect(ofType(canvas, "layout")[0]).not.toHaveProperty("selectedRects");
     expect(ofType(canvas, "layout")[0]).not.toHaveProperty("seq");
     click(canvas, span, { metaKey: true });
@@ -1700,12 +1740,26 @@ describe("canvasScript selected rect in layout", () => {
     expect(ofType(canvas, "layout")[1]).toMatchObject({ seq: 1, selectedRects: [{ x: 10, y: -30, width: 60.5, height: 18 }] });
   });
 
-  test("sends a layout after any scroll in the canvas, caught in the capture phase", () => {
+  // An inner scroller moves what Find highlights without changing the layout itself.
+  test("sends a layout after any scroll in the canvas, caught in the capture phase, once the scrolling goes quiet", () => {
     const { canvas } = heroCanvas();
     expect(canvas.listenerOptionsSeen.find((seen) => seen.type === "scroll")?.options).toMatchObject({ capture: true });
     canvas.fireWindow("scroll", {});
     canvas.runFrame();
+    canvas.advance(LAYOUT_QUIET_MS);
     expect(ofType(canvas, "layout")).toHaveLength(1);
+  });
+
+  // An inner scroller moves the selected element without resizing anything.
+  test("sends the selected rect after a scroll moves it", () => {
+    const { canvas, span } = heroCanvas();
+    expect(canvas.listenerOptionsSeen.find((seen) => seen.type === "scroll")?.options).toMatchObject({ capture: true });
+    click(canvas, span, { metaKey: true });
+    span.rect = { left: 10, top: -30, width: 60.5, height: 18 };
+    canvas.fireWindow("scroll", {});
+    canvas.runFrame();
+    expect(ofType(canvas, "layout")).toHaveLength(1);
+    expect(ofType(canvas, "layout")[0]).toMatchObject({ selectedRects: [{ x: 10, y: -30, width: 60.5, height: 18 }] });
   });
 
   test("finds a replaced element again by the same anchor", () => {
@@ -1861,8 +1915,7 @@ describe("canvasScript messages from the renderer", () => {
     const { canvas, span } = heroCanvas();
     click(canvas, span);
     canvas.fromParent({ type: "clear", seq: 2 });
-    canvas.trigger("resize");
-    canvas.runFrame();
+    canvas.fromParent({ type: "measure" });
     expect(ofType(canvas, "layout").at(-1)).not.toHaveProperty("selectedRects");
     expect(ofType(canvas, "select")).toHaveLength(1);
   });
@@ -3938,6 +3991,53 @@ describe("overlay marks of a clipped element in a real DOM", { timeout: 60_000 }
   });
 });
 
+// Text-range rects in a real DOM: a range that runs from one clipping box into the next is drawn only where each shows.
+describe("text selection of clipped text in a real DOM", { timeout: 60_000 }, () => {
+  type Rect = { x: number; y: number; width: number; height: number };
+  test("a line wider than the box that clips it is drawn only to that box's edge", async () => {
+    const box = "width:100px;overflow:hidden;white-space:nowrap";
+    const body = `<div data-doan-frame="f" style="display:flex;gap:20px;font:16px/20px monospace">
+      <div style="${box}">${"a".repeat(40)}</div><div style="${box}">${"b".repeat(40)}</div></div>`;
+    const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body style="margin:0">${body}</body></html>`);
+    await dom.flush(frame);
+    const toCanvas = (data: unknown) =>
+      frame.parentFrame()!.evaluate(message => (window as unknown as { doanFrame: HTMLIFrameElement }).doanFrame.contentWindow!.postMessage(message, "*"), data);
+    await toCanvas({ type: "text-press", epoch: 0, probe: 1, x: 10, y: 10, sx: 10, sy: 10 });
+    await toCanvas({ type: "text-move", epoch: 0, x: 130, y: 10, sx: 130, sy: 10 });
+    await toCanvas({ type: "text-release", epoch: 0 });
+    const ranges = (await dom.flush(frame)).filter(m => (m as { type?: unknown }).type === "text-range") as { rects: Rect[] }[];
+    const rects = ranges.at(-1)?.rects ?? [];
+    expect(rects.some(r => r.x >= 120)).toBe(true);
+    expect(rects.every(r => r.x + r.width <= 100.5 || r.x >= 119.5), JSON.stringify(rects)).toBe(true);
+  });
+});
+
+// POSTMORTEM 2026-10-23: an anchor shows nothing when an ancestor is display:none or opacity 0 or it is itself
+// visibility:hidden; an ancestor's visibility:hidden does not hide a child that sets visibility:visible.
+describe("chip anchor visibility in a real DOM", { timeout: 60_000 }, () => {
+  test("the clip is empty exactly for the anchors that show nothing", async () => {
+    const body = `<div data-doan-frame="f" style="width:300px;height:300px">
+      <div style="opacity:0"><p data-doan-id="faded">x</p></div>
+      <div style="display:none"><p data-doan-id="none">x</p></div>
+      <p data-doan-id="own" style="visibility:hidden">x</p>
+      <div style="visibility:hidden"><p data-doan-id="shown" style="visibility:visible">x</p></div>
+      <div style="visibility:hidden"><p data-doan-id="inherited">x</p></div>
+      <p data-doan-id="plain">x</p></div>`;
+    const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body style="margin:0">${body}</body></html>`);
+    const layouts = (await dom.flush(frame)).filter(m => (m as { type?: unknown }).type === "layout") as { document?: string }[];
+    const ids = ["faded", "none", "own", "shown", "inherited", "plain"];
+    await frame.parentFrame()!.evaluate(message => (window as unknown as { doanFrame: HTMLIFrameElement }).doanFrame.contentWindow!.postMessage(message, "*"),
+      { type: "anchors-query", document: layouts[0]?.document, generation: 1, request: 1, targets: ids.map(id => ({ id, doanId: id })) });
+    const reply = (await dom.flush(frame)).find(m => (m as { type?: unknown }).type === "anchors") as
+      { results: { id: string; candidates: { doanId: string[] } }[]; rects: { node: string; clip: { width: number } }[] } | undefined;
+    const shows = Object.fromEntries((reply?.results ?? []).map(result => {
+      const node = result.candidates.doanId[0];
+      return [result.id, (reply?.rects.find(rect => rect.node === node)?.clip.width ?? 0) > 0];
+    }));
+    expect(shows).toEqual({ faded: false, none: false, own: false, shown: true, inherited: false, plain: true });
+  });
+});
+
 describe("nodeKind", () => {
   test("a frame is a frame whatever its tag or layout", () => {
     expect(nodeKind("section", "flex", "row", true)).toBe("frame");
@@ -4203,6 +4303,368 @@ describe("canvasScript element-tree in a real DOM", { timeout: 60_000 }, () => {
   });
 });
 
+// Trusted presses through the real hit test: Chromium sends a disabled form control no click, hit-tests past
+// `pointer-events: none`, and the text cursor rule for a selected node depends on whose glyph was pressed.
+describe("canvasScript Select presses in a real DOM", { timeout: 60_000 }, () => {
+  type Frame = Awaited<ReturnType<ElectronDom["load"]>>;
+  type Posted = { type?: string; document?: string; target?: { tag?: string; element?: { doanId?: string } }; targets?: { tag?: string; element?: { doanId?: string } }[]; rect?: { x: number; y: number; width: number; height: number } | null; dragging?: boolean; text?: string };
+  const body = `<section data-doan-frame="main" style="padding:4px 4px 4px 40px;width:240px;font:14px/18px sans-serif">
+      <button disabled data-doan-id="dis">Disabled</button>
+      <fieldset disabled style="margin:0;padding:0;border:0"><input data-doan-id="fs-input" value="x"></fieldset>
+      <div data-doan-id="card" style="pointer-events:none;padding:4px">Card text</div>
+      <button data-doan-id="go" style="cursor:pointer;font:14px/18px sans-serif">Go button label</button>
+      <div data-doan-id="closed-menu" style="position:absolute;left:0;top:0;width:300px;height:30px;opacity:0;pointer-events:none">Menu</div>
+      <fieldset disabled style="margin:0;padding:0;border:0"><legend data-doan-id="legend">Legend</legend><p data-doan-id="fs-text" style="margin:0">Fieldset text</p></fieldset>
+      <button data-doan-id="save"><span>Save label</span></button>
+    </section>
+    <div data-doan-id="glow" style="position:absolute;inset:0;z-index:1;pointer-events:none;background:rgba(255,0,0,.04)"></div>`;
+  const open = async () => {
+    const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body style="margin:0">${body}</body></html>`);
+    await (await frame.frameElement()).evaluate(el => { (el as HTMLElement).style.height = "400px"; });
+    await dom.flush(frame);
+    return frame;
+  };
+  const toCanvas = (frame: Frame, data: unknown) =>
+    frame.parentFrame()!.evaluate(message => (window as unknown as { doanFrame: HTMLIFrameElement }).doanFrame.contentWindow!.postMessage(message, "*"), data);
+  const documentOf = async (frame: Frame) => {
+    await toCanvas(frame, { type: "measure" });
+    return ((await dom.flush(frame)) as Posted[]).filter(m => m.type === "layout").at(-1)!.document!;
+  };
+  const doanIds = (messages: Posted[]) => messages.map(m => m.targets?.map(t => t.element?.doanId ?? t.tag));
+  // Page px of a point inside the element, `dx` px from its left edge, on its middle line.
+  const pointOf = async (frame: Frame, doanId: string, dx = 6) => {
+    const r = await frame.evaluate(id => {
+      const b = document.querySelector(`[data-doan-id="${id}"]`)!.getBoundingClientRect();
+      return { x: b.left, y: b.top + b.height / 2 };
+    }, doanId);
+    const box = (await (await frame.frameElement()).boundingBox())!;
+    return { x: box.x + r.x + dx, y: box.y + r.y };
+  };
+  const rectOfId = (frame: Frame, doanId: string) => frame.evaluate(id => {
+    const b = document.querySelector(`[data-doan-id="${id}"]`)!.getBoundingClientRect();
+    return { x: b.left, y: b.top, width: b.width, height: b.height };
+  }, doanId);
+  const click = async (frame: Frame, point: { x: number; y: number }, meta = false) => {
+    const page = frame.page();
+    if (meta) await page.keyboard.down("Meta");
+    try {
+      await page.mouse.click(point.x, point.y);
+    } finally {
+      if (meta) await page.keyboard.up("Meta");
+    }
+  };
+  const selects = (messages: unknown[]) => (messages as Posted[]).filter(m => m.type === "select");
+  const selectFrame = async (frame: Frame) => {
+    const box = (await (await frame.frameElement()).boundingBox())!;
+    await click(frame, { x: box.x + 10, y: box.y + 10 });
+    expect(selects(await dom.flush(frame)).at(-1)?.targets?.[0]?.tag).toBe("section");
+  };
+
+  test("a click on a disabled button selects the frame first, and a ⌘-click selects the button, once each", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "dis"));
+    let posted = selects(await dom.flush(frame));
+    expect(posted.map(m => m.targets?.[0]?.tag)).toEqual(["section"]);
+    await click(frame, await pointOf(frame, "dis"), true);
+    posted = selects(await dom.flush(frame));
+    expect(posted.map(m => m.targets?.[0]?.tag)).toEqual(["section", "button"]);
+    expect(posted[1]?.targets?.[0]?.element?.doanId).toBe("dis");
+  });
+
+  test("a ⌘-click on a control inside a disabled fieldset selects that control", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "fs-input"), true);
+    const posted = selects(await dom.flush(frame));
+    expect(posted.map(m => [m.targets?.[0]?.tag, m.targets?.[0]?.element?.doanId])).toEqual([["input", "fs-input"]]);
+  });
+
+  test("a ⌘-click on a pointer-events: none element selects it, and ⌘ hover marks it", async () => {
+    const frame = await open();
+    const point = await pointOf(frame, "card");
+    const page = frame.page();
+    await page.keyboard.down("Meta");
+    let hover: Posted["rect"];
+    try {
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.move(point.x + 1, point.y);
+      hover = (await dom.flush(frame) as Posted[]).filter(m => m.type === "hover").at(-1)?.rect;
+      await page.mouse.click(point.x + 1, point.y);
+    } finally {
+      // A held ⌘ would turn the next test's presses into ⌘-presses.
+      await page.keyboard.up("Meta");
+    }
+    expect(hover).toEqual(await rectOfId(frame, "card"));
+    const posted = selects(await dom.flush(frame));
+    expect(posted.map(m => [m.targets?.[0]?.tag, m.targets?.[0]?.element?.doanId])).toEqual([["div", "card"]]);
+  });
+
+  test("a pointer-events: none overlay hidden by opacity leaves the ⌘-click to what shows under it", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "dis"), true);
+    const posted = selects(await dom.flush(frame));
+    expect(posted.map(m => [m.targets?.[0]?.tag, m.targets?.[0]?.element?.doanId])).toEqual([["button", "dis"]]);
+  });
+
+  test("a drag past 4 px on a disabled field, released on it, selects nothing", async () => {
+    const frame = await open();
+    const page = frame.page();
+    // A field starts no text drag, so no pointer capture moves the release off it.
+    const start = await pointOf(frame, "fs-input", 2);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 20, start.y, { steps: 4 });
+    await page.mouse.up();
+    expect(selects(await dom.flush(frame))).toEqual([]);
+  });
+
+  test("⌥ held at the release of a press on a disabled button passes through, and an ⌥-click does too", async () => {
+    const frame = await open();
+    const page = frame.page();
+    const point = await pointOf(frame, "dis");
+    await page.mouse.move(point.x, point.y);
+    await page.mouse.down();
+    await page.keyboard.down("Alt");
+    try {
+      await page.mouse.up();
+      await page.mouse.click(point.x, point.y);
+    } finally {
+      await page.keyboard.up("Alt");
+    }
+    expect(selects(await dom.flush(frame))).toEqual([]);
+  });
+
+  test("a ⌘-click on a disabled fieldset's legend or other text, which does get a click, selects it once", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "legend"), true);
+    await click(frame, await pointOf(frame, "fs-text"), true);
+    expect(doanIds(selects(await dom.flush(frame)))).toEqual([["legend"], ["fs-text"]]);
+  });
+
+  test("a Shift-click on a disabled button adds it to the selection", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "go"), true);
+    const page = frame.page();
+    const point = await pointOf(frame, "dis");
+    await page.keyboard.down("Shift");
+    await page.keyboard.down("Meta");
+    try {
+      await page.mouse.click(point.x, point.y);
+    } finally {
+      await page.keyboard.up("Meta");
+      await page.keyboard.up("Shift");
+    }
+    expect(doanIds(selects(await dom.flush(frame)))).toEqual([["go"], ["go", "dis"]]);
+  });
+
+  test("the Picker picks a disabled button", async () => {
+    const frame = await open();
+    const document = await documentOf(frame);
+    await toCanvas(frame, { type: "pick-start", seq: 1, document });
+    await click(frame, await pointOf(frame, "dis"));
+    const picked = (await dom.flush(frame) as Posted[]).filter(m => m.type === "picked");
+    expect(picked.map(m => m.target?.element?.doanId)).toEqual(["dis"]);
+  });
+
+  test("a pointer-events: none layer over the hit's siblings does not take the click", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "go"), true);
+    expect(doanIds(selects(await dom.flush(frame)))).toEqual([["go"]]);
+  });
+
+  test("a right-click on a selected pointer-events: none element keeps it and opens its menu", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "card"), true);
+    const point = await pointOf(frame, "card");
+    await frame.page().mouse.click(point.x, point.y, { button: "right" });
+    const posted = await dom.flush(frame) as Posted[];
+    expect(doanIds(selects(posted))).toEqual([["card"]]);
+    expect(posted.filter(m => m.type === "context")).toHaveLength(1);
+  });
+
+  test("with a button selected, a drag on the label of a span inside it is the chip drag", async () => {
+    const frame = await open();
+    await toCanvas(frame, { type: "select-anchor", seq: 1, doanId: "save" });
+    expect(doanIds(selects(await dom.flush(frame))).at(-1)).toEqual(["save"]);
+    const page = frame.page();
+    const start = await pointOf(frame, "save", 20);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 20, start.y, { steps: 4 });
+    await page.mouse.up();
+    const posted = await dom.flush(frame) as Posted[];
+    expect(posted.filter(m => m.type === "selection-drag-start")).toHaveLength(1);
+  });
+
+  test("with the frame selected, a drag on a button label inside it is a text range, not the chip drag", async () => {
+    const frame = await open();
+    await selectFrame(frame);
+    const page = frame.page();
+    const start = await pointOf(frame, "go", 20);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 20, start.y, { steps: 4 });
+    await page.mouse.move(start.x + 40, start.y, { steps: 4 });
+    await page.mouse.up();
+    const posted = await dom.flush(frame) as Posted[];
+    expect(posted.filter(m => m.type === "selection-drag-start")).toEqual([]);
+    expect(posted.filter(m => m.type === "text-range" && m.dragging === false).at(-1)?.text?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  test("with the button itself selected, a drag on its own label under its pointer cursor stays the chip drag", async () => {
+    const frame = await open();
+    await click(frame, await pointOf(frame, "go"), true);
+    expect(selects(await dom.flush(frame)).at(-1)?.targets?.[0]?.element?.doanId).toBe("go");
+    const page = frame.page();
+    const start = await pointOf(frame, "go", 20);
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 20, start.y, { steps: 4 });
+    await page.mouse.up();
+    const posted = await dom.flush(frame) as Posted[];
+    expect(posted.filter(m => m.type === "selection-drag-start")).toHaveLength(1);
+  });
+});
+
+// Each drawnAt sheet restyles twice, so a pointer move pays for it only where a `pointer-events: none` child of the hit,
+// or a descendant spilling out of it, could be what shows, and the sheet reaches only that child's subtree.
+describe("canvasScript drawnAt restyle in a real DOM", { timeout: 60_000 }, () => {
+  type Frame = Awaited<ReturnType<ElectronDom["load"]>>;
+  type Posted = { type?: string; targets?: { element?: { doanId?: string } }[]; rect?: { x: number; y: number; width: number; height: number } | null };
+  const body = `<section data-doan-frame="main" style="width:300px;padding:8px;font:14px/18px sans-serif">
+      <button data-doan-id="icon-button" style="display:block;width:200px;height:40px;padding:0;margin:0 0 8px"><span data-doan-id="icon" style="pointer-events:none;display:inline-block;width:16px;height:16px;background:#000"></span> Label</button>
+      <div data-doan-id="host" style="position:relative;width:200px;height:40px;background:#eee"><span data-doan-id="shell" style="pointer-events:none;position:absolute;left:0;top:0;width:10px;height:10px"><b data-doan-id="spill" style="position:absolute;left:100px;top:20px;width:30px;height:10px;background:#c00"></b></span></div>
+      <div data-doan-id="badge-host" style="width:200px;height:20px;margin-top:8px"><span data-doan-id="badge" class="dot" style="pointer-events:none;position:relative;display:inline-block;width:10px;height:10px"></span></div>
+      <div data-doan-id="deep-host" style="position:relative;width:200px;height:20px;margin-top:8px"><span data-doan-id="deep" style="pointer-events:none;display:inline-block;width:10px;height:10px"><span style="position:relative;display:inline-block"><b data-doan-id="deep-spill" style="position:absolute;left:150px;top:0;width:20px;height:10px;background:#0c0"></b></span></span></div>
+      <div data-doan-id="map" style="position:relative;width:200px;height:60px;margin-top:8px;background:#eef"><svg data-doan-id="lines" width="200" height="60" style="pointer-events:none;position:absolute;left:0;top:0"><rect data-doan-id="line" x="150" y="0" width="40" height="10" fill="#333"/><rect x="0" y="50" width="20" height="10" fill="#333"/></svg></div>
+      <div data-doan-id="map2" style="position:relative;width:200px;height:60px;margin-top:8px;background:#efe"><div data-doan-id="layer" style="pointer-events:none;position:absolute;inset:0"><svg width="200" height="60"><rect data-doan-id="line2" x="150" y="0" width="40" height="10" fill="#333"/></svg></div></div>
+      <button data-doan-id="svg-button" style="display:block;width:100px;height:30px;padding:0;margin-top:8px"><span data-doan-id="svg-icon" style="pointer-events:none;display:inline-block;width:20px;height:20px"><svg data-doan-id="svg-icon-svg" width="20" height="20" style="display:block"><circle cx="10" cy="10" r="3" fill="#000"/></svg></span></button>
+      <div data-doan-id="label-host" style="width:200px;height:20px;margin-top:8px"><span data-doan-id="label" style="pointer-events:none"><b data-doan-id="label-text">Label</b></span></div>
+      <i data-doan-id="far" style="pointer-events:none;display:block;width:10px;height:10px"></i>
+    </section>
+    <style>.dot::after{content:"";position:absolute;left:60px;top:0;width:20px;height:10px;background:#00c}</style>`;
+  const open = async () => {
+    const frame = await dom.load(`<!doctype html><html><head><script>${canvasScriptSource()}</script></head><body style="margin:0">${body}</body></html>`);
+    await (await frame.frameElement()).evaluate(el => { (el as HTMLElement).style.height = "400px"; });
+    await dom.flush(frame);
+    // Counts adoptions of drawnAt's sheet only; the script's cursor sheets go through the same setter.
+    await frame.evaluate(() => {
+      const desc = Object.getOwnPropertyDescriptor(Document.prototype, "adoptedStyleSheets")!;
+      const w = window as unknown as { pointerSheets: number; farDuringSheet: string[] };
+      w.pointerSheets = 0;
+      w.farDuringSheet = [];
+      Object.defineProperty(document, "adoptedStyleSheets", {
+        configurable: true,
+        get() { return desc.get!.call(this); },
+        set(sheets: CSSStyleSheet[]) {
+          const before = desc.get!.call(this) as CSSStyleSheet[];
+          const adopting = sheets.some(sheet => !before.includes(sheet) && Array.from(sheet.cssRules).some(rule => rule.cssText.includes("pointer-events")));
+          desc.set!.call(this, sheets);
+          if (!adopting) return;
+          w.pointerSheets++;
+          w.farDuringSheet.push(getComputedStyle(document.querySelector('[data-doan-id="far"]')!).pointerEvents);
+        },
+      });
+    });
+    return frame;
+  };
+  const sheetsAdopted = (frame: Frame) => frame.evaluate(() => (window as unknown as { pointerSheets: number }).pointerSheets);
+  const pointIn = async (frame: Frame, doanId: string, fx: number, fy = 0.5) => {
+    const r = await frame.evaluate(id => {
+      const b = document.querySelector(`[data-doan-id="${id}"]`)!.getBoundingClientRect();
+      return { x: b.left, y: b.top, width: b.width, height: b.height };
+    }, doanId);
+    const box = (await (await frame.frameElement()).boundingBox())!;
+    return { x: box.x + r.x + r.width * fx, y: box.y + r.y + r.height * fy };
+  };
+  const rectOfId = (frame: Frame, doanId: string) => frame.evaluate(id => {
+    const b = document.querySelector(`[data-doan-id="${id}"]`)!.getBoundingClientRect();
+    return { x: b.left, y: b.top, width: b.width, height: b.height };
+  }, doanId);
+  const metaClick = async (frame: Frame, point: { x: number; y: number }) => {
+    const page = frame.page();
+    await page.keyboard.down("Meta");
+    try { await page.mouse.click(point.x, point.y); } finally { await page.keyboard.up("Meta"); }
+    return (await dom.flush(frame) as Posted[]).filter(m => m.type === "select").map(m => m.targets?.map(t => t.element?.doanId));
+  };
+
+  test("moves over a hit away from its pointer-events: none child adopt no sheet and hover the hit", async () => {
+    const frame = await open();
+    const page = frame.page();
+    await page.keyboard.down("Meta");
+    let hover: Posted["rect"];
+    try {
+      for (const fx of [0.5, 0.6, 0.7, 0.8]) {
+        const point = await pointIn(frame, "icon-button", fx);
+        await page.mouse.move(point.x, point.y);
+      }
+      hover = (await dom.flush(frame) as Posted[]).filter(m => m.type === "hover").at(-1)?.rect;
+    } finally {
+      await page.keyboard.up("Meta");
+    }
+    expect(await sheetsAdopted(frame)).toBe(0);
+    expect(hover).toEqual(await rectOfId(frame, "icon-button"));
+  });
+
+  test("a ⌘-click on the pointer-events: none child still selects it and restyles no element outside that child", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "icon", 0.5))).toEqual([["icon"]]);
+    expect(new Set(await frame.evaluate(() => (window as unknown as { farDuringSheet: string[] }).farDuringSheet))).toEqual(new Set(["none"]));
+  });
+
+  test("without @scope support (CSSScopeRule missing) a ⌘-click on the pointer-events: none child selects it through the global rule", async () => {
+    const frame = await open();
+    await frame.evaluate(() => { Reflect.deleteProperty(window, "CSSScopeRule"); });
+    expect(await metaClick(frame, await pointIn(frame, "icon", 0.5))).toEqual([["icon"]]);
+    expect(new Set(await frame.evaluate(() => (window as unknown as { farDuringSheet: string[] }).farDuringSheet))).toEqual(new Set(["auto"]));
+  });
+
+  test("a ⌘-click on a pointer-events: none descendant spilling out of its child's box selects that descendant", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "spill", 0.5))).toEqual([["spill"]]);
+  });
+
+  test("a ⌘-click on a pointer-events: none grandchild spilling out of its child's box selects that grandchild", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "deep-spill", 0.5))).toEqual([["deep-spill"]]);
+  });
+
+  test("a ⌘-click on empty space between the shapes of a pointer-events: none <svg> layer selects the container and adopts no sheet", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "map", 0.2))).toEqual([["map"]]);
+    expect(await sheetsAdopted(frame)).toBe(0);
+  });
+
+  test("a ⌘-click on a shape inside a pointer-events: none <svg> layer selects that shape, not the <svg>", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "line", 0.5))).toEqual([["line"]]);
+  });
+
+  test("a ⌘-click on empty space under a transparent pointer-events: none layer holding an <svg> selects the container", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "map2", 0.2))).toEqual([["map2"]]);
+  });
+
+  test("a ⌘-click on a shape of an <svg> inside a pointer-events: none layer selects that shape", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "line2", 0.5))).toEqual([["line2"]]);
+  });
+
+  test("a ⌘-click on the transparent part of a button's pointer-events: none <svg> icon selects the button", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "svg-icon-svg", 0.1, 0.1))).toEqual([["svg-button"]]);
+  });
+
+  test("a ⌘-click on text inside a transparent pointer-events: none wrapper selects the element holding the text", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "label-text", 0.5))).toEqual([["label-text"]]);
+  });
+
+  test("a ⌘-click on a pointer-events: none child's positioned ::after outside its box selects that child", async () => {
+    const frame = await open();
+    expect(await metaClick(frame, await pointIn(frame, "badge", 7))).toEqual([["badge"]]);
+  });
+});
+
 describe("canvasScript selection drag", () => {
   type T = ReturnType<typeof textCanvas>;
   const at = (x: number, y: number, over: Partial<FakeEvent> = {}): Partial<FakeEvent> => ({ clientX: x, clientY: y, screenX: x + 1000, screenY: y + 1000, pointerId: 9, ...over });
@@ -4307,16 +4769,16 @@ describe("canvasScript selection drag", () => {
     }
   });
 
-  test("a press on a glyph of the selected node under a canvas cursor other than the text cursor carries the chip", () => {
+  test("a press on a glyph of another element inside the selected node starts a text range under any canvas cursor", () => {
     const t = textCanvas();
-    const doc = docToken(t);
     selectHero(t);
     (t.one as { style?: unknown }).style = { overflowX: "visible", overflowY: "visible", position: "static", cursor: "pointer" };
     down(t, t.one, 60, 5);
     move(t, 110, 5);
+    t.canvas.runFrame();
     up(t, 110, 5);
-    expect(dragMsgs(t)[0]).toEqual({ type: "selection-drag-start", document: doc, x: 110, y: 5 });
-    expect(t.ranges()).toEqual([]);
+    expect(dragMsgs(t)).toEqual([]);
+    expect(t.ranges().at(-1)).toMatchObject({ text: "world" });
   });
 
   test("a press on a glyph of the selected node under the text cursor keeps the text drag", () => {

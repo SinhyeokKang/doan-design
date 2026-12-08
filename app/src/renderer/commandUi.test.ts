@@ -186,6 +186,22 @@ describe("command turns in the thread", () => {
     expect(firstTitleMessage("claude", list)).toMatchObject({ text: "/compact the layout into one column" });
   });
 
+  test("an answer to a reply question is no command turn, and can name the title", () => {
+    seq = 0;
+    const list = [
+      ...message("t1", "/compact"),
+      ev("t1", { type: "question.request", requestId: "q1", reply: true, questions: [{ id: "0", header: "", question: "Which?", options: [{ label: "/compact" }], multiSelect: false, other: true }] }),
+      done("t1"),
+      ev("t1", { type: "question.resolved", requestId: "q1", outcome: "answered", answers: { "0": { selected: ["/compact"] } } }),
+      ...message("t2", "/compact"),
+      done("t2"),
+    ];
+    const commands = threadCommands("antigravity", list, new Map());
+    expect(commands.turns.has("t2")).toBe(false);
+    expect(commandTurnLabel("antigravity", commands, "t2")).toBeNull();
+    expect(firstTitleMessage("antigravity", list)).toMatchObject({ turnId: "t2", text: "/compact" });
+  });
+
   test("a compact refreshes the ring from its own value", () => {
     const list = events();
     const commands = threadCommands("claude", list, new Map([["t2", "compacted" as const]]));

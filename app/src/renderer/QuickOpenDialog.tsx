@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { imeEcho, imeEnded, imeKey, type ImeEcho } from "./imeEcho";
 import { Hash, Layers, MessagesSquare, PanelsTopLeft, Search, SwatchBook } from "lucide-react";
 import { canvasDir } from "../formats/canvasPath";
 import type { FolderEntry } from "../main/view";
@@ -97,16 +98,19 @@ interface QuickOpenProps {
   currentRoot: string | null;
   // The open canvas's rendered frames, which replace its static ones.
   rendered?: RenderedSearchFrames | undefined;
+  // The time the results' relative times are drawn at; App's Clocked moves it each second.
+  now?: number;
   // false: the pick could not be opened (App said why), and Quick Open closes as on Escape.
   pick: (result: SearchResult) => boolean | void;
   // Escape; focus has already gone back to where Quick Open was opened.
   close: () => void;
 }
 
-export function QuickOpen({ entries, conversations = NO_CONVERSATIONS, currentRoot, rendered, pick, close }: QuickOpenProps) {
+export function QuickOpen({ entries, conversations = NO_CONVERSATIONS, currentRoot, rendered, pick, close, now }: QuickOpenProps) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const imeRef = useRef<ImeEcho | null>(null), ime = imeRef.current ??= imeEcho();
   const list = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
   const press = useRef<{ x: number; y: number; button: number } | null>(null);
@@ -169,9 +173,12 @@ export function QuickOpen({ entries, conversations = NO_CONVERSATIONS, currentRo
       <input ref={input} className="doan-input q" role="combobox" aria-label="Search canvases, frames and conversations" placeholder="Search canvases, frames and conversations" autoFocus spellCheck={false} autoComplete="off"
         aria-expanded="true" aria-controls={id} aria-autocomplete="list" aria-activedescendant={activeId}
         value={query} onChange={event => { setQuery(event.target.value); setActiveKey(null); }}
+        onCompositionEnd={() => imeEnded(ime)}
         onKeyDown={event => {
-          // An IME composing Hangul or kana owns Enter and the arrows.
-          if (event.nativeEvent.isComposing) return;
+          // An IME composing Hangul or kana owns Enter and the arrows; its echoed Esc must not cancel the dialog either.
+          const composed = imeKey(ime, event.key, event.nativeEvent);
+          if (composed === "echo") { event.preventDefault(); event.stopPropagation(); }
+          if (composed !== null) return;
           // The input and the tab list are the only two Tab stops, so Shift+Tab cycles back to the tabs.
           if (event.key === "Tab" && event.shiftKey) { event.preventDefault(); focusTab(); return; }
           const step = quickOpenKey(event.key, current, rows.length);
@@ -200,7 +207,7 @@ export function QuickOpen({ entries, conversations = NO_CONVERSATIONS, currentRo
           requestAnimationFrame(focusTab);
         }}><tab.Icon aria-hidden="true" />{tab.label}</button>)}
     </div>
-    <QuickOpenList emptyText={emptyText(kind, query, scope, otherCount, conversations)} id={id} listRef={list} query={query} groups={groups} active={current} pick={choose} activate={activate} reading={readingCount(entries, conversations, currentRoot, query, kind)} />
+    <QuickOpenList emptyText={emptyText(kind, query, scope, otherCount, conversations)} id={id} listRef={list} query={query} groups={groups} active={current} pick={choose} activate={activate} reading={readingCount(entries, conversations, currentRoot, query, kind)} {...(now === undefined ? {} : { now })} />
   </dialog>;
 }
 

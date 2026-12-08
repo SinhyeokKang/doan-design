@@ -267,3 +267,19 @@ test("the window's own debugger attaches before the opaque fallback sees the win
   prototype.controller.play("main", play);
   expect(vibrancyWindow).toHaveBeenCalledWith(created[0]);
 });
+
+// A play can arrive while Electron is closing the windows: a window made then would hold the quit open.
+test.each([["a window was open", true], ["none was", false]])("no window is made after quit destroyed the prototype window (%s)", async (_name, open) => {
+  const { createPrototypeWindow } = await import("./prototypeWindow");
+  const prototype = createPrototypeWindow({ entries: () => entries, mainWindow: () => undefined, closed: vi.fn(), denyPermissions: vi.fn(), reread: vi.fn(), appHidden: () => true, buddy: () => "puri", clockHour12: () => true });
+  const target = { root: "/r", canvas: { id: "proto" }, frame: "phone" };
+  if (open) prototype.controller.play("main", play);
+  prototype.destroyForQuit();
+  order.length = 0;
+  prototype.controller.playFromCli({ target, size: { width: 390, height: 844 } });
+  prototype.controller.play("main", play);
+  expect(created).toHaveLength(open ? 1 : 0);
+  expect(created.every(window => window.destroyed)).toBe(true);
+  // Nor is the hidden app brought back.
+  expect(order).toEqual([]);
+});

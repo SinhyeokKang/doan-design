@@ -515,7 +515,7 @@ function renderApp(o: FakeAppOptions, token: string, runtime: string) {
       return { v: 10, ok: true, state: "done", bytes: image.length };
     }
     const offset = request.offset as number;
-    if (job.state !== "done" || offset >= image.length) return fail("bad_request", "The requested bytes are unavailable.");
+    if (job.state !== "done" || offset % 46_080 !== 0 || offset >= image.length) return fail("bad_request", "The requested bytes are unavailable.");
     const chunk = image.subarray(offset, offset + 46_080);
     if (offset + chunk.length === image.length) jobs.delete(id);
     return { v: 10, ok: true, offset, data: chunk.toString("base64") };
@@ -552,7 +552,7 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
       return null;
     }
   };
-  const playback = o.playbackFile ? playbackApp(o.playbackFile, o.root, contents) : null;
+  const playback = playbackApp(o.playbackFile, o.root, contents);
   const snapshot = (path: string): string | null => contentHash(contents(path));
   const onboarding = o.onboarding ? onboardingApp(o.onboarding, o.root, changes => initializeRepo(o.root, changes, join(o.dir, APP_WRITES))) : null;
   // Without a script the fake is an older app: a v2 line gets the v1 bad_request.
@@ -620,7 +620,7 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
       appendFileSync(prototypeLog, JSON.stringify({ request, response, at: new Date().toISOString(), hashes }) + "\n", { mode: 0o600 });
       return response;
     }
-    if (isObj(parsed) && (parsed.v === 11 || parsed.v === 13) && playback) {
+    if (isObj(parsed) && (parsed.v === 11 || parsed.v === 13)) {
       const v = parsed.v;
       const fail = (code: string) => ({ v, ok: false, error: { code, message: code.replaceAll("_", " ") } });
       // v13 renders as v11 does; the scripted images are fixed PNGs, so a done reply names scale 1.

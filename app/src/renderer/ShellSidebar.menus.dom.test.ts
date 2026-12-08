@@ -490,26 +490,26 @@ test("a drag held at the list's top edge scrolls it up and shows the line once t
   await mouse.up();
   await expect.poll(() => frame.locator("body").getAttribute("data-reordered")).toBe("zeta 0");
 });
-// Measured on the nested tree at 220px: [name or class, top in the scrolled list, left, width, height, lead's left].
-// A group head starts directly under its project row; a conversation row's title follows its 14px logo and the 8px gap.
-const GEOMETRY = { height: 600, boxes: [
+// At 220px: [name or class, top in the scrolled list, left, width, height, lead's left].
+// A project's first group head starts 2px under its row; a conversation row's title follows its 14px logo and the 8px gap.
+const GEOMETRY = { height: 604, boxes: [
   ["demo", 32, 8, 204, 32, 18],
-  ["Design system", 64, 8, 204, 32, 18],
-  ["b-color", 96, 8, 204, 32, 42],
-  ["inputs", 128, 8, 204, 32, 42],
-  ["a-button", 160, 8, 204, 32, 66],
-  ["Conversations", 192, 8, 204, 64],
-  ["One", 192, 8, 204, 32, 112],
-  ["Two", 224, 8, 204, 32, 112],
-  ["Canvases", 256, 8, 204, 32, 18],
-  ["broken", 288, 8, 204, 32, 42],
-  ["zeta", 328, 8, 204, 32, 18],
-  ["omega", 368, 8, 204, 32, 18],
-  ["Design system", 400, 8, 204, 32, 18],
-  ["shell-empty", 434, 42, 160, 42],
-  ["Canvases", 484, 8, 204, 32, 18],
-  ["x", 516, 8, 204, 32, 42],
-  ["y", 548, 8, 204, 32, 42],
+  ["Design system", 66, 8, 204, 32, 18],
+  ["b-color", 98, 8, 204, 32, 42],
+  ["inputs", 130, 8, 204, 32, 42],
+  ["a-button", 162, 8, 204, 32, 66],
+  ["Conversations", 194, 8, 204, 64],
+  ["One", 194, 8, 204, 32, 112],
+  ["Two", 226, 8, 204, 32, 112],
+  ["Canvases", 258, 8, 204, 32, 18],
+  ["broken", 290, 8, 204, 32, 42],
+  ["zeta", 330, 8, 204, 32, 18],
+  ["omega", 370, 8, 204, 32, 18],
+  ["Design system", 404, 8, 204, 32, 18],
+  ["shell-empty", 438, 42, 160, 42],
+  ["Canvases", 488, 8, 204, 32, 18],
+  ["x", 520, 8, 204, 32, 42],
+  ["y", 552, 8, 204, 32, 42],
 ] };
 
 // The virtual list (PRODUCT §5 item 1 rules kept with only the rows near the view drawn).

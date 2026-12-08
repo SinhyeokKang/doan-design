@@ -307,6 +307,7 @@ html:not(.js) :is(.ov-sep:not(.doan-canvas-sep-root), .ov-title-wrap, .doan-canv
   .doan-floating { border-color: CanvasText; }
   /* ds/surfaces.css: an SVG keeps an authored colour under forced colours. */
   .doan-menu-item svg { color: inherit !important; }
+  .doan-menu-item:is([data-disabled], [aria-disabled="true"]) { color: GrayText !important; }
 }
 .doan-menu {
   overflow-y: auto;
@@ -337,6 +338,7 @@ html:not(.js) :is(.ov-sep:not(.doan-canvas-sep-root), .ov-title-wrap, .doan-canv
 .doan-menu-item[data-highlighted] { background: var(--affordance-floating-hover); }
 .doan-menu-item[role="option"][tabindex]:focus,
 [role="listbox"]:not(:has(:focus)) > .doan-menu-item[role="option"][tabindex]:hover { background: var(--affordance-floating-hover); }
+.doan-menu-item[aria-disabled="true"], .doan-menu-item[aria-disabled="true"] .sub { color: var(--text-disabled); }
 .doan-menu-item:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .doan-menu::-webkit-scrollbar { width: var(--space-2); }
 .doan-menu::-webkit-scrollbar-thumb { border-radius: var(--radius-pill); background: var(--scrollbar-thumb-quiet); }
@@ -549,7 +551,7 @@ html:not(.js) .doan-canvas-bottom { display: none; }
 .doan-insp-menu { --doan-insp-panel-width: 100%; position: absolute; z-index: 2; left: var(--space-2); top: calc(var(--size-chrome) / 2 + var(--size-control-sm) / 2 + var(--space-1)); }
 .doan-insp-menu::-webkit-scrollbar { height: var(--space-2); }
 .doan-insp-menu::-webkit-scrollbar-track:horizontal { margin-inline: calc(var(--radius-container) - var(--space-1) - 1px); }
-.doan-insp-tip { position: fixed; z-index: 4; pointer-events: none; max-width: 264px; }
+.doan-insp-tip { position: fixed; z-index: 4; pointer-events: none; max-width: min(264px, calc(100vw - var(--doan-insp-tip-start, 0px) - var(--space-4))); }
 .vw-insp-status { flex: none; padding: 0 var(--space-2); }
 .vw-insp-status:not(:empty) { padding-bottom: var(--space-2); }
 .vw-insp-status .doan-notice { background: var(--surface-inset); }
@@ -600,7 +602,7 @@ html:not(.js) .doan-canvas-bottom { display: none; }
    of a frame on the canvas's top edge. The layer takes no pointer; each label does, down through the 6px gap to its frame
    (::after), which is why the text, not the label, clips its overflow. Hand's board takes every press. */
 .vw-labels { position: absolute; inset: 0; pointer-events: none; }
-.frame-label { position: absolute; display: flex; align-items: center; box-sizing: border-box; height: var(--type-caption-sm-line-height); color: var(--text-subtle); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; pointer-events: auto; cursor: default; user-select: none; -webkit-user-select: none; }
+.frame-label { position: absolute; display: flex; align-items: center; box-sizing: border-box; height: var(--type-caption-sm-line-height); color: var(--text-disabled); font: var(--type-weight-regular) var(--type-caption-sm-size)/var(--type-caption-sm-line-height) var(--type-family); letter-spacing: var(--type-caption-sm-letter-spacing); white-space: nowrap; pointer-events: auto; cursor: default; user-select: none; -webkit-user-select: none; }
 .frame-label::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: var(--space-1h); }
 /* Only the name gives way: the Play icon and the number never shrink. */
 .frame-label-play { flex: none; width: var(--size-icon-2xs); height: var(--size-icon-2xs); margin-inline-end: var(--space-1); }

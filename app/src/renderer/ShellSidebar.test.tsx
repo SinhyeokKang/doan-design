@@ -465,11 +465,25 @@ test("on the project row a conversation slot beats a canvas notice; among notice
   expect(projectSlot(new Map<string, Slot>([...notices, ["/a\n.doan/canvases/z.html", unseen]]), ["/a"], [])).toBe(unseen);
 });
 
-// The rows under a project row start directly below it; project blocks stay 8px apart.
-test("a project row's first group head has no gap above it", () => {
+// A wrapper's inline pad is the space the virtual list adds to that item's measured height.
+const itemStyles = (html: string) => [...html.matchAll(/<div data-item="[^"]*"[^>]*>/g)].map(match => /style="([^"]*)"/.exec(match[0])?.[1] ?? "");
+const headStyle = (html: string, id: "ds" | "canvases") => /style="([^"]*)"/.exec(html.match(new RegExp(`<div data-item="[^"]*#${id}"[^>]*>`))![0])?.[1] ?? "";
+
+test("the first group head under a project row sits 2px below it; the next head adds nothing", () => {
   const html = groups(["ds/button", "canvases/checkout"]);
-  const head = html.match(/<div data-item="\/a\n#ds"[^>]*>|<div[^>]*data-item="[^"]*#ds"[^>]*>/)![0];
-  expect(head).not.toContain("padding-top");
+  expect(headStyle(html, "ds")).toBe("padding-top:2px");
+  expect(headStyle(html, "canvases")).toBe("");
+  const closed = groups(["ds/button", "canvases/checkout"], { ds: false });
+  expect(headStyle(closed, "ds")).toBe("padding-top:2px");
+  expect(headStyle(closed, "canvases")).toBe("");
+});
+
+test("project rows with no group head below add no space: folded, as after Collapse all, or not set up", () => {
+  const setup: FolderEntry = { path: "/c", kind: "uninitialized" };
+  const cards = [{ key: "a", name: "alpha", rows: [{ ...entry, path: "/a" }] }, { key: "b", name: "beta", rows: [{ ...entry, path: "/b" }] }, { key: "c", name: "gamma", rows: [setup] }];
+  const html = renderToStaticMarkup(<ShellSidebar cards={cards} projects={{ a: { roots: ["/a"], expanded: false }, b: { roots: ["/b"], expanded: false }, c: { roots: ["/c"], expanded: true } }} loaded={null} canvas={undefined} homeDirectory={null}
+    search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} />);
+  expect(itemStyles(html)).toEqual(["", "padding-top:8px", "padding-top:8px"]);
 });
 
 test("CSS: an unreadable canvas row's warning stays beside its menu button on hover, and a conversation row's logo is the small icon", async () => {

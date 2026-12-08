@@ -312,3 +312,159 @@ test("the real round's receiving conversation is attributed by its id, whatever 
   assert.deepEqual(callerTurnFiles(files, "claude", caller), ["claude-63489--0adb9a69-f22d-4527-9c11-c33946f81a5e.jsonl"]);
   assert.deepEqual(startedConversationFiles(files, "claude", caller, new Set()), [receiver]);
 });
+
+test("shouldStopProvider verifies process start time against session start and tee timestamp", async () => {
+  const { shouldStopProvider } = await import("./tee.ts");
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/opt/claude/2.1.0", processStartedAtMs: 100_000, recordedAtMs: 100_500, sessionStartedAt: 100_200 }), true);
+  // PID reused after the tee's first line.
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/opt/claude/2.1.0", processStartedAtMs: 105_000, recordedAtMs: 100_500, sessionStartedAt: 100_200 }), false);
+  // Pre-existing provider session started before the eval session.
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/opt/claude/2.1.0", processStartedAtMs: 90_000, recordedAtMs: 100_500, sessionStartedAt: 100_200 }), false);
+  // Missing start time or tee time: refuse to guess and kill.
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/opt/claude/2.1.0", processStartedAtMs: undefined, recordedAtMs: 100_500, sessionStartedAt: 100_200 }), false);
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/opt/claude/2.1.0", processStartedAtMs: 100_000, recordedAtMs: null, sessionStartedAt: 100_200 }), false);
+  // Unrelated command name.
+  assert.equal(shouldStopProvider({ kind: "claude", comm: "/bin/sleep", processStartedAtMs: 100_000, recordedAtMs: 100_500, sessionStartedAt: 100_200 }), false);
+});
+
+test("createTeeLineDecoder preserves multibyte Korean characters split across stdout chunks", async () => {
+  const { StringDecoder } = await import("node:string_decoder");
+  const { createTeeLineDecoder } = await import("./tee.ts");
+  const lines: string[] = [];
+  const feed = createTeeLineDecoder(StringDecoder, text => { lines.push(text); });
+  const payload = JSON.stringify({ text: "지금 내가 보고 있는 게 뭐야?" }) + "\n";
+  const bytes = Buffer.from(payload, "utf8");
+  // Split right inside the 3-byte UTF-8 sequence of '지'.
+  const cut = bytes.indexOf(Buffer.from("지", "utf8")) + 1;
+  feed.write(bytes.subarray(0, cut));
+  feed.write(bytes.subarray(cut));
+  feed.end();
+  assert.deepEqual(lines, [payload.trimEnd()]);
+  assert.ok(!lines[0]!.includes("\uFFFD"));
+  // Evaluated inside main like teeLine, so it must stay self-contained.
+  assert.doesNotMatch(createTeeLineDecoder.toString(), /\bimport\b|require\(/);
+});
+
+test("real-state window captures userAppPid at start only, never lowering a mid-run Doan.app launch to undetermined", async () => {
+  const { homedir } = await import("node:os");
+  const { beginRealStateWindow } = await import("./round.ts");
+  let call = 0;
+  const userApps = async () => (++call === 1 ? [] : [999]);
+  const appKey = join(homedir(), "Library/Application Support/doan/ui-state.json");
+  const claudeKey = join(homedir(), ".claude/skills/doan/SKILL.md");
+  const snap = (key: string, val: string) => ({ [key]: val });
+  let reads = 0;
+  const win = await beginRealStateWindow({
+    realState: async () => (++reads === 1 ? snap(appKey, "a") : snap(appKey, "b")),
+    keychainDump: async () => "",
+    userApps,
+    observeSubjects: async (_changed, window) => ({ [appKey]: [{ path: appKey, modifiedMs: window.startMs }] }),
+  });
+  assert.equal(win.userAppPid, null);
+  const verdict = await win.compare();
+  assert.equal(verdict.verdict, "fail");
+
+  let reads2 = 0;
+  const withUserApp = await beginRealStateWindow({
+    realState: async () => (++reads2 === 1 ? snap(appKey, "a") : snap(appKey, "b")),
+    keychainDump: async () => "",
+    userApps: async () => [123],
+    observeSubjects: async (_changed, window) => ({ [appKey]: [{ path: appKey, modifiedMs: window.startMs }] }),
+  });
+  assert.equal(withUserApp.userAppPid, 123);
+  assert.equal((await withUserApp.compare()).verdict, "undetermined");
+
+  let reads3 = 0;
+  const claudeWithUserApp = await beginRealStateWindow({
+    realState: async () => (++reads3 === 1 ? snap(claudeKey, "a") : snap(claudeKey, "b")),
+    keychainDump: async () => "",
+    userApps: async () => [123],
+    observeSubjects: async (_changed, window) => ({ [claudeKey]: [{ path: claudeKey, modifiedMs: window.startMs }] }),
+  });
+  assert.equal((await claudeWithUserApp.compare()).verdict, "fail");
+});
+
+test("prepareRoundDir takes the lock before creating the round directory and releases it if mkdir fails", async () => {
+  const { prepareRoundDir } = await import("../run.ts");
+  const root = await mkdtemp(join(tmpdir(), "doan-control-round-"));
+  const out = join(root, "round-1");
+  try {
+    await assert.rejects(prepareRoundDir(out, async () => { throw new Error("held"); }), /held/);
+    await assert.rejects(stat(out), { code: "ENOENT" });
+    const blocker = join(root, "file");
+    await writeFile(blocker, "x");
+    let released = false;
+    await assert.rejects(prepareRoundDir(join(blocker, "child"), async () => ({ pid: 2, startedAt: 2 }), async () => { released = true; }));
+    assert.equal(released, true);
+    const lock = await prepareRoundDir(out, async () => ({ pid: 1, startedAt: 1 }));
+    assert.deepEqual(lock, { pid: 1, startedAt: 1 });
+    assert.equal((await stat(out)).isDirectory(), true);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test("judgeWithRealState skips on abort, opens no window when no judge runs, and reports a judge real-state FAIL", async () => {
+  const { judgeWithRealState } = await import("../run.ts");
+  let called = false;
+  let windows = 0;
+  const startWindow = async () => {
+    windows++;
+    return {
+      userAppPid: null,
+      compare: async () => ({ verdict: "fail" as const, reasons: ["userData:ui-state.json changed"] }),
+    };
+  };
+  const skipped = await judgeWithRealState(
+    async () => { called = true; },
+    { abort: () => "interrupted by SIGINT", label: "C1-claude", outcome: "pass", startWindow },
+  );
+  assert.equal(called, false);
+  assert.equal(windows, 0);
+  assert.deepEqual(skipped.problems, []);
+
+  // auto_fail / not_judged never spawn a judge process, so they must not take a real-state snapshot.
+  const noProcess = await judgeWithRealState(
+    async () => { called = true; },
+    { abort: () => null, label: "C1-claude", outcome: "fail", startWindow },
+  );
+  assert.equal(called, true);
+  assert.equal(windows, 0);
+  assert.deepEqual(noProcess.problems, []);
+
+  called = false;
+  const failed = await judgeWithRealState(
+    async () => { called = true; },
+    { abort: () => null, label: "C1-claude", outcome: "pass", startWindow },
+  );
+  assert.equal(called, true);
+  assert.equal(windows, 1);
+  assert.match(failed.problems.join("\n"), /C1-claude \(judge\): real-state FAIL/);
+});
+
+test("control-eval signal handler calls killRunning so a detached judge is stopped and later spawns are refused", async () => {
+  const { createSignalHandler } = await import("../../lib/signals.ts");
+  let killed = 0, exited: number | null = null, signalSeen: string | null = null;
+  const onSignal = createSignalHandler({
+    killRunning: () => { killed++; },
+    exit: code => { exited = code; },
+    onFirst: sig => { signalSeen = sig; },
+  });
+  onSignal("SIGINT");
+  assert.equal(signalSeen, "SIGINT");
+  assert.equal(killed, 1);
+  assert.equal(exited, null);
+  onSignal("SIGINT");
+  assert.equal(exited, 130);
+});
+
+// A closed terminal hangs up twice: the shell, then the kernel as the session ends.
+test("a repeated SIGHUP leaves the cleanup running; a later Ctrl-C still exits", async () => {
+  const { createSignalHandler } = await import("../../lib/signals.ts");
+  const exits: number[] = [];
+  let kills = 0;
+  const onSignal = createSignalHandler({ killRunning: () => { kills++; }, exit: code => { exits.push(code); }, onFirst: () => {} });
+  onSignal("SIGHUP");
+  onSignal("SIGHUP");
+  assert.deepEqual([kills, exits], [1, []]);
+  onSignal("SIGINT");
+  assert.deepEqual(exits, [129]);
+});

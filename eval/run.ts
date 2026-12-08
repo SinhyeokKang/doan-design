@@ -2,10 +2,9 @@
 // node eval/run.ts [--scenarios W1,R2] [--agents claude,codex] [--repeat N] [--round <name>] [--no-judge] | --self-test [--scenarios <ids>]
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { constants } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { assertRealState, realState } from "../app/runtime/real-state.ts";
+import { beginRealStateWindow, type RealStateVerdict } from "../app/runtime/real-state.ts";
 import { agentCommand, agentEnvironment, cliProvenance, killRunning, registeredCodexMcpServers, runProcess, readAgentTranscript } from "./lib/agent.ts";
 import { readArtifact } from "./lib/artifact.ts";
 import { parseArgs, type Agent, type Options } from "./lib/args.ts";
@@ -16,6 +15,7 @@ import { hitLimit, runJudge } from "./lib/judge-run.ts";
 import { runLanes } from "./lib/lanes.ts";
 import { summary, type RoundMeta, type RunRecord } from "./lib/record.ts";
 import { loadScenario, renderPrompt, scenarioIds, selectIds, type LoadedScenario } from "./lib/scenario.ts";
+import { createSignalHandler, signalCode, type SignalName } from "./lib/signals.ts";
 import type { Check, Checks } from "./lib/types.ts";
 import { fakeAppErrors } from "./lib/socket.ts";
 import { copyRepo, keepCodexSessions, keepOnboardingLog, prepareWorkspace, type Workspace } from "./lib/workspace.ts";
@@ -188,18 +188,29 @@ function keepEvidence(ws: Workspace, dir: string): void {
   try { keepCodexSessions(ws, dir); } catch (error) { writeFileSync(join(dir, "codex-sessions-error.txt"), `${(error as Error).stack}\n`); }
 }
 
-async function main(): Promise<number> {
-  const options = parseArgs(process.argv.slice(2), new Date());
+export function judgeRoundRealState(verdict: RealStateVerdict): { ok: boolean; log: string | null } {
+  if (verdict.verdict === "undetermined") return { ok: true, log: `eval: real-state undetermined: ${verdict.reasons.join("; ")}` };
+  if (verdict.verdict === "fail") return { ok: false, log: `eval: real-state FAIL: ${verdict.reasons.join("; ")}` };
+  return { ok: true, log: null };
+}
+
+export interface MainDeps {
+  beginRealStateWindow?: typeof beginRealStateWindow;
+}
+
+export async function main(argv = process.argv.slice(2), deps: MainDeps = {}): Promise<number> {
+  const options = parseArgs(argv, new Date());
   if (options.selfTest) options.round = `${options.round}-self-test`;
   const scenarios = selectIds(scenarioIds(SCENARIOS), options.scenarios, options.selfTest).map(id => loadScenario(SCENARIOS, id));
   if (scenarios.length === 0) throw new Error("no scenarios to run");
-  const before = await realState();
   const out = join(ROOT, ".scratch/agent-eval", options.round);
   if (existsSync(out)) throw new Error(`${out} already exists; pick another --round`);
+  const realStateWin = await (deps.beginRealStateWindow ?? beginRealStateWindow)();
   mkdirSync(out, { recursive: true });
 
   let cli = PACKAGED_CLI;
   let cliDir: string | null = null;
+  let realStateVerdict: RealStateVerdict | null = null;
   try {
     if (options.selfTest) {
       // Built here so the self-test does not depend on a packaged app; real rounds never use this build.
@@ -244,13 +255,17 @@ async function main(): Promise<number> {
       return signalCode(interrupted);
     }
 
-    writeFileSync(join(out, "results.json"), JSON.stringify({ round: options.round, selfTest: options.selfTest, meta, runs: records, problems }, null, 2) + "\n");
-    writeFileSync(join(out, "summary.md"), summary(options.round, meta, records, options));
+    realStateVerdict = await realStateWin.compare();
+    const realStateResult = judgeRoundRealState(realStateVerdict);
+    writeFileSync(join(out, "results.json"), JSON.stringify({ round: options.round, selfTest: options.selfTest, meta, runs: records, problems, realState: realStateVerdict }, null, 2) + "\n");
+    writeFileSync(join(out, "summary.md"), summary(options.round, meta, records, options, realStateVerdict));
     console.log(`results: ${join(out, "summary.md")}`);
+    if (realStateResult.log) (realStateResult.ok ? console.log : console.error)(realStateResult.log);
     if (problems.length) {
       for (const problem of problems) console.error(`self-test FAIL ${problem}`);
       return 1;
     }
+    if (!realStateResult.ok) return 1;
     // A round a usage limit cut short is not a pass, even when every run it measured passed.
     const unmeasured = records.filter(r => r.result === "usage_limit" || r.result === "not_run").length;
     if (unmeasured) {
@@ -261,23 +276,22 @@ async function main(): Promise<number> {
     return 0;
   } finally {
     if (cliDir) rmSync(cliDir, { recursive: true, force: true });
-    // Checked on a failed round too: a run must never have touched the user's own doan setup.
-    await assertRealState(before);
+    // Checked on a failed or interrupted round too: a run must never have touched the user's own doan setup.
+    if (realStateVerdict === null) {
+      const result = judgeRoundRealState(await realStateWin.compare());
+      if (result.log) (result.ok ? console.log : console.error)(result.log);
+      if (!result.ok && !interrupted) throw new Error(result.log!);
+    }
   }
 }
 
-let interrupted: "SIGINT" | "SIGTERM" | null = null;
-const signalCode = (signal: "SIGINT" | "SIGTERM") => 128 + constants.signals[signal];
+let interrupted: SignalName | null = null;
 
-// Agents run in their own process groups, out of reach of the terminal's Ctrl-C. A signal kills them and lets main()
-// unwind through its disposals and the real-state check (POSTMORTEM 2026-11-20); a second one exits at once.
+// Agents run in their own process groups, out of reach of the terminal's Ctrl-C and hang-up. A signal kills them and
+// lets main() unwind through its disposals and the real-state check (POSTMORTEM 2026-11-20).
 if (import.meta.main) {
-  for (const signal of ["SIGINT", "SIGTERM"] as const)
-    process.on(signal, () => {
-      if (interrupted) process.exit(signalCode(interrupted));
-      interrupted = signal;
-      killRunning();
-    });
+  const handleSignal = createSignalHandler({ killRunning, exit: code => process.exit(code), onFirst: signal => { interrupted = signal; } });
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => handleSignal(signal));
 
   main().then(code => { process.exitCode = code; }, error => {
     console.error(`eval: ${(error as Error).message}`);

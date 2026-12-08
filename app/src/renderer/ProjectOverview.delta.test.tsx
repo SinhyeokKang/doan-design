@@ -8,7 +8,7 @@ import type { FolderEntry } from "../main/view";
 // the store's host (App) alone, so the Overview redraws its thread by its own subscription to the conversation it shows.
 const hooks = vi.hoisted(() => ({
   states: [] as unknown[], refs: [] as { current: unknown }[], effects: [] as ({ deps: unknown[] | undefined; cleanup?: () => void } | undefined)[],
-  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0, dirty: false,
+  pending: [] as (() => void)[], cursor: 0, refCursor: 0, effectCursor: 0, dirty: false, memos: [] as ({ deps: unknown[]; value: unknown } | undefined)[], memoCursor: 0,
 }));
 vi.mock("react", async original => {
   const actual = await original<typeof import("react")>();
@@ -30,10 +30,22 @@ vi.mock("react", async original => {
       }];
     },
     useRef: (value: unknown) => { const index = hooks.refCursor++; if (!(index in hooks.refs)) hooks.refs[index] = { current: value }; return hooks.refs[index]; },
+    // Kept by call order and dependencies, as React keeps it.
+    useMemo: (create: () => unknown, deps: unknown[]) => {
+      const index = hooks.memoCursor++, kept = hooks.memos[index];
+      if (kept && deps.length === kept.deps.length && deps.every((dep, i) => Object.is(dep, kept.deps[i]))) return kept.value;
+      const value = create(); hooks.memos[index] = { deps, value }; return value;
+    },
     useEffect: effect, useLayoutEffect: effect,
   };
 });
 
+// Counts the thread's derivation: a render for any reason but a new history reuses it.
+const derived = vi.hoisted(() => ({ items: 0 }));
+vi.mock("./threadItems", async original => {
+  const actual = await original<typeof import("./threadItems")>();
+  return { ...actual, threadItems: (...args: Parameters<typeof actual.threadItems>) => { derived.items++; return actual.threadItems(...args); } };
+});
 const { ProjectOverview } = await import("./ProjectOverview");
 const { OverviewRun } = await import("./overviewRun");
 const { DockedSupport } = await import("./dockedSupport");
@@ -49,7 +61,7 @@ const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve();
 let doan: Record<string, ReturnType<typeof vi.fn>>;
 beforeEach(() => {
   seq = 0;
-  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = [];
+  hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.memos = [];
   const history = [event({ type: "user.message", text: "Draw the checkout", anchors: [] }), event({ type: "turn.started" })];
   doan = {
     readConversation: vi.fn(async () => ({ events: history, lastSeq: history.at(-1)!.seq, turn: "running" })),
@@ -63,7 +75,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 function render(component: () => ReactNode): ReactNode {
   for (let round = 0; round < 20; round++) {
-    hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = []; hooks.dirty = false;
+    hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.memoCursor = 0; hooks.pending = []; hooks.dirty = false;
     const tree = component();
     for (const run of hooks.pending) run();
     if (!hooks.dirty) return tree;
@@ -110,3 +122,41 @@ test("a streamed delta redraws the Overview's thread without the host's changed"
   run.event(event({ type: "message.delta", messageId: "m1", text: "lo" }));
   expect(agentTexts(render(panel))).toEqual(["Hello"]);
 });
+
+test("a render that changes no history reuses the thread's items; a delta derives them again", async () => {
+  const list = [summary];
+  const run = new OverviewRun({
+    list: () => list, readsStarted: () => 1, readsApplied: () => 1, reread: () => {}, remembered: () => ({}), remember: () => {},
+    markSeen: () => {}, focused: () => true, openCanvas: () => {}, toast: () => {}, label: () => "doan", changed: () => {},
+  }, window.doan);
+  run.show(ROOT);
+  run.select(ROOT, A);
+  const support = new DockedSupport(() => {}, window.doan);
+  let now = Date.parse("2026-10-30T00:03:00.000Z");
+  const panel = () => ProjectOverview({
+    run, support, root: ROOT, project: "doan", entry, worktrees: [entry], homeDirectory: "/code",
+    notice: null, unavailable: null, list, seen: new Set(), prefs: {}, defaults: null, now,
+    onWorktree: () => {}, onOpenCanvas: () => {}, onRetryList: () => {}, onStart: async () => ({ ok: true }), onSettings: () => {},
+    onSendConversation: async () => {}, onAction: () => {}, onProjectSettings: () => {},
+  });
+  render(panel);
+  await flush();
+  run.event(event({ type: "message.delta", messageId: "m1", text: "Hel" }));
+  const before = threadItemsProp(render(panel));
+  const counted = derived.items;
+  now += 1000;
+  expect(threadItemsProp(render(panel))).toBe(before);
+  expect(derived.items).toBe(counted);
+  run.event(event({ type: "message.delta", messageId: "m1", text: "lo" }));
+  expect(agentTexts(render(panel))).toEqual(["Hello"]);
+  expect(derived.items).toBeGreaterThan(counted);
+});
+
+// The items array the Overview hands its thread.
+function threadItemsProp(node: ReactNode): unknown {
+  if (Array.isArray(node)) { for (const child of node) { const found = threadItemsProp(child); if (found !== undefined) return found; } return undefined; }
+  if (!node || typeof node !== "object" || !("props" in node)) return undefined;
+  const props = (node as { props: { items?: unknown; conversationId?: unknown; children?: ReactNode } }).props;
+  if (props.conversationId !== undefined && "items" in props) return props.items;
+  return threadItemsProp(props.children);
+}

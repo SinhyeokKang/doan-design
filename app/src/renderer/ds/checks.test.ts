@@ -68,9 +68,10 @@ const violetAllowed = [
   // The unread ending's dot on the conversation's open buttons; the sidebar toggle keeps the bubble.
   ':is(.doan-canvas-head .doan-panel-show, .pw-conv).doan-icon-button[data-badge="unseen"]::after',
   ".badge-bubble",
-  // The jump highlight and the working-frame marker share one look.
+  // The jump highlight and the working-frame marker share one look; hidden locate targets draw a dashed outline.
   ".mark.jump-highlight",
   ".mark.jump-highlight::before",
+  ".mark.jump-highlight.jump-hidden",
   "@keyframes doan-work-glow",
   // The board's frame labels: the hovered and selected ink, the marker's gradient in the text.
   ".frame-label:is(.hover, .selected)",

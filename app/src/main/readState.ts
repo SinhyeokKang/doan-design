@@ -257,14 +257,14 @@ export function createReadState(deps: ReadStateDeps): ReadState {
     });
   }
 
-  // Records `hash` as shown for the canvas at `path`, inside the root's queue. Only a still-unseen canvas carries a
-  // failure: a canvas already seen (a stale screen) gets no new dot.
-  const mark = async (root: string, path: string, hash: string, quiet: boolean, session: Intent | null): Promise<void> => {
+  // Records `hash` as shown for the canvas at `path`, inside the root's queue; true once it is recorded. Only a still-unseen
+  // canvas carries a failure: a canvas already seen (a stale screen) or still in its grace gets no new dot.
+  const mark = async (root: string, path: string, hash: string, quiet: boolean, session: Intent | null): Promise<boolean> => {
     const entry = listEntry(root);
     const run = runs.get(root);
     const row = entry?.canvases.find(item => item.path === path);
     const record = deps.local.root(root);
-    if (!entry || !run || !row || !record) return;
+    if (!entry || !run || !row || !record) return false;
     const unseen = marks(run, root, path).unseen !== undefined;
     const fail = (failure: Failure) => {
       const before = decoration(run, root);
@@ -276,17 +276,18 @@ export function createReadState(deps: ReadStateDeps): ReadState {
     };
     if (row.id === undefined || !uniqueIds(entry.canvases).has(row.id)) {
       if (unseen) fail({ kind: "id", hash });
-      return;
+      return false;
     }
     const next = markShown(record, row, hash, entry.canvases);
     if (next !== record && !deps.local.commit(root, next)) {
       fail({ kind: "save", hash });
-      return;
+      return false;
     }
     run.pending.delete(row.id);
     run.baseline.delete(row.id);
     run.failures.delete(path);
     await evaluate(root);
+    return true;
   };
 
   const markOnce = async (): Promise<void> => {
@@ -304,7 +305,7 @@ export function createReadState(deps: ReadStateDeps): ReadState {
     const stored = kept && "html" in kept ? kept.html : undefined;
     // The record already holds what the disk holds and the page is behind it: the reload records nothing new.
     if (stored === hash || (stored !== undefined && stored === run.rows.get(row.path)?.fingerprint)) return;
-    await enqueue(current.root, () => mark(current.root, current.path, hash, false, current));
+    await enqueue(current.root, async () => { await mark(current.root, current.path, hash, false, current); });
   };
 
   // One pass at a time; a call during a pass runs one more pass after it, so the latest proof is never missed.
@@ -415,8 +416,7 @@ export function createReadState(deps: ReadStateDeps): ReadState {
         if (!row.id || !uniqueIds(entry.canvases).has(row.id)) { outcome = "failed"; return; }
         const current = await deps.fingerprint(root, path);
         if (!current || current.fingerprint !== fingerprint) { outcome = "changed"; return; }
-        await mark(root, path, fingerprint, true, null);
-        outcome = runOf(root).failures.has(path) ? "failed" : "marked";
+        outcome = await mark(root, path, fingerprint, true, null) ? "marked" : "failed";
       });
       return outcome;
     },

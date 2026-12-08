@@ -1,5 +1,6 @@
 import type { Provider } from "../agentAuth/types";
 import type { BoundaryKind } from "./commandRecords";
+import type { ConversationEvent } from "./types";
 
 // description: Doan's copy, shown when the provider reports none. An ACP row takes the server's own description.
 export interface CommandEntry { name: string; description: string }
@@ -75,6 +76,22 @@ export function commandName(provider: Provider, text: string): string | null {
 // start sends as written and never as a command, whatever word it starts with.
 export function messageCommand(provider: Provider, message: { text: string; origin?: unknown }): string | null {
   return message.origin === undefined ? commandName(provider, message.text) : null;
+}
+
+// A turn whose first user.message answered a reply question (immediately after its answered resolution in one
+// appendTurns write) is always plain text, never a command.
+export function replyAnswerTurnIds(events: readonly ConversationEvent[]): Set<string> {
+  const replyRequests = new Set<string>(), answerTurns = new Set<string>(), seen = new Set<string>();
+  let answered = false;
+  for (const event of events) {
+    if (event.type === "question.request" && event.reply) replyRequests.add(`${event.turnId}\0${event.requestId}`);
+    if (event.type === "user.message" && !seen.has(event.turnId)) {
+      seen.add(event.turnId);
+      if (answered) answerTurns.add(event.turnId);
+    }
+    answered = event.type === "question.resolved" && event.outcome === "answered" && replyRequests.has(`${event.turnId}\0${event.requestId}`);
+  }
+  return answerTurns;
 }
 
 // The first word's command name as the composer's highlight cuts it (renderer skillWords.ts): without trailing

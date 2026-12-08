@@ -106,6 +106,14 @@ function onboardingSettled(service: OnboardingService, operationId: string): Pro
 }
 
 describe("the page's session", () => {
+  test("cancel answers an operation retired from the kept list with that operation", async () => {
+    const p = page(fakeProjects().projects);
+    const first = operation(await p.ask("inspect", { path: "/work/studio" }));
+    for (let i = 0; i < 25; i++) await p.ask("inspect", { path: "/work/studio" });
+    expect(p.session.state().operations.map(o => o.operationId)).not.toContain(first.operationId);
+    expect(operation(await p.ask("cancel", { operationId: first.operationId }))).toEqual(first);
+  });
+
   test("local URL inspection binds the URL repository and refuses another selected identity", async () => {
     const path = "/work/studio", doanFolder = "/work/design", remote = "acme/studio";
     const plan = { path, doanFolder, remote, newFolder: true, existingProject: false, changes: [".git/" as const] };

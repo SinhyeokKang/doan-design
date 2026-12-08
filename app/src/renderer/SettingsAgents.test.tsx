@@ -51,7 +51,7 @@ function dto(provider: Provider, f: { account?: boolean; attempt?: Pick<AuthAtte
   };
   return authStatus(state, { ...FACTS, ...f.facts }, revision);
 }
-const prefs = (newConversation: Preferences["newConversation"]): PreferencesSnapshot => ({ preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation, updates: { autoCheck: true } }, notice: null });
+const prefs = (newConversation: Preferences["newConversation"]): PreferencesSnapshot => ({ preferences: { v: 1, notifications: { enabled: true, approval: true, finished: true, failed: true }, newConversation, updates: { autoCheck: true }, canvas: { frameLabels: true } }, notice: null });
 
 let auth: AuthSnapshot;
 let api: Record<string, ReturnType<typeof vi.fn>>;
@@ -123,6 +123,16 @@ test("an app-control sign-out keeps the existing human Stop dialog and reports i
   (stop.props.close as () => void)(); await settle();
   expect(control.finish).toHaveBeenCalledWith(expect.objectContaining({ status: "cancelled" }));
   expect(api.signOutAgent).not.toHaveBeenCalledWith("claude", { stop: true });
+});
+test("a Stop confirmation whose control admission fails to answer closes as refused and stops nothing", async () => {
+  api.signOutAgent!.mockResolvedValueOnce({ ok: false, reason: "stop_required" });
+  const begin = vi.fn(async () => true).mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("reloaded"));
+  const control = { id: "request", provider: "claude" as const, action: "signOut" as const, expectedGeneration: 1, begin, waiting: vi.fn(), finish: vi.fn() };
+  await settle({ control }); await settle();
+  (all(tree).find(element => element.type === StopDialog)!.props.confirm as () => void)(); await settle();
+  expect(begin).toHaveBeenCalledTimes(2);
+  expect(api.signOutAgent).not.toHaveBeenCalledWith("claude", { stop: true });
+  expect(all(tree).find(element => element.type === StopDialog)).toBeUndefined();
 });
 function unmount() { for (const slot of hooks.effects) slot?.cleanup?.(); hooks.states = []; hooks.refs = []; hooks.effects = []; }
 function all(node: ReactNode): ReactElement<Record<string, unknown>>[] {

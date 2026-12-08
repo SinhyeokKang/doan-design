@@ -682,6 +682,25 @@ it("on close, focus returns to the button unless a dialog the menu opened or ano
   } finally { vi.unstubAllGlobals(); }
 });
 
+// POSTMORTEM 2026-10-30: a dialog is found by its rendered element, never a styling class; the onboarding overlay stays
+// mounted, closed, under its class.
+it("a closed onboarding overlay still mounted does not keep focus from returning to the button", () => {
+  vi.stubGlobal("HTMLElement", class {});
+  try {
+    const tree = canvasMenuFixture();
+    tree.open();
+    (tree.canvasRow().ref as (node: unknown) => void)({ contains: () => false });
+    const content = tree.rendered().find(item => typeof item.onCloseAutoFocus === "function" && String(item.className).includes("shell-canvas-menu") && !String(item.className).includes("sort-menu"))!;
+    const inMenu = Object.assign(new (globalThis.HTMLElement as unknown as new () => object)(), { closest: (selector: string) => selector.includes(".shell-canvas-menu") ? {} : null });
+    // Matches only what a closed `<dialog class="ob-overlay">` matches.
+    const closedOverlay = (selector: string) => selector.split(",").some(part => part.trim() === ".ob-overlay") ? {} : null;
+    vi.stubGlobal("document", { activeElement: inMenu, body: {}, querySelector: closedOverlay });
+    const event = { preventDefault: vi.fn() };
+    (content.onCloseAutoFocus as (event: unknown) => void)(event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  } finally { vi.unstubAllGlobals(); }
+});
+
 describe("Add to message", () => {
   const ROW = { path: CANVAS, url: "u", id: "a" };
   // `judged`: App's judgment now; a test changes it while the menu is open.

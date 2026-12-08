@@ -3,7 +3,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { test } from "node:test";
-import { fixtureRun, realRun } from "../run.ts";
+import { fixtureRun, judgeRoundRealState, main, realRun } from "../run.ts";
 import { parseArgs } from "./args.ts";
 import { loadScenario } from "./scenario.ts";
 
@@ -92,7 +92,7 @@ test("a fixture workspace is disposed even when the evidence error cannot be wri
 });
 
 // A signal ends the round only after the runner's own cleanup (POSTMORTEM 2026-11-20), with the signal's exit code.
-test("an interrupted self-test removes its workspace and CLI directory and exits 128 plus the signal", { timeout: 60_000 }, async () => {
+for (const [signal, code] of [["SIGTERM", 143], ["SIGHUP", 129]] as const) test(`an interrupted self-test (${signal}) removes its workspace and CLI directory and exits ${code}`, { timeout: 60_000 }, async () => {
   const base = mkdtempSync("/tmp/doan-signal-test-");
   const round = `signal-${basename(base)}`;
   const out = join(import.meta.dirname, "../../.scratch/agent-eval", round + "-self-test");
@@ -114,9 +114,9 @@ test("an interrupted self-test removes its workspace and CLI directory and exits
     assert.ok(existsSync(reached), `the fake CLI was never reached: ${stderr}`);
     workspace = dirname(readFileSync(reached, "utf8").trim());
     cliDir = dirname(readFileSync(built, "utf8"));
-    child.kill("SIGTERM");
+    child.kill(signal);
     writeFileSync(release, "");
-    assert.equal(await exited, 143, stderr);
+    assert.equal(await exited, code, stderr);
     assert.equal(existsSync(workspace), false, "workspace left behind");
     assert.equal(existsSync(cliDir), false, "CLI directory left behind");
   } finally {
@@ -171,5 +171,50 @@ test("a real run whose workspace cannot be removed keeps its record and says why
     // The locked folder is left in the workspace and in the run's copy of the repo.
     const workspace = existsSync(metaFile) ? dirname(JSON.parse(readFileSync(metaFile, "utf8")).tempRepo) : null;
     for (const dir of [workspace, base]) if (dir && existsSync(dir)) { spawnSync("chmod", ["-R", "u+rwx", dir]); rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test("eval real-state judge accepts undetermined from a running Doan.app without failing and fails on fail", () => {
+  assert.deepEqual(judgeRoundRealState({ verdict: "pass", reasons: [] }), { ok: true, log: null });
+  const undetermined = judgeRoundRealState({ verdict: "undetermined", reasons: ["ui-state.json changed while a user Doan.app (pid 42) was running"] });
+  assert.equal(undetermined.ok, true);
+  assert.match(undetermined.log ?? "", /real-state undetermined:.*pid 42/);
+  const failed = judgeRoundRealState({ verdict: "fail", reasons: ["folders.json changed during the run"] });
+  assert.equal(failed.ok, false);
+  assert.match(failed.log ?? "", /real-state FAIL:.*folders\.json/);
+});
+
+test("eval main returns 1 when real-state fails and 0 when undetermined, recording both in results and summary", { timeout: 30_000 }, async () => {
+  const base = mkdtempSync("/tmp/doan-main-realstate-");
+  const roundFail = `main-realstate-fail-${basename(base)}`;
+  const roundUndet = `main-realstate-undet-${basename(base)}`;
+  const outFail = join(import.meta.dirname, "../../.scratch/agent-eval", roundFail + "-self-test");
+  const outUndet = join(import.meta.dirname, "../../.scratch/agent-eval", roundUndet + "-self-test");
+  try {
+    const codeFail = await main(["--self-test", "--scenarios", "X1", "--round", roundFail], {
+      beginRealStateWindow: async () => ({
+        userAppPid: 123,
+        compare: async () => ({ verdict: "fail", reasons: ["~/.claude/skills/doan changed during the run"] }),
+      }),
+    });
+    assert.equal(codeFail, 1);
+    const resultsFail = JSON.parse(readFileSync(join(outFail, "results.json"), "utf8"));
+    assert.equal(resultsFail.realState.verdict, "fail");
+    assert.match(readFileSync(join(outFail, "summary.md"), "utf8"), /## Real-state[\s\S]*fail: ~\/\.claude\/skills\/doan changed during the run/);
+
+    const codeUndet = await main(["--self-test", "--scenarios", "X1", "--round", roundUndet], {
+      beginRealStateWindow: async () => ({
+        userAppPid: 123,
+        compare: async () => ({ verdict: "undetermined", reasons: ["ui-state.json changed while /Applications/Doan.app (pid 123) was running"] }),
+      }),
+    });
+    assert.equal(codeUndet, 0);
+    const resultsUndet = JSON.parse(readFileSync(join(outUndet, "results.json"), "utf8"));
+    assert.equal(resultsUndet.realState.verdict, "undetermined");
+    assert.match(readFileSync(join(outUndet, "summary.md"), "utf8"), /## Real-state[\s\S]*undetermined: ui-state\.json changed/);
+  } finally {
+    rmSync(outFail, { recursive: true, force: true });
+    rmSync(outUndet, { recursive: true, force: true });
+    rmSync(base, { recursive: true, force: true });
   }
 });

@@ -248,7 +248,7 @@ function canvasRowMenu(args: RowMenu): ReactElement {
       // A dialog the menu opened owns focus (App returns it to this button when it closes), as does a control focus
       // already moved to (POSTMORTEM 2026-10-30: a dialog is found by its rendered element, not a styling class).
       const active = document.activeElement;
-      if (document.querySelector('[role="dialog"], dialog[open], .ob-overlay') || (active instanceof HTMLElement && active !== document.body && !active.closest(".shell-canvas-menu, .shell-more"))) event.preventDefault();
+      if (document.querySelector('[role="dialog"], dialog[open]') || (active instanceof HTMLElement && active !== document.body && !active.closest(".shell-canvas-menu, .shell-more"))) event.preventDefault();
       else if (!args.rowNode()) { event.preventDefault(); if (document.activeElement === document.body || document.activeElement?.closest(".shell-canvas-menu")) args.lostFocus(); }
     },
     children: <>
@@ -312,7 +312,7 @@ interface Item extends VirtualRow { kind: ItemKind; card: number; group: boolean
 function itemPads(items: Item[]): void {
   items.forEach((item, index) => {
     const before = items[index - 1]?.kind, last = index === items.length - 1;
-    const top = item.kind === "project" ? (index ? 8 : 0) : item.kind === "head" && before === "empty" ? 8 : item.kind === "empty" ? 2 : 0;
+    const top = item.kind === "project" ? (index ? 8 : 0) : item.kind === "head" ? (before === "project" ? 2 : before === "empty" ? 8 : 0) : item.kind === "empty" ? 2 : 0;
     const bottom = last && item.kind === "empty" ? 8 : 0;
     item.pad = [top, bottom]; item.gap = top + bottom;
   });
@@ -872,7 +872,7 @@ export function ShellSidebar(props: Props) {
               trigger: { button: <button className="doan-icon-button shell-more" aria-label={`${card.name} menu`} tabIndex={active === card.key ? 0 : -1} onClick={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}><Ellipsis aria-hidden="true" /></button>, tooltip: "Project menu" },
               onCloseAutoFocus: event => {
                 const active = document.activeElement;
-                if (document.querySelector('[role="dialog"], dialog[open], .ob-overlay') || (active instanceof HTMLElement && active !== document.body && !active.closest(".shell-project-menu, .shell-more"))) event.preventDefault();
+                if (document.querySelector('[role="dialog"], dialog[open]') || (active instanceof HTMLElement && active !== document.body && !active.closest(".shell-project-menu, .shell-more"))) event.preventDefault();
                 else if (!live.current.cards.some(item => item.key === card.key)) { event.preventDefault(); if (document.activeElement === document.body || document.activeElement?.closest(".shell-project-menu")) fallback(); }
               },
               children: <>

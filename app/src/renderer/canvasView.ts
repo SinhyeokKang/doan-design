@@ -125,7 +125,8 @@ export function sameDocument(a: string, b: string): boolean {
   return key !== null && key === documentKey(b);
 }
 
-// `href` comes from the canvas and may be forged; it only picks which listed canvas is marked as open.
+// `href` comes from the canvas and may be forged: the controller takes the row as open only once main reports the iframe
+// committed it (`markShown`).
 export function canvasAtHref(canvases: readonly CanvasRow[], href: string): CanvasRow | undefined {
   return canvases.find((row) => sameDocument(row.url, href));
 }
@@ -136,6 +137,11 @@ export function layoutHeight(lastHref: string | null, current: number, layout: {
   if (lastHref !== null && !sameDocument(lastHref, layout.href) && current !== INITIAL_HEIGHT) return INITIAL_HEIGHT;
   if (Math.abs(layout.viewport - current) > 1) return current;
   return Math.min(layout.height, MAX_HEIGHT);
+}
+
+// The height holds once a layout measured at it confirms it (1px: the height is capped).
+export function heightSettled(frameHeight: number, layout: { height: number; viewport: number }): boolean {
+  return Math.abs(layout.viewport - frameHeight) <= 1 && Math.min(layout.height, MAX_HEIGHT) === frameHeight;
 }
 
 export function frameLabel(frame: { id: string; title?: string }): { id: string; title?: string } {

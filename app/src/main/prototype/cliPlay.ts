@@ -33,6 +33,8 @@ export function cliPlayDecision({ ready, firstRun, entries, request }: { ready: 
 }
 
 export interface CliPlayHost {
+  // Quit has begun closing the windows, so nothing more can play.
+  quitting(): boolean;
   // The launch restore is applied and no project is being read (index.ts openLinksReady).
   ready(): boolean;
   // First run or the existing-user buddy screen is open.
@@ -46,6 +48,7 @@ export interface CliPlayHost {
 export function answerCliPlay(value: PrototypeRequest, host: CliPlayHost): PrototypeResponse {
   const request = validateCliPlay(value);
   if (request === null) return cliPlayError("bad_request", "The request is not an app-socket v6 request.");
+  if (host.quitting()) return cliPlayError("busy", "Doan is quitting.");
   const decision = cliPlayDecision({ ready: host.ready(), firstRun: host.firstRun(), entries: host.entries(), request });
   if (decision.kind === "refuse") return decision.response;
   return host.play({ target: decision.target, size: decision.size }) === "refused" ? CLI_PLAY_NOT_FOUND : { v: 6, ok: true, played: true };

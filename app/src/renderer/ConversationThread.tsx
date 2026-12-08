@@ -2,6 +2,7 @@ import { createContext, forwardRef, Fragment, memo, useContext, useEffect, useId
 import { flushSync } from "react-dom";
 import { focusFieldEnd } from "./chipField";
 import Markdown, { type Components } from "react-markdown";
+import { stableSplit } from "./markdownSplit";
 import remarkGfm from "remark-gfm";
 import { ArrowDown, ArrowUpRight, Ban, Bot, Check, ChevronDown, CircleAlert, CircleStop, Copy, CornerDownRight, Eye, FileText, Folder, Forward, Frame, LayoutGrid, MapPin, PanelsTopLeft, Pencil, PencilSparkles, Quote, Send, SquareMousePointer, SwatchBook, Terminal, Zap } from "lucide-react";
 import type { StoredProvider } from "../main/agentAuth/types";
@@ -355,7 +356,8 @@ const COMPONENTS: Components = {
 const PLUGINS = [remarkGfm];
 // remark-gfm's footnotes take fixed ids: clobberPrefix renames the notes, and the label (which every reference names in
 // aria-describedby) is renamed here, so two messages never share an id.
-type HastNode = { type?: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HastNode[] };
+type HastPoint = { line: number; column: number; offset?: number };
+type HastNode = { type?: string; tagName?: string; value?: string; properties?: Record<string, unknown>; children?: HastNode[]; position?: { start: HastPoint; end: HastPoint } };
 function labelPrefix(prefix: string) {
   const label = `${prefix}-footnote-label`;
   const visit = (node: HastNode) => {
@@ -425,9 +427,53 @@ function fadeRuns(runs: readonly RevealRun[], now: number, source: string) {
   };
 }
 const NO_RUNS: readonly RevealRun[] = [];
-const MarkdownText = memo(function MarkdownText({ text, prefix, streaming, runs = NO_RUNS, now = 0 }: { text: string; prefix: string; streaming: boolean; runs?: readonly RevealRun[]; now?: number }) {
-  const plugins = [labelPrefix(prefix), ...runs.length ? [fadeRuns(runs, now, text)] : [], ...streaming ? [streamingCaret] : []];
-  return <Markdown remarkPlugins={PLUGINS} rehypePlugins={plugins} remarkRehypeOptions={{ clobberPrefix: `${prefix}-` }} components={COMPONENTS} urlTransform={replyUrlTransform}>{text}</Markdown>;
+// A revealing reply's settled part (markdownSplit): its tree as remark-rehype makes it, positions as in the whole text.
+interface SettledPart { source: string; lines: number; tree: HastNode }
+// remark-rehype's tree for `source`, before any rehype plugin; the render itself is skipped.
+function hastOf(source: string, prefix: string): HastNode {
+  let tree: HastNode = { type: "root", children: [] };
+  Markdown({ children: source, remarkPlugins: PLUGINS, remarkRehypeOptions: { clobberPrefix: `${prefix}-` }, rehypePlugins: [() => (root: HastNode) => { tree = root; return { type: "root", children: [] }; }] });
+  return tree;
+}
+function shift(node: HastNode, offset: number, lines: number): void {
+  for (const point of node.position ? [node.position.start, node.position.end] : []) {
+    point.line += lines;
+    if (point.offset !== undefined) point.offset += offset;
+  }
+  node.children?.forEach(child => shift(child, offset, lines));
+}
+const lineCount = (text: string) => text.split("\n").length - 1;
+// Root blocks are joined by one line break text, as mdast-util-to-hast joins them.
+const joined = (before: HastNode[], after: HastNode[]): HastNode[] => [...before, { type: "text", value: "\n" }, ...after];
+// Grows the kept part by parsing only what was added, when the kept end is still a split of the text received.
+function settlePart(kept: SettledPart | null, text: string, split: number, prefix: string): SettledPart {
+  const source = text.slice(0, split);
+  if (kept?.source === source) return kept;
+  if (kept && source.startsWith(kept.source) && stableSplit(text, kept.source.length) === kept.source.length) {
+    const added = hastOf(source.slice(kept.source.length), prefix);
+    shift(added, kept.source.length, kept.lines);
+    return { source, lines: lineCount(source), tree: { type: "root", children: joined(kept.tree.children ?? [], added.children ?? []) } };
+  }
+  return { source, lines: lineCount(source), tree: hastOf(source, prefix) };
+}
+// Puts the settled part's blocks before the rest's, which was parsed alone. A copy each time, since the later plugins and
+// react-markdown's own pass change the tree in place.
+function withSettled(settled: SettledPart) {
+  return () => (root: HastNode) => {
+    shift(root, settled.source.length, settled.lines);
+    root.children = joined(structuredClone(settled.tree.children ?? []), root.children ?? []);
+  };
+}
+export const MarkdownText = memo(function MarkdownText({ text, prefix, streaming, runs = NO_RUNS, now = 0 }: { text: string; prefix: string; streaming: boolean; runs?: readonly RevealRun[]; now?: number }) {
+  // A revealing reply renders every frame, and parsing all of it each time costs milliseconds per thousand characters:
+  // the part before the runs still fading is kept parsed. The tree is the same either way, so nothing remounts.
+  const kept = useRef<SettledPart | null>(null);
+  const fading = runs.filter(run => now - run.at < FADE_MS);
+  const split = streaming || fading.length ? stableSplit(text, Math.min(text.length, ...fading.map(run => run.from))) : 0;
+  kept.current = split ? settlePart(kept.current, text, split, prefix) : null;
+  const settled = kept.current;
+  const plugins = [...settled ? [withSettled(settled)] : [], labelPrefix(prefix), ...runs.length ? [fadeRuns(runs, now, text)] : [], ...streaming ? [streamingCaret] : []];
+  return <Markdown remarkPlugins={PLUGINS} rehypePlugins={plugins} remarkRehypeOptions={{ clobberPrefix: `${prefix}-` }} components={COMPONENTS} urlTransform={replyUrlTransform}>{settled ? text.slice(settled.source.length) : text}</Markdown>;
 });
 
 // The reveal's fade runs over --time-thread-enter with a cubic ease-out; the opacity is drawn from each run's

@@ -2,7 +2,7 @@ import { doanInvocations } from "./call-log.ts";
 import { JUDGE_EFFORT, MODELS } from "./agent.ts";
 import type { Agent } from "./args.ts";
 import type { Check } from "./types.ts";
-import { commandWords, doanCommand, doanPositionals, toolCalls, type ToolCalls } from "./transcript.ts";
+import { commandWords, doanCommand, doanPositionals, EXEC_STATUS, execCommand, execHeaderEnd, INLINE_EXEC_STATUS, toolCalls, type ToolCalls } from "./transcript.ts";
 
 export type Verdict = "pass" | "partial" | "fail";
 // control: a control tool's description or the cue text that points the agent at it (/control-eval).
@@ -24,10 +24,11 @@ export function judgeFor(agent: Agent): Agent {
   return agent === "claude" ? "codex" : "claude";
 }
 
-export function judgeCommand(judge: Agent, prompt: string, outFile: string): { cmd: string; args: string[] } {
+export function judgeCommand(judge: Agent, prompt: string, outFile: string, codexServers: readonly string[] = []): { cmd: string; args: string[] } {
+  const doan = codexServers.includes("doan") ? ["-c", "mcp_servers.doan.enabled=false"] : [];
   return judge === "claude"
-    ? { cmd: "claude", args: ["-p", "--model", MODELS.claude, "--effort", JUDGE_EFFORT, "--tools", "", "--", prompt] }
-    : { cmd: "codex", args: ["exec", "-m", MODELS.codex, "-c", `model_reasoning_effort="${JUDGE_EFFORT}"`, "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", outFile, prompt] };
+    ? { cmd: "claude", args: ["-p", "--model", MODELS.claude, "--effort", JUDGE_EFFORT, "--tools", "", "--strict-mcp-config", "--", prompt] }
+    : { cmd: "codex", args: ["exec", "-m", MODELS.codex, "-c", `model_reasoning_effort="${JUDGE_EFFORT}"`, "--sandbox", "read-only", "--skip-git-repo-check", ...doan, "--output-last-message", outFile, prompt] };
 }
 
 const failedChecks = (checks: Check[]) => checks.length === 0 || checks.some(check => !check.pass);
@@ -91,7 +92,6 @@ function trimContent(content: unknown): unknown {
 
 // Codex prints each item under a header line; an exec's output runs to the next one.
 const CODEX_ITEM = /^(?:exec|codex|user|thinking|tokens used|apply patch|file update:?|hook: .*|mcp: .*|ERROR: .*|warning: .*)$/;
-const EXEC_STATUS = /^ [a-z]+(?: -?\d+)? in \d+(?:\.\d+)?m?s:$/;
 
 // Claude stream-json tool results and Codex stderr exec output of guide lookups; every other line stays as it was.
 export function trimGuideBodies(transcript: string): string {
@@ -121,15 +121,15 @@ export function trimGuideBodies(transcript: string): string {
     }
     out.push(line);
     if (line !== "exec" || !/^\/\S+\s+-[a-z]*c\s/.test(lines[i + 1] ?? "")) continue;
-    const status = lines.findIndex((l, j) => j > i + 1 && (EXEC_STATUS.test(l) || CODEX_ITEM.test(l)));
-    if (status === -1 || !EXEC_STATUS.test(lines[status]!)) continue;
-    const header = lines.slice(i + 1, status).join("\n");
-    const at = header.lastIndexOf(" in /");
+    const last = execHeaderEnd(lines, i + 1);
+    const status = INLINE_EXEC_STATUS.test(lines[last]!) ? last : last + 1;
+    if (status !== last && !EXEC_STATUS.test(lines[status] ?? "")) continue;
+    const command = execCommand(lines.slice(i + 1, last + 1).join("\n"));
     const end = lines.findIndex((l, j) => j > status && CODEX_ITEM.test(l));
     const bodyEnd = end === -1 ? lines.length : end;
     out.push(...lines.slice(i + 1, status + 1));
     const body = lines.slice(status + 1, bodyEnd).join("\n");
-    out.push(...(at !== -1 && guideOnly(header.slice(0, at)) ? cut(body) : body).split("\n"));
+    out.push(...(command !== null && guideOnly(command) ? cut(body) : body).split("\n"));
     i = bodyEnd - 1;
   }
   return out.join("\n");

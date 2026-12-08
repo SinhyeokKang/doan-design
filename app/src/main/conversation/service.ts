@@ -525,9 +525,10 @@ export class ConversationService {
     if (!validProvider(rawRuntime) || !takesTurns(metadata.owner)) throw new Error("session_unavailable");
     const runtime: Provider = rawRuntime;
     // command: one of the provider's table, which the thread draws; asIs: also an ACP server's unconfirmed one. Either
-    // goes out as its own text.
-    const command = agent ? null : commandName(runtime, text), asIsName = agent ? null : command ?? passthroughName(text, this.passthroughOf(id, runtime)), asIs = !!asIsName;
-    if (!agent) {
+    // goes out as its own text. Agent messages and answers to a reply question are always sent as text.
+    const plain = !!agent || !!extras.reply;
+    const command = plain ? null : commandName(runtime, text), asIsName = plain ? null : command ?? passthroughName(text, this.passthroughOf(id, runtime)), asIs = !!asIsName;
+    if (!plain) {
       checkCommand(runtime, text, anchors, extras.attachments?.length || attached ? 1 : 0, asIs);
       checkReview(runtime, text, this.statedModes.get(id), (extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) ?? "default");
     }
@@ -764,7 +765,7 @@ export class ConversationService {
     const fixed = structuredClone(request);
     if ((fixed.mode as string) !== "newDesign") throw new Error("bad_request");
     if (!fixed.text.trim()) throw new Error("bad_request");
-    const source = this.acceptControlSource(id, turnId, fixed, "handoff"), runtime = source.metadata.session.runtime;
+    const source = this.acceptControlSource(id, turnId, { root: fixed.root, key: `@project:new:${fixed.root}` }, "handoff"), runtime = source.metadata.session.runtime;
     if (!validProvider(runtime)) throw new Error("session_unavailable");
     return async (content) => {
       source.checkSource();
@@ -781,8 +782,7 @@ export class ConversationService {
     if (target.owner.kind !== "doan" || this.connectionOf(target.owner) === undefined) throw new Error("session_unavailable");
     this.admit(root, target.canvas);
     if (!text.trim()) throw new Error("bad_request");
-    const source = this.acceptControlSource(id, turnId, { root, ...(target.canvas ? { canvas: target.canvas } : {}) }, "send");
-    if (source.origin.chain?.includes(targetId)) throw new Error("chain_return");
+    const source = this.acceptControlSource(id, turnId, { root, ...(target.canvas ? { canvas: target.canvas } : {}), key: target.canvas?.path ?? `@project:${targetId}` }, "send", targetId);
     const identity = (row: ConversationMetadata) => JSON.stringify([row.root, row.canvas ?? null, row.owner, row.session]);
     const expected = identity(target);
     const checkSource = () => {
@@ -795,10 +795,10 @@ export class ConversationService {
   }
 
   // Fixed turn provenance survives ordinary completion but never a Stop, provider replacement or removed source.
-  private acceptControlSource(id: string, turnId: string, target: { root: string; canvas?: Canvas }, via: HandoffVia) {
+  private acceptControlSource(id: string, turnId: string, target: { root: string; canvas?: Canvas; key: string }, via: HandoffVia, targetId?: string) {
     const metadata = this.metadata(id), live = this.live.get(id);
     if (!live || live.turnId !== turnId || !live.accepted || !live.busy || live.terminal || live.closed || live.stopping || live.failedPersistence || this.quitting || this.stopped(live)) throw new Error("caller_expired");
-    const turn = this.handoffTurns.get(id), path = target.canvas?.path ?? "@project";
+    const turn = this.handoffTurns.get(id), path = target.key;
     let budget = this.controlMessageBudgets.get(id);
     if (!budget || budget.turnId !== turnId) {
       const first = turn?.turnId === turnId ? undefined : this.store.read(id).find(event => event.turnId === turnId && event.type === "user.message");
@@ -812,9 +812,11 @@ export class ConversationService {
     if (refusal) throw new Error(refusal);
     if (target.canvas && metadata.canvas && sameCanvas(target.canvas, metadata.canvas)) throw new Error("same_canvas");
     if (!validProvider(metadata.session.runtime)) throw new Error("session_unavailable");
+    const origin = nextOrigin({ conversationId: id, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), provider: metadata.session.runtime }, budget.chain, via);
+    if (targetId !== undefined && origin.chain?.includes(targetId)) throw new Error("chain_return");
     budget.targets.add(path);
     const proof = budget, owner = { ...(live.provider ? { provider: live.provider } : {}), since: live.since };
-    return { metadata: structuredClone(metadata), origin: nextOrigin({ conversationId: id, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), provider: metadata.session.runtime }, budget.chain, via),
+    return { metadata: structuredClone(metadata), origin,
       checkSource: () => {
         if (proof.ended !== "done" || this.quitting || this.stopped(owner) || !this.store.list().some(row => row.conversationId === id && row.root === metadata.root)) throw new Error("handoff_cancelled");
       } };
@@ -1034,6 +1036,10 @@ export class ConversationService {
     const commands = validProvider(runtime) ? commandTurns(runtime, events, this.commandRuns.get(id)) : { boundaries: [] };
     const tasks = this.taskSets.get(id) ?? { conversationId: id, rev: 0, tasks: [] };
     return { events, lastSeq: state.lastSeq, turn: state.turn, commands, ...(pendingPermission ? { pendingPermission } : {}), ...(stage ? { stage } : {}), tasks };
+  }
+  // A waiting reader's poll: null for a conversation the root does not list.
+  lastSeq(root: string, id: string): number | null {
+    return this.store.list().some(m => m.conversationId === id && m.root === root) ? this.store.lastSeq(id) : null;
   }
   // One summary per indexed conversation of the root; an unreadable history fails only its own row.
   list(root: string): ConversationSummary[] {
@@ -2748,5 +2754,16 @@ function replyText(questions: readonly Question[], answer: Extract<QuestionAnswe
     const given = answer.answers[question.id]!;
     return [...given.selected.map(n => question.options[n]!.label), ...(given.other ? [given.other] : [])].join(", ");
   };
-  return questions.length === 1 ? one(questions[0]!) : questions.map(question => `${question.question}\n${one(question)}`).join("\n\n");
+  if (questions.length === 1) return one(questions[0]!);
+  const answers = questions.map(one), text = (heads: string[]) => answers.map((given, n) => `${heads[n]}\n${given}`).join("\n\n");
+  const full = text(questions.map(question => question.question));
+  if (full.length <= LIMITS.text) return full;
+  // Each answer is bounded but four with their questions are not: the questions, which the agent has in full, are
+  // shortened evenly so every answer goes whole. Answers alone past the bound are still refused by the send.
+  const room = Math.max(1, Math.floor((LIMITS.text - text(questions.map(() => "")).length) / questions.length));
+  return text(questions.map(({ question }) => {
+    if (question.length <= room) return question;
+    const cut = /[\uD800-\uDBFF]/.test(question[room - 2] ?? "") ? room - 2 : room - 1;
+    return `${question.slice(0, cut)}…`;
+  }));
 }

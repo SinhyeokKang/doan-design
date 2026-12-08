@@ -16,7 +16,7 @@ import { createAttachmentHandlers, type AttachmentOwner } from "./attachmentHand
 import { conversationHandler, conversationMethods, queueFiles } from "./conversation/ipc";
 import { DraftStore } from "./conversation/drafts";
 import { folderRefreshes } from "./conversation/refreshes";
-import { AuthManager, removeStaleLinkDirs, shellLocator, spawnAuthProcess } from "./agentAuth/manager";
+import { AuthManager, authTempDir, prepareTempDir, shellLocator, spawnAuthProcess } from "./agentAuth/manager";
 import { AuthStorage } from "./agentAuth/storage";
 import { electronCipher } from "./agentAuth/cipher";
 import { removeLegacyAntigravity } from "./agentAuth/antigravity";
@@ -39,7 +39,7 @@ import type { SeparatePreview } from "./onboarding/separatePlan";
 import { parseGitHubUrl, repositoryKey } from "./onboarding/repository";
 import { previewSeparate, selectSeparate } from "./onboarding/separate";
 import { readGitRemotes } from "./onboarding/gitConfig";
-import { canonicalFolder, cloneCheckout, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
+import { canonicalFolder, cloneCheckout, cloneDestination, cloneProject, confirmProject, inspectPath, leftoverPresent, inspectUrl, newFolderTarget, selectProject, separateSetupFailure, type NewFolderTarget, type ProjectDeps } from "./onboarding/projects";
 import { groupRoots, projectKeepsLocal } from "./storage";
 import { DocumentBindings } from "./document/bindings";
 import { restoreLaunchdCaCerts, trustExtraCaCerts } from "./launchEnv";
@@ -53,7 +53,7 @@ import { fileURLToPath } from "node:url";
 import { MAX_SELECTIONS, type PrototypeRequest, type PrototypeResponse, type Selection } from "../formats/types";
 import { validateSelection } from "../formats/validate";
 import { childOfTopFrame, frameNavigationAllowed, fromAppFrame, isCanvasFrame } from "./canvasFrame";
-import { editMenuInput, editMenuTemplate } from "./editMenu";
+import { editHistoryRoute, editMenuInput, editMenuTemplate } from "./editMenu";
 import { canvasScriptSource } from "./canvasScript";
 import { createAddFlow, type AddFlow } from "./addProjects";
 import { setCliRuntimePath, runInit, cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
@@ -81,7 +81,7 @@ import { createOpaqueFallback } from "./opaqueFallback";
 import { createReadState, parseMarkRead, type ReadState } from "./readState";
 import { copyCanvasPath } from "./canvasCopyPath";
 import { createFingerprints } from "./seenFingerprint";
-import { shownDocument } from "./seenProof";
+import { canvasFrameUrls, shownDocument } from "./seenProof";
 import { readSeen } from "./seenRecords";
 import { readGitSignal } from "./gitSignal";
 import { DESIGN_SKILL_CHANNELS, DESIGN_SKILL_REFUSED, designSkillGetRequest, fillWithin, interpretGet, interpretList, presetMemo } from "./designSkills";
@@ -150,7 +150,7 @@ export type TokenCssChoice = { kind: "selected"; choiceId: string; path: string 
 
 export type ViewCommand = "zoomIn" | "zoomOut" | "actualSize" | "fit" | "zoomSelection" | "reload";
 // Menu items whose work belongs to the renderer's screen state.
-export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "find" | "findNext" | "findPrevious" | "toggleSidebar" | "toggleUi" | "collapseAll";
+export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "find" | "findNext" | "findPrevious" | "toggleSidebar" | "toggleUi" | "collapseAll" | "undoSelection" | "redoSelection";
 // What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project Settings,
 // which enables the menu as Settings does except Collapse All Projects (`collapsible`: the sidebar has a row to fold).
 export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean; collapsible?: boolean }
@@ -234,15 +234,24 @@ function updateConversationWork(next: readonly ConversationWork[]): void {
   conversationWork = next;
   send("conversation-work:changed", next);
 }
+// The main renderer has applied the launch restore; its replacement must report again. A renderer-free request (v6,
+// v10, v11, v13) needs only the first one, since main never reloads a crashed window.
 let linksRendererReady = false;
+let launchRestored = false;
 const openLinks = openLinkQueue(url => {
   if (!win || win.isDestroyed()) return;
   if (appHidden) app.show();
   showWindow(win);
   send("deep-link:open", resolveOpenLink(url, shell?.entries() ?? []));
 });
+function listsReady(): boolean {
+  return shell !== undefined && shell.entries().every(entry => entry.kind !== "loading");
+}
 function openLinksReady(): boolean {
-  return linksRendererReady && shell !== undefined && shell.entries().every(entry => entry.kind !== "loading");
+  return linksRendererReady && listsReady();
+}
+function restoredReady(): boolean {
+  return launchRestored && listsReady();
 }
 function readyOpenLinks(): void {
   if (openLinksReady()) openLinks.ready();
@@ -296,6 +305,8 @@ let shownCanvas: { root: string; path: string } | null = null;
 // The main window's last sidebar snapshot, sanitized when read (sidebarSnapshot.ts); null until it reports one.
 let sidebarState: unknown = null;
 const documents = new DocumentBindings();
+// The canvas frame URLs last sent to the renderer; a renderer that reloaded or a new window has none.
+let canvasFramesSent: string | null = null;
 // First run is open from a launch without a v1 completion record (the legacy `{}` is not one) until the session
 // reports completion. Settings and the menu wait for it.
 let onboardingOpen = false;
@@ -372,6 +383,12 @@ function send(channel: string, ...args: unknown[]): void {
   if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send(channel, ...args);
 }
 
+// What main holds from the main renderer's ready and visibility reports goes with that renderer.
+function rendererReplaced(): void {
+  linksRendererReady = false;
+  openLinks.pause();
+  thumbnails?.viewerClosed("main");
+}
 function fromWindow(event: IpcMainInvokeEvent): boolean {
   return win !== undefined && !win.isDestroyed() && fromAppFrame(event, win);
 }
@@ -380,7 +397,8 @@ function fromWindow(event: IpcMainInvokeEvent): boolean {
 // block it, since the prototype window plays apart from the main window's pages and dialogs.
 function playPrototype(request: PrototypeRequest): PrototypeResponse {
   return answerCliPlay(request, {
-    ready: openLinksReady,
+    quitting: () => quitting,
+    ready: restoredReady,
     firstRun: () => onboardingOpen || buddyIntroOpen,
     entries: () => shell?.entries() ?? [],
     play: target => prototype.controller.playFromCli(target),
@@ -395,7 +413,7 @@ const prototype = createPrototypeWindow({
   mainWindow: () => win,
   closed: (contents, replaced) => {
     prototypeAttachmentsClosed(`prototype:${contents}`);
-    thumbnails?.viewerClosed("prototype");
+    thumbnails?.viewerClosed(`prototype:${contents}`);
     if (replaced) return;
     prototypeShowing.closed();
     prototypeEntrySent = null;
@@ -485,15 +503,61 @@ function injectCanvasScript(window: BrowserWindow): void {
   });
 }
 
-// The chip field keeps its own undo history and refuses Chromium's, so the Redo role never reached it. A focused chip
-// field gets the history beforeinput, anything else WebContents undo/redo; a key the page handles is no menu key.
+const EDIT_FOCUS_TIMEOUT_MS = 250;
+const FRAME_EDITABLE_SCRIPT = `(() => { const el = document.activeElement; if (!el) return false;
+  const tag = el.tagName; return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true; })()`;
+
+// Timeout and script failure fail safe to native undo so a busy canvas never turns field undo into selection undo.
+function frameEditable(frame: Electron.WebFrameMain): Promise<boolean> {
+  return new Promise<boolean>(resolve => {
+    const timer = setTimeout(() => resolve(true), EDIT_FOCUS_TIMEOUT_MS);
+    try {
+      void frame.executeJavaScript(FRAME_EDITABLE_SCRIPT).then(
+        value => { clearTimeout(timer); resolve(value === true); },
+        () => { clearTimeout(timer); resolve(true); },
+      );
+    } catch {
+      clearTimeout(timer);
+      resolve(true);
+    }
+  });
+}
+
+// The chip field keeps its own undo history and refuses Chromium's, so the Redo role never reached it; editable fields
+// (including OOPIF canvas frames and nested iframes) run WebContents undo/redo; non-editable focus in the main window
+// steps canvas selection history; a key the page handles is no menu key.
 function editHistory(kind: "undo" | "redo"): NonNullable<MenuItemConstructorOptions["click"]> {
-  const script = `(() => { const field = document.activeElement; if (!(field instanceof HTMLElement) || !field.hasAttribute("data-chip-field") || !field.isContentEditable) return false;
-    field.dispatchEvent(new InputEvent("beforeinput", { inputType: "${kind === "undo" ? "historyUndo" : "historyRedo"}", bubbles: true, cancelable: true })); return true; })()`;
+  const inputType = kind === "undo" ? "historyUndo" : "historyRedo";
+  const topScript = `(() => { const el = document.activeElement;
+    if (el instanceof HTMLElement && el.hasAttribute("data-chip-field") && el.isContentEditable) {
+      el.dispatchEvent(new InputEvent("beforeinput", { inputType: "${inputType}", bubbles: true, cancelable: true })); return "chip";
+    }
+    if (!el) return "other";
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable === true ? "editable" : "other";
+  })()`;
+  const command: MenuCommand = kind === "undo" ? "undoSelection" : "redoSelection";
   return (_item, window: BaseWindow | undefined) => {
     const contents = window instanceof BrowserWindow ? window.webContents : webContents.getFocusedWebContents();
     if (!contents || contents.isDestroyed()) return;
-    void contents.executeJavaScript(script).catch(() => false).then(handled => { if (handled !== true && !contents.isDestroyed()) contents[kind](); });
+    const mainWindow = win !== undefined && !win.isDestroyed() && contents === win.webContents;
+    void (async () => {
+      let top: unknown;
+      try { top = await contents.executeJavaScript(topScript); } catch { if (!contents.isDestroyed()) contents[kind](); return; }
+      if (contents.isDestroyed()) return;
+      const chipField = top === "chip";
+      let editableFocus = top === "editable";
+      if (!chipField && !editableFocus && mainWindow) {
+        let focused: Electron.WebFrameMain | null = null;
+        try { focused = contents.focusedFrame; } catch { editableFocus = true; }
+        if (!editableFocus && focused && focused !== contents.mainFrame) editableFocus = await frameEditable(focused);
+        if (contents.isDestroyed()) return;
+      }
+      const route = editHistoryRoute({ chipField, editableFocus, mainWindow });
+      if (route === "chip") return;
+      if (route === "selection") { send("menu-command", command); return; }
+      contents[kind]();
+    })();
   };
 }
 
@@ -698,11 +762,12 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   });
   const debuggerOf = createWindowDebugger(window.webContents.debugger, documents);
   windowDebugger = debuggerOf;
+  canvasFramesSent = null;
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
-  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); });
+  window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
+  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); canvasFramesSent = null; documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -750,7 +815,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   window.on("closed", () => {
     void agentAuth?.ownerClosed(owner);
     cancelPendingHide();
-    if (win === window) { win = undefined; sidebarState = null; }
+    if (win === window) { win = undefined; sidebarState = null; rendererReplaced(); }
     folderRequests.clear();
   });
   opaqueFallback.adopt(window);
@@ -859,6 +924,8 @@ async function start(): Promise<void> {
   // prefers-color-scheme follow this instead of the macOS appearance.
   nativeTheme.themeSource = "light";
   denyPermissions();
+  // Served files cached by an earlier run sit under its token URLs, so they are never reused.
+  session.defaultSession.clearCache().catch((error: unknown) => console.error("doan: cannot clear the HTTP cache", error));
   setMenu();
   const userData = app.getPath("userData");
   setCliRuntimePath(join(userData, "runtime.json"));
@@ -894,6 +961,10 @@ async function start(): Promise<void> {
   });
   readState = seen;
   documents.onChange(() => seen.documentsChanged());
+  documents.onChange(() => void windowDebugger?.mainFrame().then(main => {
+    const urls = main ? canvasFrameUrls(documents.frames(), main) : [], text = JSON.stringify(urls);
+    if (text !== canvasFramesSent) { canvasFramesSent = text; send("canvas:frames", urls); }
+  }));
   // One login-shell probe at a time, shared by agent facts, clone and the CLI's git (read only when first needed).
   const shellForFacts = sharedShell(() => probeShell(process.env));
   // Before startShell: its first folder reads can find a vanished auto-registered worktree and call rootsLeft, which
@@ -964,6 +1035,7 @@ async function start(): Promise<void> {
   handle("deep-link:ready", undefined, (_event, value: unknown) => {
     if (value !== undefined) return;
     linksRendererReady = true;
+    launchRestored = true;
     readyOpenLinks();
   });
   handle("doan-open:answer", undefined, (_event, value: unknown) => { openCanvasRequests.answer(value); });
@@ -1056,9 +1128,9 @@ async function start(): Promise<void> {
   const webpRenderer = createWindowRenderer(renderLock);
   renderer = webpRenderer;
   playSessions = createPlaySessions({ entries: () => ready.entries(), lock: renderLock, denyPermissions });
-  const socketChecks = renderCheckRequests({ ready: openLinksReady, entries: () => ready.entries(), render: createRenderCheck(() => ready.entries(), webpRenderer), ...playSessions });
+  const socketChecks = renderCheckRequests({ ready: restoredReady, entries: () => ready.entries(), render: createRenderCheck(() => ready.entries(), webpRenderer), ...playSessions });
   const renderTarget = createRenderTarget(() => ready.entries(), webpRenderer);
-  const socketRenders = renderRequests({ ready: openLinksReady, entries: () => ready.entries(), busy: () => webpRenderer.busy(), render: renderTarget });
+  const socketRenders = renderRequests({ ready: restoredReady, entries: () => ready.entries(), busy: () => webpRenderer.busy(), render: renderTarget });
   const boardExport = createBoardExport({
     entries: () => ready.entries(),
     async choose(name, kind) {
@@ -1133,7 +1205,7 @@ async function start(): Promise<void> {
     return undefined;
   });
 
-  removeStaleLinkDirs();
+  prepareTempDir(authTempDir(userData));
   try { removeLegacyAntigravity(userData); } catch (error) { console.error("doan: could not remove the obsolete Antigravity runtime", error); }
   const preferences = createPreferencesStore(join(userData, "preferences.json"));
   const dockIcon = createDockIcon(dockIconDir(app.isPackaged, process.resourcesPath, app.getAppPath()), {
@@ -1174,7 +1246,7 @@ async function start(): Promise<void> {
       probe: provider => toolFacts(provider, { shell: shellForFacts, run: runProcess, executable, inherited: process.env, cli }),
       // MCP Connectors follows every auth change: readiness, a new verified connection (pending logouts, reconcile and
       // status reads) or a lost one. Claude's prompt suggestions go with a signed-out or replaced Claude connection.
-      publish: snapshot => { send(AUTH_CHANNELS.changed, snapshot); prototype.send(PROTOTYPE_CHANNELS.authChanged, prototypeAuthSnapshot(snapshot)); onboarding?.authChanged(snapshot); for (const provider of [...MCP_PROVIDERS, "antigravity"] as const) mcp?.authChanged(provider); usage?.authChanged(); for (const provider of ["claude", "codex"] as const) conversations?.connectionChanged(provider, agentAuth?.state(provider).connection?.connectionId); },
+      publish: snapshot => { send(AUTH_CHANNELS.changed, snapshot); prototype.send(PROTOTYPE_CHANNELS.authChanged, prototypeAuthSnapshot(snapshot)); onboarding?.authChanged(snapshot); for (const provider of [...MCP_PROVIDERS, "antigravity"] as const) mcp?.authChanged(provider); usage?.authChanged(); for (const provider of PROVIDERS) conversations?.connectionChanged(provider, agentAuth?.state(provider).connection?.connectionId); },
       prompt: (owner, event) => { if (win && !win.isDestroyed() && win.webContents.id === owner) send(AUTH_CHANNELS.prompt, event); },
     });
   }
@@ -1265,7 +1337,7 @@ async function start(): Promise<void> {
     const outcome = initOutcome(await runInit(cli, current.doanFolder, null, null, {
       source: { path: current.path, remote, existing: current.existingProject }, gitInit: createGit, ...(createGit ? { env: await gitEnv() } : {}),
     }));
-    if (outcome.kind !== "success") return { ok: false, code: "init_failed", detail: outcome.kind === "error" ? outcome.message : outcome.reason };
+    if (outcome.kind !== "success") return separateSetupFailure(outcome, current.doanFolder, projectDeps);
     rereadGroup(current.doanFolder);
     return { ok: true, root: current.doanFolder };
   }, requiredRemote);
@@ -1283,11 +1355,11 @@ async function start(): Promise<void> {
     selectSeparate: setupSeparate,
     present: leftoverPresent,
     clone: (url, destination, signal, commit, storage, separate, allRoots) => cloneProject(url, destination, signal, {
-      ...projectDeps, allRoots: allRoots === true,
+      ...projectDeps, allRoots: allRoots === true, aside: authTempDir(userData),
       ...(separate ? { setupSeparate: () => setupSeparate(separate) } : {}),
       git: cloneGit,
     }, commit, storage),
-    checkout: (url, destination, signal, commit) => cloneCheckout(url, destination, signal, { git: cloneGit }, commit),
+    checkout: (url, destination, signal, commit) => cloneCheckout(url, destination, signal, { git: cloneGit, aside: authTempDir(userData) }, commit),
   };
   // New folder: the path comes from the save panel and main makes it, so no path the renderer sends is created; it
   // registers nothing. No createDirectory: a New Folder made in this panel would move it inside and nest the project.
@@ -1356,7 +1428,7 @@ async function start(): Promise<void> {
   });
   onboarding = onboardingService;
   const sessionRefused = { v: 2, ok: false, error: { code: "bad_request", message: "Doan could not handle this request." } };
-  const sessionOps = { start: "start", status: "status", check: "check", cancel: "cancel", inspect: "project_inspect", select: "project_select", clone: "project_clone", complete: "complete" } as const;
+  const sessionOps = { start: "start", status: "status", cancel: "cancel", inspect: "project_inspect", select: "project_select", clone: "project_clone", complete: "complete" } as const;
   for (const [name, op] of Object.entries(sessionOps) as [keyof typeof sessionOps, (typeof sessionOps)[keyof typeof sessionOps]][]) {
     handle(ONBOARDING_CHANNELS[name], sessionRefused, (event, value: unknown) => {
       const request = rendererRequest(op, value);
@@ -1794,22 +1866,22 @@ async function start(): Promise<void> {
     try { await electronShell.openExternal(NOTIFICATION_SETTINGS_URL); return true; } catch { return false; }
   });
   // A saved root and a listed canvas only; main reads the bytes from its cache. The prototype window asks for its
-  // playing root only.
-  handle("thumbnails:get", { kind: "unavailable" }, (_event, value: unknown, kind): Promise<ThumbnailReply> | ThumbnailReply => {
+  // playing root only. Visibility is kept per window, so closing a replaced prototype window drops only its own marks.
+  handle("thumbnails:get", { kind: "unavailable" }, (event, value: unknown, kind): Promise<ThumbnailReply> | ThumbnailReply => {
     if (typeof value !== "object" || value === null || Object.keys(value).length !== 3 ||
       !("root" in value) || typeof value.root !== "string" || !("path" in value) || typeof value.path !== "string" ||
       !("visible" in value) || typeof value.visible !== "boolean") return { kind: "unavailable" };
     if (kind === "prototype" && !prototypeThumbnailRoot(value.root, prototype.controller.playing())) return { kind: "unavailable" };
-    return thumbs.get(value.root, value.path, value.visible, kind);
+    return thumbs.get(value.root, value.path, value.visible, owner(event, kind));
   });
   // A prototype window that left a root still withdraws its own marks there: that changes only its share of the
   // visibility and answers nothing.
-  handle("thumbnails:visible", undefined, (_event, value: unknown, kind) => {
+  handle("thumbnails:visible", undefined, (event, value: unknown, kind) => {
     if (typeof value !== "object" || value === null || Object.keys(value).length !== 3 ||
       !("root" in value) || typeof value.root !== "string" || !("path" in value) || typeof value.path !== "string" ||
       !("visible" in value) || typeof value.visible !== "boolean") return;
     if (kind === "prototype" && value.visible && !prototypeThumbnailRoot(value.root, prototype.controller.playing())) return;
-    thumbs.visible(value.root, value.path, value.visible, kind);
+    thumbs.visible(value.root, value.path, value.visible, owner(event, kind));
   });
   handle("sidebar:state", undefined, (event, value: unknown) => { if (fromWindow(event)) sidebarState = value; });
   handle("menu:state", undefined, (event, value: unknown) => {

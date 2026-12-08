@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { codexRuleText, mergeClaudeAllow } from "../agentSetup/plan";
 import { readRegularFileNoFollowSync, readRegularFileSync } from "../regularFile";
 import stub from "../onboarding/SKILL.md?raw";
+import { mergeProfileMcpConfig } from "../mcpConnectors/antigravityConfig";
 import { validLabel } from "./metadata";
 import type { SettingMerge } from "./storage";
 import type { AccountIdentity, CheckResult, Provider } from "./types";
@@ -134,13 +135,9 @@ const CLAUDE_PROFILE_ALLOW: SettingMerge = current => {
   const merged = mergeClaudeAllow(current);
   return merged.kind === "write" ? merged.text : null;
 };
-// Create an empty file only when absent so background launches (usage, status, listing) do not overwrite an active
-// Antigravity MCP reuse config synced for a conversation turn.
-const CREATE_EMPTY_IF_MISSING: SettingMerge = current => (current === null ? "" : null);
 // Personal skill directories under the dedicated HOME: Grok ~/.grok/skills, Copilot ~/.copilot/skills,
 // Antigravity reads ~/.gemini/config/skills.
 const HOME_STUB = (dir: string) => ({ [`${dir}/skills/doan/SKILL.md`]: stub });
-// The shared rule covers render and play. Export and config follow the mode's sandbox so Full access can run them.
 // Profile files an earlier build wrote and none writes now, removed when the profile is prepared (manager.ts).
 export const CODEX_RETIRED_SETTINGS = ["rules/doan-handoff.rules"] as const;
 const CLI_RUN = { acpAuth: null, acp: null, verifyByRun: false, hookLink: null, loginClears: false, identity: null };
@@ -151,6 +148,7 @@ export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
   // The keyring entry is keyed by the canonical CODEX_HOME; "auto" could silently write auth.json instead. MCP OAuth
   // tokens are forced into the keyring the same way, on every Codex process: a conversation's token refresh stores too.
   codex: { command: "codex", args: ["-c", 'cli_auth_credentials_store="keyring"', "-c", 'mcp_oauth_credentials_store="keyring"'], env: {}, login: ["login"], status: ["login", "status"], logout: ["logout"],
+    // The shared rule covers render and play; export and config follow the mode's sandbox so Full access can run them.
     vault: null, plaintext: ["auth.json"], settings: { ...SKILL_STUB, "rules/doan.rules": codexRuleText() }, ...CLI_RUN, loginClears: true, identity: "codex-app-server", parseStatus: codexStatus },
   // Grok Build stores OIDC credentials in ~/.grok/auth.json under a dedicated HOME; --oauth forces browser loopback
   // login in non-TTY runs. ACP already reads the cached login during session/new and session/load.
@@ -160,7 +158,7 @@ export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
   antigravity: { command: "agy", args: [], env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true", AGY_CLI_DISABLE_AUTO_UPDATE: "true" }, login: [], status: [], logout: null,
     // agy cannot initialize these config files inside the fence, and sign-in needs them.
     vault: [".gemini/antigravity-cli/antigravity-oauth-token"], plaintext: [], settings: { ...HOME_STUB(".gemini/config"),
-      ".gemini/config/config.json": '{"plugins":{"swarm":{"enabled":true}}}', ".gemini/config/mcp_config.json": CREATE_EMPTY_IF_MISSING, ".gemini/config/.migrated": "" },
+      ".gemini/config/config.json": '{"plugins":{"swarm":{"enabled":true}}}', ".gemini/config/mcp_config.json": mergeProfileMcpConfig, ".gemini/config/.migrated": "" },
     acpAuth: { method: "oauth-personal", agent: "Antigravity ACP Server" },
     acp: { args: ["acp"], authenticate: "oauth-personal", sessions: ".gemini/antigravity-cli/conversations" }, verifyByRun: false, hookLink: null, loginClears: false, identity: "profile-token", parseStatus: antigravityStatus },
   // storeTokenPlaintext (official setting) keeps the token in config.json, which

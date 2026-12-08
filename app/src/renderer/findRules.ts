@@ -10,8 +10,41 @@ const CHROME_GAP = 8;
 export interface FindAsk { seq: number; step: 0 | 1 | -1 }
 export type FindMenuAction = { kind: "open" | "ask"; step: 0 | 1 | -1 } | null;
 
+// The find bar follows the canvas ID like the rest of the app: moving a canvas keeps it open; another ID at the same path closes it.
+export function findHostKey(open: { folder: string; canvas: string; row: { id?: string } } | null): string | null {
+  if (open === null) return null;
+  return open.row.id ? JSON.stringify([open.folder, "id", open.row.id]) : JSON.stringify([open.folder, "path", open.canvas]);
+}
+
 export function findAllowed(state: { canvasPage: boolean; covered: boolean; modal: boolean; overlay: boolean; picking: boolean; capturing: boolean }): boolean {
   return state.canvasPage && !state.covered && !state.modal && !state.overlay && !state.picking && !state.capturing;
+}
+
+export interface SelectionHistoryAllowedInput {
+  canvasPage: boolean;
+  covered: boolean;
+  modal: boolean;
+  overlay: boolean;
+  picking: boolean;
+  capturing: boolean;
+  tool: "select" | "hand";
+  spaceDragging: boolean;
+  textDragging: boolean;
+  labelDragging: boolean;
+  selectionDragging: boolean;
+  reanchoring: boolean;
+  pageLocked: boolean;
+}
+
+export function selectionHistoryAllowed(state: SelectionHistoryAllowedInput): boolean {
+  return findAllowed(state)
+    && state.tool === "select"
+    && !state.spaceDragging
+    && !state.textDragging
+    && !state.labelDragging
+    && !state.selectionDragging
+    && !state.reanchoring
+    && !state.pageLocked;
 }
 
 // A closed bar reopens for ⌘G only with a remembered query.

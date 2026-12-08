@@ -1,22 +1,26 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { PreferencesSnapshot } from "../main/preferences";
+import { cloneElement, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { PreferencesPatch, PreferencesSnapshot, PreferencesWriteReply } from "../main/preferences";
+import { AlertIcon } from "./AlertIcon";
 import { buddyChoiceOff, buddyFailureText } from "./buddyChoice";
 import { cooldownClock, cooldownRemaining, nextTick } from "./buddyCooldown";
 import type { BuddyFailure, BuddySelection } from "./buddySelection";
 import { buddy as registry, type BuddyId } from "./buddies";
 import { BuddyFailureNotice, BuddyRows, focusChecked } from "./BuddyPicker";
 import { Buddy } from "./Doany";
+import { retryButton, useRetry } from "./ListRetryButton";
 import { SettingsDialog } from "./SettingsDialog";
 import { preferencesNotice } from "./SettingsNotifications";
 
 const ROWS = ".settings-panel .buddy-rows";
 const LOCK = ".settings-panel .buddy-lock";
 const TIME_ID = "settings-buddy-time", RULE_ID = "settings-buddy-rule";
+const LABELS = "Show frame labels";
+const LABELS_ERROR = "Couldn’t save your frame label choice. Your last saved choice still applies.";
 export interface BuddyControlRequest { id: string; buddy: BuddyId; shown(): void; begin(): Promise<boolean>; finish(status: "completed" | "cancelled" | "blocked" | "failed", data: unknown): void }
 
 // A switch asks first, then saves with its change time through App's buddy selection, so Home and the accent follow without a
 // restart; the page is locked while the alert is open. A saved switch covers the rows for 24 hours (PRODUCT §5 item 0 'General').
-export function SettingsGeneral({ preferences, buddy, onLock, control }: { preferences: PreferencesSnapshot | null; buddy: BuddySelection; onLock(locked: boolean): void; control?: BuddyControlRequest }) {
+export function SettingsGeneral({ preferences, buddy, onLock, save, control }: { preferences: PreferencesSnapshot | null; buddy: BuddySelection; onLock(locked: boolean): void; save(patch: PreferencesPatch): Promise<PreferencesWriteReply | null>; control?: BuddyControlRequest }) {
   // The selection object is new on every render; the latest dismiss is the one to call on leaving.
   const dismiss = useRef(buddy.dismiss);
   dismiss.current = buddy.dismiss;
@@ -96,7 +100,8 @@ export function SettingsGeneral({ preferences, buddy, onLock, control }: { prefe
       onLock(false);
       controlActive.current = null; active?.finish(saved ? "completed" : "failed", { buddy: id });
     });
-    if (active) void active.begin().then(accepted => {
+    // An admission that fails to answer (a reload) is one not given.
+    if (active) void active.begin().catch(() => false).then(accepted => {
       if (accepted) return save();
       landing.current = id; setAsking(null); onLock(false); controlActive.current = null; active.finish("cancelled", { reason: "request_expired" });
     }); else void save();
@@ -111,6 +116,17 @@ export function SettingsGeneral({ preferences, buddy, onLock, control }: { prefe
       if (failed.cooldown) landing.current = "lock";
       else requestAnimationFrame(() => focusChecked(document.querySelector(ROWS)));
     });
+  };
+  // Unread preferences show the default: labels on.
+  const frameLabels = preferences?.preferences.canvas.frameLabels ?? true;
+  const labelsOff = preferences === null || preferences.notice === "newer";
+  const savingLabels = useRetry();
+  // The value whose save failed; the switch keeps showing the saved one.
+  const [failedLabels, setFailedLabels] = useState<boolean | null>(null);
+  const saveLabels = async (on: boolean) => {
+    const reply = await save({ canvas: { frameLabels: on } });
+    setFailedLabels(reply?.ok || reply?.reason === "newer" ? null : on);
+    return reply?.ok === true;
   };
   const failure = buddy.failure;
   const name = asking ? registry(asking.id).name : "";
@@ -133,7 +149,27 @@ export function SettingsGeneral({ preferences, buddy, onLock, control }: { prefe
         </div>}
       </div>
     </section>
+    <section className="settings-section" aria-labelledby="settings-general-canvas">
+      <div className="settings-section-header"><div className="settings-header-copy"><h2 className="settings-section-title" id="settings-general-canvas">Canvas</h2></div></div>
+      <div className="doan-settings-group" data-layout="rows">
+        <div className="doan-preference-row" data-disabled={labelsOff ? "" : undefined}>
+          <div className="doan-preference-row-content">
+            <span className="doan-preference-row-label">{LABELS}</span>
+            <span className="doan-preference-row-description">The number and name above each frame on a canvas. Exported canvases still show them.</span>
+          </div>
+          <div className="doan-preference-row-trailing">
+            <button type="button" className="doan-switch" role="switch" aria-checked={frameLabels} aria-label={LABELS} disabled={labelsOff} aria-busy={savingLabels.running || undefined}
+              onClick={() => { if (!labelsOff && !savingLabels.running) { setFailedLabels(null); savingLabels.run(() => saveLabels(!frameLabels)); } }} />
+          </div>
+          {failedLabels !== null && <div className="doan-preference-row-extra settings-msg-row">
+            <p className="settings-msg error selectable" id="settings-frame-labels-error"><AlertIcon /><span>{LABELS_ERROR}</span></p>
+            {cloneElement(retryButton({ running: savingLabels.running, variant: "subtle", describedBy: "settings-frame-labels-error",
+              onRetry: pressed => savingLabels.run(() => saveLabels(failedLabels), pressed) }), { "aria-label": "Retry saving frame labels" })}
+          </div>}
+        </div>
+      </div>
+    </section>
     {asking && <SettingsDialog title={`Switch to ${name}?`} description="You can’t change your buddy again for 24 hours." verb={`Switch to ${name}`} pending={asking.pending} answer={answer} />}
-    <p className="ob-live" role="status">{failure ? buddyFailureText(failure) : ""}</p>
+    <p className="ob-live" role="status">{failure ? buddyFailureText(failure) : failedLabels !== null ? LABELS_ERROR : ""}</p>
   </>;
 }

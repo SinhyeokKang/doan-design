@@ -85,6 +85,30 @@ describe("resolveChipTarget", () => {
     expect(resolveChipTarget({ frame: { id: "payment" } }, reply({ frame: [] }))).toEqual({ kind: "missing" });
   });
 
+  // POSTMORTEM 2026-11-19: what Locate centres on and outlines is the part the anchor's clipping ancestors show.
+  test("an element or a frame is cut to its clip; a point keeps its frame's own origin", () => {
+    const clipped = (candidates: ChipReply["candidates"]): ChipReply => ({ candidates,
+      rects: new Map([["n1", { x: 0, y: 20, width: 600, height: 40, clip: { x: 50, y: 0, width: 100, height: 50 } }]]) });
+    const shown = { x: 50, y: 20, width: 100, height: 30 };
+    expect(resolveChipTarget(element, clipped({ doanId: ["n1"] }))).toEqual({ kind: "node", node: "n1", rect: shown });
+    expect(resolveChipTarget({ frame: { id: "payment" } }, clipped({ frame: ["n1"] }))).toEqual({ kind: "node", node: "n1", rect: shown });
+    expect(resolveChipTarget({ frame: { id: "payment" }, point: { frameId: "payment", dx: 5, dy: 6 } }, clipped({ frame: ["n1"] }))).toEqual({ kind: "point", node: "n1", x: 5, y: 26 });
+  });
+
+  test("a target that is found but shows nothing keeps its own box and is marked hidden", () => {
+    const own = { x: 200, y: 20, width: 100, height: 40 };
+    // Fully clipped outside its ancestor's clip box.
+    const fullyClipped: ChipReply = { candidates: { doanId: ["n1"] }, rects: new Map([["n1", { ...own, clip: { x: 0, y: 0, width: 150, height: 50 } }]]) };
+    expect(resolveChipTarget(element, fullyClipped)).toEqual({ kind: "node", node: "n1", rect: own, hidden: true });
+    // Hidden by display:none, opacity:0, or visibility:hidden (chipAnchors reports a zero-width clip).
+    const hiddenZeroClip: ChipReply = { candidates: { doanId: ["n1"], frame: ["f1"] }, rects: new Map([
+      ["n1", { ...own, clip: { x: 0, y: 0, width: 0, height: 600 } }],
+      ["f1", { x: 0, y: 0, width: 0, height: 0, clip: { x: 0, y: 0, width: 0, height: 600 } }],
+    ]) };
+    expect(resolveChipTarget(element, hiddenZeroClip)).toEqual({ kind: "node", node: "n1", rect: own, hidden: true });
+    expect(resolveChipTarget({ frame: { id: "payment" } }, hiddenZeroClip)).toEqual({ kind: "node", node: "f1", rect: { x: 0, y: 0, width: 0, height: 0 }, hidden: true });
+  });
+
   test("a point at its frame's offset, missing once the frame is gone", () => {
     const point: Anchor = { frame: { id: "shipping" }, point: { frameId: "shipping", dx: 5, dy: 6 } };
     expect(resolveChipTarget(point, reply({ frame: ["f1"] }))).toEqual({ kind: "point", node: "f1", x: 15, y: 26 });

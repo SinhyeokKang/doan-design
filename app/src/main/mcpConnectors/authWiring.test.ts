@@ -71,7 +71,7 @@ it("a Codex sign-out stops a lease-free pending MCP logout before its own MCP st
     store, auth: m, preferences: createPreferencesStore(join(userData, "preferences.json")),
     realHome: join(root, "home"), userDataDir: userData, antigravityProfileDir: profile => join(userData, "agent-auth", "profiles", profile),
     readiness: () => ({ ready: true }), spawn: cli.spawn, spawnPty: cli.spawnPty,
-    openExternal: async () => {}, publish: () => {}, tmpdir: root,
+    openExternal: async () => {}, publish: () => {},
   });
   service.authChanged("codex");
   const pending = await until(() => cli.processes.find(p => p.sub[1] === "logout" && p.env.CODEX_HOME?.includes("doan-mcp-logout-")), "pending logout");

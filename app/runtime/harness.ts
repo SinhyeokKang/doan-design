@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import type { RealStateVerdict } from "./real-state";
 
 export async function waitFor(check: () => Promise<boolean>, name: string, ms = 15_000, interval = 30): Promise<void> {
   const end = Date.now() + ms;
@@ -49,7 +50,7 @@ export async function closeApp(app: AppProcess | undefined, ms = 5_000): Promise
 // Each suite owns its app and temp artifacts; a parent cannot safely guess a
 // subordinate's current child. Verification runs even when shutdown fails.
 export function suiteGuard(options: {
-  name: string; app: () => AppProcess | undefined; verify: () => Promise<void>; cleanup: () => Promise<void>;
+  name: string; app: () => AppProcess | undefined; verify: () => Promise<void | RealStateVerdict>; cleanup: () => Promise<void>;
   timeoutMs?: number; closeMs?: number; verifyMs?: number;
 }) {
   let finishing: Promise<void> | undefined, timedOut = false;
@@ -60,8 +61,10 @@ export function suiteGuard(options: {
     try { if (app) child = childProcess(app); await closeApp(app, options.closeMs ?? 5_000); } catch (error) { failures.push(error); }
     console.error(`${options.name}: real-state verification attempted`);
     try {
-      await bounded(options.verify(), options.verifyMs ?? 10_000, "real-state verification");
-      console.error(`${options.name}: real-state verification passed`);
+      const verdict = await bounded(options.verify(), options.verifyMs ?? 10_000, "real-state verification");
+      if (verdict?.verdict === "fail") throw new Error(`real-state verification failed: ${verdict.reasons.join("; ")}`);
+      if (verdict?.verdict === "undetermined") console.error(`${options.name}: real-state verification undetermined: ${verdict.reasons.join("; ")}`);
+      else console.error(`${options.name}: real-state verification passed`);
     } catch (error) { console.error(`${options.name}: real-state verification incomplete or failed`, error); failures.push(error); }
     if ((child && settled(child)) || (!app && !timedOut)) {
       try { await bounded(options.cleanup(), 5_000, "temp cleanup"); } catch (error) { failures.push(error); }

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { DocumentBindings, type ResponseRecord } from "./document/bindings";
-import { shownDocument } from "./seenProof";
+import { canvasFrameUrls, shownDocument } from "./seenProof";
 
 const ROOT = "/repo", PATH = ".doan/canvases/a.html", URL = "http://127.0.0.1:1/t/x/k/.doan/canvases/a.html";
 const hash = (c: string) => `sha256:${c.repeat(64)}`;
@@ -88,4 +88,18 @@ test("a screen showing A while the disk holds B proves A, never B", () => {
   // The file changed to B after A was sent; no new document has loaded yet.
   expect(proof(bindings)).toBe(hash("a"));
   expect(proof(bindings)).not.toBe(hash("b"));
+});
+
+// The renderer believes a layout naming another canvas only once one of these is that canvas's URL (ARCHITECTURE §3).
+// One entry per iframe: while a reload keeps two, the renderer must see two, even at the same URL.
+test("the canvas frame URLs are the committed URLs of the main frame's own iframes, one per iframe and in order", () => {
+  const bindings = new DocumentBindings();
+  bindings.commit({ id: "b", parentId: "main", loaderId: "l1", url: `${URL.replace("a.html", "b.html")}` });
+  bindings.commit({ id: "a", parentId: "main", loaderId: "l2", url: URL });
+  bindings.commit({ id: "a2", parentId: "main", loaderId: "l3", url: URL });
+  // A frame inside a canvas is the canvas's own, not one the app shows.
+  bindings.commit({ id: "nested", parentId: "a", loaderId: "l4", url: "http://127.0.0.1:1/t/x/k/.doan/canvases/c.html" });
+  expect(canvasFrameUrls(bindings.frames(), "main")).toEqual([URL, URL, URL.replace("a.html", "b.html")]);
+  bindings.start("b");
+  expect(canvasFrameUrls(bindings.frames(), "main")).toEqual([URL, URL]);
 });

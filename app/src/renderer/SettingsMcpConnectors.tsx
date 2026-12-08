@@ -2,7 +2,7 @@ import type { ControlExecution, ControlUiAction } from "../main/controlOperation
 import { cloneElement, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DropdownMenu } from "radix-ui";
-import { Ellipsis, Plus, Server, Terminal } from "lucide-react";
+import { Ellipsis, Plus, Server } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
 import { MCP_PROVIDERS, type McpProvider } from "../main/mcpConnectors/presets";
 import type { McpAntigravityReuseReply, McpSnapshot } from "../main/mcpConnectors/service";
@@ -241,7 +241,7 @@ export function SettingsMcpConnectors({ control, watch, signIn, onLock, openAgen
     const active = controlActive.current;
     if (active) {
       controlStarted.current = true;
-      const accepted = await active.begin();
+      const accepted = await active.begin().catch(() => false);
       if (!accepted || current.current !== submission || controlActive.current !== active) { setDialog(null); finishControl({ status: "cancelled" }, active); return; }
     }
     const reply = await window.doan.addMcpServer(open.value).catch(() => ({ ok: false as const, reason: "write_failed" as const }));
@@ -347,7 +347,7 @@ export function SettingsMcpConnectors({ control, watch, signIn, onLock, openAgen
           <div className="doan-preference-row" role="group" tabIndex={-1} aria-label={REUSE_LABEL} data-mcp-row={REUSE_ROW} onFocus={event => watchFocus(REUSE_ROW, event.target)}>
             <div className="doan-preference-row-content">
               <span className="doan-preference-row-label">{REUSE_LABEL}</span>
-              <span className="doan-preference-row-description">Reuse enabled servers from <span className="selectable">{antigravity.configPath}</span>.</span>
+              <span className="doan-preference-row-description">Reuse enabled URL servers, not local (stdio) ones, from <span className="selectable">{antigravity.configPath}</span>.</span>
             </div>
             <div className="doan-preference-row-trailing">
               <button type="button" className="doan-switch" role="switch" aria-checked={antigravity.enabled} aria-label={REUSE_LABEL}
@@ -370,7 +370,7 @@ export function SettingsMcpConnectors({ control, watch, signIn, onLock, openAgen
           </div>
           {antigravity.servers.map(server => <div key={server.name} className="doan-preference-row" data-has-icon="" role="group" tabIndex={-1} aria-label={`${server.name} for Antigravity`}>
             <span className="doan-preference-row-icon" aria-hidden="true">
-              {server.logo ? <img src={server.logo} alt="" /> : server.transport === "http" ? <Server /> : <Terminal />}
+              {server.logo ? <img src={server.logo} alt="" /> : <Server />}
             </span>
             <div className="doan-preference-row-content">
               <span className="doan-preference-row-label">{server.name}</span>

@@ -7,7 +7,7 @@ import { folderState, initOutcome, type FolderState } from "../folderState";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
 import type { ProjectInitResult } from "../shell";
 import { readGitRemotes } from "./gitConfig";
-import { canonicalFolder, cloneCheckout, cloneDestination, leftoverPresent, cloneProject, confirmProject, destinationState, inspectPath, inspectUrl, newFolderTarget, plannedChanges, registerClone, selectProject, type ProjectDeps } from "./projects";
+import { canonicalFolder, cloneCheckout, cloneDestination, leftoverPresent, cloneProject, confirmProject, destinationState, inspectPath, inspectUrl, newFolderTarget, plannedChanges, registerClone, selectProject, separateSetupFailure, type ProjectDeps } from "./projects";
 
 // newFolderTarget's mkdir can be intercepted to stage what happens between its lstat and mkdir; otherwise the real one.
 const fsHook = vi.hoisted(() => ({ mkdir: null as null | ((path: string) => Promise<void>) }));
@@ -487,6 +487,11 @@ describe("cloneCheckout", () => {
     expect(d.deps.initialize).not.toHaveBeenCalled();
     expect(d.deps.ls).not.toHaveBeenCalled();
   });
+  it("hands the clone the aside directory its cleanup moves trees into", async () => {
+    const run = vi.fn(async (request: { aside?: string }) => { expect(request.aside).toBe("/u/agent-auth/tmp"); return { kind: "cancelled" as const }; });
+    await cloneCheckout("u", "/tmp/z", new AbortController().signal, { git: async () => ok, run, aside: "/u/agent-auth/tmp" });
+    expect(run).toHaveBeenCalledOnce();
+  });
   it("passes missing git, failures, leftovers and cancels through", async () => {
     const signal = new AbortController().signal;
     const run = vi.fn();
@@ -825,4 +830,17 @@ describe("registering the roots reported by the CLI", () => {
     expect(registered).toEqual(top?[tree,...paths]:paths);
     expect(d.initialize).not.toHaveBeenCalled();
   });
+});
+
+// A separate-folder setup's refusal keeps the CLI's code, as a plain setup does, so the agent gets its next step.
+test.each(["git_missing", "local_not_git", "local_exclude_failed"])("a separate-folder setup refused with %s keeps that code", code => {
+  expect(separateSetupFailure({ kind: "error", code, message: "m", guidance: "g" }, "/r/app-doan", deps().deps)).toMatchObject({ ok: false, code });
+});
+test("a separate-folder setup whose repository could not be removed names the leftover .git", () => {
+  expect(separateSetupFailure({ kind: "error", code: "cleanup_failed", message: "m", guidance: "g" }, "/r/app-doan", deps().deps))
+    .toMatchObject({ ok: false, code: "cleanup_failed", message: expect.stringContaining("/r/app-doan/.git") });
+});
+test("other separate-folder setup failures stay init_failed with the CLI's account as detail", () => {
+  expect(separateSetupFailure({ kind: "error", code: "invalid_config", message: "bad config", guidance: "g" }, "/r/app-doan", deps().deps)).toEqual({ ok: false, code: "init_failed", detail: "bad config" });
+  expect(separateSetupFailure({ kind: "cliError", reason: "timed out after 10 s" }, "/r/app-doan", deps().deps)).toEqual({ ok: false, code: "init_failed", detail: "timed out after 10 s" });
 });
