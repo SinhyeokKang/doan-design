@@ -589,6 +589,21 @@ test("↑/↓ on drawer rows cross section heads, stop at both ends and scroll t
   } finally { vi.unstubAllGlobals(); }
 });
 
+test("↓ in the drawer's search box moves to the first row the way the rows move: no centring scroll, only into view", () => {
+  hooks.on = true; hooks.states = []; hooks.refs = []; hooks.effects = [];
+  const focused: string[] = [], scrolled: unknown[] = [];
+  try {
+    const draw = drawerButton();
+    (draw()[0]!.props.onOpenChange as (open: boolean) => void)(true);
+    const field = draw().find(item => typeof item.type === "function" && item.type.name === "SearchField")!;
+    const input = propsOf((field.type as (props: unknown) => ReactNode)(field.props)).find(item => item.type === "input")!;
+    vi.stubGlobal("document", { getElementById: (id: string) => ({ focus: (options: unknown) => focused.push(`${id} ${JSON.stringify(options)}`), scrollIntoView: (options: unknown) => scrolled.push(options) }) });
+    (input.props.onKeyDown as (event: unknown) => void)({ key: "ArrowDown", preventDefault: () => {} });
+    expect(focused).toEqual(['l-p-0 {"preventScroll":true}']);
+    expect(scrolled).toEqual([{ block: "nearest" }]);
+  } finally { hooks.on = false; vi.unstubAllGlobals(); }
+});
+
 function drawerButton(skills: typeof drawerSkills | [] = drawerSkills, suggested: PresetSummary[] = [DRAWER_PRESETS[2]!]) {
   const draw = () => {
     hooks.cursor = 0; hooks.refCursor = 0; hooks.effects = [];
