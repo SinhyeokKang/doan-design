@@ -149,6 +149,17 @@ describe("conversationSummary", () => {
       expect(performance.now() - began).toBeLessThan(2_000);
       expect([...shown].length).toBeLessThanOrEqual(PREVIEW_CHARS); expect(shown.startsWith("a ")).toBe(true);
     });
+    it("strips Markdown from crafted lines in linear time and keeps a dash run that is no table rule", () => {
+      const ended = (text: string) => preview(history(...started, { type: "message.done", messageId: "m", text }, { type: "turn.done" }));
+      for (const line of [`${"-".repeat(50)}x`, `${"-".repeat(1_000)}x`, `${"--- ".repeat(250)}x`, `${"---:".repeat(250)}x`, `${"|---".repeat(250)}x`, `${" ".repeat(1_000)}|x`, `${"- ".repeat(500)}x`, `${"** ".repeat(330)}x`, "*a".repeat(500), "_a ".repeat(330), "[](".repeat(330), `${"~~ ".repeat(330)}x`]) {
+        const began = performance.now();
+        const shown = ended(`${line}\nend`);
+        expect(performance.now() - began, JSON.stringify(line.slice(0, 12))).toBeLessThan(500);
+        expect(shown.length, JSON.stringify(line.slice(0, 12))).toBeGreaterThan(0);
+      }
+      expect(ended(`${"-".repeat(50)}x`)).toBe(`${"-".repeat(50)}x`);
+      expect(ended("| a | b |\n| :--- | ---: |\n|:---:|---|\n--- ---\nend")).toBe("a b end");
+    });
     it("is empty without an agent message", () => {
       expect(preview(history(...started, { type: "turn.failed", code: "unknown" }))).toBe("");
     });

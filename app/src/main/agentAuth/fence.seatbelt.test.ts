@@ -229,3 +229,17 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     expect(readFileSync(realTokens, "utf8")).toBe('{"token":"v2"}');
   });
 });
+
+// Grok Build and Antigravity keep their sign-in in a vault file and get no Keychain; Claude Code and Codex read their own
+// items in the fence, and Copilot keeps it until probed without.
+const keychainOpen = usable && spawnSync("/usr/bin/security", ["list-keychains"]).status === 0;
+describe.runIf(keychainOpen)("the outer fence's Keychain", () => {
+  const lists = (provider: Provider) => {
+    const { userData, profile } = world(provider);
+    const paths = resolveFencePaths({ provider, userData, profileDir: profile, attachments: [] }, path => realpathSync.native(path))!;
+    return spawnSync(SANDBOX_EXEC, [...fenceArgs(provider, paths), "/usr/bin/security", "list-keychains"]).status === 0;
+  };
+  it("is out of reach for Grok Build and Antigravity and open to Claude, Codex and Copilot", () => {
+    expect((["grok", "antigravity", "claude", "codex", "copilot"] as const).map(lists)).toEqual([false, false, true, true, true]);
+  });
+});

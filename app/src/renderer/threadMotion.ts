@@ -49,7 +49,8 @@ export function revealStep(shown: number, target: number, oldestHiddenAgeMs: num
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 const TABLE_ROW = /^ *\|/;
-const DELIMITER = /^ *\|? *:?-+:? *(\| *:?-+:? *)*\|? *\r?$/;
+// No two space runs touch without a pipe between them, so a long row fails in linear time.
+const DELIMITER = /^ *(?:\| *)?:?-+:? *(\| *:?-+:? *)*(?:\| *)?\r?$/;
 const DELIMITER_START = /^[ |:\-\r]*$/;
 const LINK = /^\[[^\]\n]*\]\([^)\s]*(?:\s+"[^"\n]*")?\)/;
 const LINK_START = /^\[[^\]\n]*(?:\](?:\([^)\s]*(?:\s+(?:"[^"\n]*)?)?)?)?$/;
