@@ -1,0 +1,177 @@
+/* Colors of the example canvas drawn inside the app-shell draft. They stand for the
+   design a human reviews, not the app, so they stay out of the app tokens; doan check's
+   hardcoded_color warnings here are accepted. */
+
+:root {
+  --mock-bg: #ffffff;
+  --mock-ink: #111827;
+  --mock-ink-2: #6b7280;
+  --mock-line: #e5e7eb;
+  --mock-fill: #f3f4f6;
+  --mock-brand: #4f46e5;
+  --mock-brand-ink: #ffffff;
+  /* Dark and accent-heavy example canvases, for marks and pins that must hold on any design. */
+  --mock-dark-bg: #12141a;
+  --mock-dark-fill: #232733;
+  --mock-dark-ink: #e7e9ef;
+  --mock-claude-accent: #d97757;
+  --mock-violet-bg: #7c3aed;
+  --mock-violet-fill: #6a2bd4;
+  --mock-violet-ink: #f6f0ff;
+  /* The dark and violet canvases DESIGN.md measures overlay contrast on (Overlay marks). */
+  --mock-measure-dark: #050507;
+  --mock-measure-violet: #5b21b6;
+}
+
+/* Project fallback palette preview, copied from Malmoi hue roles (Tailwind 600).
+   Promote to app identity roles when implementing doan-shell. */
+:root {
+  --mock-project-rose: oklch(58.6% 0.253 17.585);
+  --mock-project-orange: oklch(64.6% 0.222 41.116);
+  --mock-project-amber: oklch(66.6% 0.179 58.318);
+  --mock-project-emerald: oklch(59.6% 0.145 163.225);
+  --mock-project-teal: oklch(60% 0.118 184.704);
+  --mock-project-sky: oklch(58.8% 0.158 241.966);
+  --mock-project-indigo: oklch(51.1% 0.262 276.966);
+  --mock-project-fuchsia: oklch(59.1% 0.293 322.896);
+}
+
+/* README artwork (readme-features.html): macOS window controls drawn on the product shots. They are the system's
+   colours, not Doan's, so they stay out of the app tokens. */
+:root {
+  --mock-light-close: #ff5f57;
+  --mock-light-minimize: #febc2e;
+  --mock-light-zoom: #28c840;
+  /* The darker 0.5px rim each control has. */
+  --mock-light-rim: rgba(0, 0, 0, 0.12);
+}
+
+
+/* README artwork: "Harbor", the dummy spend-management product (cards, approvals, receipts) whose drafts the README
+   boards show. Light theme and monochrome: white, cool grays and near-black ink, far from Doan's violet. */
+:root {
+  /* Brand — Harbor ink */
+  --harbor-brand-50: #F3F4F6;
+  --harbor-brand-100: #E6E8EB;
+  --harbor-brand-200: #CDD0D6;
+  --harbor-brand-300: #A3A7AF;
+  --harbor-brand-400: #6E727B;
+  --harbor-brand-500: #4A4D55;
+  --harbor-brand-600: #26282D;
+  --harbor-brand-700: #1D1F23;
+  --harbor-brand-800: #16171A;
+  --harbor-brand-900: #0F1012;
+  --harbor-brand-950: #08090A;
+
+  /* Neutral — cool gray */
+  --harbor-neutral-0: #FFFFFF;
+  --harbor-neutral-25: #FCFCFD;
+  --harbor-neutral-50: #F5F6F8;
+  --harbor-neutral-100: #ECEEF2;
+  --harbor-neutral-200: #E0E3E8;
+  --harbor-neutral-300: #C9CED6;
+  --harbor-neutral-400: #9AA1AD;
+  --harbor-neutral-500: #6B7280;
+  --harbor-neutral-600: #4D5562;
+  --harbor-neutral-700: #363C47;
+  --harbor-neutral-800: #23272F;
+  --harbor-neutral-900: #15181D;
+
+  /* Semantic */
+  --harbor-success-50: #E9F6EE;
+  --harbor-success-100: #D3EEDD;
+  --harbor-success-200: #BEE3CB;
+  --harbor-success-500: #2A9457;
+  --harbor-success-600: #1C7C45;
+  --harbor-success-700: #156337;
+  --harbor-warning-50: #FEF4DD;
+  --harbor-warning-100: #FDE9B9;
+  --harbor-warning-200: #F4D48E;
+  --harbor-warning-500: #C27A06;
+  --harbor-warning-600: #9A5A00;
+  --harbor-warning-700: #7A4600;
+  --harbor-danger-50: #FCEDEA;
+  --harbor-danger-100: #F9DAD5;
+  --harbor-danger-200: #F2C3BC;
+  --harbor-danger-500: #D9493B;
+  --harbor-danger-600: #BF3529;
+  --harbor-danger-700: #9E2A20;
+  --harbor-info-50: #ECF2FC;
+  --harbor-info-100: #D9E5FA;
+  --harbor-info-200: #C4D5F4;
+  --harbor-info-500: #3A6FD6;
+  --harbor-info-600: #2558BE;
+  --harbor-info-700: #1D469A;
+
+  /* Category tints (merchant tiles, legend) */
+  --harbor-cat-travel-bg: #E7EFFB;
+  --harbor-cat-travel-fg: #2D5DB8;
+  --harbor-cat-meals-bg: #FCEFD9;
+  --harbor-cat-meals-fg: #A35A07;
+  --harbor-cat-software-bg: #F1EAF8;
+  --harbor-cat-software-fg: #6E3F9A;
+  --harbor-cat-lodging-bg: #FBE9EC;
+  --harbor-cat-lodging-fg: #A93A54;
+  --harbor-cat-office-bg: #E9EEF0;
+  --harbor-cat-office-fg: #46606B;
+
+  /* Card art */
+  --harbor-card-a: #2E3036;
+  --harbor-card-b: #17181B;
+  --harbor-card-c: #0A0A0C;
+  --harbor-gold-200: #E4E6EA;
+  --harbor-gold-400: #B9BDC4;
+  --harbor-gold-600: #8A8F98;
+
+  /* Alphas */
+  --harbor-white-a08: rgba(255, 255, 255, 0.08);
+  --harbor-white-a14: rgba(255, 255, 255, 0.14);
+  --harbor-white-a24: rgba(255, 255, 255, 0.24);
+  --harbor-white-a64: rgba(255, 255, 255, 0.64);
+  --harbor-white-a80: rgba(255, 255, 255, 0.8);
+  --harbor-ink-a06: rgba(21, 24, 29, 0.06);
+  --harbor-scrim: rgba(15, 18, 24, 0.46);
+  --harbor-brand-a12: rgba(38, 40, 45, 0.12);
+  --harbor-brand-a24: rgba(38, 40, 45, 0.24);
+
+  /* Elevation */
+  --harbor-shadow-xs: 0 1px 2px rgba(21, 24, 29, 0.06);
+  --harbor-shadow-sm: 0 1px 2px rgba(21, 24, 29, 0.05), 0 2px 8px rgba(21, 24, 29, 0.05);
+  --harbor-shadow-md: 0 2px 4px rgba(21, 24, 29, 0.04), 0 8px 20px -4px rgba(21, 24, 29, 0.1);
+  --harbor-shadow-lg: 0 4px 10px rgba(21, 24, 29, 0.05), 0 24px 48px -12px rgba(21, 24, 29, 0.22);
+  --harbor-shadow-sheet: 0 -8px 32px rgba(10, 11, 14, 0.18);
+  --harbor-shadow-card: 0 12px 28px -8px rgba(10, 10, 12, 0.45), 0 2px 6px rgba(10, 10, 12, 0.2);
+  --harbor-shadow-btn: 0 1px 2px rgba(10, 10, 12, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --harbor-ring-focus: 0 0 0 4px rgba(38, 40, 45, 0.16);
+  --harbor-ring-danger: 0 0 0 4px rgba(191, 53, 41, 0.14);
+
+  /* Roles — point at primitives; product code uses these */
+  --harbor-surface-page: var(--harbor-neutral-50);
+  --harbor-surface-card: var(--harbor-neutral-0);
+  --harbor-surface-inset: var(--harbor-neutral-100);
+  --harbor-surface-overlay: var(--harbor-scrim);
+  --harbor-text-primary: var(--harbor-neutral-900);
+  --harbor-text-secondary: var(--harbor-neutral-600);
+  --harbor-text-tertiary: var(--harbor-neutral-500);
+  --harbor-text-on-brand: var(--harbor-neutral-0);
+  --harbor-border-default: var(--harbor-neutral-200);
+  --harbor-border-strong: var(--harbor-neutral-500);
+  --harbor-border-focus: var(--harbor-brand-500);
+  --harbor-action-primary: var(--harbor-brand-600);
+  --harbor-action-primary-hover: var(--harbor-brand-700);
+  --harbor-action-secondary: var(--harbor-neutral-0);
+  --harbor-action-danger: var(--harbor-danger-600);
+}
+
+/* Checkout content inside the panel header fade preview. */
+:root {
+  --mock-checkout-ink: #242424;
+  --mock-checkout-paper: var(--mock-bg);
+  --mock-checkout-border: #dedede;
+}
+
+/* A saturated yellow canvas region, for find highlights that must hold on any design (canvas-find). */
+:root {
+  --mock-yellow-bg: #facc15;
+  --mock-yellow-ink: #1c1917;
+}
