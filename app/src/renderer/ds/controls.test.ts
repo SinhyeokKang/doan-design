@@ -353,17 +353,17 @@ test("a spinner inside a button or menu row is 14px in its ink, from one shared 
   expect(rule(css, ":is(.doan-button, .doan-icon-button, .doan-menu-item) > .doan-spinner"))
     .toBe("width: var(--size-icon-sm); height: var(--size-icon-sm); border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor;");
   const selectors = (sheet: string) => [...sheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{};]+)\{/g)]
-    .map((m) => m[1].trim()).filter((s) => !s.startsWith("@"))
+    .map((m) => (m[1] ?? "").trim()).filter((s) => !s.startsWith("@"))
     .flatMap((list) => { const out: string[] = []; let depth = 0, from = 0;
       for (let i = 0; i < list.length; i++) { const c = list[i]; if (c === "(") depth++; else if (c === ")") depth--; else if (c === "," && depth === 0) { out.push(list.slice(from, i).trim()); from = i + 1; } }
       return [...out, list.slice(from).trim()]; });
-  const spinnerRules = [];
+  const spinnerRules: string[] = [];
   for (const name of ["../styles.css", "../doany.css", "./surfaces.css"]) for (const selector of selectors(read(name))) {
     if (!/\.doan-spinner(?![\w-])[^\s>+~]*$/.test(selector)) continue;
     spinnerRules.push(selector);
     const parent = selector.match(/(\S+)\s*>\s*[^\s>+~]*\.doan-spinner(?![\w-])[^\s>+~]*$/);
     expect(parent, `${name}: ${selector} must name the spinner's parent with >`).not.toBeNull();
-    expect(parent![1], `${name}: ${selector}`).not.toMatch(/doan-(button|icon-button|menu-item)(?![\w-])/);
+    expect(parent?.[1], `${name}: ${selector}`).not.toMatch(/doan-(button|icon-button|menu-item)(?![\w-])/);
   }
   expect(spinnerRules.length).toBeGreaterThan(0);
 });

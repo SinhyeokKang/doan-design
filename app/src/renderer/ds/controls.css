@@ -318,8 +318,8 @@ button.doan-chip:is(:hover, [data-state="open"]) { background: var(--affordance-
   animation: doan-spin 1s linear infinite;
 }
 @keyframes doan-spin { to { transform: rotate(360deg); } }
-/* A spinner inside a button takes the button's ink, so it stays visible on every fill, the disabled grey included. */
-:is(.doan-button, .doan-icon-button) > .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
+/* A spinner inside a button or menu row takes its ink, so it stays visible on every fill, the disabled grey included. */
+:is(.doan-button, .doan-icon-button, .doan-menu-item) > .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 
 /* Reduced motion keeps every state change and drops movement; the stopped spinner stays as a still mark. */
 @media (prefers-reduced-motion: reduce) {
