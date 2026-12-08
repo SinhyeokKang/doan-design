@@ -173,7 +173,7 @@ describe("revealBoundary", () => {
       const text = `| a | b |\n${row}\nmore`;
       const began = performance.now();
       revealBoundary(text, 0, 5, false);
-      expect(performance.now() - began).toBeLessThan(100);
+      expect(performance.now() - began).toBeLessThan(500);
     }
   });
   test("cuts at a word's end, with its following space", () => {

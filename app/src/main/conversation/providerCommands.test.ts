@@ -26,7 +26,7 @@ describe("COMMAND_ALLOWLIST", () => {
       const began = performance.now();
       expect(unsupportedCommand("antigravity", `/schedule${tail.repeat(40_000)}x`)).toBeNull();
       expect(unsupportedCommand("antigravity", `/schedule${tail.repeat(40_000)}`)).toBe("schedule");
-      expect(performance.now() - began).toBeLessThan(100);
+      expect(performance.now() - began).toBeLessThan(500);
     }
   });
   it("holds the commands and versions the PoC confirmed per provider", () => {

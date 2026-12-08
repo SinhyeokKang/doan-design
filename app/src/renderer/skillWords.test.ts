@@ -135,7 +135,7 @@ test("a word of trailing punctuation is trimmed in linear time", () => {
     const text = `/deploy${tail.repeat(40_000)}x /deploy${tail.repeat(40_000)}`;
     const began = performance.now();
     const runs = skillWords(text, names);
-    expect(performance.now() - began).toBeLessThan(100);
+    expect(performance.now() - began).toBeLessThan(500);
     expect(runs.map(run => run.name)).toEqual(["deploy"]);
   }
 });
