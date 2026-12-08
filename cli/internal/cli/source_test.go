@@ -556,7 +556,7 @@ func TestSourceMappingRefusalsAreCallerFixable(t *testing.T) {
 		step    string
 	}{
 		"newer":     {`{"v":3,"sources":[]}`, 0644, "Update Doan"},
-		"too large": {large, 0644, "remove mappings no worktree uses"},
+		"too large": {large, 0644, "Remove mappings no worktree uses"},
 		"read-only": {`{"v":2,"sources":[]}`, 0444, "regular writable file"},
 	} {
 		t.Run(name, func(t *testing.T) {

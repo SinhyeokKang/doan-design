@@ -210,6 +210,10 @@
     {
       "url": "ssh://git@github.com:22:22/acme/studio",
       "remote": ""
+    },
+    {
+      "url": "httpſ://github.com/acme/studio",
+      "remote": ""
     }
   ]
 }
