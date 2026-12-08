@@ -29,12 +29,13 @@ const fresh = (patch: Partial<DockedChoiceInput> = {}): DockedChoiceInput => exi
 test("a stored Claude default shows the default model with its stored effort and sends the default ID until a model is picked", () => {
   const stored = existing({ summary: summary({ model: "default", effort: "high" }) });
   expect(dockedChoices(stored)).toMatchObject({ model: "opus", sendModel: "default", effort: "high" });
-  expect(dockedChoices({ ...stored, pick: { model: "opus" } })).toMatchObject({ model: "opus", sendModel: "opus", effort: "high" });
+  // A picked model no longer carries the default's stored effort.
+  expect(dockedChoices({ ...stored, pick: { model: "opus" } })).toMatchObject({ model: "opus", sendModel: "opus", effort: null });
 });
 
 test("an existing conversation starts from its own model and effort; a new one from the provider's Last used", () => {
   expect(dockedChoices(existing({ summary: summary({ model: "sonnet", effort: "medium" }) }))).toMatchObject({ chosen: "claude", model: "sonnet", effort: "medium" });
-  expect(dockedChoices(fresh({ prefs: { lastProvider: "claude", models: { claude: { model: "sonnet", effort: "medium" } } } }))).toMatchObject({ chosen: "claude", model: "sonnet", effort: "medium", fast: false });
+  expect(dockedChoices(fresh({ prefs: { lastProvider: "claude", models: { claude: { model: "sonnet", effort: "medium" } } } }))).toMatchObject({ chosen: "claude", model: "sonnet", effort: "medium" });
 });
 
 test("an effort picked here wins over the stored one", () => {

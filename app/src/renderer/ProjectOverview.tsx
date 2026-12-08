@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "rea
 import { DropdownMenu } from "radix-ui";
 import { ChevronDown, SquarePen } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
-import { readPermissionMode } from "../main/conversation/permissionMode";
 import { sendNowShown } from "../main/conversation/steerSupport";
 import type { ScheduledSend } from "../main/conversation/ipc";
 import { liveReset, localClock, waitsForReset } from "./limitReset";
@@ -36,11 +35,12 @@ import { contextRing } from "./contextWindow";
 import { useRingUsage } from "./ContextRing";
 import { DockedComposer, type DockedFieldLink, type DockedOutcome, type DockedRequest } from "./DockedComposer";
 import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, existingMode, readOnlyNotice, waitingAsk, type DockedMode } from "./dockedRules";
-import { generationOf, modelsKey, type DockedSupport } from "./dockedSupport";
+import { generationOf, type DockedSupport } from "./dockedSupport";
+import { dockedChoices } from "./dockedChoices";
 import type { RowAction } from "./homeCards";
 import {
-  attachRefusal, MAX_ATTACHMENTS, attachmentLimit, chosenAttachments, defaultEffort, defaultFast, defaultModel, fastToSend, defaultProvider, fixedPreference, MAX_PASTED_BYTES, modelOption, modelPickerView,
-  selectableProvider, sendRefusal, suggestedPresets, suggestedPrompts, type AttachmentDraft, type ModelsState, type NewConversationDefault, type PresetSummary,
+  attachRefusal, MAX_ATTACHMENTS, attachmentLimit, chosenAttachments, fastToSend, MAX_PASTED_BYTES,
+  selectableProvider, sendRefusal, suggestedPresets, suggestedPrompts, type AttachmentDraft, type NewConversationDefault, type PresetSummary,
 } from "./homeComposer";
 import type { LastRequest } from "./homeConversations";
 import type { StartInput, StartOutcome } from "./HomeComposerView";
@@ -55,7 +55,6 @@ import { stopBackground, threadTurn, turnOf } from "./turnStatus";
 import { commandTurnLabel, firstTitleMessage, threadCommands } from "./commandView";
 import { CommandCardNotice, focusPicker } from "./ComposerParts";
 import type { ComposerChoice } from "./rememberChoice";
-import { defaultPermission, permissionChoices, permissionPickerView } from "./permissionPicker";
 import { dropAttachment } from "./conversationStore";
 import { NameTip } from "./NameTip";
 import { ListedGrace, listedTitle } from "./canvasCardText";
@@ -169,42 +168,14 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   useEffect(() => window.doan.onAgentAuth(snapshot => support.setAuth(snapshot)), []);
   const ringUsage = useRingUsage(window.doan);
 
-  // The composer's agent, model and effort, as Home decides them for a new conversation; an existing one keeps its
-  // provider and starts from its own model.
+  // The composer's agent, model, effort and mode (dockedChoices), shared with the canvas panel.
   const auth = support.auth;
   const pick = support.picks[key] ?? {};
-  const chosen: Provider | null = mode.kind === "new" ? pick.provider ?? defaultProvider(auth, props.prefs?.lastProvider, props.defaults ?? null) : mode.provider === "cursor" ? null : mode.provider;
-  const fixed = mode.kind === "new" && chosen ? fixedPreference(props.defaults ?? null, chosen) : null;
-  const lists: Partial<Record<Provider, ModelsState>> = Object.fromEntries((auth?.providers ?? []).map(status => [status.provider, support.models[modelsKey(root, status.provider, status.generation)]]));
-  const listState = chosen ? lists[chosen] : undefined;
-  const saved = mode.kind === "new" ? (chosen ? props.prefs?.models?.[chosen] : undefined) : summary?.model ? { model: summary.model, ...(summary.effort ? { effort: summary.effort } : {}) } : undefined;
-  const model = chosen ? modelOption(listState, pick.model ?? null)?.id ?? defaultModel(listState, saved, fixed) : null;
-  const option = modelOption(listState, model);
-  const keepDefault = mode.kind !== "new" && chosen === "claude" && saved?.model === "default" && pick.model === undefined && option?.default;
-  const sendModel = keepDefault ? "default" : model;
-  const effort = pick.effort !== undefined ? defaultEffort(option, pick.effort) : defaultEffort(option, saved?.model === sendModel ? saved.effort : undefined, fixed);
-  // Fast, as effort: a new conversation's from its provider's Last used, an existing one's its own stored choice.
-  const fast = pick.fast ?? (mode.kind === "new" ? defaultFast(props.prefs, chosen) : summary?.fast === true);
-  const picker = modelPickerView(auth, lists, { provider: chosen, model, effort, fast });
-  // The mode, as the model: a new conversation's from Home's rules, an existing one's its own stored mode.
-  const stored = readPermissionMode(summary?.permissionMode);
-  const choices = chosen ? permissionChoices(chosen, listState) : [];
-  const permission = permissionPickerView(chosen, listState, mode.kind === "new"
-    ? defaultPermission(choices, pick.permissionMode, chosen ? props.prefs?.permissions?.[chosen] : undefined, fixed)
-    : defaultPermission(choices, pick.permissionMode ?? support.started[key] ?? stored, undefined, null), mode.kind === "new" ? undefined : summary?.claudeRunMode);
-  // The run mode for the composer's status line: undefined until the list names the conversation (DockedComposer).
-  const runMode = mode.kind === "new" ? null : summary ? summary.claudeRunMode ?? null : undefined;
-  const permissionMode = permission?.mode;
-  // An existing conversation's send names the shown mode only once it is known: before the list names the
-  // conversation, Default would overwrite the mode it was started in.
-  const sentMode = mode.kind === "new" || summary || pick.permissionMode !== undefined ? permissionMode : undefined;
+  const { chosen, model, sendModel, effort, picker, stored, permission, runMode, permissionMode, sentMode, rememberedMode, modelPicked } = dockedChoices({
+    mode, root, pick, auth, models: support.models, started: support.started[key], summary, prefs: props.prefs, defaults: props.defaults,
+  });
   useEffect(() => { if (mode.kind !== "new") support.settlePermission(key, summary ? stored : null); }, [key, stored, summary !== undefined, pick.permissionMode]);
   const choiceTouched = Object.keys(pick).length > 0;
-  // An existing conversation's stored mode is remembered only when it is picked here: a model pick alone must not
-  // carry a mode (Full access included) the person chose for that conversation into new ones.
-  const rememberedMode = mode.kind === "new" || pick.permissionMode !== undefined ? permissionMode : undefined;
-  // Only a model picked here is marked: the shown one may be the provider's default (preferenceAfterPick).
-  const modelPicked = { ...(pick.model !== undefined && pick.model === model ? { modelPicked: true as const } : {}), ...(pick.effort !== undefined ? { effortPicked: true as const } : {}) };
   useEffect(() => { if (choiceTouched && chosen) props.onRemember?.({ provider: chosen, model, effort, ...modelPicked, ...(rememberedMode ? { permissionMode: rememberedMode } : {}) }); }, [choiceTouched, chosen, model, effort, rememberedMode, pick.model, pick.effort]);
   const ready = chosen !== null && (auth?.providers ?? []).some(status => status.provider === chosen && status.account !== null && selectableProvider(status));
   // A new connection of the provider has a list of its own to read.
