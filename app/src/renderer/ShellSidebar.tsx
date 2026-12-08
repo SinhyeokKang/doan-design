@@ -815,7 +815,7 @@ export function ShellSidebar(props: Props) {
     locked: !!locked, lock, tabIndex: active === key ? 0 : -1,
     setOpen: (open: boolean) => setMenu(open ? { kind, key } : null),
     choose: (order: SortOrder) => props.sort(project, path, order),
-    rowNode: () => elements.current.get(key), lostFocus: () => focus(rowMenuFocus.current),
+    rowNode: () => elements.current.get(key), lostFocus: () => recover(rowMenuFocus.current),
   });
   // A folder row: a press opens or closes it as a group head does, Option with every folder below. The chevron takes the
   // folder icon's place on hover or keyboard focus and never takes focus, so it cannot drop it to the page.

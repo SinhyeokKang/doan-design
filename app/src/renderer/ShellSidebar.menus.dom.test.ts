@@ -422,6 +422,20 @@ test("a canvas row removed while its menu is open in a background window keeps i
   expect(await focusedLabel(frame)).toBe("a-type");
 });
 
+test("a folder removed while its Sort by menu is open in a background window keeps its recovered focus through activation", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await treeitem(frame, "inputs").focus();
+  await frame.page().keyboard.press("Tab");
+  await frame.page().keyboard.press("Enter");
+  await frame.getByRole("menu", { name: "inputs menu" }).waitFor();
+  await inBackground(frame);
+  await frame.evaluate(() => { const w = window as unknown as { CANVASES: { path: string }[]; set(patch: Record<string, unknown>): void }; w.set({ canvases: w.CANVASES.filter(row => !row.path.includes("/inputs/")) }); });
+  await frame.getByRole("menu").waitFor({ state: "hidden" });
+  await expect.poll(() => focusedLabel(frame)).toBe("Design system");
+  await activate(frame);
+  expect(await focusedLabel(frame)).toBe("Design system");
+});
+
 test("a project removed while its menu is open in a background window keeps its recovered focus through activation", { timeout: 60_000 }, async () => {
   const frame = await probe({ others: [{ key: "zeta" }, { key: "omega" }] });
   await frame.getByRole("button", { name: "zeta menu" }).focus();
