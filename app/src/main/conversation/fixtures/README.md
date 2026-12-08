@@ -284,3 +284,10 @@ that ran `npm test`, `npm run build`, `npm run lint` (exit 1) and `ls` as separa
 echo, every permission allowed once. Frame order, kinds, statuses, titles, `rawInput` and Grok's `_meta["x.ai/tool"]`
 name and kind are as recorded; tool call ids are renumbered `call-<n>`, the session is `session-1`, `content` and the
 permission requests are dropped, and `rawOutput` keeps only `exit_code`.
+
+`acp-grok-mcp-permission.json` and `acp-antigravity-mcp-permission.json` (2026-12-09, acp-mcp-approval) keep the
+`session/request_permission` requests of one fenced, isolated Grok Build 1.0.98 (`grok agent stdio`) and one Antigravity
+1.5.26 (`agy acp`) turn, each given two stdio MCP stand-ins with one tool that takes `title`, `command` and `path`:
+Doan's control server name (`doan_control` for Grok Build, `__doan_control` for Antigravity) and `notes-server`. Every
+value is as recorded except the session (`session-1`, also in Grok's `x.ai/requestingSessionId`) and tool call ids
+(`call-<n>`).
