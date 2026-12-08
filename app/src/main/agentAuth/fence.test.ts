@@ -26,6 +26,8 @@ const CLAUDE = agent(14, 7) + `(let ((account-lock (string-append (param "AGENT_
 `;
 const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", 4), GROK = agent(2, 9, "", 4) + `(allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$")))
 `, GEMINI = agent(10, 5, "", 4);
+const KEYCHAIN = `(deny mach-lookup (global-name "com.apple.SecurityServer"))
+`;
 
 const U = "/Users/ada/Library/Application Support/doan";
 const P = `${U}/agent-auth/profiles/claude`;
@@ -40,13 +42,13 @@ describe("fencePolicy", () => {
   // A later conversation reads the agent's folder as its instructions, settings, skills and hooks, so a fenced run
   // writes there only what its CLI needs to.
   it("closes the agent's own folder to writes and reopens what its CLI writes", () => {
-    expect(fencePolicy("grok")).toBe(BASE + GROK);
-    expect(fencePolicy("copilot")).toBe(BASE + COPILOT);
+    expect(fencePolicy("grok")).toBe(BASE + GROK + KEYCHAIN);
+    expect(fencePolicy("copilot")).toBe(BASE + COPILOT + KEYCHAIN);
     expect(fencePolicy("codex")).toBe(BASE + CODEX);
   });
   it("adds the browser hooks and protects Antigravity's opt-in marker", () => {
     expect(fencePolicy("claude")).toBe(BASE + CLAUDE + HOOK);
-    expect(fencePolicy("antigravity")).toBe(BASE + GEMINI + HOOK +
+    expect(fencePolicy("antigravity")).toBe(BASE + GEMINI + HOOK + KEYCHAIN +
       '(deny file-write* (subpath (string-append (param "PROFILE") "/.doan-mcp-reuse")))\n');
   });
   it("is the same text with no pasted image or one", () => {

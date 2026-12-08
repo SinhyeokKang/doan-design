@@ -229,3 +229,17 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     expect(readFileSync(realTokens, "utf8")).toBe('{"token":"v2"}');
   });
 });
+
+// Keychain items an agent CLI writes with the security tool read back without a prompt from any process that runs it.
+// Providers whose sign-in is a vault file get no Keychain at all; Claude Code and Codex read their own items in the fence.
+const keychainOpen = usable && spawnSync("/usr/bin/security", ["list-keychains"]).status === 0;
+describe.runIf(keychainOpen)("the outer fence's Keychain", () => {
+  const lists = (provider: Provider) => {
+    const { userData, profile } = world(provider);
+    const paths = resolveFencePaths({ provider, userData, profileDir: profile, attachments: [] }, path => realpathSync.native(path))!;
+    return spawnSync(SANDBOX_EXEC, [...fenceArgs(provider, paths), "/usr/bin/security", "list-keychains"]).status === 0;
+  };
+  it("is out of reach for Grok, Copilot and Antigravity and open to Claude and Codex", () => {
+    expect((["grok", "copilot", "antigravity", "claude", "codex"] as const).map(lists)).toEqual([false, false, false, true, true]);
+  });
+});

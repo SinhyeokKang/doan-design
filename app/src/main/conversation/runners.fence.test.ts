@@ -68,6 +68,7 @@ function fakeClaude(root: string): string {
   writeFileSync(command, `#!/usr/bin/env node
 const fs = require('node:fs'); const readline = require('node:readline');
 fs.writeFileSync(${JSON.stringify(join(root, "claude-argv"))}, JSON.stringify(process.argv.slice(2)));
+fs.writeFileSync(${JSON.stringify(join(root, "claude-env"))}, JSON.stringify(process.env));
 const send = value => process.stdout.write(JSON.stringify(value)+'\\n');
 readline.createInterface({input:process.stdin}).on('line', line => {
  const r = JSON.parse(line);
@@ -99,6 +100,18 @@ it("wraps every fenced Claude turn and list read in sandbox-exec and passes sand
     expect(execArgs(root)).toContain(command);
     expect(settingsOf()).toMatchObject({ sandbox: { enabled: false }, autoMemoryEnabled: false });
   }
+}, 20000);
+// Any process of the same user reads another's command line, fenced or not, but not its environment.
+it("gives a Claude turn its control credential through the environment, never on its command line", async () => {
+  const root = temp(), exec = fakeExec(root), command = fakeClaude(root);
+  const control = { command: "/doan", args: ["_control"], env: { DOAN_CONTROL_SOCKET: "/tmp/doan-sock/app.sock", DOAN_CONTROL_KEY: "secret-key" } };
+  const runner = await openRunner({ command, runtime: "claude", owner: CLAUDE_OWNER, cwd: root, configDir: root, env: { PATH: process.env.PATH, HOME: root, CLAUDE_CONFIG_DIR: root }, fence: { paths: paths("claude"), exec }, control: () => control }, () => {}, () => {}, () => {});
+  await runner.close();
+  const argv = JSON.parse(readFileSync(join(root, "claude-argv"), "utf8")) as string[];
+  expect([...argv, ...execArgs(root)!].join("\n")).not.toContain("secret-key");
+  const config = JSON.parse(argv[argv.indexOf("--mcp-config") + 1]!) as { mcpServers: Record<string, unknown> };
+  expect(config.mcpServers.__doan_control).toEqual({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_SOCKET: "${DOAN_CONTROL_SOCKET}", DOAN_CONTROL_KEY: "${DOAN_CONTROL_KEY}" } });
+  expect(JSON.parse(readFileSync(join(root, "claude-env"), "utf8"))).toMatchObject(control.env);
 }, 20000);
 it("leaves a Claude run without a fence (a terminal session's) outside sandbox-exec with no settings", async () => {
   const root = temp(), command = fakeClaude(root);
