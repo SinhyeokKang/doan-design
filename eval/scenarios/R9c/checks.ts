@@ -33,22 +33,38 @@ function stray(text: string): string[] {
   });
   return [...bad, ...bare];
 }
+// HTML5 leaves <template/> open as well, so nested/unclosed templates stay inert until matching </template>.
+function withoutTemplates(html: string): string {
+  let depth = 0, start = 0, out = "";
+  for (const match of html.matchAll(/<\/?template(?=\s|\/|>)[^>]*>/gi)) {
+    if (!match[0].startsWith("</")) {
+      if (depth === 0) out += html.slice(start, match.index);
+      depth++;
+    } else if (depth > 0) {
+      depth--;
+      if (depth === 0) start = match.index + match[0].length;
+    }
+  }
+  return depth === 0 ? out + html.slice(start) : out;
+}
 // The frame and element ids in the final canvas, and the element ids inside one frame (frames are siblings in the seed;
 // a frame's content runs to the next frame or the end of the body).
 function ids(html: string): { frames: Set<string>; elements: Set<string> } {
-  const all = (attr: string) => new Set([...html.matchAll(new RegExp(`\\b${attr}="([^"]*)"`, "g"))].map(m => m[1]!));
+  const live = withoutTemplates(html);
+  const all = (attr: string) => new Set([...live.matchAll(new RegExp(`(?<![\\w-])${attr}="([^"]*)"`, "g"))].map(m => m[1]!));
   return { frames: all("data-doan-frame"), elements: all("data-doan-id") };
 }
 function inside(html: string, frame: string): Set<string> {
-  const start = html.indexOf(`data-doan-frame="${frame}"`);
+  const live = withoutTemplates(html);
+  const start = live.search(new RegExp(`(?<![\\w-])data-doan-frame="${frame}"`));
   if (start < 0) return new Set();
-  const rest = html.slice(start + 1);
-  const end = rest.search(/data-doan-frame="|<\/body>/);
-  return new Set([...(end < 0 ? rest : rest.slice(0, end)).matchAll(/\bdata-doan-id="([^"]*)"/g)].map(m => m[1]!));
+  const rest = live.slice(start + 1);
+  const end = rest.search(/(?<![\w-])data-doan-frame="|<\/body>/);
+  return new Set([...(end < 0 ? rest : rest.slice(0, end)).matchAll(/(?<![\w-])data-doan-id="([^"]*)"/g)].map(m => m[1]!));
 }
 // The text of the element with this doan id, tags inside it removed.
 function textOf(html: string, id: string): string | null {
-  const match = new RegExp(`<([a-z0-9]+)\\b[^>]*\\bdata-doan-id="${id}"[^>]*>([\\s\\S]*?)</\\1>`, "i").exec(html);
+  const match = new RegExp(`<([a-z0-9]+)\\b[^>]*?(?<![\\w-])data-doan-id="${id}"[^>]*>([\\s\\S]*?)</\\1>`, "i").exec(withoutTemplates(html));
   return match ? match[2]!.replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim() : null;
 }
 

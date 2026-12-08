@@ -223,10 +223,9 @@ func sourcePromotionGuidance(name string) string {
 	return "Sources now have their own folders, so the first source's files moved from .doan/source/ to .doan/sources/" + name + "/. Token CSS and shared paths were updated; change canvas links from ../source/ to ../sources/" + name + "/ and data-doan-implements paths from .doan/source/ to .doan/sources/" + name + "/."
 }
 
-// sourceWriteFailure keeps a command's own failure and reports a mapping-file refusal as usage_error (§12 'Linked source').
+// sourceWriteFailure keeps a command's own failure unless joined with a rollback error, and reports a mapping-file refusal as usage_error (§12 'Linked source').
 func sourceWriteFailure(err error) *Error {
-	var problem *Error
-	if errors.As(err, &problem) {
+	if problem, ok := err.(*Error); ok {
 		return problem
 	}
 	var refusal *repo.SourceMappingRefusal
