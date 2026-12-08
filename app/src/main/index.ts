@@ -139,6 +139,10 @@ if (refusesRemoteDebugging(app.commandLine, app.isPackaged)) {
   process.exit(1);
 }
 
+// Before `ready`, so every GPU and renderer process gets it: with the default budget a large canvas runs out of tile
+// memory while zooming and parts of it stay blank (ARCHITECTURE §3 'Canvas rendering').
+app.commandLine.appendSwitch("force-gpu-mem-available-mb", "4096");
+
 // Before `ready`: userData (~/Library/Application Support/doan/, ARCHITECTURE §4) is derived from the name. A
 // `--user-data-dir` switch still wins, which keeps e2e off the real one.
 app.setName("doan");

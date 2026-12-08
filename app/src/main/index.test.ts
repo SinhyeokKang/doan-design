@@ -96,7 +96,7 @@ const mocks = await vi.hoisted(async () => {
     // The GitHub star card's state; its file and timing are covered in starPromptStore.test.ts.
     starPrompt: { event: vi.fn(), opened: vi.fn(), dismissed: vi.fn() },
     createStarPrompt: vi.fn(),
-    app: Object.assign(new EventEmitter(), { setName: vi.fn(), whenReady: vi.fn<() => Promise<void>>(), isPackaged: true, commandLine: { hasSwitch: () => false }, getPath: () => "/tmp/doan-index-test", getAppPath: () => "/tmp/doan-index-test-app", getVersion: () => "9.8.7", getSystemLocale: () => "en-US", exit: vi.fn(), quit: vi.fn(), relaunch: vi.fn(), show: vi.fn(), requestSingleInstanceLock: vi.fn(() => true),
+    app: Object.assign(new EventEmitter(), { setName: vi.fn(), whenReady: vi.fn<() => Promise<void>>(), isPackaged: true, commandLine: { hasSwitch: () => false, appendSwitch: vi.fn() }, getPath: () => "/tmp/doan-index-test", getAppPath: () => "/tmp/doan-index-test-app", getVersion: () => "9.8.7", getSystemLocale: () => "en-US", exit: vi.fn(), quit: vi.fn(), relaunch: vi.fn(), show: vi.fn(), requestSingleInstanceLock: vi.fn(() => true),
       isActive: vi.fn(() => true), dock: { bounce: vi.fn(() => 7), setIcon: vi.fn() } }),
     ipc: new Map<string, (...args: unknown[]) => unknown>(),
     shell: { tokenBase: "http://127.0.0.1:1/t/tok/", entries: vi.fn<() => { path: string; kind?: string }[]>(() => []), open: vi.fn<() => Promise<{ root: string } | { refused: string }>>(), reopen: vi.fn(), initialize: vi.fn(), epoch: vi.fn(), dispose: vi.fn(),
@@ -846,6 +846,12 @@ test("shows the existing window when a second instance starts", () => {
   mocks.app.emit("second-instance");
   expect(window().show).toHaveBeenCalledOnce();
   expect(mocks.Window.instances).toHaveLength(1);
+});
+
+test("raises Chromium's GPU tile memory budget before ready", () => {
+  expect(mocks.app.commandLine.appendSwitch).toHaveBeenCalledWith("force-gpu-mem-available-mb", "4096");
+  const appended = mocks.app.commandLine.appendSwitch.mock.invocationCallOrder[0] ?? Infinity;
+  expect(appended).toBeLessThan(mocks.app.whenReady.mock.invocationCallOrder[0] ?? -Infinity);
 });
 
 test("a second instance quits without starting", async () => {
