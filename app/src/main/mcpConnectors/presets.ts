@@ -26,9 +26,3 @@ export function connectorLabel(server: ConnectorServer): string {
 export function connectorLabels(servers: readonly ConnectorServer[]): Record<string, string> {
   return Object.fromEntries([...PRESETS.map(preset => [preset.name, preset.label]), ...servers.map(server => [server.name, connectorLabel(server)])]);
 }
-
-// What a permission summary calls a server. A doan- server missing from the labels (removed meanwhile) shows its slug,
-// never the internal name; any other server keeps the name its provider gave it.
-export function serverLabel(name: string, labels: Readonly<Record<string, string>>): string {
-  return Object.hasOwn(labels, name) ? labels[name]! : name.startsWith("doan-") ? name.slice(5) : name;
-}

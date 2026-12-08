@@ -44,6 +44,8 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   try { child = spawn(launch.command, launch.args, { cwd: input.cwd, env: { ...input.env, ...hooked?.env }, detached: true, stdio: ["pipe", "pipe", "pipe"] }); }
   catch (error) { hooked?.close(); throw error; }
   let dead = false, failure = "", prompting = false, promptSent = false, finished = false;
+  // An MCP approval names Doan's control server as Doan, as the Claude and Codex runners do.
+  const labels = { ...input.mcp?.labels(), ...(input.control ? { [INTERNAL_CONTROL_SERVER]: "Doan" } : {}) };
   let state: AcpTransport = initialAcp(randomUUID());
   const permissions = new Map<string, { rpc: string | number; choices: AcpChoice[] }>();
   let settle: (() => void) | undefined;
@@ -62,7 +64,7 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   const acp = new AcpConnection(line => write(line), (params, rpc) => {
     const requestId = randomUUID();
     const live = prompting && !state.terminal && !state.stop && params.sessionId === sessionId;
-    const request = live ? acpPermission(params, requestId, input.cwd) : null;
+    const request = live ? acpPermission(params, requestId, input.cwd, labels) : null;
     // Outside a running turn, or with no option doan can offer, the request is answered as cancelled (ACP's reply for a
     // turn that is no longer running) rather than left blocking the agent.
     if (!request) { try { acp.respond(rpc, { outcome: { outcome: "cancelled" } }); } catch { /* gone */ } return; }
