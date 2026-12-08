@@ -117,7 +117,7 @@ import { linkTarget } from "./openLink";
 import { openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
 import { sidebarSection } from "./sidebarSnapshot";
 import { applyWork, expireWork, nextWorkExpiry, retainWorkRoots, workItems, workItemsChanged, type WorkState } from "./workState";
-import { applyConversationWork, endConversationWork, type ConversationWork } from "./conversationWork";
+import { applyConversationWork, conversationWorkAccepted, endConversationWork, type ConversationWork } from "./conversationWork";
 import { othersOnCanvas } from "./workOthers";
 import { PROTOTYPE_CHANNELS, PROTOTYPE_WINDOW_REQUESTS } from "./prototype/ipc";
 import {
@@ -1169,7 +1169,11 @@ async function start(): Promise<void> {
     isOpen, selection: () => selections.at(-1) ?? null, selections: () => selections,
     work(request) { updateWork(applyWork(workState, request, Date.now())); },
     // Before the conversation service exists no turn runs, so every update is dropped.
-    conversationWork(request) { updateConversationWork(applyConversationWork(conversationWork, request, conversations?.liveTurns() ?? new Map(), Date.now())); },
+    conversationWork(request) {
+      const live = conversations?.liveTurns() ?? new Map();
+      updateConversationWork(applyConversationWork(conversationWork, request, live, Date.now()));
+      return conversationWorkAccepted(request, live);
+    },
     workOthers: request => request.action === "done" ? []
       : othersOnCanvas({ request, now: Date.now(), work: workItems(workState), conversationWork, liveTurns: conversations?.liveTurns() ?? new Map() }),
     roots: () => ready.entries().map(entry => entry.path),
@@ -2116,10 +2120,16 @@ app.on("before-quit", (event) => {
     try { uiState?.flushSync(); canvasSeen?.flushSync(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
-    try { prototype.destroyForQuit(); cancelPendingHide(); thumbnails?.dispose(); } catch (error) {
+    try { prototype.destroyForQuit(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
-    // Apart from the steps above: a render or play window opened after quit began would keep the app from quitting.
+    // Each step below runs on its own: a capture, render or play window opened after quit began would keep the app from quitting.
+    try { cancelPendingHide(); } catch (error) {
+      console.error("doan: final cleanup failed during quit", error);
+    }
+    try { thumbnails?.dispose(); } catch (error) {
+      console.error("doan: final cleanup failed during quit", error);
+    }
     try { renderer?.close(); } catch (error) {
       console.error("doan: final cleanup failed during quit", error);
     }
