@@ -1,5 +1,5 @@
 import type { SidebarSlot } from "./canvasNotice";
-import { useEffect, useRef, useState, type MutableRefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { DropdownMenu } from "radix-ui";
 import { ChevronDown, SquarePen } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
@@ -8,6 +8,7 @@ import { sendNowShown } from "../main/conversation/steerSupport";
 import type { ScheduledSend } from "../main/conversation/ipc";
 import { liveReset, localClock, waitsForReset } from "./limitReset";
 import type { AttachmentResult } from "../main/attachments";
+import { sameCanvas } from "../formats/canvasPath";
 import type { Canvas } from "../main/conversation/types";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { ThumbnailHub } from "./thumbnails";
@@ -39,7 +40,7 @@ import { generationOf, modelsKey, type DockedSupport } from "./dockedSupport";
 import type { RowAction } from "./homeCards";
 import {
   attachRefusal, MAX_ATTACHMENTS, attachmentLimit, chosenAttachments, defaultEffort, defaultFast, defaultModel, fastToSend, defaultProvider, fixedPreference, MAX_PASTED_BYTES, modelOption, modelPickerView,
-  selectableProvider, sendRefusal, suggestedPresets, suggestedPrompts, type AttachmentDraft, type ModelsState, type NewConversationDefault,
+  selectableProvider, sendRefusal, suggestedPresets, suggestedPrompts, type AttachmentDraft, type ModelsState, type NewConversationDefault, type PresetSummary,
 } from "./homeComposer";
 import type { LastRequest } from "./homeConversations";
 import type { StartInput, StartOutcome } from "./HomeComposerView";
@@ -117,11 +118,8 @@ const REPLY_PLACEHOLDER = "Reply, / for presets";
 const NEW = "";
 // One empty list for a project without one, so the thread's memoized chip data keeps its identity across renders.
 const NO_ROWS: readonly CanvasRow[] = [];
+const NO_PRESETS: readonly PresetSummary[] = [];
 
-// The canvas a conversation names, as main matches it: an ID on either side matches by ID only, else the path.
-export function sameCanvas(a: Canvas, b: Canvas): boolean {
-  return a.id !== undefined || b.id !== undefined ? a.id !== undefined && a.id === b.id : a.path === b.path;
-}
 // A read-only conversation has no field: its newest thread entry takes focus instead.
 const focusField = () => queueMicrotask(() => {
   if (typeof document === "undefined") return;
@@ -214,16 +212,26 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   const projectSkills = useProjectSkills(window.doan, root, chosen, conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle", generation, conversationId);
   useEffect(() => { if (healthy && chosen && ready) support.readModels(root, chosen); }, [root, healthy, chosen, ready, generation]);
 
-  const presets = support.presets?.ok ? support.presets.result.presets : [];
+  const presets = support.presets?.ok ? support.presets.result.presets : NO_PRESETS;
   const prompts = mode.kind === "new" && !waiting && ready && healthy ? suggestedPrompts(props.entry, project, presets) : [];
   const started = draft.segments.length > 0 || draft.preset !== null || draft.attachments.length > 0;
 
   const handle = useRef<ConversationThreadHandle | null>(null);
-  const commands = conversationId && provider && provider !== "cursor" && thread ? threadCommands(provider, thread.events, run.store.boundaries(conversationId)) : null;
+  // Derived from the history only when it or an input changes: App renders this for any change of its own, and a long
+  // history takes tens of milliseconds to fold.
+  const events = thread?.events ?? null, read = thread?.read;
+  const boundaries = conversationId ? run.store.boundaries(conversationId) : null;
+  const commands = useMemo(() => provider && provider !== "cursor" && events && boundaries ? threadCommands(provider, events, boundaries) : null, [provider, events, boundaries]);
   const sources = props.entry.kind === "list" ? props.entry.sources : undefined;
-  const items = thread?.read === "ready" ? withSending(threadItems(thread.events, root, live, commands ?? undefined, conversationId ? run.store.taskStarts(conversationId) : undefined, sources, presets), conversationId ? run.sending(conversationId) : []) : thread?.read === "error" || thread?.read === "retrying" ? "error" as const : null;
+  const starts = conversationId ? run.store.taskStarts(conversationId) : undefined;
+  const drawn = useMemo(() => read === "ready" && events ? threadItems(events, root, live, commands ?? undefined, starts, sources, presets) : null, [read, events, root, live, commands, starts, sources, presets]);
+  const items = drawn ? withSending(drawn, conversationId ? run.sending(conversationId) : []) : read === "error" || read === "retrying" ? "error" as const : null;
   // A command turn takes no message into it (main refuses Send now), so its rows wait for it to end.
-  const lastTurn = thread ? turnOf(thread.events, live) : null;
+  const lastTurn = useMemo(() => events ? turnOf(events, live) : null, [events, live]);
+  const stage = conversationId ? run.store.stageOf(conversationId) : null, tasks = conversationId ? run.store.tasksOf(conversationId) : null;
+  const stopping = summary?.stopping === true;
+  const turn = useMemo(() => events && Array.isArray(items) && tasks ? threadTurn(events, items, live, stage, root, stopping, turnId => commands && provider && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, tasks, sources, presets) : null,
+    [events, items, live, stage, root, stopping, commands, provider, tasks, sources, presets]);
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);
   const card = run.store.card(key);
   const cardAction = (target: "modelPicker" | "permissionPicker" | "agentsSettings") => {
@@ -375,7 +383,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
 
   const menuItems = listed ? projectConversationMenu(listed, props.now, props.seen) : [];
   // A command does not name the conversation (main leaves one a command started untitled until a message).
-  const firstMessage = thread && provider ? firstTitleMessage(provider, thread.events) : undefined;
+  const firstMessage = useMemo(() => events && provider ? firstTitleMessage(provider, events) : undefined, [events, provider]);
   // The lists' "Conversation" stands in once the history shows only commands; while it is read the title stays empty.
   const untitled = thread?.events.some(event => event.type === "user.message") ? "Conversation" : "";
   const title = conversationId ? summary?.title || (firstMessage ? messageLine(requestTitleText(firstMessage.text), firstMessage.anchors) : untitled) : "New conversation";
@@ -447,7 +455,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     {props.notice && <div className="doan-notice ov-notice" role="status"><AlertIcon /><span className="grow-text selectable">{props.notice}</span></div>}
     <div className="ov-scroll">
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} readOnly={readOnly} project={project} visibility={window.doan} homeDirectory={props.homeDirectory}
-        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={thread && Array.isArray(items) ? threadTurn(thread.events, items, live, run.store.stageOf(conversationId), root, summary?.stopping === true, turnId => commands && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, run.store.tasksOf(conversationId), sources, presets) : null}
+        liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={turn}
         tasks={run.store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
         background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => window.doan.interruptConversation(request)).then(failed => { if (failed) props.onNotice?.(failed); return failed === null; })} canvasListed={canvasListed}
         conversationListed={id => listedGrace.current!.listed(root, props.list, id, run.listReads(root))} conversationTitle={id => listedTitle(props.list, id)}

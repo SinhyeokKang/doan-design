@@ -258,3 +258,15 @@ describe("activity.result in the fold", () => {
     expect(foldConversation(resolved, "a", false).turn).toBe(foldConversation(resolved.slice(0, -1), "a", false).turn);
   });
 });
+
+// Counted, not timed: a search through the earlier messages reads the delta's id once for each of them.
+it("finds each delta's message without searching the earlier ones", () => {
+  let reads = 0;
+  const events = [event(1, { type: "turn.started" })];
+  for (let i = 0; i < 1000; i++) for (const [seq, type, text] of [[2 * i + 2, "message.delta", "a"], [2 * i + 3, "message.done", "ab"]] as const)
+    events.push(Object.defineProperty(event(seq, { type, messageId: "", text }), "messageId", { get: () => { reads += 1; return `m${i}`; } }));
+  const state = foldConversation(events, "a", false);
+  expect(reads).toBeLessThanOrEqual(3 * events.length);
+  expect(state.messages).toHaveLength(1000);
+  expect(state.messages.at(-1)).toEqual({ id: "m999", text: "ab", done: true });
+});

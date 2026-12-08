@@ -617,3 +617,50 @@ describe("frame label preference", () => {
     expect(JSON.parse(json).preferences.canvas).toEqual({ frameLabels: true });
   });
 });
+
+describe("conversation search and wait", () => {
+  const search = (events: unknown[], rows = 3) => {
+    const read = vi.fn((_id: string) => ({ events }));
+    const list = () => Array.from({ length: rows }, (_, i) => ({ conversationId: `c${i}`, title: "t" }));
+    const { tools } = registered({ conversations: { list, read } } as unknown as Partial<ControlHost>);
+    return { read, run: () => call(tools.get("doan_search_conversations")!.handler, { root: "/repo", kind: "transcript", query: "needle", limit: 12 }) };
+  };
+  it("stops reading histories once the matches pass the record limit", async () => {
+    const { read, run } = search(Array.from({ length: 15_000 }, (_, seq) => ({ seq, type: "message.delta", text: "needle" })));
+    expect((await run()).structuredContent).toEqual({ status: "blocked", error: { code: "result_limit" } });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  it("stops once the matched records pass the byte limit", async () => {
+    // Matches carry only a snippet, so the byte limit needs a long query's own length in each.
+    const query = "n".repeat(500);
+    const events = Array.from({ length: 9_000 }, (_, seq) => ({ seq, type: "message.delta", text: `${"x".repeat(200)}${query}${"y".repeat(2_000)}` }));
+    const read = vi.fn((_id: string) => ({ events }));
+    const list = () => Array.from({ length: 4 }, (_, i) => ({ conversationId: `c${i}`, title: "t" }));
+    const { tools } = registered({ conversations: { list, read } } as unknown as Partial<ControlHost>);
+    const result = await call(tools.get("doan_search_conversations")!.handler, { root: "/repo", kind: "transcript", query, limit: 12 });
+    expect(result.structuredContent).toEqual({ status: "blocked", error: { code: "result_limit" } });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+  it("still names an unreadable history among the matches", async () => {
+    const read = vi.fn((id: string) => { if (id === "c0") throw new Error("Invalid conversation event"); return { events: [{ seq: 1, type: "message.delta", text: "needle" }] }; });
+    const { tools } = registered({ conversations: { list: () => [{ conversationId: "c0" }, { conversationId: "c1" }], read } } as unknown as Partial<ControlHost>);
+    const result = await call(tools.get("doan_search_conversations")!.handler, { root: "/repo", kind: "transcript", query: "needle", limit: 12 });
+    const items = result.structuredContent.items as { key: string; json: string }[];
+    expect(items.map(item => item.key)).toEqual(["c0", "c1:1"]);
+    expect(JSON.parse(items[0]!.json)).toEqual({ conversationId: "c0", error: "unreadable" });
+  });
+  const wait = (handler: Handler, args: Record<string, unknown> = {}) => call(handler, { root: "/repo", conversationId: "target", afterSeq: 4, timeoutMs: 5000, ...args });
+  it("polls the last seq and reads the history only for its answer", async () => {
+    const lastSeq = vi.fn().mockReturnValueOnce(4).mockReturnValueOnce(4).mockReturnValue(5);
+    const read = vi.fn(() => ({ lastSeq: 5, turn: "streaming", tasks: [] })), list = vi.fn(() => []);
+    const { tools } = registered({ conversations: { lastSeq, read, list } } as unknown as Partial<ControlHost>);
+    expect((await wait(tools.get("doan_wait_conversation")!.handler)).structuredContent).toEqual({ data: { lastSeq: 5, turn: "streaming", tasks: [], changed: true } });
+    expect(lastSeq.mock.calls).toEqual([["/repo", "target"], ["/repo", "target"], ["/repo", "target"]]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(list).not.toHaveBeenCalled();
+  });
+  it("refuses a conversation its project does not list", async () => {
+    const { tools } = registered({ conversations: { lastSeq: () => null, read: vi.fn(), list: () => [] } } as unknown as Partial<ControlHost>);
+    expect((await wait(tools.get("doan_wait_conversation")!.handler)).structuredContent).toEqual({ status: "blocked", error: { code: "conversation_not_found" } });
+  });
+});

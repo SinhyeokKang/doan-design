@@ -92,7 +92,7 @@ test("a fixture workspace is disposed even when the evidence error cannot be wri
 });
 
 // A signal ends the round only after the runner's own cleanup (POSTMORTEM 2026-11-20), with the signal's exit code.
-test("an interrupted self-test removes its workspace and CLI directory and exits 128 plus the signal", { timeout: 60_000 }, async () => {
+for (const [signal, code] of [["SIGTERM", 143], ["SIGHUP", 129]] as const) test(`an interrupted self-test (${signal}) removes its workspace and CLI directory and exits ${code}`, { timeout: 60_000 }, async () => {
   const base = mkdtempSync("/tmp/doan-signal-test-");
   const round = `signal-${basename(base)}`;
   const out = join(import.meta.dirname, "../../.scratch/agent-eval", round + "-self-test");
@@ -114,9 +114,9 @@ test("an interrupted self-test removes its workspace and CLI directory and exits
     assert.ok(existsSync(reached), `the fake CLI was never reached: ${stderr}`);
     workspace = dirname(readFileSync(reached, "utf8").trim());
     cliDir = dirname(readFileSync(built, "utf8"));
-    child.kill("SIGTERM");
+    child.kill(signal);
     writeFileSync(release, "");
-    assert.equal(await exited, 143, stderr);
+    assert.equal(await exited, code, stderr);
     assert.equal(existsSync(workspace), false, "workspace left behind");
     assert.equal(existsSync(cliDir), false, "CLI directory left behind");
   } finally {

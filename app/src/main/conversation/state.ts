@@ -41,6 +41,8 @@ export function foldConversation(input: readonly ConversationEvent[], conversati
   // reply: a question answered by the next message, which a turn's end leaves waiting (QuestionRequest).
   const pending = new Map<string, { kind: "permission" | "question"; id: string; reply?: true }>();
   const key = (kind: "permission" | "question", id: string) => `${kind}:${id}`;
+  // state.messages by id: searching the array per delta grows faster than the history.
+  const messages = new Map<string, FoldedConversation["messages"][number]>();
   let terminal = false;
   const expire = (keepReplies = false) => {
     for (const [k, { kind, id, reply }] of pending) {
@@ -78,8 +80,8 @@ export function foldConversation(input: readonly ConversationEvent[], conversati
     if (event.turnId !== state.turnId || terminal) continue;
     switch (event.type) {
       case "message.delta": case "message.done": {
-        let message = state.messages.find(m => m.id === event.messageId);
-        if (!message) { message = { id: event.messageId, text: "", done: false }; state.messages.push(message); }
+        let message = messages.get(event.messageId);
+        if (!message) { message = { id: event.messageId, text: "", done: false }; state.messages.push(message); messages.set(message.id, message); }
         if (event.type === "message.done") { message.text = event.text; message.done = true; }
         else if (!message.done) message.text += event.text;
         state.turn = turnState(state.turn, "output").state;

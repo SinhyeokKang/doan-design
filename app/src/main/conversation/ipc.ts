@@ -13,6 +13,9 @@ import { QUESTION_LIMITS, type QuestionAnswerInput } from "./question";
 import type { Anchor, AttachmentRecord, Canvas } from "./types";
 export const conversationMethods = ["start", "send", "interrupt", "answerPermission", "answerQuestion", "read", "models", "skills", "list", "markSeen", "queue", "removeQueued", "sendQueuedNow", "takeDraft", "takeStartDraft", "setPermissionMode", "delete", "scheduled"] as const;
 export type ConversationMethod = typeof conversationMethods[number];
+// The codes a refused call answers with; any other becomes unknown. The renderer needs a line for each a send can meet
+// (dockedRules.test.ts).
+export const CONVERSATION_ERRORS = ["bad_request", "command_mode_stale", "project_not_open", "canvas_not_found", "no_agent", "cli_missing", "cli_install_failed", "credential_override", "no_session", "session_unavailable", "runtime_unsupported", "session_in_use", "busy", "not_logged_in", "process_exited", "rate_limited", "unknown", "not_found", "stale", "not_running", "queue_limit", "account_changed", "workspace_changed", "sign_in_changed"] as const;
 // attachment_missing: missing names attachments moved, deleted or forgotten since added; replaced, those now folders
 // leading elsewhere. resetsAt (ISO): with rate_limited, when the Doan connection's usage limit resets, if known.
 export interface ConversationError { error: string; missing?: string[]; replaced?: string[]; resetsAt?: string }
@@ -296,13 +299,12 @@ export function conversationHandler(service: ConversationService, projects: () =
       }
       throw new Error("bad_request");
     } catch (error) {
-      const known = ["bad_request", "command_mode_stale", "project_not_open", "canvas_not_found", "no_agent", "cli_missing", "cli_install_failed", "credential_override", "no_session", "session_unavailable", "runtime_unsupported", "session_in_use", "busy", "not_logged_in", "process_exited", "rate_limited", "unknown", "not_found", "stale", "not_running", "queue_limit", "account_changed", "workspace_changed", "sign_in_changed"];
       const code = error instanceof Error ? error.message : "unknown";
       if (code === "attachment_missing" && error instanceof Error && "missing" in error && Array.isArray(error.missing)) {
         return { error: code, missing: error.missing, ...("replaced" in error && Array.isArray(error.replaced) ? { replaced: error.replaced } : {}) };
       }
       if (code === "rate_limited" && error instanceof Error && "resetsAt" in error && typeof error.resetsAt === "string") return { error: code, resetsAt: error.resetsAt };
-      const answered = code === "outside_root" ? "session_unavailable" : known.includes(code) ? code : "unknown";
+      const answered = code === "outside_root" ? "session_unavailable" : CONVERSATION_ERRORS.some(known => known === code) ? code : "unknown";
       // No composer explains these beyond "Couldn't start", so the log keeps what refused the start; only Doan's code-shaped
       // words are logged, since an SDK or provider message can embed the provider's reply (POSTMORTEM 2026-11-01).
       if (method === "start" && (answered === "unknown" || answered === "bad_request")) console.error(`doan: conversation start refused: ${answered}${code !== answered ? ` (${startCause(error, code)})` : ""}`);

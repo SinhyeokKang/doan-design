@@ -631,3 +631,23 @@ describe("Claude run mode in the index", () => {
     expect(read).toEqual({ ok: true, entries: [claude("odd"), kept] });
   });
 });
+
+describe("last seq", () => {
+  const delta = { type: "message.delta", messageId: "m", text: "a" } as const;
+  const id = "00000000-0000-4000-8000-000000000001";
+  it("answers from the cursor of an unchanged history and reads a changed one again", () => {
+    const { root } = seed();
+    const store = new ConversationStore(root);
+    expect(store.lastSeq(id)).toBe(0);
+    store.append(id, "t", delta); store.append(id, "t", delta);
+    const parse = vi.spyOn(store as unknown as { parse(text: string, id: string): unknown[] }, "parse");
+    expect(store.lastSeq(id)).toBe(2);
+    expect(parse).not.toHaveBeenCalled();
+    // Another writer, as a restored or edited file: the cursor no longer matches.
+    const other = new ConversationStore(root);
+    other.append(id, "t", delta);
+    expect(store.lastSeq(id)).toBe(3);
+    expect(store.lastSeq(id)).toBe(3);
+    expect(parse).toHaveBeenCalledTimes(1);
+  });
+});

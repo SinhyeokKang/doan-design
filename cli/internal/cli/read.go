@@ -12,7 +12,6 @@ import (
 
 type canvasFile struct {
 	Model      canvas.Canvas
-	Data       []byte
 	ParseError error
 	ReadError  error
 }
@@ -20,7 +19,7 @@ type canvasFile struct {
 // scanCanvases keeps a file that cannot be read as a ReadError entry with only its path.
 // Only an enumeration failure fails the scan, because then the set of files is unknown.
 func scanCanvases(root string) ([]canvasFile, error) {
-	files, folders, e := scanListing(root)
+	files, folders, e := scanFiles(root, canvas.Parse)
 	if e != nil {
 		return nil, e
 	}
@@ -30,8 +29,13 @@ func scanCanvases(root string) ([]canvasFile, error) {
 	return files, nil
 }
 
-// scanListing is scanCanvases for ls, which also lists what it can around a folder it could not read.
+// scanListing is scanCanvases for ls, which also lists what it can around a folder it could not read and reads
+// only what it lists.
 func scanListing(root string) ([]canvasFile, []repo.UnreadableFolder, error) {
+	return scanFiles(root, canvas.ParseListing)
+}
+
+func scanFiles(root string, parse func(string, []byte) (canvas.Canvas, error)) ([]canvasFile, []repo.UnreadableFolder, error) {
 	paths, folders, e := repo.CanvasListing(root)
 	if e != nil {
 		return nil, nil, e
@@ -43,8 +47,8 @@ func scanListing(root string) ([]canvasFile, []repo.UnreadableFolder, error) {
 			files = append(files, canvasFile{Model: canvas.Canvas{Path: p}, ReadError: e})
 			continue
 		}
-		c, e := canvas.Parse(p, b)
-		files = append(files, canvasFile{Model: c, Data: b, ParseError: e})
+		c, e := parse(p, b)
+		files = append(files, canvasFile{Model: c, ParseError: e})
 	}
 	return files, folders, nil
 }

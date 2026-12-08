@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import { authStatus } from "../main/agentAuth/state";
+import { CONVERSATION_ERRORS } from "../main/conversation/ipc";
 import type { AuthState, Provider, ToolFacts } from "../main/agentAuth/types";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { Anchor, ConversationEvent } from "../main/conversation/types";
@@ -199,6 +200,28 @@ describe("dockedRefusal", () => {
   test("a full queue and a project's own API key each get their own line, without Try again", () => {
     expect(dockedRefusal("queue_limit", EXISTING, "claude", "doan-design")).toEqual({ kind: "notice", text: "Too much is already queued. Remove a queued message, or wait for the queue to go out, then send again." });
     expect(dockedRefusal("credential_override", EXISTING, "claude", "doan-design")).toEqual({ kind: "notice", text: "Claude Code refused to run: this project’s Claude settings supply their own API key. Remove it, then send again." });
+  });
+  test("a refusal that sending again would repeat says what to do instead of Try again", () => {
+    const refused = (code: string) => dockedRefusal(code, EXISTING, "claude", "doan-design");
+    expect(refused("cli_missing")).toEqual({ kind: "notice", text: "Claude Code isn’t installed on this Mac. Install it in Settings > Agents, then send again." });
+    expect(refused("runtime_unsupported")).toEqual({ kind: "notice", text: "Doan doesn’t support this version of Claude Code. Update it, then send again." });
+  });
+  test("a conversation with no session reads and offers what an unavailable one does", () => {
+    expect(dockedRefusal("no_session", EXISTING, "claude", "doan-design")).toEqual({ kind: "notice", text: "This conversation’s session isn’t available, so it can’t continue here.", startNew: true });
+  });
+  // A failed download usually passes on a later try.
+  test("a failed download asks to check the connection and try again", () => {
+    expect(dockedRefusal("cli_install_failed", EXISTING, "claude", "doan-design")).toEqual({ kind: "notice", text: "Doan couldn’t download what Claude Code needs. Check the connection and try again." });
+  });
+  // A code main adds to its list fails here until it has a line of its own or is added below.
+  test("main's refusal codes either have their own line or are named as ones the fallback may meet", () => {
+    // These can pass on a later try, are worded by the host before this rule, or do not answer a send.
+    const fallback = ["bad_request", "command_mode_stale", "project_not_open", "no_agent", "process_exited", "unknown", "not_found", "stale", "not_running"];
+    const generic = CONVERSATION_ERRORS.filter(code => {
+      const refusal = dockedRefusal(code, EXISTING, "claude", "doan-design");
+      return refusal.kind === "notice" && refusal.text === "Couldn’t send your message. Try again.";
+    });
+    expect([...generic].sort()).toEqual([...fallback].sort());
   });
   test("a refused start offers Retry exactly where Home does", () => {
     const start = { kind: "new", root: "/r" } as const;

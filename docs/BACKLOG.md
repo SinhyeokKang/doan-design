@@ -4,9 +4,11 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Undecided
 
-- Zoom re-raster (audit-261208 P-6): each zoom step makes Chromium re-raster the whole canvas iframe at the new scale (a pinch dropped 44–50 of ~90 canvas frames); the cure is showing a snapshot during the gesture and committing once, which changes what the person sees while zooming (blurry or frozen content until the commit). Undecided whether that trade is wanted.
+- Conversation search matches JSON key names (found while fixing audit-261208 P-5): `doan_search_conversations` searches each stored event as its JSON text, so a query such as `type` or `text` matches every event through the field names. Undecided whether search should cover only the visible text of messages and activity.
 
-- Idle animation cost (audit-261208 P-17): with nothing happening, the docked buddy animates at 60 fps and the window keeps compositing at 60 fps (GPU main thread ~370–425 ms busy per 3 s). Lowering it changes the decided breathing motion (PRODUCT §5 item 1 'Buddy'). Undecided whether to slow or pause it at rest.
+- Opening a long conversation (audit-261208 P-13): a thread with 300 long replies parses them all when it opens (0.65–0.86 s measured). Parsing only the replies in view would make the first open fast but changes Find, selection and copy over replies not yet parsed; a text-keyed parse cache would speed only re-opens. Undecided whether the first-open cost is worth that change.
+
+- Zoom re-raster (audit-261208 P-6): each zoom step makes Chromium re-raster the whole canvas iframe at the new scale (a pinch dropped 44–50 of ~90 canvas frames); the cure is showing a snapshot during the gesture and committing once, which changes what the person sees while zooming (blurry or frozen content until the commit). Undecided whether that trade is wanted.
 
 - Supporting sources without a GitHub remote, and migrating an existing in-repo Doan project to a separate folder. Migration would need to move root-keyed state such as conversations and seen canvases and rewrite canvas links. Both are outside the current GitHub-source setup in PRODUCT §5 item 0 'Doan files'.
 
@@ -239,6 +241,8 @@ What Doan has not settled or not shown yet: product questions without a decision
 - Canvas find (PRODUCT §5 item 4 'Find'): VoiceOver reading the count and the status sentence was not tried (the status text was read only from the DOM), and forced colours were checked only by CDP emulation in light and dark, not with the system setting, and not on a 1x display.
 
 ## Known defects
+
+- Agent-eval isolation reaches the real skills folder (seen in the audit-cli W22 Codex run, PR #573): the Codex run read the developer's real `~/.agents/skills/ego-browser/SKILL.md` and tried to start that browser before its sandbox refused. The eval workspace isolates Codex's home but not the user-level skills folder Codex scans. Not yet checked for Claude Code runs. Separately, the `inspected_rendered_tile` check misses image views batched in `Promise.allSettled` (false negatives on 2026-12-03 and in W22).
 
 - Board reload and view-jump limits (PRODUCT §5 item 2 'Canvas view', ARCHITECTURE §3 'Canvas view' reload double buffer):
   - A view jump that changes the scale or place a lot (Actual Size to Fit, `doan open --frame` to a far frame) leaves one screen frame of the canvas blank (82% and 35% of the area, measured), because Chromium rasters an out-of-process iframe only around its visible part and the first frame after the jump has no tiles there. Spreading the same jump over 2–12 frames of `.board` transform made it worse (2–3 blank frames), so the app has no cheap fix.

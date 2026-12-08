@@ -98,13 +98,15 @@ interface QuickOpenProps {
   currentRoot: string | null;
   // The open canvas's rendered frames, which replace its static ones.
   rendered?: RenderedSearchFrames | undefined;
+  // The time the results' relative times are drawn at; App's Clocked moves it each second.
+  now?: number;
   // false: the pick could not be opened (App said why), and Quick Open closes as on Escape.
   pick: (result: SearchResult) => boolean | void;
   // Escape; focus has already gone back to where Quick Open was opened.
   close: () => void;
 }
 
-export function QuickOpen({ entries, conversations = NO_CONVERSATIONS, currentRoot, rendered, pick, close }: QuickOpenProps) {
+export function QuickOpen({ entries, conversations = NO_CONVERSATIONS, currentRoot, rendered, pick, close, now }: QuickOpenProps) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -205,7 +207,7 @@ export function QuickOpen({ entries, conversations = NO_CONVERSATIONS, currentRo
           requestAnimationFrame(focusTab);
         }}><tab.Icon aria-hidden="true" />{tab.label}</button>)}
     </div>
-    <QuickOpenList emptyText={emptyText(kind, query, scope, otherCount, conversations)} id={id} listRef={list} query={query} groups={groups} active={current} pick={choose} activate={activate} reading={readingCount(entries, conversations, currentRoot, query, kind)} />
+    <QuickOpenList emptyText={emptyText(kind, query, scope, otherCount, conversations)} id={id} listRef={list} query={query} groups={groups} active={current} pick={choose} activate={activate} reading={readingCount(entries, conversations, currentRoot, query, kind)} {...(now === undefined ? {} : { now })} />
   </dialog>;
 }
 

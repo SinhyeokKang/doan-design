@@ -4,13 +4,15 @@ import { canvasStem } from "../renderer/canvasTree";
 import { MAX_SCALE, MIN_SCALE } from "../renderer/viewport";
 import { parseGitHubUrl } from "./onboarding/repository";
 import { publicConnectorFacts } from "./controlPublic";
+import { PROVIDERS } from "./agentAuth/types";
+import { MCP_PROVIDERS } from "./mcpConnectors/presets";
 import type { ConfigReply } from "./configBridge";
 import { projectConfigState } from "../renderer/projectSettingsRules";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { requireAgentMessagePermission, type ControlCaller } from "./controlAuthority";
-import { ControlPages } from "./controlPages";
+import { ControlPages, RESULT_BYTES, RESULT_ITEMS } from "./controlPages";
 import { ControlReads } from "./controlReads";
 import type { ControlOperations } from "./controlOperations";
 import type { ControlAttachments } from "./controlAttachments";
@@ -86,7 +88,7 @@ const page = { limit: z.number().int().min(1).max(100).default(50), cursor: z.st
 const VIEW_DOCUMENT = /^\d+-[\d.e-]+$/, GENERATION = /^[0-9A-F]+$/i;
 const VIEW_DOCUMENT_NOTE = " `document` is canvas.document from doan_get_view, not a canvas id or doan_get_document's generation; path is relative to the project or absolute.";
 function viewDocument(document: string): void { if (!VIEW_DOCUMENT.test(document)) throw new Error("document_not_from_get_view"); }
-const provider = z.enum(["claude", "codex", "grok", "antigravity", "copilot"]);
+const provider = z.enum(PROVIDERS);
 const canvas = z.object({ path: z.string().min(1).max(4096), id: z.string().optional() }).strict();
 // Named in the input error too: zod's default "Invalid input" does not say what one anchor may hold.
 const ANCHOR_SHAPE = "Each anchor is one place: {canvas: {path, id}} alone for a whole canvas, or frame, element or point (not element with point) with no canvas key; put a canvas and a frame in separate anchors.";
@@ -287,9 +289,9 @@ export class AppControl {
       { target: z.object({ name: id, expectedState: z.string().regex(/^[a-f0-9]{64}$/) }).strict() }, operationOutput, false, (args, caller) =>
         this.host.operations.request(caller, { kind: "connector_remove", target: args.target }, () => this.host.connectors.controlRemove(args.target), true));
     tool("doan_inspect_connector", "Inspect a connector action target with an opaque endpoint proof and actual provider/account generations. URL authentication fields and command arguments are not returned.",
-      { provider: z.enum(["claude", "codex"]), name: id }, z.object({ data: z.unknown() }), true, args => { const target = this.host.connectors.connectorTarget(args.provider, args.name); if (!target) throw new Error("state_changed"); return { data: target }; });
+      { provider: z.enum(MCP_PROVIDERS), name: id }, z.object({ data: z.unknown() }), true, args => { const target = this.host.connectors.connectorTarget(args.provider, args.name); if (!target) throw new Error("state_changed"); return { data: target }; });
     tool("doan_connector_action", "Only when the person asks. Connect, reconnect, disconnect, cancel, retry or reopen the existing connector authorization link. Use the opaque target from doan_inspect_connector, including its provider connector and account generations. OAuth remains person-owned; operation results report the settled public state, and changes apply through the existing next-turn connector lifecycle.",
-      { target: z.object({ provider: z.enum(["claude", "codex"]), name: id, serverState: z.string().regex(/^[a-f0-9]{64}$/), generation: z.number().int().nonnegative(), accountGeneration: z.number().int().nonnegative() }).strict(),
+      { target: z.object({ provider: z.enum(MCP_PROVIDERS), name: id, serverState: z.string().regex(/^[a-f0-9]{64}$/), generation: z.number().int().nonnegative(), accountGeneration: z.number().int().nonnegative() }).strict(),
         action: z.enum(["connect", "reconnect", "disconnect", "cancel", "retry", "open_link"]) }, operationOutput, false, (args, caller) =>
         this.host.operations.startFromUi(caller, { kind: "connector", ...args }, () => this.host.connectors.control(args.target, args.action)));
     tool("doan_open_settings", "Only when the person asks. Open an existing Settings category or provider row. Human permission choices and login steps remain in that UI.",
@@ -405,24 +407,40 @@ export class AppControl {
         this.project(args.root); const { cursor, ...query } = args;
         return this.records.read(caller.conversationId, JSON.stringify(["search", query]), () => {
           const term = args.query.toLocaleLowerCase();
-          return this.host.conversations.list(args.root).flatMap(row => {
-            if (args.kind === "title") return row.title.toLocaleLowerCase().includes(term) ? chunks(row.conversationId, { conversationId: row.conversationId, title: row.title, canvas: row.canvas ?? null }) : [];
-            try {
-              return this.host.conversations.read(row.conversationId).events.flatMap(event => {
-                const text = JSON.stringify(event), at = text.toLocaleLowerCase().indexOf(term);
-                return at < 0 ? [] : chunks(`${row.conversationId}:${event.seq}`, { conversationId: row.conversationId, seq: event.seq, type: event.type, snippet: text.slice(Math.max(0, at - 160), at + args.query.length + 320) }, event.seq);
-              });
-            } catch { return chunks(row.conversationId, { conversationId: row.conversationId, error: "unreadable" }); }
-          });
+          const found: RecordChunk[] = []; let length = 0;
+          // The records' text alone is shorter than the snapshot's bytes, so this never refuses a result that would fit.
+          const take = (records: RecordChunk[]) => {
+            for (const record of records) { found.push(record); length += record.json.length; }
+            if (found.length > RESULT_ITEMS || length > RESULT_BYTES) throw new Error("result_limit");
+          };
+          for (const row of this.host.conversations.list(args.root)) {
+            if (args.kind === "title") {
+              if (row.title.toLocaleLowerCase().includes(term)) take(chunks(row.conversationId, { conversationId: row.conversationId, title: row.title, canvas: row.canvas ?? null }));
+              continue;
+            }
+            let events;
+            try { events = this.host.conversations.read(row.conversationId).events; }
+            catch { take(chunks(row.conversationId, { conversationId: row.conversationId, error: "unreadable" })); continue; }
+            for (const event of events) {
+              const text = JSON.stringify(event), at = text.toLocaleLowerCase().indexOf(term);
+              if (at >= 0) take(chunks(`${row.conversationId}:${event.seq}`, { conversationId: row.conversationId, seq: event.seq, type: event.type, snippet: text.slice(Math.max(0, at - 160), at + args.query.length + 320) }, event.seq));
+            }
+          }
+          return found;
         }, Math.min(args.limit, 12), cursor);
       });
     tool("doan_wait_conversation", "Observe an existing conversation for at most ten seconds. Returns new records or current turn/task facts without sending a message or marking it read.",
       { root, conversationId: id, afterSeq: z.number().int().min(0), timeoutMs: z.number().int().min(0).max(10000).default(1000) }, z.object({ data: z.unknown() }), true, async (args, _caller, signal) => {
         const until = Date.now() + args.timeoutMs;
         for (;;) {
-          if (signal.aborted) throw new Error("cancelled"); this.conversation(args.root, args.conversationId);
-          const read = this.host.conversations.read(args.conversationId);
-          if (read.lastSeq > args.afterSeq || Date.now() >= until) return { data: { lastSeq: read.lastSeq, turn: read.turn, tasks: read.tasks, changed: read.lastSeq > args.afterSeq } };
+          if (signal.aborted) throw new Error("cancelled"); this.project(args.root);
+          // Neither list() nor read() while polling: both read a changed history whole.
+          const lastSeq = this.host.conversations.lastSeq(args.root, args.conversationId);
+          if (lastSeq === null) throw new Error("conversation_not_found");
+          if (lastSeq > args.afterSeq || Date.now() >= until) {
+            const read = this.host.conversations.read(args.conversationId);
+            return { data: { lastSeq: read.lastSeq, turn: read.turn, tasks: read.tasks, changed: read.lastSeq > args.afterSeq } };
+          }
           try { await delay(Math.min(250, until - Date.now()), undefined, { signal }); } catch { throw new Error("cancelled"); }
         }
       });

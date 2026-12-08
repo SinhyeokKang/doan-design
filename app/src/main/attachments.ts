@@ -1,11 +1,12 @@
 import { closeSync, constants, fstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, rmSync, writeFileSync, lstatSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
+import { LIMITS } from "./conversation/messageText";
 import type { AttachmentRecord } from "./conversation/types";
 
 // Attachments are local paths the agent reads with its own tools. Path-less images, pasted text and canvas captures
 // are written under <userData>/attachments/<id>/.
-export const MAX_ATTACHMENTS = 10;
+export const MAX_ATTACHMENTS = LIMITS.attachments;
 // Checks canonical file paths against the current canonical project and linked-source roots.
 export function attachmentsWithinRoots(roots: readonly string[], paths: readonly string[]): boolean {
   return paths.every(path => isAbsolute(path) && roots.some(base => {

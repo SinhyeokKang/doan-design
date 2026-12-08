@@ -180,3 +180,22 @@ test("closing a deleted conversation's notification closes only that one and for
   service.close("unknown");
   expect(first!.close).toHaveBeenCalledOnce();
 });
+
+// Reading the names parses the whole conversation index, and most events are streamed text.
+test("names are read only for an event that can notify", () => {
+  const names = vi.fn(() => ({ provider: "Codex", root: "/repo", project: "acme-web", branch: "main" }));
+  const reading = createNotifyService({ preferences: () => preferences, visibility: () => visibility, names, create: content => new FakeNotification(content), clicked, log });
+  const quiet: EventPayload[] = [
+    { type: "turn.started" }, { type: "message.delta", messageId: "m", text: "a" }, { type: "message.done", messageId: "m", text: "a" },
+    { type: "permission.resolved", requestId: "r", optionId: "allow" }, { type: "interrupted", reason: "user" },
+  ];
+  for (const payload of quiet) reading.event(event("c1", payload));
+  expect(names).not.toHaveBeenCalled();
+  const notifying: EventPayload[] = [
+    { type: "permission.request", requestId: "r", tool: "Edit", summary: "s", options: [] },
+    { type: "question.request", requestId: "q", questions: [] },
+    { type: "turn.done" }, { type: "turn.failed", code: "unknown" },
+  ];
+  for (const payload of notifying) reading.event(event("c1", payload));
+  expect(names).toHaveBeenCalledTimes(4);
+});

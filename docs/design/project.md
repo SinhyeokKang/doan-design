@@ -98,7 +98,7 @@ Reference: `.doan/canvases/08-buddy/buddy-docked-motion.html` (canvas `buddy-doc
 
 ### Regression pointers
 
-`dockedBuddyShell.test.ts` pins the ground structure (the hit span first), one WebGL context across slots, StrictMode and buddy swaps, the parked frame loop (native window visibility included), the 60 fps cap at 120 and 60 Hz, unchanged frames writing nothing, floating-element reads and each buddy's measured offset, pivot and shadow centre. `DockedComposer.test.tsx` pins the slot's attributes and the layer rules; `ProjectOverview.test.tsx` the 32 px thread end; `ds/controls.test.ts` the capture snapshot list. Geometry above is a `.scratch/` probe only.
+`dockedBuddyShell.test.ts` pins the ground structure (the hit span first), one WebGL context across slots, StrictMode and buddy swaps, the parked frame loop (native window visibility included), the 60/30 fps caps at 120 and 60 Hz, unchanged frames writing nothing, floating-element reads and each buddy's measured offset, pivot and shadow centre. `DockedComposer.test.tsx` pins the slot's attributes and the layer rules; `ProjectOverview.test.tsx` the 32 px thread end; `ds/controls.test.ts` the capture snapshot list. Geometry above is a `.scratch/` probe only.
 
 ## Project Settings page
 

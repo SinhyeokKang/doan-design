@@ -223,7 +223,7 @@ export function PrototypeWindow({ api }: { api: PrototypeApi }) {
     dockedBuddy.setBuddy(buddy);
     applyBuddy(document.documentElement, buddy);
   }, [buddy]);
-  useLayoutEffect(() => { dockedBuddy.update({ overview: false, folded: !panelOpen, folding: false, covered: false, hint: false }); }, [panelOpen]);
+  useLayoutEffect(() => { dockedBuddy.update({ overview: false, prototype: true, folded: !panelOpen, folding: false, covered: false, hint: false }); }, [panelOpen]);
 
   const gen = view?.gen ?? null;
   const phase = view?.phase ?? null;
