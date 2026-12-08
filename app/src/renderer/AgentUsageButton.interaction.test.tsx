@@ -160,6 +160,17 @@ test("redraws when a window's reset time passes while closed, with the delay kep
   expect(vi.getTimerCount()).toBe(1);
 });
 
+test("a reset past the timer limit is waited for again after the capped timer fires, and redraws when it passes", () => {
+  const CAP = 2 ** 31 - 1, resetsAt = NOW + 30 * 24 * 60 * MIN;
+  render(); deliver([ok("codex", { reading: { status: "ok", windows: [win({ usedPercent: 95, resetsAt })], readAt: NOW } })]);
+  expect(render()!.rings[0]).toMatchObject({ value: 95 });
+  vi.advanceTimersByTime(CAP);
+  render();
+  expect(vi.getTimerCount()).toBe(1);
+  vi.advanceTimersByTime(resetsAt - Date.now());
+  expect(render()!.rings[0]).toMatchObject({ value: null });
+});
+
 // Radix's non-modal popover hands focus back only when nothing was pressed outside; its close focus runs a tick
 // after the press, so the press's own focus is already in place.
 test("Escape or an outside press on a blank area returns focus to the button", () => {

@@ -113,6 +113,21 @@ test("a presets Retry keeps the failed reply until the answer and resolves wheth
   expect(support.presets).toBe(listed);
 });
 
+// POSTMORTEM 2026-10-25: of overlapping preset reads only the newest one's answer is kept.
+test("an older preset read that fails after a newer one listed leaves the newer list", async () => {
+  const listed = { v: 1, ok: true, result: { version: "1", presets: [] } };
+  let fail!: (error: Error) => void;
+  const list = vi.fn().mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; })).mockResolvedValueOnce(listed);
+  const support = new DockedSupport(() => {}, { designSkills: { list } } as never);
+  support.readPresets();
+  support.readPresets();
+  await flush();
+  expect(support.presets).toBe(listed);
+  fail(new Error("cli"));
+  await flush();
+  expect(support.presets).toBe(listed);
+});
+
 // A pasted or chosen image's thumbnail lives as long as a draft still holds its chip (ARCHITECTURE §7 Attachments).
 test("a thumbnail whose chip no draft holds any more is revoked; one still held stays", () => {
   const revoke = vi.fn();

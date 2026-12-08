@@ -1176,6 +1176,38 @@ test("a preset Retry that fails again keeps the notice, idle, and changes its te
   expect(find(render(), props => props.id === retry["aria-describedby"]).children).toBe(`${PRESETS_FAILED_TEXT} `);
 });
 
+// POSTMORTEM 2026-10-25: a second Home mount while the first read is out reads again; only the newest answer is kept.
+test("an older preset read that fails after a newer one listed leaves the newer list", async () => {
+  let fail!: (error: Error) => void;
+  presetList().mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; })).mockResolvedValueOnce(LISTED);
+  const { box, render } = setup({ presets: undefined });
+  render(); runEffects();
+  render(); runEffects();
+  expect(presetList()).toHaveBeenCalledTimes(2);
+  await vi.waitFor(() => expect(box.current.presets).toBe(LISTED));
+  fail(new Error("cli"));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(box.current.presets).toBe(LISTED);
+});
+
+// POSTMORTEM 2026-11-17: what Home keeps by root goes with the root.
+test("removing a project revokes its last request's thumbnails and releases its attachments, keeping what another root or the draft holds", () => {
+  const revoke = vi.fn();
+  vi.stubGlobal("URL", { revokeObjectURL: revoke });
+  doan.releaseAttachments = vi.fn(async () => true);
+  const box = { current: { ...emptyComposer(),
+    attachments: [{ key: "draft", id: "id-draft", name: "d.png", status: "ready", kind: "image", pasted: true }],
+    thumbnails: { gone: "blob:gone", shared: "blob:shared", draft: "blob:draft", other: "blob:other" },
+    lastKeys: { "/gone": ["gone", "shared", "draft"], "/other": ["shared", "other"] },
+    lastIds: { "/gone": ["id-gone", "id-shared", "id-draft"], "/other": ["id-shared", "id-other"] } } as ComposerMemory };
+  forgetHomeStarts(box, ["/gone"]);
+  expect(revoke.mock.calls).toEqual([["blob:gone"]]);
+  expect(doan.releaseAttachments.mock.calls).toEqual([[["id-gone"]]]);
+  expect(box.current.thumbnails).toEqual({ shared: "blob:shared", draft: "blob:draft", other: "blob:other" });
+  expect(box.current.lastKeys).toEqual({ "/other": ["shared", "other"] });
+  expect(box.current.lastIds).toEqual({ "/other": ["id-shared", "id-other"] });
+});
+
 // PRODUCT §5 item 1: whatever disables Send with a reason, Send stays focusable and carries that reason as its tooltip
 // and its accessible description, not only below the composer.
 const sendTip = (tree: Record<string, unknown>[]) => {
