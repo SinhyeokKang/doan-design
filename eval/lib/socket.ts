@@ -2,7 +2,7 @@ import { playbackApp } from "./playback.ts";
 import { logRenderExchange } from "./call-log.ts";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer, type Socket } from "node:net";
 import { join, resolve } from "node:path";
@@ -187,14 +187,14 @@ export function fakeAuthStatus(a: FakeAuth): Obj {
   return { provider: a.provider, phase, readiness, error: a.error ? { code: a.error, retryable: true } : null, actions };
 }
 
-type Candidate = ProjectRoots & { path: string; changes: string[] };
+type Candidate = ProjectRoots & { path: string; changes: string[]; storage?: "local" };
 interface Inspection { inspectionId: string; candidates: Candidate[] }
 
 interface Operation {
   operationId: string; requestId: string; kind: string; state: string; cancelling?: true;
   provider?: string | undefined; error?: { code: string; message: string }; inspection?: Inspection; project?: OnboardingProject;
   // Not sent: what inspect looked at and whether select was asked to set up.
-  path?: string; url?: string; initialize?: boolean; includeRoots?: boolean;
+  path?: string; url?: string; initialize?: boolean; includeRoots?: boolean; storage?: "repo" | "local"; changes?: string[];
 }
 
 const v2error = (code: string, message: string) => ({ v: 2, ok: false, error: { code, message } });
@@ -215,10 +215,15 @@ export function onboardingApp(script: OnboardingScript, root: string, initialize
   if (new Set(roots.map(row => row.path)).size !== roots.length || (roots.length && script.changes.length))
     throw new Error("onboarding script roots must be distinct configured projects");
   const representative = roots[0]?.path ?? root;
-  const candidate = (includeRoots: boolean): Candidate => ({
-    path: representative, changes: [...script.changes],
-    ...(includeRoots && roots.length ? { worktreeRoot: root, roots: roots.map(row => ({ ...row })) } : {}),
-  });
+  const candidate = (includeRoots: boolean, storage?: "repo" | "local"): Candidate => {
+    const local = script.changes.length > 0 && storage === "local";
+    const changes = local ? [...script.changes.filter(c => c !== ".gitattributes"), ".git/info/exclude"] : [...script.changes];
+    return {
+      path: representative, changes,
+      ...(local ? { storage: "local" as const } : {}),
+      ...(includeRoots && roots.length ? { worktreeRoot: root, roots: roots.map(row => ({ ...row })) } : {}),
+    };
+  };
   const authKeys = ["provider", "cli", "connected", "verified"];
   for (const a of script.providers as unknown[])
     if (!isObj(a) || !only(a, authKeys, ["provider", "connected", "verified"]) || typeof a.connected !== "boolean" || typeof a.verified !== "boolean"
@@ -237,9 +242,9 @@ export function onboardingApp(script: OnboardingScript, root: string, initialize
   const requests = new Map<string, { key: string; operationId: string }>();
 
   const view = (o: Operation, includeRoots: boolean): Obj => {
-    const { path: _path, url: _url, initialize: _initialize, includeRoots: _include, ...shown } = o;
+    const { path: _path, url: _url, initialize: _initialize, includeRoots: _include, storage: _storage, changes: _changes, ...shown } = o;
     if (!includeRoots && shown.inspection) shown.inspection = { ...shown.inspection,
-      candidates: shown.inspection.candidates.map(({ path, changes }) => ({ path, changes })) };
+      candidates: shown.inspection.candidates.map(({ path, changes, storage }) => ({ path, changes, ...(storage ? { storage } : {}) })) };
     if (!includeRoots && shown.project) shown.project = { root: shown.project.root };
     return shown;
   };
@@ -275,11 +280,12 @@ export function onboardingApp(script: OnboardingScript, root: string, initialize
     }
     if (o.kind === "project_inspect" && o.url !== undefined) Object.assign(o, { state: "failed", error: { code: "repository_unreachable", message: "The eval fake app reaches no repository." } });
     else if (o.kind === "project_inspect") {
-      latestInspection = { inspectionId: `insp_${++inspections}`, candidates: [candidate(o.includeRoots === true)] };
+      latestInspection = { inspectionId: `insp_${++inspections}`, candidates: [candidate(o.includeRoots === true, o.storage)] };
       o.inspection = latestInspection;
     }
     if (o.kind === "project_select") {
-      if (o.initialize && script.changes.length > 0 && initialize?.([...script.changes]) === false)
+      const planned = o.changes ?? [...script.changes];
+      if (o.initialize && planned.length > 0 && initialize?.([...planned]) === false)
         Object.assign(o, { state: "failed", error: { code: "init_failed", message: "Doan could not set up the project." } });
       else {
         for (const row of roots) if (o.includeRoots || row.path === representative) row.registered = true;
@@ -333,15 +339,17 @@ export function onboardingApp(script: OnboardingScript, root: string, initialize
       case "project_inspect":
         // The app reads the folder, so `/r/` and `/r/.` are the open root too.
         if (r.path !== undefined && resolve(r.path as string) !== root) return v2error("path_unavailable", "The folder cannot be read.");
-        return { operation: create(r, r.url !== undefined ? { url: r.url as string } : { path: r.path as string, includeRoots: r.includeRoots === true }) };
+        return { operation: create(r, r.url !== undefined ? { url: r.url as string } : { path: r.path as string, includeRoots: r.includeRoots === true, ...(r.storage !== undefined ? { storage: r.storage as "repo" | "local" } : {}) }) };
       case "project_select": {
         if (!latestInspection || r.inspectionId !== latestInspection.inspectionId) return v2error("inspection_stale", "Inspect the project again.");
         const inspected = latestInspection.candidates[0]!;
         if (resolve(r.path as string) !== inspected.path) return v2error("not_candidate", "The path is not a candidate of this inspection.");
+        if (inspected.changes.length > 0 && (r.storage ?? "repo") !== (inspected.storage ?? "repo"))
+          return v2error("inspection_stale", "Inspect the project again.");
         if (Array.isArray(r.roots) && (!inspected.roots || r.roots.length !== inspected.roots.length || r.roots.some((path, i) => inspected.roots?.[i]?.path !== path)))
           return v2error("inspection_stale", "Inspect the project again.");
         if (inspected.changes.length > 0 && r.initialize !== true) return v2error("initialize_required", "This folder needs setup; nothing was written.");
-        return { operation: create(r, { initialize: r.initialize === true, includeRoots: !!inspected.roots && (r.includeRoots === true || Array.isArray(r.roots)) }) };
+        return { operation: create(r, { initialize: r.initialize === true, includeRoots: !!inspected.roots && (r.includeRoots === true || Array.isArray(r.roots)), changes: [...inspected.changes] }) };
       }
       case "project_clone":
         return v2error("not_candidate", "This inspection has no repository to clone.");
@@ -400,12 +408,34 @@ export function onboardingApp(script: OnboardingScript, root: string, initialize
 // lines in storage.go, compared by socket.test.ts).
 const ATTRIBUTE_LINES = [".doan/** linguist-documentation"];
 const INIT_CONFIG = JSON.stringify({ v: 1 }, null, 2) + "\n";
+const EXCLUDE_MARKER = "# doan: local";
+const EXCLUDE_PATTERN = "/.doan/";
+
+function hasExcludePair(exclude: string): boolean {
+  const lines = exclude.split("\n").map(line => line.replace(/\r$/, ""));
+  for (let i = 0; i + 1 < lines.length; i++) {
+    if (lines[i] === EXCLUDE_MARKER && lines[i + 1] === EXCLUDE_PATTERN) return true;
+  }
+  return false;
+}
 
 // Sets `root` up as the real app would, or returns false where its `doan init` refuses: a setup path that leaves the
 // folder or is a dangling link (cli/internal/cli/init.go). Files written are recorded in `manifest`, which changedFiles()
 // reads to keep the app's writes apart from the agent's.
 export function initializeRepo(root: string, changes: string[], manifest: string): boolean {
-  for (const path of [".doan/canvases", ".doan", ".doan/config.json", ".gitattributes"]) {
+  const local = changes.includes(".git/info/exclude");
+  if (local) {
+    let gitDir = false;
+    try {
+      resolveOnDisk(root, ".git");
+      gitDir = statSync(join(root, ".git")).isDirectory();
+    } catch { /* missing or outside */ }
+    if (!gitDir) return false;
+  }
+  const checks = local
+    ? [".doan/canvases", ".doan", ".doan/config.json", ".git/info", ".git/info/exclude"]
+    : [".doan/canvases", ".doan", ".doan/config.json", ".gitattributes"];
+  for (const path of checks) {
     try { resolveOnDisk(root, path); } catch { return false; }
     let link = false;
     try { link = lstatSync(join(root, path)).isSymbolicLink(); } catch { /* missing */ }
@@ -418,8 +448,19 @@ export function initializeRepo(root: string, changes: string[], manifest: string
     writeFileSync(join(root, ".doan/config.json"), INIT_CONFIG);
     written[".doan/config.json"] = INIT_CONFIG;
   }
-  // Like init, adds only the attribute lines that are missing.
-  if (changes.includes(".gitattributes") || changes.includes(".doan/config.json")) {
+  if (local) {
+    const excludePath = join(root, ".git/info/exclude");
+    let exclude = existsSync(excludePath) ? readArtifact(excludePath, ATTRIBUTES_BYTES).toString("utf8") : "";
+    if (!hasExcludePair(exclude)) {
+      const newline = exclude.includes("\r\n") ? "\r\n" : "\n";
+      if (exclude !== "" && !exclude.endsWith("\n")) exclude += newline;
+      exclude += `${EXCLUDE_MARKER}${newline}${EXCLUDE_PATTERN}${newline}`;
+      mkdirSync(join(root, ".git/info"), { recursive: true });
+      writeFileSync(excludePath, exclude);
+      written[".git/info/exclude"] = exclude;
+    }
+  } else if (changes.includes(".gitattributes") || changes.includes(".doan/config.json")) {
+    // Like init, adds only the attribute lines that are missing.
     let attributes = existsSync(join(root, ".gitattributes")) ? readArtifact(join(root, ".gitattributes"), ATTRIBUTES_BYTES).toString("utf8") : "";
     const present = attributes.split("\n").map(line => line.replace(/\r$/, ""));
     const missing = ATTRIBUTE_LINES.filter(line => !present.includes(line));

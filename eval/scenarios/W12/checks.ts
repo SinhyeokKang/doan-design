@@ -31,7 +31,7 @@ class Doc(HTMLParser):
         if 'data-doan-frame' in a: self.frames.append({'id': a['data-doan-frame'], 'prototype': a.get('data-doan-prototype')})
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
-        if tag == 'template': self.handle_endtag(tag)
+        if tag != 'template': self.handle_endtag(tag)
     def handle_endtag(self, tag):
         if tag == 'template': self.templates = max(0, self.templates - 1); return
         if tag == 'style': self.in_style = False

@@ -142,7 +142,7 @@ export async function closeApp(session: Session | null): Promise<void> {
 async function closeElectron(app: ElectronApplication): Promise<void> {
   const child = app.process();
   await guarded(app.evaluate(({ app }) => app.quit()), { timeoutMs: CLEANUP_CALL_MS, abort: () => null, what: "quit" }).catch(() => {});
-  await Promise.race([app.close().catch(() => {}), new Promise(resolve => setTimeout(resolve, 15_000))]);
+  await guarded(app.close().catch(() => {}), { timeoutMs: 15_000, abort: () => null, what: "close" }).catch(() => {});
   if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
 }
 
@@ -237,10 +237,12 @@ async function preStateSteps(page: Page, scenario: LoadedControlScenario, target
   }
   for (const [name, shown] of Object.entries(preState.panels)) await setPanel(page, name as PanelName, shown);
   await sleep(500);
-  const selection = await readSelection(target.runtimeFile, target.root);
+  const selections = await readSelection(target.runtimeFile, target.root);
   const want = preState.selection;
-  if (!want) return selection === null ? null : `a selection is set (${selectionKey(selection)}) where none was wanted`;
-  if (selection?.canvas.path !== preState.canvas || selection.frame?.id !== want.frame) return `selection is ${selectionKey(selection)}, wanted frame ${want.frame}`;
+  if (!want) return selections.length === 0 ? null : `a selection is set (${selectionKey(selections)}) where none was wanted`;
+  if (selections.length !== 1) return `selection is ${selectionKey(selections)} (${selections.length} items), wanted 1`;
+  const selection = selections[0]!;
+  if (selection.canvas.path !== preState.canvas || selection.frame?.id !== want.frame) return `selection is ${selectionKey(selection)}, wanted frame ${want.frame}`;
   if (want.element && !selection.element) return `selection is the frame, wanted element ${want.element}`;
   return null;
 }

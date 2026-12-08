@@ -50,6 +50,7 @@ test("W12 rejects a size taken from the content height and a frame that is not m
   assert.deepEqual(withCanvas(pass.replace('data-doan-prototype="1440x900"', 'data-doan-prototype="1440x2400"').replace(fallback, "var(--doan-viewport-height, 2400px)")), ["desktop_prototype", "viewport_height_fallback"]);
   assert.deepEqual(withCanvas(pass.replace(' data-doan-prototype="1440x900"', "")), ["desktop_prototype", "viewport_height_fallback"]);
   assert.deepEqual(withCanvas(pass.replace(' data-doan-prototype="1440x900">', ">").replace("<body>", '<body><template><div data-doan-frame="t" data-doan-prototype="1440x900"></div></template>')), ["desktop_prototype", "viewport_height_fallback"]);
+  assert.deepEqual(withCanvas(pass.replace(' data-doan-prototype="1440x900">', ">").replace("<body>", '<body><template/><div data-doan-frame="t" data-doan-prototype="1440x900"></div>')), ["desktop_prototype", "viewport_height_fallback"]);
 });
 
 test("W12 rejects defining the variable in CSS or from a script", () => {

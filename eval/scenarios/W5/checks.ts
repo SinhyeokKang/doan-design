@@ -23,23 +23,28 @@ from html.parser import HTMLParser
 rename = json.loads(sys.argv[1])
 class Document(HTMLParser):
     def __init__(self):
-        super().__init__(convert_charrefs=True); self.nodes = []; self.frames = {}; self.open = None
+        super().__init__(convert_charrefs=True); self.nodes = []; self.frames = {}; self.open = None; self.templates = 0
     def add(self, node):
         self.nodes.append(node)
         if self.open: self.frames[self.open[0]].append(node)
     def handle_starttag(self, tag, attrs):
-        frame = dict(attrs).get('data-doan-frame')
+        if tag == 'template': self.templates += 1
+        frame = None if self.templates else dict(reversed(attrs)).get('data-doan-frame')
         if self.open and tag == self.open[1]: self.open[2] += 1
         elif frame is not None and not self.open: self.frames[frame] = []; self.open = [frame, tag, 0]
         self.add(['start', tag, sorted(attrs)])
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag != 'template': self.handle_endtag(tag)
     def handle_endtag(self, tag):
+        if tag == 'template': self.templates = max(0, self.templates - 1)
         self.add(['end', tag])
         if self.open and tag == self.open[1]:
             if self.open[2] == 0: self.open = None
             else: self.open[2] -= 1
     def handle_data(self, data):
         text = ' '.join(data.split())
-        if text: self.add(['text', rename.get(text, text)])
+        if text: self.add(['text', text if self.templates else rename.get(text, text)])
 out = []
 for html in sys.argv[2:]:
     d = Document(); d.feed(html); out.append({'nodes': d.nodes, 'frames': d.frames})

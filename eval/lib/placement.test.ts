@@ -98,4 +98,7 @@ test("the new canvas must reach the seeded token CSS through its relative links"
   assert.deepEqual(failed([target, ".doan/assets/select.css"], { checked: [target], files: { [target]: canvas("../../assets/select.css"), ".doan/assets/select.css": "@import\"./tokens.css\";" } }), []);
   assert.deepEqual(failed([target, ".doan/assets/select.css"], { checked: [target], files: { [target]: canvas("../../assets/select.css"), ".doan/assets/select.css": ".x::after{content:\"@import '../assets/tokens.css';\"}" } }), ["project_tokens_linked"]);
   assert.deepEqual(failed([target, ".doan/assets/select.css"], { checked: [target], files: { [target]: canvas("../../assets/select.css"), ".doan/assets/select.css": "/* @import './tokens.css'; */ .x{}" } }), ["project_tokens_linked"]);
+  // First attribute wins, and a self-closing <template/> keeps following markup inert.
+  assert.deepEqual(failed([target], { checked: [target], files: { [target]: `<!doctype html><html><head><link rel="stylesheet" href="../../assets/other.css" href="../../assets/tokens.css"></head><body></body></html>` } }), ["project_tokens_linked"]);
+  assert.deepEqual(failed([target], { checked: [target], files: { [target]: `<!doctype html><html><head><template/><link rel="stylesheet" href="../../assets/tokens.css"></head><body></body></html>` } }), ["project_tokens_linked"]);
 });

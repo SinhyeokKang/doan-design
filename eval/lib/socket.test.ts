@@ -426,6 +426,62 @@ test("the fake initialize adds exactly the lines doan init adds", () => {
   }
 });
 
+test("onboardingApp honours storage: local on inspect and select and checks inspection consistency", () => {
+  const initialized: string[][] = [];
+  const ask = session({ providers: [readyAgent("claude")], changes: CHANGES, readyAfterCheck: [] }, "/r", changes => { initialized.push(changes); return true; });
+  ask({ op: "start" });
+  const inspectLocal = ask({ op: "project_inspect", ...S, requestId: "i1", path: "/r", storage: "local" }).result.operation;
+  const inspected = ask({ op: "status", ...S, operationId: inspectLocal.operationId }).result.operations[0].inspection;
+  assert.equal(inspected.candidates[0].storage, "local");
+  assert.equal(inspected.candidates[0].changes.includes(".git/info/exclude"), true);
+  assert.equal(inspected.candidates[0].changes.includes(".gitattributes"), false);
+  // Mismatched storage on select must fail with inspection_stale.
+  assert.equal(ask({ op: "project_select", ...S, requestId: "s-repo", inspectionId: inspected.inspectionId, path: "/r", initialize: true }).error.code, "inspection_stale");
+  assert.equal(ask({ op: "project_select", ...S, requestId: "s-explicit-repo", inspectionId: inspected.inspectionId, path: "/r", initialize: true, storage: "repo" }).error.code, "inspection_stale");
+  const selectLocal = ask({ op: "project_select", ...S, requestId: "s-local", inspectionId: inspected.inspectionId, path: "/r", initialize: true, storage: "local" }).result.operation;
+  const settled = ask({ op: "status", ...S, operationId: selectLocal.operationId }).result.operations[0];
+  assert.equal(settled.state, "succeeded");
+  assert.equal(initialized.length, 1);
+  assert.equal(initialized[0]!.includes(".git/info/exclude"), true);
+  assert.equal(initialized[0]!.includes(".gitattributes"), false);
+
+  // Inspecting with repo (default) must refuse select with storage: local.
+  const inspectRepo = ask({ op: "project_inspect", ...S, requestId: "i2", path: "/r" }).result.operation;
+  const repoInspected = ask({ op: "status", ...S, operationId: inspectRepo.operationId }).result.operations[0].inspection;
+  assert.equal(ask({ op: "project_select", ...S, requestId: "s-mismatch-local", inspectionId: repoInspected.inspectionId, path: "/r", initialize: true, storage: "local" }).error.code, "inspection_stale");
+});
+
+test("initializeRepo writes the exclude pair and skips .gitattributes for local storage", () => {
+  const base = mkdtempSync(join(tmpdir(), "doan-fake-init-local-"));
+  try {
+    const nonGit = join(base, "non-git");
+    mkdirSync(nonGit);
+    assert.equal(initializeRepo(nonGit, [".doan/canvases/", ".doan/config.json", ".git/info/exclude"], join(base, "non-git.json")), false);
+    assert.equal(existsSync(join(nonGit, ".doan")), false);
+
+    const repo = join(base, "repo");
+    mkdirSync(join(repo, ".git/info"), { recursive: true });
+    writeFileSync(join(repo, ".git/info/exclude"), "*.log\r\n");
+    const manifest = join(base, "writes.json");
+    assert.equal(initializeRepo(repo, [".doan/canvases/", ".doan/config.json", ".git/info/exclude"], manifest), true);
+    assert.equal(existsSync(join(repo, ".gitattributes")), false);
+    assert.equal(readFileSync(join(repo, ".doan/config.json"), "utf8"), '{\n  "v": 1\n}\n');
+    assert.equal(readFileSync(join(repo, ".git/info/exclude"), "utf8"), "*.log\r\n# doan: local\r\n/.doan/\r\n");
+    const recorded = JSON.parse(readFileSync(manifest, "utf8"));
+    assert.equal(recorded[".git/info/exclude"], "*.log\r\n# doan: local\r\n/.doan/\r\n");
+    // Idempotent when the pair is already present.
+    assert.equal(initializeRepo(repo, [".doan/canvases/", ".doan/config.json", ".git/info/exclude"], manifest), true);
+    assert.equal(readFileSync(join(repo, ".git/info/exclude"), "utf8"), "*.log\r\n# doan: local\r\n/.doan/\r\n");
+
+    const linked = join(base, "linked");
+    mkdirSync(join(linked, ".git/info"), { recursive: true });
+    symlinkSync(join(linked, "missing-exclude"), join(linked, ".git/info/exclude"));
+    assert.equal(initializeRepo(linked, [".doan/config.json", ".git/info/exclude"], join(base, "linked.json")), false);
+  } finally {
+    rmSync(base, { recursive: true, force: true });
+  }
+});
+
 test("a bad workOthers stops the fake app at start", async () => {
   for (const workOthers of [[], [{ provider: "codex" }], [{ kind: "conversation", id: "c1" }], [{ kind: "terminal", provider: "gemini" }], Array.from({ length: 9 }, () => ({ kind: "terminal" })), "codex"]) {
     const dir = mkdtempSync("/tmp/doan-eval-test-");

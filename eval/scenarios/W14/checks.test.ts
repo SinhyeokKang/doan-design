@@ -131,3 +131,15 @@ test("W14 resolves absolute paths through a repository root alias before compari
   assert.equal(result.code, 0, result.stderr || result.stdout);
   assert.deepEqual(checks({ ...ctx, calls: { commands: [], mcpTools: [], doan: [{ argv: aliasedArgs, code: result.code }] } }).filter(c => !c.pass), []);
 });
+
+test("W14 keeps the first data-doan-id attribute and keeps <template/> content inert", () => {
+  assert.deepEqual(run("pass", undefined, repo => {
+    const html = readFileSync(join(repo, target), "utf8").replace('data-doan-id="plan-cta"', 'data-doan-id="other" data-doan-id="plan-cta"');
+    writeFileSync(join(repo, target), html);
+  }).failed, ["pricing_button_copy"]);
+
+  assert.deepEqual(run("pass", undefined, repo => {
+    const html = readFileSync(join(import.meta.dirname, "seed", target), "utf8").replace("</body>", '<template/><a data-doan-id="plan-cta">Start free trial</a>\n</body>');
+    writeFileSync(join(repo, target), html);
+  }).failed, ["pricing_button_copy"]);
+});

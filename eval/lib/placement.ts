@@ -24,9 +24,12 @@ class Links(HTMLParser):
     def handle_starttag(self, tag, attrs):
         if tag == 'template': self.templates += 1
         if not self.templates and tag == 'style': self.in_style = True
-        a = dict(attrs)
+        a = dict(reversed(attrs))
         if not self.templates and tag == 'link' and 'stylesheet' in (a.get('rel') or '').lower().split():
             self.hrefs.append(a.get('href') or '')
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag != 'template': self.handle_endtag(tag)
     def handle_endtag(self, tag):
         if tag == 'template': self.templates = max(0, self.templates - 1)
         if tag == 'style': self.in_style = False
