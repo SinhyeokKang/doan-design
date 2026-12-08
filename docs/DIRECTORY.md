@@ -70,7 +70,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
   - `06-prototype-export/`: prototype playback and exported viewers.
   - `07-settings/`: app settings, agent connections, usage and updates.
   - `08-buddy/`: buddy artwork, selection and motion.
-  - `09-public/`: landing pages and README feature illustrations.
+  - `09-public/`: landing pages, README feature illustrations and the Product Hunt gallery.
   - `10-reviews/`: cross-screen audit findings and grouped UI fixes.
 - `.doan/ds/`: design-system canvases, one per token group, shared component or shared surface.
   - `01-foundations/`: design tokens.
