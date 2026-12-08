@@ -250,3 +250,38 @@ func TestScopeDropsEntryWithheldByWrittenName(t *testing.T) {
 		t.Fatalf("scope: %#v", got)
 	}
 }
+
+// Served and MetadataPath share cases with the app's inScope and sourceMetadata, so serving and check judge one scope.
+func TestServedAndMetadataFixtures(t *testing.T) {
+	var fixture struct {
+		Served []struct {
+			Path   string
+			Scope  []string
+			Served bool
+		}
+		Metadata []struct {
+			Path     string
+			Metadata bool
+		}
+	}
+	data, err := os.ReadFile("../../../schema/fixtures/serve-withheld/cases.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = json.Unmarshal(data, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixture.Served) == 0 || len(fixture.Metadata) == 0 {
+		t.Fatal("no fixtures")
+	}
+	for _, tt := range fixture.Served {
+		if got := Served(tt.Path, tt.Scope); got != tt.Served {
+			t.Errorf("Served(%q, %q) = %v, want %v", tt.Path, tt.Scope, got, tt.Served)
+		}
+	}
+	for _, tt := range fixture.Metadata {
+		if got := MetadataPath(tt.Path); got != tt.Metadata {
+			t.Errorf("MetadataPath(%q) = %v, want %v", tt.Path, got, tt.Metadata)
+		}
+	}
+}

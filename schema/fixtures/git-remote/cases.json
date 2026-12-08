@@ -186,6 +186,30 @@
     {
       "url": "https://github.com/acme/studio?secret=synthetic",
       "remote": ""
+    },
+    {
+      "url": "https://gİthub.com/acme/studio",
+      "remote": ""
+    },
+    {
+      "url": "git@gİthub.com:acme/studio.git",
+      "remote": ""
+    },
+    {
+      "url": "https://GITHUB.COM/acme/studio",
+      "remote": "github.com/acme/studio"
+    },
+    {
+      "url": "https://github.com:443:443/acme/studio",
+      "remote": ""
+    },
+    {
+      "url": "https://github.com:443.example/acme/studio",
+      "remote": ""
+    },
+    {
+      "url": "ssh://git@github.com:22:22/acme/studio",
+      "remote": ""
     }
   ]
 }
