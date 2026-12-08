@@ -44,7 +44,7 @@ import { retryButton } from "./ListRetryButton";
 import { announcedAgain } from "./listRetry";
 import { Clocked } from "./Clocked";
 import { useActivationFocus } from "./activationFocus";
-import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, routeCanvasPublish, type CanvasState, type CanvasWorkTarget, type PickResult } from "./CanvasController";
+import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, NO_WIDTH_HEADING, routeCanvasPublish, type CanvasState, type CanvasWorkTarget, type PickResult } from "./CanvasController";
 import { headerMove } from "./worktreeSwitchModel";
 import { CanvasHeader, type CanvasHeaderNavigation } from "./CanvasHeader";
 import { CanvasTools, type CaptureTool, type ExportTool, type PickerTool, type PlayTool } from "./CanvasTools";
@@ -3819,7 +3819,7 @@ function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, vi
       {canvasFailedShown(retry, canvasKey, state.status) ? <div className="canvas-status-block"><AlertIcon size={20} /><h2 id={CANVAS_FAILED_ID}>{announcedAgain("Couldn’t load the canvas", retry.failures)}</h2><p>Run doan check in a terminal.</p>
           {retryButton({ running: retry.running, variant: "subtle", describedBy: CANVAS_FAILED_ID, onRetry: () => { setRetry(current => canvasRetryPressed(current, canvasKey)); command("reload"); } })}</div>
         : state.status === "loading" ? <CanvasLoading />
-        : state.status === "noWidth" ? <p className="selectable"><b>Couldn’t read a valid board width.</b>{state.message.slice("Couldn’t read a valid board width.".length)}</p>
+        : state.status === "noWidth" ? <p className="selectable"><b>{NO_WIDTH_HEADING}</b>{state.message.slice(NO_WIDTH_HEADING.length)}</p>
         : <p className="selectable">{state.message}</p>}
     </div>}
     {/* Picking is a mode the person turned on, so its hint sits by the tools, out of the agent notices' column, whose

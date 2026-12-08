@@ -96,7 +96,9 @@ export function ProviderRow({ view, run }: { view: ProviderView; run: (command: 
 export function AgentFooter({ canContinue, busy, back, next, continueRef }: { canContinue: boolean; busy: boolean; back: () => void; next: () => void; continueRef?: (node: HTMLButtonElement | null) => void }) {
   return <div className="ob-footer">
     <button type="button" className="doan-button" data-ui-variant="subtle" disabled={busy} onClick={back}><ArrowLeft aria-hidden="true" />Back</button>
-    <button type="button" className="doan-button" data-ui-variant="prominent" disabled={!canContinue || busy} data-continue="" ref={continueRef} onClick={next}>Continue<ArrowRight aria-hidden="true" /></button>
+    {/* Busy is not native disabled: Chromium would drop the focus of the pressed Continue to <body> while it waits. */}
+    <button type="button" className="doan-button" data-ui-variant="prominent" disabled={!canContinue && !busy} aria-disabled={busy || undefined} aria-busy={busy || undefined} data-continue="" ref={continueRef}
+      onClick={() => { if (!busy) next(); }}>{busy && <span className="doan-spinner" aria-hidden="true" />}Continue<ArrowRight aria-hidden="true" /></button>
   </div>;
 }
 
