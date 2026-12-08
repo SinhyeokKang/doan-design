@@ -43,7 +43,7 @@ describe("fencePolicy", () => {
   // writes there only what its CLI needs to.
   it("closes the agent's own folder to writes and reopens what its CLI writes", () => {
     expect(fencePolicy("grok")).toBe(BASE + GROK + KEYCHAIN);
-    expect(fencePolicy("copilot")).toBe(BASE + COPILOT + KEYCHAIN);
+    expect(fencePolicy("copilot")).toBe(BASE + COPILOT);
     expect(fencePolicy("codex")).toBe(BASE + CODEX);
   });
   it("adds the browser hooks and protects Antigravity's opt-in marker", () => {

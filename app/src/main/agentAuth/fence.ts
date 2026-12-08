@@ -29,6 +29,12 @@ const BASE = `(version 1)
 const HOOK = `(allow file-read* (literal (param "BROWSER_HOOK")))
 `;
 const hooked = (provider: Provider) => provider === "claude" || provider === "antigravity";
+// Items written with the security tool (Claude Code's own among them) read back from any process without a prompt, so
+// providers whose sign-in is a vault file get no Keychain. Claude Code and Codex read their own items inside the fence;
+// Copilot keeps it until a real run without it is probed.
+const KEYCHAIN = `(deny mach-lookup (global-name "com.apple.SecurityServer"))
+`;
+const keychainClosed = (provider: Provider) => provider === "grok" || provider === "antigravity";
 
 // Claude takes these refresh locks before the shared storage lock. The MCP lock name is the connector name with
 // punctuation replaced by underscores plus a 16-digit hex hash; Seatbelt has no counted repetition, so the slug's
@@ -100,7 +106,7 @@ const AUTH_LINK = `(allow file-write* (literal (param "AUTH_LINK")))
 `;
 // attachments: the number of attachment directories; each one past the first gets its own parameter and rule.
 export function fencePolicy(provider: Provider, attachments = 0, authLink = false): string {
-  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (provider === "grok" ? GROK_REPLACE : "") + (hooked(provider) ? HOOK : "");
+  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (provider === "grok" ? GROK_REPLACE : "") + (hooked(provider) ? HOOK : "") + (keychainClosed(provider) ? KEYCHAIN : "");
   if (provider === "antigravity") {
     text += `(deny file-write* (subpath (string-append (param "PROFILE") "/${ANTIGRAVITY_MCP_REUSE_MARKER}")))\n`;
   }
