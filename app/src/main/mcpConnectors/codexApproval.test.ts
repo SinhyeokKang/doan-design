@@ -1,6 +1,7 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import request from "../conversation/fixtures/codex-mcp-elicitation.json";
 import { codexMcpApproval } from "./codexApproval";
+import { PERMISSION_SUMMARY_MAX } from "../conversation/cardText";
 
 // The mcpServer/elicitation/request Codex sends before a tool without a read-only hint, from a local echo server named
 // doan-echo-poc. The JSON-RPC id is set here.
@@ -77,4 +78,27 @@ test("anything that is not an elicitation request with an id is not this functio
 test("shows bidi controls and invisible characters in the tool and server names as visible escapes", () => {
   const read = codexMcpApproval(withParams({ serverName: "files​", message: "Allow the files MCP server to run tool \"open‮item\"?" }), LABELS);
   expect(read?.kind === "permission" && read.permission.event.summary).toBe("Run open<U+202E>item on files<U+200B>");
+});
+
+// Allow approves the call with its arguments, so the card shows them after the tool and server, as a Claude card does
+// (ARCHITECTURE §7 'Claude MCP permissions'); a Doan connector's input never reaches the summary.
+describe("tool arguments", () => {
+  const summary = (raw: unknown) => { const read = codexMcpApproval(raw, LABELS); return read?.kind === "permission" ? read.permission.event.summary : null; };
+  const send = (params: unknown, server = "mail") => withParams({ serverName: server, message: `Allow the ${server} MCP server to run tool "send"?`, _meta: { ...request.params._meta, tool_params: params } });
+  test("another server's tool shows its arguments after the tool and server", () => {
+    expect(summary(send({ to: "a@example.com", body: "hi" }))).toBe('Run send on mail\n{"to":"a@example.com","body":"hi"}');
+  });
+  test("no arguments, empty arguments or arguments that are not an object add nothing", () => {
+    for (const params of [undefined, {}, null, [], "x"]) expect(summary(send(params)), String(params)).toBe("Run send on mail");
+  });
+  test("a Doan connector's arguments never reach the summary", () => {
+    expect(summary(send({ page: "secret-id" }, "doan-notion"))).toBe("Run send on Notion");
+    expect(summary(send({ page: "secret-id" }, "doan-removed"))).toBe("Run send on removed");
+  });
+  test("arguments are cut at the permission summary bound and show invisible characters as escapes", () => {
+    const long = summary(send({ body: "x".repeat(20_000) }));
+    expect(long?.length).toBe(PERMISSION_SUMMARY_MAX);
+    expect(long?.endsWith("…")).toBe(true);
+    expect(summary(send({ name: "a‮b" }))).toBe('Run send on mail\n{"name":"a<U+202E>b"}');
+  });
 });
