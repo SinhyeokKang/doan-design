@@ -153,3 +153,19 @@ test("W5 fails the fail fixture on its other change only", () => {
   const finished = { ...done(), hashes: { [path]: hash(html) } };
   assert.deepEqual(failing([start(), update("plan-free", seed), update("plan-pro", seed), update("plan-team", seed), finished], html), ["labels_updated"]);
 });
+
+test("W5 keeps the first data-doan-frame attribute and ignores frames inside <template>", () => {
+  const dupAttr = final.replace('data-doan-frame="plan-free"', 'data-doan-frame="other" data-doan-frame="plan-free"');
+  assert.ok(failing([start(), update("plan-free", seed), update("plan-pro", seed), update("plan-team", seed), done()], dupAttr).includes("update_before_each_frame_edit"));
+
+  // A template frame copy added after the live frame must not overwrite the live frame snapshot.
+  const withTemplate = swap(final, "</body>", '<template><section data-doan-frame="plan-free"><p>Different</p></section></template>\n</body>');
+  const log = [start(), update("plan-free", seed), update("plan-pro", seed), update("plan-team", seed), done()];
+  const result = run(log, withTemplate).find(c => c.id === "update_before_each_frame_edit");
+  assert.equal(result?.pass, true, result?.detail);
+
+  // Self-closing <template/> must not close at once and let a following frame overwrite the live one.
+  const withSelfClosingTemplate = swap(final, "</body>", '<template/><section data-doan-frame="plan-free"><p>Different</p></section>\n</body>');
+  const selfClosingResult = run(log, withSelfClosingTemplate).find(c => c.id === "update_before_each_frame_edit");
+  assert.equal(selfClosingResult?.pass, true, selfClosingResult?.detail);
+});

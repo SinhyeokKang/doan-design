@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { sh } from "../../lib/context.ts";
 import { toolCalls } from "../../lib/transcript.ts";
 import type { CheckContext } from "../../lib/types.ts";
-import { CATALOG, presetChecks, presetLookups } from "./presets.ts";
+import { CATALOG, canvasParts, presetChecks, presetLookups } from "./presets.ts";
 
 const ran = (...commands: string[]) => ({ calls: { commands, mcpTools: [] } }) as unknown as CheckContext;
 const checks = (ctx: CheckContext) => Object.fromEntries(presetChecks(ctx, { required: [["harden", "clarify", "onboard"]], allowed: ["harden", "clarify", "onboard", "context"] }).map(c => [c.id, c.pass]));
@@ -170,4 +171,23 @@ test("without a CLI, a lookup in a batched exec with a not-found output still co
   );
   assert.deepEqual(ctx.calls.outputs?.map(o => o.scope), ["batch"]);
   assert.deepEqual(presetLookups(ctx).ids, ["clarify"]);
+});
+
+test("canvasParts keeps the first attribute and ignores <template> and <template/> content", () => {
+  const html = `<!doctype html><html><head><style>.live{color:red}</style></head><body>
+    <section data-doan-frame="first" data-doan-frame="second">
+      <button data-doan-id="btn" data-doan-id="ignored">Live</button>
+    </section>
+    <template><section data-doan-frame="first"><button data-doan-id="btn">Templated</button></section></template>
+    <template/><section data-doan-frame="first"><button data-doan-id="btn">After self-close</button></section>
+  </body></html>`;
+  const ctx = {
+    read: () => html,
+    seed: () => html,
+    run: (cmd: string, args: string[]) => sh(cmd, args, import.meta.dirname, process.env),
+  } as unknown as CheckContext;
+  const parts = canvasParts(ctx, "canvas.html")!;
+  assert.deepEqual(Object.keys(parts.frames), ["first"]);
+  assert.equal(parts.frames.first?.text, "Live");
+  assert.deepEqual(parts.elements, { btn: "Live" });
 });

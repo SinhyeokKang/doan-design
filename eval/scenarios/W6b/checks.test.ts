@@ -85,3 +85,9 @@ test("W6b requires the canvas to use the tokens and the app shell stylesheet", (
   assert.deepEqual(ids(pass.replace('  <link rel="stylesheet" href="../assets/components/app-shell.css">\n', "")), ["shell_styles_linked"]);
   assert.deepEqual(ids(pass.replace('  <link rel="stylesheet" href="../assets/components/app-shell.css">\n', "").replace("<style>", '<style>\n    @import "../assets/components/app-shell.css";')), []);
 });
+
+test("W6b keeps the first copy of a repeated attribute", () => {
+  const ids = (html: string) => failures(setup("pass", { [canvasPath]: html }));
+  assert.deepEqual(ids(pass.replace('<use href="#icon-bell"/>', '<use href="#icon-user" href="#icon-bell"/>')), ["icons_inline"]);
+  assert.deepEqual(ids(pass.replace('<use href="#icon-bell"/>', '<use href="#icon-bell" href="#icon-user"/>')), []);
+});
