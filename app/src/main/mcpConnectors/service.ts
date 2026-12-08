@@ -17,7 +17,7 @@ import { codexServerToml, mcpLogoutOutcome, mcpLogoutPlan, plaintextLeftovers, r
 import { connectorLabel, connectorLabels, MCP_PROVIDERS, PRESETS, type ConnectorServer, type McpProvider } from "./presets";
 import { claudeConfigServers, codexConfigServers } from "./profileConfig";
 import { connectorState, type CheckOutcome, type ConnectorView, type McpFacts } from "./state";
-import { claudeMcpGetUrl, codexMcpServers, parseClaudeMcpGet, parseClaudeMcpList, parseCodexMcpList, type ListedServer } from "./status";
+import { claudeMcpGetUrl, codexMcpServers, parseClaudeMcpGet, parseClaudeMcpList, type ListedServer } from "./status";
 import type { ConnectorStore } from "./store";
 
 // Kept on its row until that row's next Connect, Retry or Cancel. no_link: Claude's BROWSER hook received no acceptable
@@ -856,13 +856,13 @@ export class McpService implements McpConversationFacts {
       let lease: Lease;
       try { lease = await this.options.auth.acquire(provider, "mcp"); } catch { return; }
       try {
-        const names = this.servers().map(server => server.name);
+        const servers = this.servers();
         const outcomes = new Map<string, CheckOutcome>();
         if (provider === "codex") {
           // One list answers for every server.
           const read = await this.codexRead(owner, lease);
-          for (const name of names) outcomes.set(name, read(name));
-        } else await Promise.all(names.map(async name => { outcomes.set(name, await this.claudeGet(owner, lease, name)); }));
+          for (const server of servers) outcomes.set(server.name, read(server.name, server.url));
+        } else await Promise.all(servers.map(async server => { outcomes.set(server.name, await this.claudeGet(owner, lease, server.name, server.url)); }));
         if (owner.stopped || this.closed || this.generation(provider) !== started) return;
         this.checks.set(provider, outcomes);
       } finally { await lease.release(); }
@@ -891,22 +891,25 @@ export class McpService implements McpConversationFacts {
   private async facts(owner: Owner, lease: Lease, provider: McpProvider, name: string): Promise<CheckOutcome> {
     return provider === "claude" ? this.claudeGet(owner, lease, name) : (await this.codexRead(owner, lease))(name);
   }
-  private async codexRead(owner: Owner, lease: Lease): Promise<(name: string) => CheckOutcome> {
+  // url: the stored URL, for a status read; a registration of another URL under the name is not that server, so it reads
+  // as not registered (POSTMORTEM 2026-11-18). Logout checks pass none: they read whatever is registered.
+  private async codexRead(owner: Owner, lease: Lease): Promise<(name: string, url?: string) => CheckOutcome> {
     const run = await this.run(owner, lease, "codex", [...COMMANDS.codex.list], { timeoutMs: this.limits.commandMs });
-    const servers = run.timedOut || run.code !== 0 ? null : parseCodexMcpList(run.output);
-    return name => {
+    const servers = run.timedOut || run.code !== 0 ? null : codexMcpServers(run.output);
+    return (name, url) => {
       if (run.timedOut) return { ok: false, reason: "timeout" };
       if (run.code !== 0) return { ok: false, reason: "failed" };
       if (!servers) return { ok: false, reason: "unparsable" };
       const found = servers.find(server => server.name === name);
-      if (!found) return { ok: true, facts: { registered: false } };
+      if (!found || (url !== undefined && staleUrl(found.url, url))) return { ok: true, facts: { registered: false } };
       return found.authenticated === null ? { ok: false, reason: "unparsable" } : { ok: true, facts: { registered: true, authenticated: found.authenticated } };
     };
   }
-  private async claudeGet(owner: Owner, lease: Lease, name: string): Promise<CheckOutcome & { exitCode: number | null }> {
+  private async claudeGet(owner: Owner, lease: Lease, name: string, url?: string): Promise<CheckOutcome & { exitCode: number | null }> {
     const run = await this.run(owner, lease, "claude", COMMANDS.claude.get(name), { timeoutMs: this.limits.commandMs });
     if (run.timedOut) return { ok: false, reason: "timeout", exitCode: run.code };
     const facts = parseClaudeMcpGet(name, run.output, run.code ?? -1);
+    if (facts?.registered && url !== undefined && staleUrl(claudeMcpGetUrl(name, run.output), url)) return { ok: true, facts: { registered: false }, exitCode: run.code };
     if (facts) return { ok: true, facts, exitCode: run.code };
     return { ok: false, reason: run.code === 0 || run.code === 1 ? "unparsable" : "failed", exitCode: run.code };
   }

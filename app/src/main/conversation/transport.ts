@@ -5,7 +5,7 @@ import { connectorLabels, serverLabel } from "../mcpConnectors/presets";
 import { codexMcpApproval } from "../mcpConnectors/codexApproval";
 import { CONNECTOR_NAME_PATTERN } from "../mcpConnectors/names";
 import type { BoundaryKind } from "./commandRecords";
-import { clip, quoted, visibleText } from "./cardText";
+import { clip, PERMISSION_SUMMARY_MAX, quoted, visibleText } from "./cardText";
 import { QUESTION_LIMITS, type Question, type QuestionAnswer, type StoredAnswer } from "./question";
 import { LIMITS } from "./messageText";
 import { CODEX_LIMIT_NOTICE } from "./usageLimit";
@@ -166,9 +166,6 @@ function text(value: unknown): string { return typeof value === "string" ? value
 // Fallbacks when an item carries nothing readable: provider item types (commandExecution, fileChange, Bash) are wire
 // vocabulary, not words for the strip.
 export const GENERIC_SUMMARY = { edit: "Editing files", read: "Reading files", command: "Running a command", other: "Using a tool" } as const;
-// A permission request leads with what will run (ARCHITECTURE §7: the approval card shows the command), so it keeps far
-// more of it than other summaries; a cut text ends in "…" so the person sees that more would run (clip).
-export const PERMISSION_SUMMARY_MAX = 8192;
 const PERMISSION_REASON_MAX = 512;
 // The agent's description of a request, unless it only repeats what the card already shows.
 export function permissionReason(reason: string, summary: string): { reason?: string } {

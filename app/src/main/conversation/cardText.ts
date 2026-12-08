@@ -6,6 +6,9 @@ export function visibleText(text: string): string { return text.replace(INVISIBL
 // Invisible characters are escaped before the cut, so the escapes count toward the bound; a cut text ends in "…", so
 // the person sees that more would run than the card shows.
 export function clip(value: string, max: number): string { const shown = visibleText(value); return shown.length > max ? `${shown.slice(0, max - 1)}…` : shown; }
+// A permission request leads with what will run (ARCHITECTURE §7: the approval card shows the command), so it keeps far
+// more of it than other summaries; a cut text ends in "…" so the person sees that more would run (clip).
+export const PERMISSION_SUMMARY_MAX = 8192;
 // An agent's value inside Doan's own sentence: its curly quotes are escaped, so it cannot close Doan's quotes and add
 // words that read as Doan's.
 export function quoted(value: string): string { return `“${value.replace(/[“”]/g, escaped)}”`; }
