@@ -26,118 +26,124 @@
 - **Design first, then let the agent build.** Doan is a design app made for vibe coding with agents. Settle the screens on a canvas before any code, and the agent implements a design you already agreed on: results become predictable, revision rounds shrink, and fewer tokens go to rework.
 - **Drafts live in your repo.** A canvas is an HTML file next to the code, versioned with it unless you keep Doan's files out of Git, not a page in someone else's service that can shut down.
 - **Every agent can read it.** Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot read the same file through the same `doan` skill, with no upload step.
-- **It knows your code.** Canvases use the repo's real token CSS, frames name the files that implement them, and `doan check` flags convention, token and external-resource problems.
+- **It knows your code.** Canvases use the repo's real token CSS, frames name the files that implement them, screen elements name the design-system component they reuse, and `doan check` flags convention, token and external-resource problems.
+- **The agent can check its own work.** While Doan runs, it renders a frame with `doan render` and clicks through a prototype with `doan play`.
 - **Point instead of describing.** Put the exact frame, element or spot into your message, and the agent gets it as an anchor.
+- **Click through before you build.** Play a marked frame as a prototype in its own window and follow its links to the next screen.
 - **Share without the repo.** Export a canvas as one HTML file that a reviewer opens in a browser.
 
 ## Features
 
 <table>
 <tr>
-<td width="50%" valign="middle">
+<td width="50%" valign="top">
 
 ### Canvases in your repo
 
-The agent writes each canvas as an HTML file in your repo, next to the code, with the repo's real tokens, checks it with `doan check`, and Doan reloads it as the file changes. Select a frame or element and the inspector shows the sizes, colors and tokens the canvas sets on it.
+<a href="docs/assets/readme/canvases.png"><img src="docs/assets/readme/canvases.png" alt="The color canvas of a design system split into token and component canvases" width="100%" /></a>
+
+The agent writes each canvas as an HTML file in your repo, next to the code, with the repo's real tokens, and sorts canvases into folders as the project grows. The `document` preset draws the design system in `.doan/ds/`, one canvas per token group or component, and a screen element can name the component it reuses. The agent checks each canvas with `doan check`, and Doan reloads it as the file changes.
 
 </td>
-<td width="50%">
-  <a href="docs/assets/readme/canvases.png"><img src="docs/assets/readme/canvases.png" alt="An agent writes a canvas and checks it" width="100%" /></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+<td width="50%" valign="top">
 
 ### Talk on the canvas
 
-A canvas can have several conversations. Send a frame, element or spot as an anchor chip, or attach an image of an area of the board.
+<a href="docs/assets/readme/talk.png"><img src="docs/assets/readme/talk.png" alt="Frames, elements and a captured area as chips in a message" width="100%" /></a>
 
-</td>
-<td width="50%">
-  <a href="docs/assets/readme/talk.png"><img src="docs/assets/readme/talk.png" alt="Frames, elements and a captured area as chips in a message" width="100%" /></a>
+A canvas can have several conversations, and they all run at once. Send a frame, element or spot as an anchor chip, select several with Shift-click, or attach an image of an area of the board.
+
 </td>
 </tr>
 <tr>
-<td width="50%" valign="middle">
+<td width="50%" valign="top">
+
+### Inspect and measure
+
+<a href="docs/assets/readme/inspect.png"><img src="docs/assets/readme/inspect.png" alt="The inspector beside a landing page, with an element's tokens" width="100%" /></a>
+
+Select a frame or element and the inspector shows the sizes, colors and tokens the canvas sets on it. Hold Option to measure the distance to another element, and press ⌘F to find text on the board.
+
+</td>
+<td width="50%" valign="top">
+
+### Prototypes
+
+<a href="docs/assets/readme/prototype.png"><img src="docs/assets/readme/prototype.png" alt="A mobile flow playing in the prototype window, with its conversation beside it" width="100%" /></a>
+
+The agent marks frames as prototypes and links them to each other. Play one in its own window, click through to the linked frames, and keep talking to the agent beside it.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
 
 ### Agent conversations
 
-Start from Home with a project, an agent, a model and a permission mode. Queue messages while the agent works, and pick up the same session later.
+<a href="docs/assets/readme/conversations.png"><img src="docs/assets/readme/conversations.png" alt="Home, where a conversation starts with a project, an agent and a model" width="100%" /></a>
+
+Start from Home with a project, an agent, a model and a permission mode. Queue messages while the agent works, hand the work to a new canvas conversation, and pick up the same session later. When you ask, the agent also runs Doan for you: it opens a canvas, exports it or tidies the sidebar.
 
 </td>
-<td width="50%">
-  <a href="docs/assets/readme/conversations.png"><img src="docs/assets/readme/conversations.png" alt="Home, where a conversation starts with a project, an agent and a model" width="100%" /></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+<td width="50%" valign="top">
 
 ### Your agents, your accounts
+
+<a href="docs/assets/readme/agents.png"><img src="docs/assets/readme/agents.png" alt="Five agents connected in Settings, with the usage popover open" width="100%" /></a>
 
 Sign in to Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot with their official logins, separate from your terminal's, and see account usage for Claude Code, Codex, Antigravity and GitHub Copilot.
 
 </td>
-<td width="50%">
-  <a href="docs/assets/readme/agents.png"><img src="docs/assets/readme/agents.png" alt="Five agents connected in Settings, with the usage popover open" width="100%" /></a>
-</td>
 </tr>
 <tr>
-<td width="50%" valign="middle">
+<td width="50%" valign="top">
 
 ### Works with terminal agents
+
+<a href="docs/assets/readme/terminal.png"><img src="docs/assets/readme/terminal.png" alt="An agent in the terminal running doan work, marked in Doan's sidebar" width="100%" /></a>
 
 Doan sets up the `doan` command and skill for all five agents. A terminal agent marks its canvas with `doan work` and opens the result with `doan open`.
 
 </td>
-<td width="50%">
-  <a href="docs/assets/readme/terminal.png"><img src="docs/assets/readme/terminal.png" alt="An agent in the terminal running doan work, marked in Doan's sidebar" width="100%" /></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+<td width="50%" valign="top">
 
 ### Export
 
-Save a canvas as one HTML file that opens in a browser without Doan, the repo or a network, and send it to a reviewer. External URLs a canvas links still load from the internet.
+<a href="docs/assets/readme/export.png"><img src="docs/assets/readme/export.png" alt="The agent exports a landing page canvas, open as one HTML file in a browser" width="100%" /></a>
 
-</td>
-<td width="50%">
-  <a href="docs/assets/readme/export.png"><img src="docs/assets/readme/export.png" alt="A canvas exported as one HTML file, open in a browser" width="100%" /></a>
+Save a canvas as one HTML file that opens in a browser without Doan, the repo or a network, and send it to a reviewer, or ask the agent to export it. The file keeps the inspector and plays the prototypes. External URLs a canvas links still load from the internet.
+
 </td>
 </tr>
 <tr>
-<td width="50%" valign="middle">
+<td width="50%" valign="top">
 
 ### MCP connectors
 
-Claude Code and Codex conversations can use remote MCP servers — Notion, Atlassian, Figma or any HTTPS server — so the agent reads the spec behind a canvas.
+<a href="docs/assets/readme/mcp.png"><img src="docs/assets/readme/mcp.png" alt="Notion, Atlassian and Figma connectors in Settings" width="100%" /></a>
+
+Claude Code and Codex conversations can use remote MCP servers — Notion, Atlassian, Figma or any HTTPS server — so the agent reads the spec behind a canvas. Antigravity can also reuse the URL servers you already set up for it, if you turn that on.
 
 </td>
-<td width="50%">
-  <a href="docs/assets/readme/mcp.png"><img src="docs/assets/readme/mcp.png" alt="Notion, Atlassian and Figma connectors in Settings" width="100%" /></a>
-</td>
-</tr>
-<tr>
-<td width="50%" valign="middle">
+<td width="50%" valign="top">
 
 ### Design presets
 
+<a href="docs/assets/readme/presets.png"><img src="docs/assets/readme/presets.png" alt="The design presets list above the Overview composer" width="100%" /></a>
+
 Pick a design preset — shape, critique, harden, clarify and more — and the agent works with that brief. Presets are adapted from Impeccable.
 
-</td>
-<td width="50%">
-  <a href="docs/assets/readme/presets.png"><img src="docs/assets/readme/presets.png" alt="The design presets list above the Overview composer" width="100%" /></a>
 </td>
 </tr>
 </table>
 
 ## The `doan` CLI
 
-`doan` is what your agent uses to work with canvases. Doan links it into your agents' sessions when you open the app from Applications, and it ships inside the app. Every command takes `--json`, and every command except `onboarding` takes `--repo <path>`; everything except `active`, `onboarding`, `open`, `remove` and `export --webp` works without the app running.
+`doan` is what your agent uses to work with canvases. Doan links it into your agents' sessions when you open the app from Applications, and it ships inside the app. Every command takes `--json`, and every command except `onboarding` takes `--repo <path>`; everything except `active`, `onboarding`, `open`, `remove`, `render`, `play` and `export --webp` works without the app running.
 
 | Command | What it does |
 |---|---|
-| `doan init` · `doan config` | Set up a repo for Doan: the token CSS canvases use, extra paths canvases may load, and whether Doan's files go in Git |
+| `doan init` · `doan config` | Set up a repo for Doan: the token CSS canvases use, extra paths canvases may load, whether Doan's files go in Git, and the source repositories a separate Doan folder reads |
 | `doan ls` | List the repo's canvases and design-system canvases with their frames |
 | `doan check [<path>...]` | Check canvases for Doan's conventions, undefined tokens and external resources; with paths, report only the canvases those files affect |
 | `doan active` | Read what you selected in the app: canvas, frame and element |
@@ -181,7 +187,7 @@ Twenty design briefs, adapted from [Impeccable](https://github.com/pbakaus/impec
 | Claude Code | ✓ | ✓ | ✓ |
 | Codex | ✓ | ✓ | ✓ |
 | Grok Build | ✓ | ✓ | — |
-| Antigravity | ✓ | ✓ | — |
+| Antigravity | ✓ | ✓ | Reuses your own URL servers (opt-in) |
 | GitHub Copilot | ✓ | ✓ | — |
 
 Every agent runs through its installed CLI (Antigravity through `agy`), which first run offers to install or update. You can continue first run with one ready agent and connect the others later in Settings.
@@ -190,7 +196,7 @@ Every agent runs through its installed CLI (Antigravity through `agy`), which fi
 
 - macOS on Apple silicon.
 - Download [`Doan-macos-arm64.dmg`](https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg) from the [latest release](https://github.com/SinhyeokKang/doan-design/releases/latest), move Doan to Applications and open it. Each launch from Applications links the `doan` command and the skill for the five agents, with no setup screen; Settings > About shows anything that could not be set up.
-- First run signs in to your agents and adds a project: a local folder or a GitHub repository URL.
+- First run picks your buddy, signs in to your agents and adds a project: a local folder or a GitHub repository URL. Doan's files can live in the code repo or in a separate repository that links the code's checkouts.
 - Doan updates itself. A copy in Applications checks GitHub Releases at launch and every 6 hours, downloads a new version in the background, and installs it when you press Restart to Update or quit Doan. Settings > About shows the version, checks on demand and can turn automatic checks off.
 
 ## Example prompts
