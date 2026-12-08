@@ -397,7 +397,45 @@ test("a canvas row that leaves the list while its menu is open closes the menu a
   await expect.poll(() => focusedLabel(frame)).toBe("a-type");
 });
 
-test("closing the folder that holds focus hands it to the folder row", { timeout: 60_000 }, async () => {
+// A removal from outside (`doan remove`, a file change) can land while the window is in the background; activation then
+// restores focus to the removed row's place, so the recovery is made again on the window's focus (POSTMORTEM 2026-11-17).
+const inBackground = (frame: Frame) => frame.evaluate(() => { (document as unknown as { hasFocus(): boolean }).hasFocus = () => false; });
+// Activation as the platform does it: focus lands on another control, then the window's focus event fires.
+const activate = (frame: Frame) => frame.evaluate(async () => {
+  (document.querySelector("button") as HTMLElement).focus();
+  (document as unknown as { hasFocus(): boolean }).hasFocus = () => true;
+  window.dispatchEvent(new Event("focus"));
+  await new Promise(done => setTimeout(done, 20));
+});
+
+test("a canvas row removed while its menu is open in a background window keeps its recovered focus through activation", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await treeitem(frame, "b-color").focus();
+  await frame.page().keyboard.press("Tab");
+  await frame.page().keyboard.press("Enter");
+  await frame.getByRole("menu", { name: "b-color menu" }).waitFor();
+  await inBackground(frame);
+  await frame.evaluate(() => { const w = window as unknown as { CANVASES: { path: string }[]; set(patch: Record<string, unknown>): void }; w.set({ canvases: w.CANVASES.filter(row => !row.path.endsWith("b-color.html")) }); });
+  await frame.getByRole("menu").waitFor({ state: "hidden" });
+  await expect.poll(() => focusedLabel(frame)).toBe("a-type");
+  await activate(frame);
+  expect(await focusedLabel(frame)).toBe("a-type");
+});
+
+test("a project removed while its menu is open in a background window keeps its recovered focus through activation", { timeout: 60_000 }, async () => {
+  const frame = await probe({ others: [{ key: "zeta" }, { key: "omega" }] });
+  await frame.getByRole("button", { name: "zeta menu" }).focus();
+  await frame.page().keyboard.press("Enter");
+  await frame.getByRole("menu", { name: "zeta menu" }).waitFor();
+  await inBackground(frame);
+  await set(frame, { others: [{ key: "omega" }] });
+  await frame.getByRole("menu").waitFor({ state: "hidden" });
+  await expect.poll(() => focusedLabel(frame)).toBe("omega");
+  await activate(frame);
+  expect(await focusedLabel(frame)).toBe("omega");
+});
+
+test("closing the folder that holds focus hands it to the folder row",{ timeout: 60_000 }, async () => {
   const frame = await probe();
   await treeitem(frame, "a-button").focus();
   await set(frame, { folders: [] });
