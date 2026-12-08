@@ -40,7 +40,7 @@ export function shadowOutsets(boxShadow: string): Outsets {
   let out = NONE;
   for (const shadow of boxShadow.split(/,(?![^(]*\))/)) {
     if (/\binset\b/.test(shadow)) continue;
-    const lengths = (shadow.replace(/[a-z-]+\([^()]*\)/gi, " ").match(/-?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?px/gi) ?? []).map(parseFloat);
+    const lengths = (shadow.replace(/[a-z-]+\([^()]*\)/gi, " ").match(/-?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?px/gi) ?? []).map(parseFloat);
     if (lengths.length < 2) continue;
     const [x = 0, y = 0, blur = 0, spread = 0] = lengths;
     const reach = Math.max(0, blur) + spread;

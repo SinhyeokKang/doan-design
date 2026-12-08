@@ -97,7 +97,8 @@ export function replyAnswerTurnIds(events: readonly ConversationEvent[]): Set<st
 // The first word's command name as the composer's highlight cuts it (renderer skillWords.ts): without trailing
 // punctuation, or up to attached Hangul, so main never refuses text the composer sent as a message.
 const HANGUL = /[가-힣ᄀ-ᇿ㄰-㆏]/u;
-const TRAILING = /[.,;:!?)\]}"'’”…。、，．！？：；）」』]+$/u;
+// Starts only where a run starts, so a long run is not rescanned from each of its characters.
+const TRAILING = /(?<![.,;:!?)\]}"'’”…。、，．！？：；）」』])[.,;:!?)\]}"'’”…。、，．！？：；）」』]+$/u;
 function firstWordNames(text: string): string[] {
   const word = /^[^\p{White_Space}]+/u.exec(text.trimStart())?.[0];
   if (!word?.startsWith("/")) return [];
