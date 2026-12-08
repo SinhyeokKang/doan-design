@@ -231,7 +231,7 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
 .foot-cols b{font-weight:500;color:var(--text-standard);margin-bottom:4px}
 .foot-bot{display:flex;justify-content:space-between;gap:24px;margin-top:64px;padding-top:24px;border-top:1px solid var(--border-standard);font-size:13px;color:var(--text-metadata)}
 
-/* ---------- between the drawn widths (the draft draws only 1440 and 390) ---------- */
+/* ---------- between desktop and narrow ---------- */
 @container page (max-width:1100px){
   .wrap{padding-inline:64px}
   .hero-row,.split{grid-template-columns:minmax(0,1fr) 360px;gap:48px}
