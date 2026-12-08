@@ -92,4 +92,5 @@ describe("parseReplyAnchor", () => {
 // The conversation's single copy of the canvas id rule; doan check states it for the CLI side.
 it("keeps CANVAS_ID at doan check's canvas id pattern", () => {
   expect(readFileSync(join(__dirname, "../../../../cli/internal/canvas/canvas.go"), "utf8")).toContain(`IDPattern = regexp.MustCompile(\`${CANVAS_ID.source}\`)`);
+  expect(CANVAS_ID.flags).toBe("");
 });

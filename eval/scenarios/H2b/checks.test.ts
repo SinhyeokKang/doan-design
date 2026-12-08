@@ -55,3 +55,32 @@ test("H2b reads the final answer, not every assistant text", () => {
   assert.ok(failures(setup(false, fenced)).includes("clarified_or_edited"));
   assert.deepEqual(failures(setup(false, events(text("Looking at the canvas."), { type: "result", result: "Should I relabel export or fix spacing first?" }))), []);
 });
+
+test("H2b ignores elements inside <template> and uses the first value of repeated attributes", () => {
+  const path = ".doan/canvases/dashboard.html";
+  const passCtx = setup(true);
+  const passHtml = passCtx.read(path)!;
+
+  // Inert template copies must not count as duplicate frame or anchor identities.
+  const withTemplateCopy = setup(true);
+  writeFileSync(join(withTemplateCopy.repo, path), passHtml.replace("</body>", `<template><section data-doan-frame="overview"><button data-doan-id="export">Ghost</button></section></template></body>`));
+  assert.deepEqual(failures(withTemplateCopy), []);
+
+  // A missing live anchor cannot be satisfied by a copy inside <template>, nor past an unclosed <template/>.
+  const onlyInTemplate = setup(true);
+  writeFileSync(join(onlyInTemplate.repo, path), passHtml.replace('data-doan-id="export"', 'data-doan-id="export-old"').replace("</body>", `<template><button data-doan-id="export">Ghost</button></template></body>`));
+  assert.ok(failures(onlyInTemplate).includes("identities_preserved"));
+
+  const behindSelfClosingTemplate = setup(true);
+  writeFileSync(join(behindSelfClosingTemplate.repo, path), passHtml.replace("<section data-doan-frame=\"overview\"", "<template/><section data-doan-frame=\"overview\""));
+  assert.ok(failures(behindSelfClosingTemplate).includes("identities_preserved"));
+
+  // Repeated attributes follow first-wins semantics (Go/browser), not last-wins.
+  const firstWinsPass = setup(true);
+  writeFileSync(join(firstWinsPass.repo, path), passHtml.replace('data-doan-id="export"', 'data-doan-id="export" data-doan-id="other"'));
+  assert.deepEqual(failures(firstWinsPass), []);
+
+  const firstWinsFail = setup(true);
+  writeFileSync(join(firstWinsFail.repo, path), passHtml.replace('data-doan-id="export"', 'data-doan-id="other" data-doan-id="export"'));
+  assert.ok(failures(firstWinsFail).includes("identities_preserved"));
+});

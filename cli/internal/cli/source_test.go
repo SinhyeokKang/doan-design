@@ -576,3 +576,25 @@ func TestSourceMappingRefusalsAreCallerFixable(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceInitJoinedPublishAndRollbackFailureReportsBoth(t *testing.T) {
+	root := t.TempDir()
+	_, source := sourceProject(t)
+	putFile(t, root, ".git/config", "[core]\nrepositoryformatversion=0\n")
+	const prior = "previous device mapping"
+	const attrs = "# existing project rule\n" + linguistLine + "\n"
+	putFile(t, root, ".git/info/doan-source", prior)
+	putFile(t, root, ".gitattributes", attrs)
+	_, failure := initWithRename(Context{Start: root, Home: t.TempDir()}, Flags{SourceFolder: source}, nil, func(string, string) error {
+		if err := os.WriteFile(filepath.Join(root, ".git/info/doan-source"), []byte("concurrent"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return &Error{Code: "internal_error", Message: "Cannot write config"}
+	})
+	if failure == nil {
+		t.Fatal("expected failure")
+	}
+	if !strings.Contains(failure.Message, "Cannot write config") || !strings.Contains(failure.Message, "Source mapping changed before rollback") {
+		t.Fatalf("expected both publish and rollback failures, got %+v", failure)
+	}
+}
