@@ -58,6 +58,10 @@ func writeStagedWith(dir, pattern string, perm os.FileMode, data []byte, write f
 	if err == nil {
 		_, err = write(file, data)
 	}
+	// Sync before the rename so a crash cannot publish an empty or short file over a team file such as .gitattributes.
+	if err == nil {
+		err = file.Sync()
+	}
 	if closeErr := file.Close(); err == nil {
 		err = closeErr
 	}

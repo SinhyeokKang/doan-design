@@ -40,12 +40,14 @@ export function parseGitHubUrl(input: string): GitHubUrl | null {
     const match = form.exec(text);
     if (!match) continue;
     const [, host, rest] = match as unknown as [string, string, string];
-    const parsed = host.toLowerCase() === GITHUB ? repositoryPath(rest) : null;
+    const parsed = asciiLower(host) === GITHUB ? repositoryPath(rest) : null;
     return parsed && { ...parsed.repo, transport, url: text.slice(0, text.length - rest.length) + parsed.path };
   }
   return null;
 }
 
+// Hosts fold A-Z only, as the CLI's normalizeRemote does (shared fixture schema/fixtures/git-remote).
+const asciiLower = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 // An explicit default port is the same server; github.com:443 over ssh is not.
 const DEFAULT_PORT: Record<string, RegExp> = { https: /:443$/, ssh: /:22$/ };
 // A configured remote may carry a user or token, an ssh port 22, or git://; it still names the same repository.
@@ -54,7 +56,7 @@ export function remoteRepository(url: string): GitHubRepository | null {
   const scheme = /^(https?|git|ssh):\/\/(?:[^@/]+@)?([^/]*)\/(.*)$/i.exec(url);
   const scp = /^[^@/:]+@([^:/]*):(.*)$/.exec(url);
   const port = scheme && DEFAULT_PORT[scheme[1]!.toLowerCase()];
-  const [host, rest] = scheme ? [port ? scheme[2]!.toLowerCase().replace(port, "") : scheme[2]!.toLowerCase(), scheme[3]!] : scp ? [scp[1]!.toLowerCase(), scp[2]!] : [];
+  const [host, rest] = scheme ? [port ? asciiLower(scheme[2]!).replace(port, "") : asciiLower(scheme[2]!), scheme[3]!] : scp ? [asciiLower(scp[1]!), scp[2]!] : [];
   if (host !== GITHUB || rest === undefined) return null;
   return repositoryPath(rest)?.repo ?? null;
 }

@@ -15,7 +15,7 @@ const TOOLCHAINS = new Set(["go", "cargo"]);
 const DOAN: Readonly<Record<string, DoanAction>> = { check: "doan-check", ls: "doan-ls", active: "doan-active", render: "doan-render", export: "doan-export", open: "doan-open", play: "doan-play", work: "doan-work" };
 const WORK = new Set(["start", "update", "done"]);
 // The CLI's own session id rule (cli/internal/cli/play_args.go playSessionID).
-const PLAY_SESSION = /^[A-Za-z0-9_-]{1,128}$/;
+export const PLAY_SESSION = /^[A-Za-z0-9_-]{1,128}$/;
 // A preset id a record may keep (store.ts payload): the catalog's id characters, within the label limit.
 export function presetId(value: unknown): value is string {
   return typeof value === "string" && value.length <= LIMITS.label && /^[a-z0-9-]+$/.test(value);
