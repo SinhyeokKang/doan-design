@@ -821,14 +821,16 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
    never the only signal. */
 .composer-permission { gap: var(--space-1h); font-weight: var(--type-weight-regular); }
 .composer-permission svg:not(.chev) { width: var(--size-icon-sm); height: var(--size-icon-sm); }
-/* Two classes, or the tray's subtle ink (.composer-tray .doan-button) wins. */
+/* Two classes outrank the shared disabled ink, so Full access keeps its danger ink while a send is pending. */
 :is(.doan-button.composer-permission, .doan-button.settings-select)[data-mode="bypass"] { color: var(--text-danger); }
 :is(.composer-permission, .settings-select)[data-mode="bypass"] .chev { color: currentColor; }
 /* Full access from Claude Code's settings: the stored mode stays Ask first, so data-mode is never bypass. */
 .doan-button.composer-permission[data-warning] { color: var(--text-danger); }
 .composer-permission[data-warning] .chev { color: currentColor; }
 .composer-tray { position: relative; display: flex; align-items: center; gap: var(--space-3); min-height: var(--size-control); padding: var(--space-1) var(--space-4); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-subtle); }
-.composer-tray .doan-button { margin-left: calc(-1 * var(--space-2)); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); color: var(--text-subtle); }
+.composer-tray .doan-button { margin-left: calc(-1 * var(--space-2)); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); }
+/* Weightless (:where), so Full access's ink outranks it; a disabled trigger keeps the shared disabled ink. */
+.composer-tray .doan-button:where(:not(:disabled, [data-disabled])) { color: var(--text-subtle); }
 .composer-tray :is(.doan-button, .tray-branch) svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .tray-branch { display: inline-flex; align-items: center; gap: var(--space-1h); }
 .tray-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-metadata); }
@@ -842,7 +844,7 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .attach-text b { font-weight: var(--type-weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attach-text small { font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-metadata); }
 .attach-chip.problem :is(.file-icon, small) { color: var(--text-danger); }
-.chip-remove.doan-icon-button { color: var(--text-metadata); }
+.chip-remove.doan-icon-button:where(:not(:disabled, [data-disabled])) { color: var(--text-metadata); }
 .preset-chip { height: var(--size-control); padding: 0 var(--space-1) 0 var(--space-3); font-weight: var(--type-weight-medium); background: var(--surface-accent-subtle); color: var(--text-accent-subtle); }
 .preset-chip > svg { width: var(--size-icon-sm); height: var(--size-icon-sm); color: currentColor; }
 /* Wider than a menu because it has search and tabs. */
