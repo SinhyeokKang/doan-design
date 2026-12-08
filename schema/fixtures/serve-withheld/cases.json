@@ -1,5 +1,5 @@
 {
-  "description": "Cases for the never-served rule (ARCHITECTURE §3 'Never served'): Go repo.Withheld and TypeScript withheld in app/src/main/serve/path.ts. path is a real repo-relative path with '/' separators; withheld says whether it is a .git directory or a .env file, or lies under one, ignoring letter case. Test data, not a format.",
+  "description": "Cases for the never-served rule (ARCHITECTURE §3 'Never served'): Go repo.Withheld and TypeScript withheld in app/src/main/serve/path.ts. path is a real repo-relative path with '/' separators; withheld says whether it is a .git directory or a .env file, or lies under one, ignoring ASCII letter case only, so U+0130, which Unicode lower-casing can map to i, never matches. served pins repo.Served against inScope (equal to or under a scope entry by segment, and not withheld); metadata pins repo.MetadataPath against sourceMetadata. Test data, not a format.",
   "cases": [
     { "path": ".git", "withheld": true },
     { "path": ".git/config", "withheld": true },
@@ -26,6 +26,31 @@
     { "path": "web/env.css", "withheld": false },
     { "path": "x/env/.config", "withheld": false },
     { "path": ".doan/assets/env.png", "withheld": false },
-    { "path": "", "withheld": false }
+    { "path": "", "withheld": false },
+    { "path": ".g\u0130t/config", "withheld": false },
+    { "path": "web/.G\u0130T", "withheld": false }
+  ],
+  "served": [
+    { "path": "tokens.css", "scope": ["tokens.css"], "served": true },
+    { "path": "web/a.css", "scope": ["web"], "served": true },
+    { "path": "web", "scope": ["web"], "served": true },
+    { "path": "web2/a.css", "scope": ["web"], "served": false },
+    { "path": "we", "scope": ["web"], "served": false },
+    { "path": "web/.env", "scope": ["web"], "served": false },
+    { "path": "web/.git/config", "scope": ["web"], "served": false },
+    { "path": "web/a.css", "scope": [], "served": false },
+    { "path": "b/a.css", "scope": ["web", "b"], "served": true }
+  ],
+  "metadata": [
+    { "path": ".doan", "metadata": true },
+    { "path": ".doan/config.json", "metadata": true },
+    { "path": ".doan/thumbs/a.png", "metadata": true },
+    { "path": ".doan/canvases", "metadata": false },
+    { "path": ".doan/canvases/a.html", "metadata": false },
+    { "path": ".doan/ds/a.html", "metadata": false },
+    { "path": ".doan/assets/a.png", "metadata": false },
+    { "path": ".doan/assetsx", "metadata": true },
+    { "path": ".doanx/a", "metadata": false },
+    { "path": "web/.doan/config.json", "metadata": false }
   ]
 }

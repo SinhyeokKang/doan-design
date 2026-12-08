@@ -302,7 +302,8 @@ func ReadGitRemotes(root, home string) RemoteRead {
 	return result
 }
 
-var remoteScheme = regexp.MustCompile(`(?i)^(https?|git|ssh)://(?:[^@/]+@)?([^/]*)/(.*)$`)
+// No (?i): Go folds non-ASCII letters such as U+017F to ASCII, which the app's /i pattern does not.
+var remoteScheme = regexp.MustCompile(`^([Hh][Tt][Tt][Pp][Ss]?|[Gg][Ii][Tt]|[Ss][Ss][Hh])://(?:[^@/]+@)?([^/]*)/(.*)$`)
 var remoteSCP = regexp.MustCompile(`^[^@/:]+@([^:/]*):(.*)$`)
 var remoteOwner = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$`)
 var remoteName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
@@ -310,15 +311,15 @@ var remoteName = regexp.MustCompile(`^[A-Za-z0-9._-]{1,100}$`)
 func normalizeRemote(raw string) string {
 	host, rest := "", ""
 	if m := remoteScheme.FindStringSubmatch(raw); m != nil {
-		host, rest = strings.ToLower(m[2]), m[3]
-		switch strings.ToLower(m[1]) {
+		host, rest = asciiLower(m[2]), m[3]
+		switch asciiLower(m[1]) {
 		case "https":
 			host = strings.TrimSuffix(host, ":443")
 		case "ssh":
 			host = strings.TrimSuffix(host, ":22")
 		}
 	} else if m := remoteSCP.FindStringSubmatch(raw); m != nil {
-		host, rest = strings.ToLower(m[1]), m[2]
+		host, rest = asciiLower(m[1]), m[2]
 	}
 	if host != "github.com" {
 		return ""

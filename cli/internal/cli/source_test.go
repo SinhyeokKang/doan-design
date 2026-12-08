@@ -248,7 +248,7 @@ func TestSourceInitMappingRefusalPreservesProject(t *testing.T) {
 		if existing {
 			putFile(t, root, ".gitattributes", "# project rules\n")
 		}
-		failure(t, root, "internal_error", "init", "--source-folder", source)
+		failure(t, root, "usage_error", "init", "--source-folder", source)
 		assertAbsent(t, root, ".doan")
 		if existing {
 			if got := readFile(t, root, ".gitattributes"); got != "# project rules\n" {
@@ -544,5 +544,35 @@ func TestSourceUserDataEmptyHomeReturnsEmpty(t *testing.T) {
 	t.Setenv("DOAN_RUNTIME", "")
 	if got := sourceUserData(Context{}); got != "" {
 		t.Fatalf("got %q, want empty string", got)
+	}
+}
+
+// Documented mapping-file refusals are for the person to resolve: exit 2 with the step that resolves them, never internal_error.
+func TestSourceMappingRefusalsAreCallerFixable(t *testing.T) {
+	large := `{"v":2,"sources":[{"remote":"github.com/acme/other","path":"/elsewhere","later":"` + strings.Repeat("x", 1<<20-120) + `"}]}`
+	for name, tc := range map[string]struct {
+		mapping string
+		mode    os.FileMode
+		step    string
+	}{
+		"newer":     {`{"v":3,"sources":[]}`, 0644, "Update Doan"},
+		"too large": {large, 0644, "Remove mappings no worktree uses"},
+		"read-only": {`{"v":2,"sources":[]}`, 0444, "regular writable file"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root, source := sourceProject(t)
+			putFile(t, root, ".git/info/doan-source", tc.mapping)
+			if err := os.Chmod(filepath.Join(root, ".git/info/doan-source"), tc.mode); err != nil {
+				t.Fatal(err)
+			}
+			got := runJSON(t, root, 2, "config", "--source-folder", source)["error"].(map[string]any)
+			steps, _ := got["nextSteps"].([]any)
+			if got["code"] != "usage_error" || len(steps) != 1 || !strings.Contains(steps[0].(string), tc.step) {
+				t.Fatal(got)
+			}
+			if readFile(t, root, ".git/info/doan-source") != tc.mapping {
+				t.Fatal("mapping changed")
+			}
+		})
 	}
 }

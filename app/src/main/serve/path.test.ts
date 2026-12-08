@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import withheldCases from "../../../../schema/fixtures/serve-withheld/cases.json";
-import { inScope, parseServePath, relInside, withheld } from "./path";
+import { inScope, parseServePath, relInside, sourceMetadata, withheld } from "./path";
 
 const token = "a1b2c3";
 const prefix = `/t/${token}/k9`;
@@ -182,6 +182,20 @@ describe("withheld", () => {
   for (const item of withheldCases.cases) {
     test(`${JSON.stringify(item.path)} is ${item.withheld ? "withheld" : "served"}`, () => {
       expect(withheld(item.path)).toBe(item.withheld);
+    });
+  }
+});
+
+// The same cases pin the CLI's repo.Served and repo.MetadataPath (cli/internal/repo/scope_test.go).
+describe("shared scope fixtures", () => {
+  for (const item of withheldCases.served) {
+    test(`${JSON.stringify(item.path)} in ${JSON.stringify(item.scope)} is ${item.served ? "served" : "not served"}`, () => {
+      expect(inScope(item.path, item.scope)).toBe(item.served);
+    });
+  }
+  for (const item of withheldCases.metadata) {
+    test(`${JSON.stringify(item.path)} is ${item.metadata ? "" : "not "}metadata`, () => {
+      expect(sourceMetadata(item.path)).toBe(item.metadata);
     });
   }
 });

@@ -203,6 +203,11 @@ func LockProjectAndCommon(root, home string) (func(), error) {
 	return lockProjectAndCommon(root, loc.common)
 }
 
+// SourceMappingRefusal is a documented refusal of the mapping file that the person resolves, never a CLI bug.
+type SourceMappingRefusal struct{ Message, Step string }
+
+func (e *SourceMappingRefusal) Error() string { return e.Message }
+
 // Ordinary writers share the project lock even without Git. Worktrees also share the
 // mapping lock. Acquire distinct directories in a consistent order when their roles overlap.
 // validate sees the mappings read under the lock; only mapping's remote changes in them.
@@ -225,7 +230,7 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, validate func(S
 	if err != nil {
 		var version struct{ V float64 }
 		if json.Unmarshal(before, &version) == nil && version.V > 2 {
-			return false, errors.New("Source mapping was written by a newer Doan; update Doan to change it")
+			return false, &SourceMappingRefusal{"Source mapping was written by a newer Doan; update Doan to change it", "Update Doan, then retry"}
 		}
 		mappings = SourceMappingFile{V: 2}
 	}
@@ -240,7 +245,7 @@ func WriteSourceConfig(root, home string, mapping SourceMapping, validate func(S
 	}
 	// Readers stop at the exclude limit, so a larger file would unmap every source.
 	if len(next) > excludeLimit {
-		return false, errors.New("Source mapping would exceed 1 MiB; remove mappings no worktree uses from .git/info/doan-source, then retry")
+		return false, &SourceMappingRefusal{"Source mapping would exceed 1 MiB; remove mappings no worktree uses from .git/info/doan-source, then retry", "Remove mappings no worktree uses from " + SourceMappingLabel + ", then retry"}
 	}
 	changed, err := replaceSourceMapping(path, before, next, info)
 	if err != nil || publish == nil {
@@ -273,7 +278,7 @@ func replaceSourceMapping(path string, data, next []byte, info os.FileInfo) (boo
 		return false, nil
 	}
 	if !excludeWritable(path, info) {
-		return false, errors.New("Source mapping is not writable")
+		return false, &SourceMappingRefusal{"Source mapping is not writable", "Make " + SourceMappingLabel + " a regular writable file, then retry"}
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return false, err
@@ -284,7 +289,7 @@ func replaceSourceMapping(path string, data, next []byte, info os.FileInfo) (boo
 			return err
 		}
 		if !bytes.Equal(data, current) || (info == nil) != (currentInfo == nil) || (info != nil && !os.SameFile(info, currentInfo)) {
-			return errors.New("Source mapping changed before replacement")
+			return &SourceMappingRefusal{"Source mapping changed before replacement", "Retry the command"}
 		}
 		return os.Rename(temp, path)
 	})

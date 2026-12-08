@@ -44,7 +44,7 @@ func TestParseConfigFixtures(t *testing.T) {
 	}
 }
 func TestParseConfigBoundaries(t *testing.T) {
-	for _, tt := range []struct{ input, code string }{{`{"v":1e400}`, "unsupported_version"}, {`{"v":1.0}`, ""}, {`{"v":4,"x":1}`, "unsupported_version"}, {"\ufeff{\"v\":1}", "invalid_config"}, {"", "invalid_config"}, {"[]", "invalid_config"}, {"null", "invalid_config"}, {"{", "invalid_config"}, {`{"v":1} {}`, "invalid_config"}, {`{"v":1} garbage`, "invalid_config"}} {
+	for _, tt := range []struct{ input, code string }{{`{"v":1e400}`, "unsupported_version"}, {`{"v":1.0}`, ""}, {`{"v":4,"x":1}`, "unsupported_version"}, {`{"v":4.5}`, "invalid_config"}, {`{"v":-1e400}`, "invalid_config"}, {`{"v":1e-400}`, "invalid_config"}, {`{"v":-3}`, "invalid_config"}, {"\ufeff{\"v\":1}", "invalid_config"}, {"", "invalid_config"}, {"[]", "invalid_config"}, {"null", "invalid_config"}, {"{", "invalid_config"}, {`{"v":1} {}`, "invalid_config"}, {`{"v":1} garbage`, "invalid_config"}} {
 		_, got := ParseConfig([]byte(tt.input))
 		if got != tt.code {
 			t.Errorf("%s: %s != %s", tt.input, got, tt.code)

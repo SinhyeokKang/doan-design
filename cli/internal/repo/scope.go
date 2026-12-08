@@ -110,11 +110,11 @@ func defaultServeDirs(root string) ([]string, error) {
 	return dirs, nil
 }
 
-// Withheld reports whether any segment is .git or starts with .env, ignoring case as the volume usually does: never served,
-// whatever .doan/config.json lists (ARCHITECTURE §3 'Never served').
+// Withheld reports whether any segment is .git or starts with .env, ignoring ASCII case as the volume usually does: never
+// served, whatever .doan/config.json lists (ARCHITECTURE §3 'Never served').
 func Withheld(p string) bool {
 	for _, segment := range strings.Split(p, "/") {
-		segment = strings.ToLower(segment)
+		segment = asciiLower(segment)
 		if segment == ".git" || strings.HasPrefix(segment, ".env") {
 			return true
 		}
@@ -142,4 +142,15 @@ func MetadataPath(p string) bool {
 		!(p == ".doan/canvases" || strings.HasPrefix(p, ".doan/canvases/") ||
 			p == ".doan/ds" || strings.HasPrefix(p, ".doan/ds/") ||
 			p == ".doan/assets" || strings.HasPrefix(p, ".doan/assets/"))
+}
+
+// asciiLower folds A-Z only. strings.ToLower maps U+0130 to i where JavaScript's toLowerCase does not, and the app's
+// copies of these rules must agree with Go.
+func asciiLower(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'A' && r <= 'Z' {
+			return r + 'a' - 'A'
+		}
+		return r
+	}, s)
 }
