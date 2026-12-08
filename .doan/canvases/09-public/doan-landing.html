@@ -409,14 +409,6 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
   .foot-bot{flex-direction:column;gap:8px;margin-top:40px}
 }
 
-/* ---------- social card (og.png) ---------- */
-.og{width:1200px;height:630px;border-radius:0;font-family:var(--type-family);color:var(--text-standard)}
-.og-copy{position:absolute;left:72px;top:72px;width:530px}
-.og-logo{display:flex;align-items:center;gap:12px;font-size:26px;font-weight:600;letter-spacing:-.02em}
-.og-logo img{width:40px;height:40px}
-.og-title{margin-top:64px;font-size:60px;max-width:440px;line-height:.98;letter-spacing:-.048em;font-weight:560}
-.og-sub{margin-top:28px;font-size:30px;line-height:38px;letter-spacing:-.015em;color:var(--text-subtle)}
-.og-shot{position:absolute;left:612px;top:92px;width:820px;height:auto;filter:drop-shadow(0 24px 48px color-mix(in srgb,var(--neutral-12) 18%,transparent))}
 
 /* ---------- canvas notes (board only) ---------- */
 .notes{width:390px;padding:28px;border-radius:var(--radius-container);background:var(--surface-panel);box-shadow:var(--shadow-panel);font-size:14px;line-height:22px;color:var(--text-subtle)}
@@ -2056,14 +2048,7 @@ c1"><img class="logo" src="../../assets/provider-logos/codex.png" alt=""/><span 
 <div><b>Legal</b><a href="https://github.com/SinhyeokKang/doan-design/blob/main/LICENSE">License</a><a href="https://github.com/SinhyeokKang/doan-design/blob/main/SECURITY.md">Security</a><a href="https://github.com/SinhyeokKang/doan-design/blob/main/CODE_OF_CONDUCT.md">Code of conduct</a></div></div></div>
 <div class="foot-bot"><span>© 2026 Doan · Apache-2.0</span><span>Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot are trademarks of their owners.</span></div></footer>
 </div></div>
-<div class="side-col"><div class="frame-wrap"><div class="stage og" data-doan-frame="og-card" data-doan-title="Social card · 1200×630">
-<div class="og-copy"><p class="og-logo"><img src="../../assets/landing/doan-icon.png" alt="">Doan</p>
-<p class="og-title">The agent draws.<br>You point.</p>
-<p class="og-sub">The design app for coding with agents.</p>
-</div>
-<img class="og-shot" src="../../assets/landing/og-mockup.webp" alt="">
-</div></div>
-<div class="frame-wrap"><div class="page m" data-doan-frame="landing-mobile" data-doan-title="Landing · mobile 390" data-doan-implements="web/index.html" data-doan-prototype="390x844">
+<div class="side-col"><div class="frame-wrap"><div class="page m" data-doan-frame="landing-mobile" data-doan-title="Landing · mobile 390" data-doan-implements="web/index.html" data-doan-prototype="390x844">
 <nav class="nav" data-doan-id="m-nav"><div class="nav-in"><a class="pg-logo" href="#m-top"><img src="../../assets/landing/doan-icon.png" alt="">Doan</a>
 <span class="links"><a href="#m-how">How it works</a><a href="#m-features">Features</a><a href="#m-agents">Agents</a><a href="#m-local">Local</a></span>
 <span class="nav-r"><a class="gh" href="https://github.com/SinhyeokKang/doan-design"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span></a><a class="btn ghost sm" href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg" data-doan-id="m-nav-download">Download</a></span></div></nav>
@@ -3587,13 +3572,13 @@ c1"><img class="logo" src="../../assets/provider-logos/codex.png" alt=""/><span 
 <div><b>Legal</b><a href="https://github.com/SinhyeokKang/doan-design/blob/main/LICENSE">License</a><a href="https://github.com/SinhyeokKang/doan-design/blob/main/SECURITY.md">Security</a><a href="https://github.com/SinhyeokKang/doan-design/blob/main/CODE_OF_CONDUCT.md">Code of conduct</a></div></div></div>
 <div class="foot-bot"><span>© 2026 Doan · Apache-2.0</span><span>Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot are trademarks of their owners.</span></div></footer>
 </div></div><aside class="notes" data-doan-id="notes"><h2>Doan landing — draft notes</h2>
-<p class="nic"><b>In code.</b> <code>web/index.html</code> (doan.design) implements both landing frames. The playing mockup ships as this HTML; the eight card UIs ship as WebP exports of their <code>d-f-*-ui</code> and <code>m-f-*-ui</code> elements; the social card frame is <code>web/og.png</code>.</p>
+<p class="nic"><b>In code.</b> <code>web/index.html</code> (doan.design) implements both landing frames. The playing mockup ships as this HTML; the eight card UIs ship as WebP exports of their <code>d-f-*-ui</code> and <code>m-f-*-ui</code> elements; the social card <code>web/og.png</code> is drawn in <code>doan-og</code>.</p>
 <h3>Reference</h3><ul><li>Structure after grok.com/product/bot (read 2026-12-08): split hero, a product mockup right under it, sections opened by a rule with a short tick, grey feature cards that hold their own UI, a closing split CTA, multi-column footer.</li></ul>
 <h3>The playing mockup</h3><ul><li>Loops about 33 s: Ask (Home composer) → Draw (project conversation, canvas card hands off) → Point (select <i>Approve</i>, chip, refine) → Play (prototype window, tap through).</li>
 <li>The app UI is drawn in HTML at the app's own 1440 × 900 size and scaled; the step list under it jumps when clicked while playing. Under reduced motion it stops on each step's end state.</li>
 <li>On narrow widths the camera follows the cursor's target instead of showing the whole window.</li></ul>
 <h3>Sample data</h3><ul><li><i>harbor</i> (Harbor, a spend-management product), its people, merchants, amounts and conversations are made up, as in the README images. Provider usage figures are made up.</li></ul>
-<h3>Publishing</h3><ul><li>Between the two drawn widths, <code>web/landing.css</code> scales the desktop layout with the page below 1440 px and stacks the two-column rows below 900 px; this draft does not draw those widths.</li><li>The closing picture is <code>buddies/group/group.png</code> (white background) blended onto the page.</li><li>The social card’s window is a capture of the mockup’s Point step (<code>assets/landing/og-mockup.webp</code>).</li></ul></aside></div>
+<h3>Publishing</h3><ul><li>Between the two drawn widths, <code>web/landing.css</code> scales the desktop layout with the page below 1440 px and stacks the two-column rows below 900 px; this draft does not draw those widths.</li><li>The closing picture is <code>buddies/group/group.png</code> (white background) blended onto the page.</li></ul></aside></div>
 </div>
 <script>(() => {
   const HOME_ASK = 'Draw the approval flow for the app: home, the approval sheet and the approved state. Use our tokens.';
