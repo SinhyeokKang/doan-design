@@ -94,17 +94,19 @@ export function replyAnswerTurnIds(events: readonly ConversationEvent[]): Set<st
   return answerTurns;
 }
 
-// The first word's command name as the composer's highlight cuts it (renderer skillWords.ts): without trailing
-// punctuation, or up to attached Hangul, so main never refuses text the composer sent as a message.
+// The names a slash word can stand for: itself, without trailing punctuation, or up to attached Hangul. The composer's
+// highlight (renderer skillWords.ts) uses this same cut, so main never refuses text the composer sent as a message.
 const HANGUL = /[가-힣ᄀ-ᇿ㄰-㆏]/u;
 // Starts only where a run starts, so a long run is not rescanned from each of its characters.
 const TRAILING = /(?<![.,;:!?)\]}"'’”…。、，．！？：；）」』])[.,;:!?)\]}"'’”…。、，．！？：；）」』]+$/u;
-function firstWordNames(text: string): string[] {
-  const word = /^[^\p{White_Space}]+/u.exec(text.trimStart())?.[0];
-  if (!word?.startsWith("/")) return [];
-  const name = word.slice(1), names = new Set([name, name.replace(TRAILING, "")]);
+export function commandNameCandidates(name: string): string[] {
+  const names = new Set([name, name.replace(TRAILING, "")]);
   for (let i = 1; i < name.length; i++) if (!HANGUL.test(name[i - 1]!) && HANGUL.test(name[i]!)) names.add(name.slice(0, i));
   return [...names].filter(candidate => candidate.length > 0);
+}
+function firstWordNames(text: string): string[] {
+  const word = /^[^\p{White_Space}]+/u.exec(text.trimStart())?.[0];
+  return word?.startsWith("/") ? commandNameCandidates(word.slice(1)) : [];
 }
 // A built-in Doan never sends, as the text's first word: the composer shows its card instead, and main refuses one that
 // reaches it anyway.

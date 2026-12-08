@@ -75,6 +75,8 @@ export interface ComposerMemory {
   defaults?: NewConversationDefault | null;
   // Model lists by root and provider, and the preset list, as read in this run.
   lists: Record<string, ModelsState>; presets: PresetListReply | undefined;
+  // The newest preset read: a mount, Retry or popover read can overlap another, and only the newest one's answer lands.
+  presetRead: number;
   auth: AuthSnapshot | null | undefined;
   thumbnails: Record<string, string>;
   // Attachment keys and main's ids of each root's last sent request: Edit on Home shows their thumbnails again and
@@ -97,7 +99,7 @@ export interface ComposerMemory {
   waitingStarts: Map<string, { land(): void; discard(): void }>;
 }
 export function emptyComposer(): ComposerMemory {
-  return { segments: [], chipRoot: null, chipNotice: null, preset: null, attachments: [], root: null, provider: null, models: {}, efforts: {}, permissions: {}, fast: {}, lists: {}, presets: undefined, auth: undefined, thumbnails: {}, lastKeys: {}, lastIds: {}, sending: null, generation: 0, notice: null, greeting: null, seen: { select: 0, restore: 0 }, startsAsked: new Map(), waitingStarts: new Map() };
+  return { segments: [], chipRoot: null, chipNotice: null, preset: null, attachments: [], root: null, provider: null, models: {}, efforts: {}, permissions: {}, fast: {}, lists: {}, presets: undefined, presetRead: 0, auth: undefined, thumbnails: {}, lastKeys: {}, lastIds: {}, sending: null, generation: 0, notice: null, greeting: null, seen: { select: 0, restore: 0 }, startsAsked: new Map(), waitingStarts: new Map() };
 }
 
 const mountsByMemory = new WeakMap<object, Set<() => void>>();
@@ -107,6 +109,18 @@ export function forgetHomeStarts(memory: { current: ComposerMemory }, roots: rea
     memory.current.waitingStarts.get(root)?.discard();
     memory.current.waitingStarts.delete(root);
   }
+  // A removed root's last request goes with it: what no other root's last request and no draft uses is let go.
+  const { lastKeys, lastIds, thumbnails, attachments } = memory.current;
+  const keepKeys = Object.keys(lastKeys).filter(root => !roots.includes(root));
+  const keepIds = Object.keys(lastIds).filter(root => !roots.includes(root));
+  const usedKeys = new Set([...keepKeys.flatMap(root => lastKeys[root]!), ...attachments.map(a => a.key)]);
+  const usedIds = new Set([...keepIds.flatMap(root => lastIds[root]!), ...attachments.flatMap(a => a.id ? [a.id] : [])]);
+  const kept = { ...thumbnails };
+  for (const key of roots.flatMap(root => lastKeys[root] ?? [])) if (!usedKeys.has(key) && kept[key]) { URL.revokeObjectURL(kept[key]!); delete kept[key]; }
+  const released = [...new Set(roots.flatMap(root => lastIds[root] ?? []))].filter(id => !usedIds.has(id));
+  if (released.length) void window.doan.releaseAttachments(released).catch(console.error);
+  memory.current = { ...memory.current, thumbnails: kept, lastKeys: Object.fromEntries(keepKeys.map(root => [root, lastKeys[root]!])), lastIds: Object.fromEntries(keepIds.map(root => [root, lastIds[root]!])) };
+  for (const draw of viewers(memory)) draw();
 }
 function viewers(memory: { current: ComposerMemory }): Set<() => void> {
   let mounts = mountsByMemory.get(memory);
@@ -310,10 +324,13 @@ export function HeroComposer(props: HeroComposerProps) {
 
   // Read on entering Home and kept for the run; a failure is read again when the popover opens, from the loading state. Retry
   // keeps the failed reply, its line and itself until the answer; it resolves whether it read.
-  const loadPresets = () => window.doan.designSkills.list().catch(() => undefined).then(reply => {
-    update({ presets: reply ?? { v: 1, ok: false, error: { code: "cli_error", reason: "failed", message: "" } } as PresetListReply });
-    return reply?.ok === true;
-  });
+  const loadPresets = () => {
+    const read = ++memory.current.presetRead;
+    return window.doan.designSkills.list().catch(() => undefined).then(reply => {
+      if (read === memory.current.presetRead) update({ presets: reply ?? { v: 1, ok: false, error: { code: "cli_error", reason: "failed", message: "" } } as PresetListReply });
+      return reply?.ok === true;
+    });
+  };
   const readPresets = () => { update({ presets: undefined }); void loadPresets(); };
   const presetsRetry = useRetry();
   useEffect(() => { if (!memory.current.presets?.ok) readPresets(); }, []);
