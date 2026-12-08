@@ -48,20 +48,20 @@
 
 
 /* README artwork: "Harbor", the dummy spend-management product (cards, approvals, receipts) whose drafts the README
-   boards show. Light theme, cool grays and a deep teal far from Doan's violet. */
+   boards show. Light theme and monochrome: white, cool grays and near-black ink, far from Doan's violet. */
 :root {
-  /* Brand — Harbor teal */
-  --harbor-brand-50: #EDF7F3;
-  --harbor-brand-100: #D3EDE4;
-  --harbor-brand-200: #A9DACA;
-  --harbor-brand-300: #73C0A9;
-  --harbor-brand-400: #3EA187;
-  --harbor-brand-500: #1B856E;
-  --harbor-brand-600: #0E6D5B;
-  --harbor-brand-700: #0B594B;
-  --harbor-brand-800: #0B483D;
-  --harbor-brand-900: #0A3A32;
-  --harbor-brand-950: #06241F;
+  /* Brand — Harbor ink */
+  --harbor-brand-50: #F3F4F6;
+  --harbor-brand-100: #E6E8EB;
+  --harbor-brand-200: #CDD0D6;
+  --harbor-brand-300: #A3A7AF;
+  --harbor-brand-400: #6E727B;
+  --harbor-brand-500: #4A4D55;
+  --harbor-brand-600: #26282D;
+  --harbor-brand-700: #1D1F23;
+  --harbor-brand-800: #16171A;
+  --harbor-brand-900: #0F1012;
+  --harbor-brand-950: #08090A;
 
   /* Neutral — cool gray */
   --harbor-neutral-0: #FFFFFF;
@@ -116,12 +116,12 @@
   --harbor-cat-office-fg: #46606B;
 
   /* Card art */
-  --harbor-card-a: #127563;
-  --harbor-card-b: #0A3A32;
-  --harbor-card-c: #041B17;
-  --harbor-gold-200: #F3E2B4;
-  --harbor-gold-400: #D8B66C;
-  --harbor-gold-600: #A9853C;
+  --harbor-card-a: #2E3036;
+  --harbor-card-b: #17181B;
+  --harbor-card-c: #0A0A0C;
+  --harbor-gold-200: #E4E6EA;
+  --harbor-gold-400: #B9BDC4;
+  --harbor-gold-600: #8A8F98;
 
   /* Alphas */
   --harbor-white-a08: rgba(255, 255, 255, 0.08);
@@ -131,18 +131,18 @@
   --harbor-white-a80: rgba(255, 255, 255, 0.8);
   --harbor-ink-a06: rgba(21, 24, 29, 0.06);
   --harbor-scrim: rgba(15, 18, 24, 0.46);
-  --harbor-brand-a12: rgba(14, 109, 91, 0.12);
-  --harbor-brand-a24: rgba(14, 109, 91, 0.24);
+  --harbor-brand-a12: rgba(38, 40, 45, 0.12);
+  --harbor-brand-a24: rgba(38, 40, 45, 0.24);
 
   /* Elevation */
   --harbor-shadow-xs: 0 1px 2px rgba(21, 24, 29, 0.06);
   --harbor-shadow-sm: 0 1px 2px rgba(21, 24, 29, 0.05), 0 2px 8px rgba(21, 24, 29, 0.05);
   --harbor-shadow-md: 0 2px 4px rgba(21, 24, 29, 0.04), 0 8px 20px -4px rgba(21, 24, 29, 0.1);
   --harbor-shadow-lg: 0 4px 10px rgba(21, 24, 29, 0.05), 0 24px 48px -12px rgba(21, 24, 29, 0.22);
-  --harbor-shadow-sheet: 0 -8px 32px rgba(10, 30, 26, 0.18);
-  --harbor-shadow-card: 0 12px 28px -8px rgba(6, 36, 31, 0.45), 0 2px 6px rgba(6, 36, 31, 0.2);
-  --harbor-shadow-btn: 0 1px 2px rgba(6, 36, 31, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --harbor-ring-focus: 0 0 0 4px rgba(14, 109, 91, 0.18);
+  --harbor-shadow-sheet: 0 -8px 32px rgba(10, 11, 14, 0.18);
+  --harbor-shadow-card: 0 12px 28px -8px rgba(10, 10, 12, 0.45), 0 2px 6px rgba(10, 10, 12, 0.2);
+  --harbor-shadow-btn: 0 1px 2px rgba(10, 10, 12, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --harbor-ring-focus: 0 0 0 4px rgba(38, 40, 45, 0.16);
   --harbor-ring-danger: 0 0 0 4px rgba(191, 53, 41, 0.14);
 
   /* Roles — point at primitives; product code uses these */
