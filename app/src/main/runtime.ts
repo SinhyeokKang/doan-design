@@ -31,8 +31,8 @@ export interface RuntimeState extends ActiveState {
   // A terminal start, update or done (never one naming a conversation).
   work(request: WorkRequest): void;
   // An app conversation's update: answered ok whatever the conversation state does with it, and
-  // never registers a root, since a conversation's root is registered already.
-  conversationWork(request: ConversationUpdate): void;
+  // never registers a root, since a conversation's root is registered already. false: dropped, so no others.
+  conversationWork(request: ConversationUpdate): boolean;
   // Other sessions on a start or update's canvas file, read after the request applied; never asked for a done.
   workOthers(request: WorkRequest): WorkOther[];
   // Called only with a schema-valid v2 request whose token matched. It must answer quickly: long work answers with
@@ -293,9 +293,10 @@ export async function answerLine(line: string, token: string, state: RuntimeStat
     if (!scoped(value.token)) return workError("bad_token", "The token does not match this app.");
     if (value.action !== "done" && canvasKind(value.path) === null) return workError("bad_request", "The path is not a canvas path.");
     if (value.action === "update" && value.conversation !== undefined) {
-      try { state.conversationWork(value); }
+      let accepted: boolean;
+      try { accepted = state.conversationWork(value); }
       catch (error) { console.error("doan: conversation work request failed", error); return workError("bad_request", "Doan could not handle this request."); }
-      return workApplied(state, value);
+      return accepted ? workApplied(state, value) : { v: 3, ok: true };
     }
     if (!state.isOpen(value.root)) return workAfterRegistration(state, value);
     try { state.work(value); }

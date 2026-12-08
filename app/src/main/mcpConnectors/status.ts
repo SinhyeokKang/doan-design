@@ -22,20 +22,6 @@ export function claudeMcpGetUrl(name: string, output: string): string | null {
   return lines.find(line => line.startsWith("URL:"))?.slice("URL:".length).trim() || null;
 }
 
-// `codex mcp list --json`: every registered server with its auth_status. authenticated is null for a status Doan does
-// not know (bearer tokens, unsupported), which reads as Couldn’t check rather than as signed out.
-export function parseCodexMcpList(text: string): { name: string; authenticated: boolean | null }[] | null {
-  let value: unknown;
-  try { value = JSON.parse(text); } catch { return null; }
-  if (!Array.isArray(value)) return null;
-  const servers: { name: string; authenticated: boolean | null }[] = [];
-  for (const item of value) {
-    if (typeof item !== "object" || item === null || typeof item.name !== "string" || !item.name) return null;
-    servers.push({ name: item.name, authenticated: item.auth_status === "o_auth" ? true : item.auth_status === "not_logged_in" ? false : null });
-  }
-  return servers;
-}
-
 // A server a provider's list names. url is null for one that is not a remote server (a stdio command); authenticated
 // is null when its status says neither signed in nor signed out.
 export interface ListedServer { name: string; url: string | null; authenticated: boolean | null }
@@ -55,7 +41,8 @@ export function parseClaudeMcpList(output: string, exitCode: number): ListedServ
   return servers;
 }
 
-// `codex mcp list --json` with each server's registered URL.
+// `codex mcp list --json`: every registered server with its URL and auth_status. authenticated is null for a status Doan
+// does not know (bearer tokens, unsupported), which reads as Couldn’t check rather than as signed out.
 export function codexMcpServers(text: string): ListedServer[] | null {
   let value: unknown;
   try { value = JSON.parse(text); } catch { return null; }

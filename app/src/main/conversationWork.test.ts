@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { applyConversationWork, endConversationWork, type ConversationUpdate, type ConversationWork, type LiveTurn } from "./conversationWork";
+import { applyConversationWork, conversationWorkAccepted, endConversationWork, type ConversationUpdate, type ConversationWork, type LiveTurn } from "./conversationWork";
 const root = "/repo", path = ".doan/canvases/a.html";
 const update = (extra: Partial<{ conversation: string; root: string; path: string; frame: string; note: string }> = {}): ConversationUpdate =>
   ({ v: 3, token: "t", root, action: "update", path, conversation: "c1", ...extra });
@@ -41,6 +41,14 @@ describe("applyConversationWork", () => {
   ])("%s changes nothing", (_label, turns) => {
     const state: readonly ConversationWork[] = [{ conversationId: "c1", root: "/other", path, touched: 0, turnId: "t0" }];
     expect(applyConversationWork(state, update({ frame: "a" }), turns, 5)).toBe(state);
+    expect(conversationWorkAccepted(update({ frame: "a" }), turns)).toBe(false);
+  });
+  // Accepted is the request, not the state change: an identical update is still accepted, so its answer lists others.
+  test("an update in its conversation's running turn on that root is accepted, even when it changes nothing", () => {
+    const turns = live({ c1: running() });
+    const state = applyConversationWork(none, update({ frame: "hero" }), turns, 10);
+    expect(applyConversationWork(state, update({ frame: "hero" }), turns, 10)).toBe(state);
+    expect(conversationWorkAccepted(update({ frame: "hero" }), turns)).toBe(true);
   });
   // A late update after the turn ended, before the next is accepted, is dropped.
   test("a late update between the end of a turn and the acceptance of the next is dropped", () => {
