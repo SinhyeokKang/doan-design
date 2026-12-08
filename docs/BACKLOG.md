@@ -242,6 +242,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Known defects
 
+- `doan render` and `doan export --webp` of a canvas whose script keeps animating fail intermittently with `render_failed` (PRODUCT §5 'Visual checks', seen on `.doan/canvases/09-public/doan-landing.html` while its mockup loops): one export took up to about ten retries, and renders of single elements also failed now and then. Not yet probed: whether the render lock's 30 s timer, a capture waiting for the page to settle, or the canvas reloading during the request is the cause.
 - Agent-eval isolation reaches the real skills folder (seen in the audit-cli W22 Codex run, PR #573): the Codex run read the developer's real `~/.agents/skills/ego-browser/SKILL.md` and tried to start that browser before its sandbox refused. The eval workspace isolates Codex's home but not the user-level skills folder Codex scans. Not yet checked for Claude Code runs. Separately, the `inspected_rendered_tile` check misses image views batched in `Promise.allSettled` (false negatives on 2026-12-03 and in W22).
 
 - Board reload and view-jump limits (PRODUCT §5 item 2 'Canvas view', ARCHITECTURE §3 'Canvas view' reload double buffer):
