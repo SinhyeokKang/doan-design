@@ -21,6 +21,14 @@ describe("COMMAND_ALLOWLIST", () => {
     expect(unsupportedCommand("antigravity", "/plan add feature")).toBe("plan");
     expect(unsupportedCommand("antigravity", "/compact")).toBeNull();
   });
+  it("trims a first word of trailing punctuation in linear time", () => {
+    for (const tail of [".", "。", ")"]) {
+      const began = performance.now();
+      expect(unsupportedCommand("antigravity", `/schedule${tail.repeat(40_000)}x`)).toBeNull();
+      expect(unsupportedCommand("antigravity", `/schedule${tail.repeat(40_000)}`)).toBe("schedule");
+      expect(performance.now() - began).toBeLessThan(500);
+    }
+  });
   it("holds the commands and versions the PoC confirmed per provider", () => {
     const names = Object.fromEntries(PROVIDERS.map(p => [p, COMMAND_ALLOWLIST[p].commands.map(c => c.name)]));
     expect(names).toEqual({

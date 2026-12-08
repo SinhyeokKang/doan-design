@@ -318,6 +318,14 @@ it("logs a redacted stderr tail when an ACP server exits before it is ready, and
   } finally { log.mockRestore(); }
 });
 describe("stderrTail", () => {
+  it("redacts a crafted 16 KB stderr line in linear time", () => {
+    for (const line of ["token".repeat(500), "token".repeat(3_276), "a".repeat(16_384), "tokenx ".repeat(2_340), `${"x".repeat(16_000)}token=abc`, "\"token\"".repeat(2_000)]) {
+      const began = performance.now();
+      stderrTail(line);
+      expect(performance.now() - began, line.slice(0, 12)).toBeLessThan(500);
+    }
+    expect(stderrTail(`a"token=1 xapi_key: 'v' ${"token".repeat(3)}"=2 foo=secret=3`)).toBe(`a"token="[redacted]" xapi_key: "[redacted]" ${"token".repeat(3)}"="[redacted]" foo=secret="[redacted]"`);
+  });
   it("keeps a short stderr as it is, without its trailing newline", () => {
     expect(stderrTail(`${EPERM}\n`)).toBe(EPERM);
     const app = "Error: EPERM: operation not permitted, mkdir '/Users/ada/Library/Application Support/doan/agent-auth/profiles/grok/.grok/sessions/workspace'";
