@@ -462,9 +462,19 @@ export function ShellSidebar(props: Props) {
     const element = rowElement(key);
     if (element) show(element); else pendingFocus.current = key;
   };
+  // A recovery from a change made outside the window (`doan remove`, `doan open`, a file change) can run in the
+  // background; activation would restore focus to the row that went, so the move is made again then.
+  const recover = (target: string | undefined) => {
+    focus(target);
+    activationFocus.current();
+    activationFocus.current = refocusOnActivation(window, () => document.hasFocus(), () => {
+      const element = target === undefined ? undefined : rowElement(target);
+      if (element?.isConnected && document.activeElement !== element && !document.querySelector('[role="dialog"], dialog[open]')) show(element);
+    });
+  };
   const fallback = () => {
     const next = live.current.cards[Math.min(menuIndex.current, live.current.cards.length - 1)];
-    focus(next?.key);
+    recover(next?.key);
   };
   // A right-click (or Ctrl-click) on a row with a menu button opens that menu at the pointer; it opens nothing where the
   // button would open nothing (`locked`), and the native menu never shows on such a row. One from a menu portalled out
@@ -610,16 +620,7 @@ export function ShellSidebar(props: Props) {
     if (lost && !rows.some(row => row.key === lost) && !document.querySelector('[role="dialog"], dialog[open]')) {
       const projectIndex = previousProjects.current.indexOf(lost);
       const target = projectIndex >= 0 ? cards[Math.min(projectIndex, cards.length - 1)]?.key : recoveryKey(previousRows.current, rows, lost);
-      if (document.activeElement === document.body || !document.activeElement?.isConnected) {
-        focus(target);
-        // In the background (`doan open` from a terminal), the window's activation would restore focus to the row
-        // that went, and with that row gone to the first header control.
-        activationFocus.current();
-        activationFocus.current = refocusOnActivation(window, () => document.hasFocus(), () => {
-          const element = target === undefined ? undefined : rowElement(target);
-          if (element?.isConnected && document.activeElement !== element && !document.querySelector('[role="dialog"], dialog[open]')) show(element);
-        });
-      }
+      if (document.activeElement === document.body || !document.activeElement?.isConnected) recover(target);
       ownedFocus.current = null;
     }
     if (lost && rows.some(row => row.key === lost)) ownedFocus.current = null;
@@ -814,7 +815,7 @@ export function ShellSidebar(props: Props) {
     locked: !!locked, lock, tabIndex: active === key ? 0 : -1,
     setOpen: (open: boolean) => setMenu(open ? { kind, key } : null),
     choose: (order: SortOrder) => props.sort(project, path, order),
-    rowNode: () => elements.current.get(key), lostFocus: () => focus(rowMenuFocus.current),
+    rowNode: () => elements.current.get(key), lostFocus: () => recover(rowMenuFocus.current),
   });
   // A folder row: a press opens or closes it as a group head does, Option with every folder below. The chevron takes the
   // folder icon's place on hover or keyboard focus and never takes focus, so it cannot drop it to the page.
@@ -939,7 +940,7 @@ export function ShellSidebar(props: Props) {
           {canvasRowMenu({ menu: props.canvasMenu, root: entry.path, row, name, reasonId: descriptionId, open: menu?.kind === "canvas" && menu.key === key, at: menu?.kind === "canvas" && menu.key === key ? menu.at ?? null : null, locked: !!locked, lock, tabIndex: active === key ? 0 : -1,
             setOpen: open => setMenu(open ? { kind: "canvas", key } : null), rowNode: () => elements.current.get(key),
             current: () => { const listed = live.current.cards.flatMap(item => item.rows).find(item => item.path === entry.path); return listed?.kind === "list" ? listed.canvases.find(item => item.path === row.path) : undefined; },
-            lostFocus: () => focus(rowMenuFocus.current), afterClose: canvasMenuAfter,
+            lostFocus: () => recover(rowMenuFocus.current), afterClose: canvasMenuAfter,
             chip: chipDrag ? { reason: chipDrag.reason(entry.path, row), add: current => chipDrag.add(entry.path, current) } : null })}
           {problem && <span className="sr-only" id={descriptionId}>{problem.sentence}</span>}</div>);
         // The list is the canvas row's sibling, so the row's own focus rules and press never reach it.

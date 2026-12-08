@@ -299,15 +299,15 @@ function pointerFocus(event: PointerEvent<HTMLElement>) {
   const active = row.ownerDocument.activeElement;
   if (active !== row && row.closest('[role="listbox"]')?.contains(active)) row.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
 }
+// focus() would centre a row partly under a stuck head; nearest stops at the list's scroll padding.
+function focusRow(listId: string, at: number) { const next = document.getElementById(`${listId}-p-${at}`); next?.focus({ preventScroll: true }); next?.scrollIntoView({ block: "nearest" }); }
 function PresetOption({ row, index, slash, options }: { row: PresetRow; index: number; slash: boolean; options: PresetBodyOptions & { rows: number } }) {
-  // focus() would centre a row partly under a stuck head; nearest stops at the list's scroll padding.
-  const focusRow = (at: number) => { const next = document.getElementById(`${options.listId}-p-${at}`); next?.focus({ preventScroll: true }); next?.scrollIntoView({ block: "nearest" }); };
   // The preset's whole description and scope are information only the tooltip carries: shown on every hover.
   return <Tooltip><TooltipTrigger asChild><div id={`${options.listId}-${slash ? "s" : "p"}-${index}`} className="doan-menu-item preset-item" role="option" aria-selected={slash ? index === options.highlight : false}
     tabIndex={slash ? undefined : -1} data-highlighted={slash && index === options.highlight ? "" : undefined}
     onMouseDown={slash ? event => event.preventDefault() : undefined} onPointerMove={slash ? () => options.onHighlight?.(index) : pointerFocus} onClick={() => options.onChoose(row.id, row.kind)}
     onKeyDown={slash ? undefined : event => {
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); focusRow(Math.max(0, Math.min(options.rows - 1, index + (event.key === "ArrowDown" ? 1 : -1)))); }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); focusRow(options.listId, Math.max(0, Math.min(options.rows - 1, index + (event.key === "ArrowDown" ? 1 : -1)))); }
       else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); options.onChoose(row.id, row.kind); }
     }}>
     {/* A card: the preset's name over its one-line description; the full text stays in the tooltip. */}
@@ -356,7 +356,7 @@ function SearchField({ value, slash, listId, onChange, label = "Search presets" 
   return <label className="popover-search"><Search aria-hidden="true" /><input className="doan-input" placeholder={label} aria-label={label} value={value}
     readOnly={slash} tabIndex={slash ? -1 : undefined} aria-hidden={slash || undefined}
     onChange={slash ? undefined : event => onChange?.(event.target.value)}
-    onKeyDown={slash ? undefined : event => { if (event.key === "ArrowDown") { event.preventDefault(); document.getElementById(`${listId}-p-0`)?.focus(); } }} /></label>;
+    onKeyDown={slash ? undefined : event => { if (event.key === "ArrowDown") { event.preventDefault(); focusRow(listId, 0); } }} /></label>;
 }
 
 // A press in the canvas iframe never reaches the app's document (an out-of-process frame); the canvas posts a press

@@ -124,6 +124,17 @@ test("the footer: Back with arrow-left on the left, Continue with arrow-right di
   expect(renderToStaticMarkup(<AgentFooter canContinue busy={false} back={noop} next={noop} />)).not.toContain('disabled=""');
 });
 
+// Chromium moves focus off a focused button turned natively disabled (POSTMORTEM 2026-11-17), so Continue pressed from the
+// keyboard keeps focus while it waits: busy with the spinner, not disabled, and a second press does nothing.
+test("a pressed Continue waiting to leave the step is busy, not natively disabled, and refuses another press", () => {
+  const html = renderToStaticMarkup(<AgentFooter canContinue={false} busy back={noop} next={noop} />);
+  expect(html).toContain('<button type="button" class="doan-button" data-ui-variant="prominent" aria-disabled="true" aria-busy="true" data-continue=""><span class="doan-spinner" aria-hidden="true"></span>Continue');
+  const next = vi.fn();
+  const footer = AgentFooter({ canContinue: false, busy: true, back: noop, next }) as ReactElement<{ children: ReactElement<{ onClick: () => void; "data-continue"?: string }>[] }>;
+  footer.props.children.find(button => button.props["data-continue"] === "")!.props.onClick();
+  expect(next).not.toHaveBeenCalled();
+});
+
 type DialogProps = { onKeyDown: (event: unknown) => void; onCancel: (event: unknown) => void };
 const keyEvent = (key: string) => ({ key, nativeEvent: { isComposing: false }, preventDefault: vi.fn(), stopPropagation: vi.fn() });
 
