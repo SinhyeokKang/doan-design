@@ -411,13 +411,12 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
 
 /* ---------- social card (og.png) ---------- */
 .og{width:1200px;height:630px;border-radius:0;font-family:var(--type-family);color:var(--text-standard)}
-.og-copy{position:absolute;left:72px;top:72px;width:440px}
+.og-copy{position:absolute;left:72px;top:72px;width:530px}
 .og-logo{display:flex;align-items:center;gap:12px;font-size:26px;font-weight:600;letter-spacing:-.02em}
 .og-logo img{width:40px;height:40px}
-.og-title{margin-top:64px;font-size:60px;line-height:.98;letter-spacing:-.048em;font-weight:560}
-.og-sub{margin-top:24px;font-size:22px;line-height:30px;letter-spacing:-.012em;color:var(--text-subtle)}
-.og-fine{margin-top:12px;font-size:16px;line-height:24px;color:var(--text-metadata)}
-.og-shot{position:absolute;left:560px;top:92px;width:780px;height:auto;filter:drop-shadow(0 24px 48px color-mix(in srgb,var(--neutral-12) 18%,transparent))}
+.og-title{margin-top:64px;font-size:60px;max-width:440px;line-height:.98;letter-spacing:-.048em;font-weight:560}
+.og-sub{margin-top:28px;font-size:30px;line-height:38px;letter-spacing:-.015em;color:var(--text-subtle)}
+.og-shot{position:absolute;left:612px;top:92px;width:820px;height:auto;filter:drop-shadow(0 24px 48px color-mix(in srgb,var(--neutral-12) 18%,transparent))}
 
 /* ---------- canvas notes (board only) ---------- */
 .notes{width:390px;padding:28px;border-radius:var(--radius-container);background:var(--surface-panel);box-shadow:var(--shadow-panel);font-size:14px;line-height:22px;color:var(--text-subtle)}
@@ -2061,7 +2060,7 @@ c1"><img class="logo" src="../../assets/provider-logos/codex.png" alt=""/><span 
 <div class="og-copy"><p class="og-logo"><img src="../../assets/landing/doan-icon.png" alt="">Doan</p>
 <p class="og-title">The agent draws.<br>You point.</p>
 <p class="og-sub">The design app for coding with agents.</p>
-<p class="og-fine">macOS on Apple silicon · Free and open source</p></div>
+</div>
 <img class="og-shot" src="../../assets/landing/og-mockup.webp" alt="">
 </div></div>
 <div class="frame-wrap"><div class="page m" data-doan-frame="landing-mobile" data-doan-title="Landing · mobile 390" data-doan-implements="web/index.html" data-doan-prototype="390x844">
@@ -3594,7 +3593,7 @@ c1"><img class="logo" src="../../assets/provider-logos/codex.png" alt=""/><span 
 <li>The app UI is drawn in HTML at the app's own 1440 × 900 size and scaled; the step list under it jumps when clicked while playing. Under reduced motion it stops on each step's end state.</li>
 <li>On narrow widths the camera follows the cursor's target instead of showing the whole window.</li></ul>
 <h3>Sample data</h3><ul><li><i>harbor</i> (Harbor, a spend-management product), its people, merchants, amounts and conversations are made up, as in the README images. Provider usage figures are made up.</li></ul>
-<h3>Publishing</h3><ul><li>Between the two drawn widths, <code>web/landing.css</code> narrows the gutters below 1100 px and stacks the two-column rows below 900 px; this draft does not draw those widths.</li><li>The closing picture is <code>buddies/group/group.png</code> (white background) blended onto the page.</li><li>The social card’s window is a capture of the mockup’s Point step (<code>assets/landing/og-mockup.webp</code>).</li></ul></aside></div>
+<h3>Publishing</h3><ul><li>Between the two drawn widths, <code>web/landing.css</code> scales the desktop layout with the page below 1440 px and stacks the two-column rows below 900 px; this draft does not draw those widths.</li><li>The closing picture is <code>buddies/group/group.png</code> (white background) blended onto the page.</li><li>The social card’s window is a capture of the mockup’s Point step (<code>assets/landing/og-mockup.webp</code>).</li></ul></aside></div>
 </div>
 <script>(() => {
   const HOME_ASK = 'Draw the approval flow for the app: home, the approval sheet and the approved state. Use our tokens.';
