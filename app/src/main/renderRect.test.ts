@@ -82,6 +82,14 @@ describe("renderRect", () => {
 });
 
 describe("shadowOutsets", () => {
+  test("a long digit run, which the canvas can forge, reads in linear time", () => {
+    for (const shadow of [`rgb(0, 0, 0) ${"1".repeat(1_792)}`, `rgb(0, 0, 0) ${"1.".repeat(896)}`, `${"1".repeat(1_700)} 0px 4px`]) {
+      const began = performance.now();
+      shadowOutsets(shadow);
+      expect(performance.now() - began).toBeLessThan(500);
+    }
+    expect(shadowOutsets(`${"1".repeat(1_700)}x 0px 4px 2px`)).toEqual({ top: 0, right: 2, bottom: 6, left: 2 });
+  });
   test("blur plus spread, moved by the offsets, as Chrome computes the value", () => {
     expect(shadowOutsets("rgba(0, 0, 0, 0.2) 0px 4px 12px 0px")).toEqual({ top: 8, right: 12, bottom: 16, left: 12 });
   });
