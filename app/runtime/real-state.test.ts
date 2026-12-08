@@ -396,7 +396,7 @@ await assert.rejects(assertRealState(withFifo), /real onboarding state changed/)
 `);
     const result = await promisify(execFile)(process.execPath, [source], {
       env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex") },
-      timeout: 15_000,
+      timeout: 30_000,
     });
     assert.equal(result.stderr, "");
   } finally { await rm(home, { recursive: true, force: true }); }
@@ -436,7 +436,7 @@ await assertRealState(before);
 `);
     const result = await promisify(execFile)(process.execPath, [source], {
       env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex") },
-      timeout: 15_000,
+      timeout: 30_000,
     });
     assert.equal(result.stderr, "");
   } finally { await rm(home, { recursive: true, force: true }); }

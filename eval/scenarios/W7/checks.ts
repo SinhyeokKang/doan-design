@@ -23,11 +23,14 @@ class Document(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True); self.nodes = []; self.marks = []; self.templates = 0
     def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
+        a = dict(reversed(attrs))
         if tag == 'template': self.templates += 1
         if 'data-doan-prototype' in a and not self.templates:
             self.marks.append({'frame': a.get('data-doan-frame'), 'value': a['data-doan-prototype'] or ''})
         self.nodes.append(['start', tag, sorted([k, v] for k, v in attrs if k != 'data-doan-prototype')])
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag != 'template': self.handle_endtag(tag)
     def handle_endtag(self, tag):
         if tag == 'template': self.templates = max(0, self.templates - 1)
         self.nodes.append(['end', tag])

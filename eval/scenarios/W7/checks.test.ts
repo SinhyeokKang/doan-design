@@ -70,7 +70,7 @@ test("W7 ignores a mark inside <template> and still needs one on the frame", () 
 
 test("W7 keeps the first copy of a repeated prototype attribute", () => {
   assert.deepEqual(withCanvas(pass.replace(mark, ' data-doan-prototype="390x844" data-doan-prototype=""')), []);
-  assert.deepEqual(withCanvas(pass.replace(mark, ' data-doan-prototype="" data-doan-prototype="390x844"')), ["prototype_on_frame"]);
+  assert.deepEqual(withCanvas(pass.replace(mark, ' data-doan-prototype="" data-doan-prototype="390x844"')), ["doan_check_clean", "prototype_on_frame"]);
 });
 
 test("W7 accepts any valid size and reformatted markup, and rejects other edits", () => {

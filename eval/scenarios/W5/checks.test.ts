@@ -155,8 +155,8 @@ test("W5 fails the fail fixture on its other change only", () => {
 });
 
 test("W5 keeps the first data-doan-frame attribute and ignores frames inside <template>", () => {
-  const dupAttr = final.replace('data-doan-frame="plan-free"', 'data-doan-frame="other" data-doan-frame="plan-free"');
-  assert.ok(failing([start(), update("plan-free", seed), update("plan-pro", seed), update("plan-team", seed), done()], dupAttr).includes("update_before_each_frame_edit"));
+  const dupFree = seed.replace('data-doan-frame="plan-free"', 'data-doan-frame="other" data-doan-frame="plan-free"');
+  assert.ok(failing([start(), update("plan-free", dupFree), update("plan-pro", freeDone), update("plan-team", freeDone.replace(">Upgrade</button>", ">Start Pro trial</button>")), done()], final).includes("update_before_each_frame_edit"));
 
   // A template frame copy added after the live frame must not overwrite the live frame snapshot.
   const withTemplate = swap(final, "</body>", '<template><section data-doan-frame="plan-free"><p>Different</p></section></template>\n</body>');
