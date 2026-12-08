@@ -129,3 +129,13 @@ describe("fieldRuns", () => {
     ]);
   });
 });
+
+test("a word of trailing punctuation is trimmed in linear time", () => {
+  for (const tail of [".", "。", "」", "…"]) {
+    const text = `/deploy${tail.repeat(40_000)}x /deploy${tail.repeat(40_000)}`;
+    const began = performance.now();
+    const runs = skillWords(text, names);
+    expect(performance.now() - began).toBeLessThan(100);
+    expect(runs.map(run => run.name)).toEqual(["deploy"]);
+  }
+});
