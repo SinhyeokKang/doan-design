@@ -2106,6 +2106,8 @@ describe("ui state", () => {
       expect(mocks.canvasSeenFlushSync).toHaveBeenCalledOnce();
       expect(mocks.uiState.flushSync.mock.invocationCallOrder[0]).toBeLessThan(mocks.prototypeDestroyForQuit.mock.invocationCallOrder[0] ?? 0);
       expect(mocks.canvasSeenFlushSync.mock.invocationCallOrder[0]).toBeLessThan(mocks.prototypeDestroyForQuit.mock.invocationCallOrder[0] ?? 0);
+      // The thumbnail service still closes for good, so no capture window opens while the app quits.
+      expect(mocks.thumbnails.dispose).toHaveBeenCalledOnce();
     } finally { error.mockRestore(); }
   });
 });

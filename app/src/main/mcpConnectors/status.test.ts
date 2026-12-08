@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { claudeMcpGetUrl, parseClaudeMcpGet, parseCodexMcpList } from "./status";
+import { claudeMcpGetUrl, codexMcpServers, parseClaudeMcpGet } from "./status";
 
 // Real outputs of both CLIs, with the server name set to doan-notion.
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -36,6 +36,9 @@ test("claude mcp get: another server's block, an unknown status, a failed exit o
   expect(parseClaudeMcpGet("doan-notion", "", 0)).toBeNull();
   expect(parseClaudeMcpGet("doan-notion", "Error: something else", 1)).toBeNull();
 });
+
+// Status reads compare the URL apart (statusList.test.ts), so these read the sign-in alone.
+const parseCodexMcpList = (text: string) => codexMcpServers(text)?.map(({ name, authenticated }) => ({ name, authenticated })) ?? null;
 
 test("codex mcp list --json: each server with whether it is signed in", () => {
   expect(parseCodexMcpList(fixture("codex-list-unregistered.json"))).toEqual([]);
