@@ -1,10 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { PROVIDERS } from "../agentAuth/types";
-import { COMMAND_ALLOWLIST, UNSUPPORTED_COMMANDS, commandBoundary, commandName, commandRequest, passthroughCommands, unsupportedCommand } from "./providerCommands";
+import { COMMAND_ALLOWLIST, UNSUPPORTED_COMMANDS, commandBoundary, commandNameCandidates, commandName, commandRequest, passthroughCommands, unsupportedCommand } from "./providerCommands";
 import antigravity from "./fixtures/acp-antigravity.json";
 
 // agy acp 1.5.20's available_commands_update without /plan, /schedule, /browser (blocked) and /compact (allowed).
 const AGY_PASSTHROUGH = ["goal", "grill-me", "learn", "agy-customizations", "antigravity-guide", "doan", "run-workflow", "swarm"];
+
+// One cut for main's refusal and the composer's highlight (renderer skillWords.ts imports it).
+describe("commandNameCandidates", () => {
+  it("offers the word, the word without trailing punctuation, and each cut before attached Hangul", () => {
+    expect(commandNameCandidates("compact")).toEqual(["compact"]);
+    expect(commandNameCandidates("compact.)")).toEqual(["compact.)", "compact"]);
+    expect(commandNameCandidates("compact。")).toEqual(["compact。", "compact"]);
+    expect(commandNameCandidates("compact해줘")).toEqual(["compact해줘", "compact"]);
+    expect(commandNameCandidates("plan을ㄱ")).toEqual(["plan을ㄱ", "plan"]);
+    expect(commandNameCandidates("...")).toEqual(["..."]);
+    expect(commandNameCandidates("")).toEqual([]);
+  });
+});
 
 describe("COMMAND_ALLOWLIST", () => {
   it("allows Antigravity /compact, blocks /plan /schedule /browser, and keeps other reported commands as passthrough", () => {

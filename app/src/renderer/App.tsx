@@ -2163,8 +2163,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const found = (ok: boolean) => { if (!ok) live.current.toast.show("This frame is no longer in the canvas."); };
     controller.current?.openCanvas(result.root, row, frameId === undefined ? undefined : { frame: frameId }, { unavailable, ...(result.kind === "frame" ? { found, index: result.frameIndex } : {}), opened: () => completeNavigation(result.root) });
   }
-  // ARCHITECTURE §7 'Deep links'. A link comes only from a person, so an open dialog is dismissed first through its own
-  // cancel event; one that refuses (busy) keeps the move from happening.
+  // ARCHITECTURE §7 'Deep links' 'Shared decision': after the locked-page and first-run checks, an open dialog is
+  // dismissed through its own cancel event; one that refuses (busy) keeps the move from happening.
   function openLink(result: OpenLinkResult) {
     if (result.kind !== "navigate") { live.current.toast.show(openLinkRefusal(result)); return; }
     const decision = decideOpen(result, openPage());
