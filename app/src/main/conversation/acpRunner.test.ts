@@ -833,7 +833,8 @@ describe("Doan's built-in control server on an ACP run", () => {
   });
   it("names its tool calls on the approval card as Doan's, with their arguments", async () => {
     const dir = temp("doan-acp-mcp-"), fixture = join(dir, "grok-mcp.json");
-    writeFileSync(fixture, JSON.stringify({ ...grok, turn: [...grokMcp.requests, { result: { stopReason: "end_turn" } }] }));
+    const requests = grokMcp.requests.map(r => ({ ...r, params: { ...r.params, sessionId: SESSION } }));
+    writeFileSync(fixture, JSON.stringify({ ...grok, turn: [...requests, { result: { stopReason: "end_turn" } }] }));
     const control = () => ({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } });
     const { runner, events } = await open("grok", "allow", { args: [SERVER, fixture], control });
     await runner.send("hi", "turn-1");

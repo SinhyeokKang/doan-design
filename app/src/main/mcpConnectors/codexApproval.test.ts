@@ -49,9 +49,9 @@ test("a message the tool name cannot be read from falls back to Run a tool on <c
     expect(codexMcpApproval(withParams({ serverName: "doan-notion", message }), LABELS)).toMatchObject({ kind: "permission", permission: { event: { summary: "Run a tool on Notion" } } });
 });
 
-test("the summary stays within 512 characters", () => {
-  const read = codexMcpApproval(withParams({ message: `Allow the doan-echo-poc MCP server to run tool "${"t".repeat(2000)}"?` }), LABELS);
-  expect(read?.kind === "permission" && read.permission.event.summary.length).toBe(512);
+test("the summary stays within the permission summary bound", () => {
+  const read = codexMcpApproval(withParams({ message: `Allow the doan-echo-poc MCP server to run tool "${"t".repeat(10_000)}"?` }), LABELS);
+  expect(read?.kind === "permission" && read.permission.event.summary.length).toBe(PERMISSION_SUMMARY_MAX);
   // A cut summary says so.
   expect(read?.kind === "permission" && read.permission.event.summary.endsWith("…")).toBe(true);
 });
