@@ -4,7 +4,8 @@ import { fieldListItems, type ListKind } from "./composerLists";
 export interface SkillRun { start: number; end: number; name: string }
 const SPACE = /\p{White_Space}/u;
 const HANGUL = /[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]/u;
-const TRAILING = /[.,;:!?)\]}"'’”…。、，．！？：；）」』]+$/u;
+// Starts only where a run starts, so a long run is not rescanned from each of its characters.
+const TRAILING = /(?<![.,;:!?)\]}"'’”…。、，．！？：；）」』])[.,;:!?)\]}"'’”…。、，．！？：；）」』]+$/u;
 
 export function skillWords(text: string, names: ReadonlySet<string>): SkillRun[] {
   const runs: SkillRun[] = [];
