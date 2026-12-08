@@ -428,13 +428,16 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
     for (const item of inbox.splice(0)) item.refused(new Error("not_running"));
     wake?.();
   };
+  // The credential stays off the CLI's command line, which is visible beyond the process: it reaches the control server
+  // through the CLI's environment, since Claude Code expands each ${NAME} in an MCP server's env from its own.
+  const control = input.control?.();
   const q = query({ prompt: messages(), options: {
     ...(input.sources?.length ? { additionalDirectories: agentDirectories("claude", input.permissionMode ?? "default", input.sources.map(source => source.path)) } : {}),
-    cwd: input.cwd, env: input.env, pathToClaudeCodeExecutable: input.command, settingSources: ["user", "project", "local"], includePartialMessages: true,
+    cwd: input.cwd, env: control ? { ...input.env, ...control.env } : input.env, pathToClaudeCodeExecutable: input.command, settingSources: ["user", "project", "local"], includePartialMessages: true,
     // Every Claude run asks for the next-message suggestion; whether one comes is the CLI's and the environment's call
     // (environment.ts promptSuggestionEnv). It arrives after the turn's result, so the loop below keeps reading.
     promptSuggestions: true,
-    ...(input.control ? { mcpServers: { [INTERNAL_CONTROL_SERVER]: input.control() } } : {}),
+    ...(control ? { mcpServers: { [INTERNAL_CONTROL_SERVER]: { ...control, env: Object.fromEntries(Object.keys(control.env).map(name => [name, `\${${name}}`])) } } } : {}),
     // A repo's settings env API key or apiKeyHelper would otherwise replace the doan login; pinning the login's organization
     // (SDK managedSettings forceLoginOrgUUID, code.claude.com/docs/en/managed-settings) makes Claude Code refuse such a run.
     ...(organization ? { managedSettings: { forceLoginOrgUUID: organization } } : {}),
