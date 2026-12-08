@@ -47,37 +47,120 @@
 }
 
 
-/* README artwork: "Relay", the dummy dark-theme mobile app (an AI agent you hand tasks to) whose drafts the README
-   boards show. Its own palette, far from Doan's violet: graphite surfaces and an electric lime accent. */
+/* README artwork: "Harbor", the dummy spend-management product (cards, approvals, receipts) whose drafts the README
+   boards show. Light theme, cool grays and a deep teal far from Doan's violet. */
 :root {
-  --relay-paper: #ffffff;
-  --relay-paper-ink: #121314;
-  --relay-paper-ink-2: #5d6063;
-  --relay-paper-line: #dedcd5;
-  --relay-bezel: #050506;
-  --relay-bg: #0b0c0e;
-  --relay-surface: #15171a;
-  --relay-raised: #1f2226;
-  --relay-line: #2b2f34;
-  --relay-ink: #f2f4ef;
-  --relay-ink-2: #a7aca4;
-  --relay-ink-3: #6e736d;
-  --relay-lime: #c6f25c;
-  --relay-lime-ink: #11150a;
-  --relay-lime-soft: #c6f25c24;
-  --relay-lime-dim: #8fb53a;
-  --relay-coral: #ff7a63;
-  --relay-coral-soft: #ff7a6326;
-  --relay-amber: #f6c04b;
-  --relay-amber-soft: #f6c04b26;
-  --relay-mint: #6fe0b0;
-  --relay-sky: #7cc6ff;
-  --relay-scrim: #000000a6;
-}
-:root {
-  /* Relay boards: the phone's drop shadow and hairline. */
-  --relay-phone-shadow: #0000008c;
-  --relay-phone-ring: #00000014;
+  /* Brand — Harbor teal */
+  --harbor-brand-50: #EDF7F3;
+  --harbor-brand-100: #D3EDE4;
+  --harbor-brand-200: #A9DACA;
+  --harbor-brand-300: #73C0A9;
+  --harbor-brand-400: #3EA187;
+  --harbor-brand-500: #1B856E;
+  --harbor-brand-600: #0E6D5B;
+  --harbor-brand-700: #0B594B;
+  --harbor-brand-800: #0B483D;
+  --harbor-brand-900: #0A3A32;
+  --harbor-brand-950: #06241F;
+
+  /* Neutral — cool gray */
+  --harbor-neutral-0: #FFFFFF;
+  --harbor-neutral-25: #FCFCFD;
+  --harbor-neutral-50: #F5F6F8;
+  --harbor-neutral-100: #ECEEF2;
+  --harbor-neutral-200: #E0E3E8;
+  --harbor-neutral-300: #C9CED6;
+  --harbor-neutral-400: #9AA1AD;
+  --harbor-neutral-500: #6B7280;
+  --harbor-neutral-600: #4D5562;
+  --harbor-neutral-700: #363C47;
+  --harbor-neutral-800: #23272F;
+  --harbor-neutral-900: #15181D;
+
+  /* Semantic */
+  --harbor-success-50: #E9F6EE;
+  --harbor-success-100: #D3EEDD;
+  --harbor-success-200: #BEE3CB;
+  --harbor-success-500: #2A9457;
+  --harbor-success-600: #1C7C45;
+  --harbor-success-700: #156337;
+  --harbor-warning-50: #FEF4DD;
+  --harbor-warning-100: #FDE9B9;
+  --harbor-warning-200: #F4D48E;
+  --harbor-warning-500: #C27A06;
+  --harbor-warning-600: #9A5A00;
+  --harbor-warning-700: #7A4600;
+  --harbor-danger-50: #FCEDEA;
+  --harbor-danger-100: #F9DAD5;
+  --harbor-danger-200: #F2C3BC;
+  --harbor-danger-500: #D9493B;
+  --harbor-danger-600: #BF3529;
+  --harbor-danger-700: #9E2A20;
+  --harbor-info-50: #ECF2FC;
+  --harbor-info-100: #D9E5FA;
+  --harbor-info-200: #C4D5F4;
+  --harbor-info-500: #3A6FD6;
+  --harbor-info-600: #2558BE;
+  --harbor-info-700: #1D469A;
+
+  /* Category tints (merchant tiles, legend) */
+  --harbor-cat-travel-bg: #E7EFFB;
+  --harbor-cat-travel-fg: #2D5DB8;
+  --harbor-cat-meals-bg: #FCEFD9;
+  --harbor-cat-meals-fg: #A35A07;
+  --harbor-cat-software-bg: #F1EAF8;
+  --harbor-cat-software-fg: #6E3F9A;
+  --harbor-cat-lodging-bg: #FBE9EC;
+  --harbor-cat-lodging-fg: #A93A54;
+  --harbor-cat-office-bg: #E9EEF0;
+  --harbor-cat-office-fg: #46606B;
+
+  /* Card art */
+  --harbor-card-a: #127563;
+  --harbor-card-b: #0A3A32;
+  --harbor-card-c: #041B17;
+  --harbor-gold-200: #F3E2B4;
+  --harbor-gold-400: #D8B66C;
+  --harbor-gold-600: #A9853C;
+
+  /* Alphas */
+  --harbor-white-a08: rgba(255, 255, 255, 0.08);
+  --harbor-white-a14: rgba(255, 255, 255, 0.14);
+  --harbor-white-a24: rgba(255, 255, 255, 0.24);
+  --harbor-white-a64: rgba(255, 255, 255, 0.64);
+  --harbor-white-a80: rgba(255, 255, 255, 0.8);
+  --harbor-ink-a06: rgba(21, 24, 29, 0.06);
+  --harbor-scrim: rgba(15, 18, 24, 0.46);
+  --harbor-brand-a12: rgba(14, 109, 91, 0.12);
+  --harbor-brand-a24: rgba(14, 109, 91, 0.24);
+
+  /* Elevation */
+  --harbor-shadow-xs: 0 1px 2px rgba(21, 24, 29, 0.06);
+  --harbor-shadow-sm: 0 1px 2px rgba(21, 24, 29, 0.05), 0 2px 8px rgba(21, 24, 29, 0.05);
+  --harbor-shadow-md: 0 2px 4px rgba(21, 24, 29, 0.04), 0 8px 20px -4px rgba(21, 24, 29, 0.1);
+  --harbor-shadow-lg: 0 4px 10px rgba(21, 24, 29, 0.05), 0 24px 48px -12px rgba(21, 24, 29, 0.22);
+  --harbor-shadow-sheet: 0 -8px 32px rgba(10, 30, 26, 0.18);
+  --harbor-shadow-card: 0 12px 28px -8px rgba(6, 36, 31, 0.45), 0 2px 6px rgba(6, 36, 31, 0.2);
+  --harbor-shadow-btn: 0 1px 2px rgba(6, 36, 31, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --harbor-ring-focus: 0 0 0 4px rgba(14, 109, 91, 0.18);
+  --harbor-ring-danger: 0 0 0 4px rgba(191, 53, 41, 0.14);
+
+  /* Roles — point at primitives; product code uses these */
+  --harbor-surface-page: var(--harbor-neutral-50);
+  --harbor-surface-card: var(--harbor-neutral-0);
+  --harbor-surface-inset: var(--harbor-neutral-100);
+  --harbor-surface-overlay: var(--harbor-scrim);
+  --harbor-text-primary: var(--harbor-neutral-900);
+  --harbor-text-secondary: var(--harbor-neutral-600);
+  --harbor-text-tertiary: var(--harbor-neutral-500);
+  --harbor-text-on-brand: var(--harbor-neutral-0);
+  --harbor-border-default: var(--harbor-neutral-200);
+  --harbor-border-strong: var(--harbor-neutral-500);
+  --harbor-border-focus: var(--harbor-brand-500);
+  --harbor-action-primary: var(--harbor-brand-600);
+  --harbor-action-primary-hover: var(--harbor-brand-700);
+  --harbor-action-secondary: var(--harbor-neutral-0);
+  --harbor-action-danger: var(--harbor-danger-600);
 }
 
 /* Checkout content inside the panel header fade preview. */
