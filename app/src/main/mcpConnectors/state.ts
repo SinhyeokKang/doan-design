@@ -1,6 +1,6 @@
 import type { Readiness } from "../agentAuth/types";
 
-// What a provider's status command says about one server (parseClaudeMcpGet, parseCodexMcpList).
+// What a provider's status command says about one server (parseClaudeMcpGet, codexMcpServers).
 export type McpFacts = { registered: false } | { registered: true; authenticated: boolean };
 export type CheckOutcome = { ok: true; facts: McpFacts } | { ok: false; reason: "failed" | "timeout" | "unparsable" };
 // Status commands use the network, so they run only at set moments and the last value stays shown meanwhile

@@ -5,8 +5,8 @@ import { QUESTION_LIMITS, type Question } from "./question";
 import { countTextChange } from "./editLines";
 import { presetMemo } from "../designSkills";
 import { commandAction, type CommandAction } from "./commandAction";
-import { callIdOf, contextBefore, contextValue, displayPath, editResult, GENERAL_STAGE, GENERIC_SUMMARY, PERMISSION_SUMMARY_MAX, permissionReason, storableText, transportError } from "./transport";
-import { clip, quoted } from "./cardText";
+import { callIdOf, contextBefore, contextValue, displayPath, editResult, GENERAL_STAGE, GENERIC_SUMMARY, permissionReason, storableText, transportError } from "./transport";
+import { clip, PERMISSION_SUMMARY_MAX, quoted } from "./cardText";
 import type { EventPayload, FailureCode, PermissionOption, TransportResult, TransportState, TurnStage } from "./types";
 
 // Agent Client Protocol (https://agentclientprotocol.com) over newline-delimited JSON-RPC 2.0 on stdio.

@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import type { OnboardingResponse, OpenResponse, PrototypeResponse, RemoveResponse, RenderCheckResponse, RenderResponse } from "../formats/types";
+import type { OnboardingResponse, WorkOther, OpenResponse, PrototypeResponse, RemoveResponse, RenderCheckResponse, RenderResponse } from "../formats/types";
 import { answerLine } from "./runtime";
 import type { FolderState } from "./folderState";
 
@@ -7,7 +7,7 @@ import type { FolderState } from "./folderState";
 // or a project removal (v7), which stay with the terminal's full token.
 const token = "f".repeat(64), conversation = "c".repeat(64), root = "/repo", path = ".doan/canvases/a.html";
 const state = () => ({
-  isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), selections: vi.fn(() => []), work: vi.fn(), conversationWork: vi.fn(), workOthers: vi.fn(() => []),
+  isOpen: vi.fn((value: string) => value === root), selection: vi.fn(() => null), selections: vi.fn(() => []), work: vi.fn(), conversationWork: vi.fn(() => true), workOthers: vi.fn((): WorkOther[] => []),
   onboarding: vi.fn(async (): Promise<OnboardingResponse> => ({ v: 2, ok: true, op: "start", result: { sessionId: "s1", revision: 0, completed: false, agents: null, project: null, operations: [] } })),
   open: vi.fn(async (): Promise<OpenResponse> => ({ v: 4, ok: true, opened: true, frame: "none" })),
   playPrototype: vi.fn((): PrototypeResponse => ({ v: 6, ok: true, played: true })),
@@ -59,4 +59,17 @@ test("the full token keeps every version", async () => {
   expect(service.remove).toHaveBeenCalledOnce();
   expect(service.render).toHaveBeenCalledOnce();
   expect(service.renderCheck).toHaveBeenCalledOnce();
+});
+
+// ARCHITECTURE §4 'Conversation state' and 'Other sessions': others follow only an update the conversation state accepted;
+// a dropped one (no running turn, or another root) is answered ok without them.
+test("a dropped conversation update is answered ok without others, and an accepted one lists them", async () => {
+  const service = state();
+  service.workOthers.mockReturnValue([{ kind: "terminal", provider: "codex" }]);
+  const update = JSON.stringify({ v: 3, token: conversation, root, action: "update", path, conversation: "c1" });
+  service.conversationWork.mockReturnValueOnce(false);
+  expect(await answerLine(update, token, service, conversation)).toEqual({ v: 3, ok: true });
+  expect(service.workOthers).not.toHaveBeenCalled();
+  expect(await answerLine(update, token, service, conversation)).toEqual({ v: 3, ok: true, others: [{ kind: "terminal", provider: "codex" }] });
+  expect(service.workOthers).toHaveBeenCalledOnce();
 });

@@ -446,6 +446,17 @@ describe("status reads", () => {
     expect(status(s, "claude", "doan-figma")).toBe("check_failed");
     expect(status(s, "claude", "doan-notion")).toBe("not_connected");
   });
+
+  // A registration under the server's name at another URL is not that server (ARCHITECTURE §7 'Registration'), so its
+  // sign-in never reads as the stored server's.
+  it.each(["claude", "codex"] as const)("%s: a signed-in registration of another URL under the server's name reads as Not connected", async provider => {
+    cli.registered[provider].set("doan-notion", { url: "https://old.example.com/mcp", auth: true });
+    cli.registered[provider].set("doan-figma", { url: "https://mcp.figma.com/mcp", auth: true });
+    const s = service();
+    s.refresh(); await s.idle();
+    expect(status(s, provider, "doan-notion")).toBe("not_connected");
+    expect(status(s, provider, "doan-figma")).toBe("connected");
+  });
 });
 
 describe("disconnect", () => {
