@@ -108,7 +108,7 @@ function freeEnd(header: HTMLElement): number {
 export function AgentUsageButton({ openSettings, canvasPress }: { openSettings(): boolean; canvasPress?: CanvasPress | undefined }) {
   const [entries, setEntries] = useState<UsageEntry[]>([]);
   const [open, setOpen] = useState(false);
-  const [, setTick] = useState(0);
+  const [tick, setTick] = useState(0);
   const [free, setFree] = useState(Infinity);
   const header = useRef<HTMLElement | null>(null);
   const list = useRef<HTMLUListElement | null>(null);
@@ -146,13 +146,13 @@ export function AgentUsageButton({ openSettings, canvasPress }: { openSettings()
     return () => clearInterval(timer);
   }, [open]);
   // A window whose reset time passes leaves the ring even while closed. setTimeout overflows past 2^31 − 1 ms (a
-  // 30-day window) and would fire at once, so a far reset only redraws early and waits again.
+  // 30-day window) and would fire at once, so a far reset redraws early and the redraw (tick) arms the timer again.
   const nextReset = Math.min(...shown.flatMap(entry => entry.reading?.status === "ok" ? entry.reading.windows.flatMap(w => w.resetsAt !== undefined && w.resetsAt > Date.now() ? [w.resetsAt] : []) : []));
   useEffect(() => {
     if (!Number.isFinite(nextReset)) return;
     const timer = setTimeout(() => setTick(tick => tick + 1), Math.min(nextReset - Date.now(), 2 ** 31 - 1));
     return () => clearTimeout(timer);
-  }, [nextReset]);
+  }, [nextReset, tick]);
   // The last provider signed out under the open popover: the button goes, so focus goes to the current tab. A usage push
   // can do this while the window is behind, so the hand-off is made again on activation.
   const handFocus = useActivationFocus();
