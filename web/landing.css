@@ -232,19 +232,25 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
 .foot-bot{display:flex;justify-content:space-between;gap:24px;margin-top:64px;padding-top:24px;border-top:1px solid var(--border-standard);font-size:13px;color:var(--text-metadata)}
 
 /* ---------- between desktop and narrow ---------- */
-@container page (max-width:1100px){
-  .wrap{padding-inline:64px}
-  .hero-row,.split{grid-template-columns:minmax(0,1fr) 360px;gap:48px}
-  .end{grid-template-columns:minmax(0,1fr) 400px}
-  h1{font-size:72px}
+/* Below 1440 the desktop layout scales with the page, so its line breaks hold. */
+@container page (max-width:1439px){
+  .wrap{padding-inline:8.89cqi}
+  .hero-row,.split{grid-template-columns:minmax(0,1fr) 30.56cqi;gap:4.44cqi}
+  .end{grid-template-columns:minmax(0,1fr) 38.89cqi;gap:3.33cqi}
+  h1{font-size:5.83cqi}
+  h2{font-size:3.89cqi}
 }
-@container page (min-width:701px) and (max-width:1100px){.stage{height:auto;aspect-ratio:1184/780}}
+@container page (min-width:701px){.stage{height:auto;aspect-ratio:1184/780}}
 @container page (max-width:900px){
   .wrap{padding-inline:40px}
   .links{gap:24px}.gh span{display:none}
   .hero-row,.split,.end{grid-template-columns:1fr;gap:24px}
+  h1{font-size:64px}
+  h2{font-size:44px}
   .hero-row>div{display:contents}
   .hero-row h1{order:1}.hero-row .lead{order:2;padding-top:0;max-width:640px}.hero-row .ctas{order:3;margin-top:8px}.hero-row .fine{order:4;margin-top:0}
+  .foot-top{grid-template-columns:1fr;gap:40px}
+  .foot-bot{flex-direction:column;gap:8px}
 }
 
 /* ---------- narrow (mobile 390) ---------- */
