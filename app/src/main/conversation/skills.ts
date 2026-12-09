@@ -109,7 +109,8 @@ export function parseGrokSkills(update: unknown, root: string): SkillSummary[] {
   const within = (path: unknown) => {
     if (typeof path !== "string" || !isAbsolute(path)) return false;
     try { const resolved = realpathSync.native(path); return resolved === real || resolved.startsWith(real.endsWith(sep) ? real : real + sep); }
-    catch { return false; }
+    // A missing file or a broken or looping link is no skill; any other error fails the read rather than store a part.
+    catch (error) { if (absent(error) || errorCode(error) === "ELOOP") return false; throw error; }
   };
   return limited(update.availableCommands.filter(record).filter(c => grokProject(c) && name(c.name) && c.name !== "doan" &&
     c.name === (c._meta as Record<string, unknown>).bareName && within((c._meta as Record<string, unknown>).path))

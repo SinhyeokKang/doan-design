@@ -1,11 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { commandLists } from "../../renderer/commandView";
 import { passthroughCommands } from "./providerCommands";
-import { acpReportedNames, allowedCommands, GROK_LIST_START, grokListNext, grokListState, grokRepositoryRoot, parseAcpCommands, parseGrokSkills, type GrokListEvent } from "./skills";
+import { acpReportedNames, allowedCommands, GROK_LIST_START, SkillCatalog, grokListNext, grokListState, grokRepositoryRoot, parseAcpCommands, parseGrokSkills, type GrokListEvent } from "./skills";
 import recorded from "./fixtures/grok-available-commands.json";
+import { doanOwner } from "./owner.fixture";
 
 type Scenario = { cwd: string; events: ({ type: string; phase?: string; availableCommands?: unknown[] })[] };
 const scenarios = recorded.scenarios as unknown as Record<string, Scenario>;
@@ -66,6 +67,30 @@ describe("parseGrokSkills", () => {
       entry("missing", join(root, "gone", "SKILL.md")), entry("number", 7), entry("ok", join(root, "ok", "SKILL.md")),
     ] };
     expect(parseGrokSkills(update, root)).toEqual([skill("ok", "ok.")]);
+  });
+  // A missing file or a broken link is no skill; any other error fails the read, so no partial list replaces the last
+  // one for 30 seconds (POSTMORTEM 2026-11 'readRegular').
+  it("fails on a path it cannot check, and still skips a missing file or a broken link", async () => {
+    const { cwd } = real("trusted-fenced-fresh-profile");
+    const root = grokRepositoryRoot(cwd), entry = (name: string, path: string) => ({ name, description: `${name}.`, _meta: { scope: "local", path, bareName: name } });
+    const locked = join(root, ".agents", "skills", "locked"), path = join(locked, "SKILL.md");
+    mkdirSync(locked, { recursive: true }); writeFileSync(path, "");
+    symlinkSync(join(root, "nowhere"), join(root, ".agents", "skills", "broken"));
+    const update = { sessionUpdate: "available_commands_update", availableCommands: [entry("locked", path), entry("broken", join(root, ".agents", "skills", "broken", "SKILL.md")), entry("gone", join(root, "gone", "SKILL.md"))] };
+    expect(parseGrokSkills(update, root)).toEqual([skill("locked", "locked.")]);
+    chmodSync(locked, 0o000);
+    try {
+      expect(() => parseGrokSkills(update, root)).toThrow(/EACCES/);
+      let clock = 0, reads = 0;
+      const catalog = new SkillCatalog(async () => ({ runtime: "grok", configDir: "/p", cwd: root, command: "/fake", env: {}, owner: doanOwner("grok"), installed: "1.0.98" }),
+        async () => { reads++; return parseGrokSkills(update, root); }, () => clock);
+      await expect(catalog.skills(root, "grok")).rejects.toThrow(/EACCES/);
+      chmodSync(locked, 0o755);
+      expect(await catalog.skills(root, "grok")).toEqual({ skills: [skill("locked", "locked.")] });
+      clock += 1;
+      expect(await catalog.skills(root, "grok")).toEqual({ skills: [skill("locked", "locked.")] });
+      expect(reads).toBe(2);
+    } finally { chmodSync(locked, 0o755); }
   });
   it("applies the shared name, description and row limits", () => {
     const { cwd } = real("trusted-fenced-fresh-profile");
