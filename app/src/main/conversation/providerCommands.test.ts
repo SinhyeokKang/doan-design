@@ -47,7 +47,7 @@ describe("COMMAND_ALLOWLIST", () => {
     expect(names).toEqual({
       claude: ["clear", "compact", "context", "init", "review", "usage"],
       codex: ["compact", "review"],
-      grok: [],
+      grok: ["compact", "session-info"],
       copilot: ["compact", "context", "init", "rename", "review", "session", "usage"],
       antigravity: ["compact"],
     });
@@ -73,7 +73,7 @@ describe("UNSUPPORTED_COMMANDS", () => {
   });
   it("names the PoC candidates that did not run where they are not allowed", () => {
     expect(UNSUPPORTED_COMMANDS.codex).toEqual(expect.arrayContaining(["clear", "init", "context", "cost"]));
-    expect(UNSUPPORTED_COMMANDS.grok).toEqual(expect.arrayContaining(["compact", "clear", "init", "review", "context", "cost"]));
+    expect(UNSUPPORTED_COMMANDS.grok).toEqual(expect.arrayContaining(["clear", "init", "review", "context", "cost"]));
     expect(UNSUPPORTED_COMMANDS.antigravity).toEqual(expect.arrayContaining(["clear", "init", "review", "context", "cost", "plan", "schedule", "browser", "logout"]));
   });
   it("never names an allowed command", () => {
@@ -83,6 +83,12 @@ describe("UNSUPPORTED_COMMANDS", () => {
   it("leaves unconfirmed ACP commands out", () => {
     expect(UNSUPPORTED_COMMANDS.copilot).not.toContain("plan");
     expect(UNSUPPORTED_COMMANDS.grok).not.toContain("rename-chat");
+  });
+  // A command the table lists runs, so it is no card (the T1 /context answered nothing and stays one).
+  it("takes Grok's confirmed commands off its cards", () => {
+    expect(UNSUPPORTED_COMMANDS.grok).not.toContain("compact");
+    expect(UNSUPPORTED_COMMANDS.grok).not.toContain("session-info");
+    expect(UNSUPPORTED_COMMANDS.grok).toContain("context");
   });
 });
 

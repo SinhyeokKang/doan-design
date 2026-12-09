@@ -53,7 +53,8 @@ describe("allowedCommands", () => {
     const reported = new Map([["compact", "Shrink the history."], ["plan", "Plan first."], ["usage", ""]]);
     expect(allowedCommands("copilot", "1.0.105", reported)).toEqual([command("compact", "Shrink the history."), command("usage", "")]);
     expect(allowedCommands("copilot", "1.0.105")).toEqual([]);
-    expect(allowedCommands("grok", "1.0.98", new Map([["compact", "Compact the context."]]))).toEqual([]);
+    expect(allowedCommands("grok", "1.0.98", new Map([["compact", "Compact the context."]]))).toEqual([command("compact", "Compact the context.")]);
+    expect(allowedCommands("grok", "1.0.98")).toEqual([]);
     expect(allowedCommands("antigravity", "1.3.0", new Map([["plan", ""], ["logout", ""]]))).toEqual([]);
   });
   // Claude's SDK list lacks /review (an alias of code-review), which runs, so the list only lends descriptions.
@@ -88,7 +89,9 @@ describe("parseAcpCommands", () => {
     expect(parseAcpCommands("copilot", acpUpdate("usage", "model", "compact", "plan", "review"), "1.0.105")).toEqual([
       command("compact", "Server compact."), command("review", "Server review."), command("usage", "Server usage."),
     ]);
-    expect(parseAcpCommands("grok", acpUpdate("rename-chat", "compact", "statusline"), "1.0.98")).toEqual([]);
+    expect(parseAcpCommands("grok", acpUpdate("rename-chat", "session-info", "compact", "statusline"), "1.0.98")).toEqual([
+      command("compact", "Server compact."), command("session-info", "Server session-info."),
+    ]);
     expect(parseAcpCommands("antigravity", acpUpdate("plan", "logout"), undefined)).toEqual([]);
   });
   it("skips rows it cannot read and keeps a description's first line", () => {

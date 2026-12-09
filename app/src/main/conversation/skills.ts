@@ -1,5 +1,5 @@
-import { lstatSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, sep } from "node:path";
 import type { Provider } from "../agentAuth/types";
 import { readRegularFileNoFollowSync } from "../regularFile";
 import { COMMAND_ALLOWLIST } from "./providerCommands";
@@ -97,6 +97,44 @@ export function parseAntigravitySkills(entries: readonly { dir: string; content:
   }
   return limited(rows);
 }
+// Grok's available_commands_update names each entry's source: _meta.scope "local" (the cwd's skill folders) or "repo"
+// (those above it up to the repository root) is the project's; "user", "bundled", workflows and built-ins are not.
+const GROK_PROJECT = new Set<unknown>(["local", "repo"]);
+const grokProject = (c: Record<string, unknown>) => record(c._meta) && GROK_PROJECT.has(c._meta.scope);
+// Grok reports a linked skill by its unresolved path in the repository, so the real path decides; one it renamed for a
+// collision with its built-ins (name "local:compact", bareName "compact") cannot be written as the skill's own word.
+export function parseGrokSkills(update: unknown, root: string): SkillSummary[] {
+  if (!record(update) || update.sessionUpdate !== "available_commands_update" || !Array.isArray(update.availableCommands)) throw new Error("session_unavailable");
+  const real = realpathSync.native(root);
+  const within = (path: unknown) => {
+    if (typeof path !== "string" || !isAbsolute(path)) return false;
+    try { const resolved = realpathSync.native(path); return resolved === real || resolved.startsWith(real.endsWith(sep) ? real : real + sep); }
+    catch { return false; }
+  };
+  return limited(update.availableCommands.filter(record).filter(c => grokProject(c) && name(c.name) && c.name !== "doan" &&
+    c.name === (c._meta as Record<string, unknown>).bareName && within((c._meta as Record<string, unknown>).path))
+    .map(c => ({ kind: "skill" as const, name: c.name as string, description: typeof c.description === "string" ? firstLine(c.description) : "" })));
+}
+// The repository root Grok reads "repo" skills up to: the nearest folder at or above cwd holding .git, else cwd.
+export function grokRepositoryRoot(cwd: string): string {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    try { lstatSync(join(dir, ".git")); return dir; }
+    catch (error) { if (!absent(error)) throw error; }
+    if (dirname(dir) === dir) return cwd;
+  }
+}
+export type GrokListEvent = { kind: "phase"; phase: string } | { kind: "commands"; update: unknown };
+export type GrokListState = { state: "complete" | "empty"; update: unknown } | { state: "incomplete" };
+// session/new answers before Grok's setup ends: an update before the _x.ai/session/setup phase response_ready can miss
+// entries, and the first one after it is the whole list (T1, grok 1.0.98). Incomplete is a failure, never "no skills".
+export function grokListState(events: readonly GrokListEvent[]): GrokListState {
+  const ready = events.findIndex(e => e.kind === "phase" && e.phase === "response_ready");
+  const first = ready < 0 ? undefined : events.slice(ready + 1).find(e => e.kind === "commands");
+  if (first?.kind !== "commands") return { state: "incomplete" };
+  const update = first.update;
+  const project = record(update) && Array.isArray(update.availableCommands) && update.availableCommands.some(c => record(c) && grokProject(c));
+  return { state: project ? "complete" : "empty", update };
+}
 const errorCode = (error: unknown) => error instanceof Error && "code" in error ? error.code : undefined;
 const absent = (error: unknown) => errorCode(error) === "ENOENT" || errorCode(error) === "ENOTDIR";
 // Only absence means no skills; any other failure throws so SkillCatalog keeps the last list and reads again.
@@ -160,14 +198,15 @@ export function parseClaudeCommands(commands: unknown, installed: string | undef
 // input?}]}. Names come without the slash.
 export function parseAcpCommands(provider: Provider, update: unknown, installed: string | undefined): SkillSummary[] {
   if (!record(update) || update.sessionUpdate !== "available_commands_update" || !Array.isArray(update.availableCommands)) throw new Error("session_unavailable");
-  const rows = update.availableCommands.filter(record).filter(c => name(c.name));
+  // A Grok project entry is a skill, so it never lends a built-in its description.
+  const rows = update.availableCommands.filter(record).filter(c => name(c.name) && !grokProject(c));
   return allowedCommands(provider, installed, new Map(rows.map(c => [c.name as string, typeof c.description === "string" ? firstLine(c.description) : ""])));
 }
 // Every command name an available_commands_update reports, the ones Doan does not list included; null for one it cannot
-// read, as parseAcpCommands refuses it.
+// read, as parseAcpCommands refuses it. Grok's project entries are skills, never sent as written: the skill line wins.
 export function acpReportedNames(update: unknown): string[] | null {
   if (!record(update) || update.sessionUpdate !== "available_commands_update" || !Array.isArray(update.availableCommands)) return null;
-  return [...new Set(update.availableCommands.filter(record).map(c => c.name).filter(name))].slice(0, ROWS);
+  return [...new Set(update.availableCommands.filter(record).filter(c => !grokProject(c)).map(c => c.name).filter(name))].slice(0, ROWS);
 }
 // The commands an ACP conversation's connection last reported, pushed at the server's own times. An unreadable update
 // keeps the list; another connection never shows it (POSTMORTEM 2026-11-06).
