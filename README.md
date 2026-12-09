@@ -122,7 +122,7 @@ Save a canvas as one HTML file that opens in a browser without Doan, the repo or
 
 <a href="docs/assets/readme/mcp.png"><img src="docs/assets/readme/mcp.png" alt="Notion, Atlassian and Figma connectors in Settings" width="100%" /></a>
 
-Claude Code and Codex conversations can use remote MCP servers — Notion, Atlassian, Figma or any HTTPS server — so the agent reads the spec behind a canvas. Antigravity can also reuse the URL servers you already set up for it, if you turn that on.
+Claude Code and Codex conversations can use remote MCP servers — Notion, Atlassian, Figma or any HTTPS server — so the agent reads the spec behind a canvas. Grok Build can connect to them too; Notion is the one tested with it so far. Antigravity can also reuse the URL servers you already set up for it, if you turn that on.
 
 </td>
 <td width="50%" valign="top">
@@ -186,7 +186,7 @@ Twenty design briefs, adapted from [Impeccable](https://github.com/pbakaus/impec
 |---|---|---|---|
 | Claude Code | ✓ | ✓ | ✓ |
 | Codex | ✓ | ✓ | ✓ |
-| Grok Build | ✓ | ✓ | — |
+| Grok Build | ✓ | ✓ | Notion tested; Atlassian and Figma not yet |
 | Antigravity | ✓ | ✓ | Reuses your own URL servers (opt-in) |
 | GitHub Copilot | ✓ | ✓ | — |
 
