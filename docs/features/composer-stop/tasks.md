@@ -1,6 +1,6 @@
 # 컴포저 Stop으로 턴 중단 통일 — tasks
 
-선행 조건: `/design-draft`로 `.doan/canvases/00-upcoming/composer-stop.html`을 그리고 사용자가 앱에서 확인한 뒤 시작한다. Stopping 문장과 대기 메시지 툴팁 문구는 그 드래프트에서 정한다.
+드래프트 `.doan/canvases/00-upcoming/composer-stop.html`은 사용자가 확정했다. 문구와 높이 규칙은 design.md '드래프트'에 있다.
 
 포맷 변경이 없어 스키마 단계는 없다. 순서는 순수 함수 → 호스트·UI → 실제 앱 → 문서다.
 
@@ -35,13 +35,13 @@ Stop이 두 개이거나 백그라운드 Stop이 없는 중간 상태가 생기�
   - 다음 메시지 제안 placeholder가 있어도 슬롯이 Stop이다.
   - 요청 대기 중 글이 있어도 Stop이다.
   - 확인: `npm --prefix app test -- DockedComposer` 통과
-- [ ] `ConversationThread`: `.bg-stop`, `stopLine`, `stoppingTurn`, `mainWasStopping`, `lineFocused`, `onStopBackground` prop, `onStop` prop, `stop(requestId)`를 지운다. 줄 문장은 호스트가 넘긴 Stopping 여부로 바뀐다. sr-only 상태 안내는 유지한다.
+- [ ] `ConversationThread`: `.bg-stop`, `stopLine`, `stoppingTurn`, `mainWasStopping`, `lineFocused`, `onStopBackground` prop, `onStop` prop, `stop(requestId)`를 지운다. 줄 문장은 호스트가 넘긴 Stopping 여부로 바뀌고, 멈추는 동안 항목 높이를 유지한다(280 폭에서도). sr-only 상태 안내는 유지한다.
   - 확인: `npm --prefix app test -- ConversationThread` 통과 (`ConversationThread.background.test.tsx` 갱신)
 - [ ] `AnswerPopover`: 권한 요청·질문 버튼 줄에서 Stop과 `onStop` prop을 지우고, 전송 중 잠금 규칙에서 Stop 예외를 지운다.
   - 확인: `npm --prefix app test -- AnswerPopover` 통과
 - [ ] `CanvasConversationPanel`, `ProjectOverview`: `onStop`·`onStopBackground`를 컴포저로 옮기고 쓰레드에는 Stopping 여부만 넘긴다. 다른 창에서 누른 Stop이 send가 들어가는 중에 처리되는지 테스트한다. main은 바꾸지 않는다.
   - 확인: `npm --prefix app test -- CanvasConversationPanel ProjectOverview PrototypeConversation` 통과
-- [ ] CSS 정리(`.bg-stop`, 줄 grid, `.ap-actions` 그룹)와 정적 검사
+- [ ] CSS 정리(`.bg-stop`, 줄 grid)와 정적 검사
   - 확인: `npm --prefix app run lint`, `npm --prefix app run typecheck` 통과
 
 — 커밋 경계 —

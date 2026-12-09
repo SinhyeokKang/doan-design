@@ -13,10 +13,10 @@
 | `app/src/renderer/DockedComposer.tsx` | 백그라운드 정보(`turnId`, main의 `stopping`, 대기 행 여부)와 `onStopBackground(turnId)`를 받는다. 이 창의 Stopping 상태(대화 id + turnId)를 가진다. 백그라운드 Stop은 `focus({kind:"stopped"})`를 건너뛴다. 실패하면 호스트의 토스트 경로를 쓴다 |
 | `app/src/renderer/ComposerParts.tsx` `SendButton` | Stop에 `aria-disabled`(포커스를 유지하는 비활성)와 스피너, 백그라운드 이름·툴팁·설명을 표현할 prop을 더한다. 지금 Stop은 `disabled` 경로만 있다 |
 | `app/src/renderer/ConversationThread.tsx` | `.bg-stop` 버튼, `stopLine`, `stoppingTurn`, `mainWasStopping`, 줄 포커스 복구(`lineFocused`)와 `onStopBackground` prop을 지운다. 팝오버로 넘기던 `onStop` prop과 `stop(requestId)`도 지운다. 줄 문장은 Stopping 여부를 받아 바뀐다 |
-| `app/src/renderer/turnStatus.ts` | `backgroundLine`의 `stopping` 입력을 지운다. `backgroundText`가 Stopping 문장을 고른다. `stopBackground`는 그대로 쓴다 |
-| `app/src/renderer/AnswerPopover.tsx` | 권한 요청·질문 버튼 줄에서 Stop과 `onStop` prop을 지운다. 전송 중 잠금 규칙에서 "Stop만 살아 있다"는 예외를 지운다 |
+| `app/src/renderer/turnStatus.ts`, `taskView.ts` | `turnStatus.ts` `backgroundLine`의 `stopping` 입력을 지운다. `taskView.ts` `backgroundText`가 Stopping 문장을 고른다(테스트는 `turnStatus.tasks.test.ts`). `stopBackground`는 그대로 쓴다 |
+| `app/src/renderer/AnswerPopover.tsx` | 권한 요청·질문 버튼 줄에서 Stop과 `onStop` prop을 지운다. 전송 중 잠금 규칙에서 "Stop만 살아 있다"는 예외를 지운다. |
 | `app/src/renderer/CanvasConversationPanel.tsx`, `ProjectOverview.tsx` | 쓰레드에 넘기던 `onStop`과 `onStopBackground`를 컴포저로 옮긴다. `summary.background`는 두 호스트가 이미 갖고 있다. 쓰레드에는 줄 문장을 위한 Stopping 여부만 넘긴다. 프로토타입 창은 `CanvasConversation`을 쓰므로(`PrototypeConversation.tsx`) 따로 고치지 않는다 |
-| CSS | `.bg-stop` 규칙, 줄 grid의 Stop 행, 팝오버 `.ap-actions` 그룹 배치 |
+| CSS | `.bg-stop` 규칙과 줄 grid의 Stop 행을 지운다. 팝오버 CSS는 바꾸지 않는다 |
 
 ### Stopping 상태의 출처
 
@@ -37,9 +37,12 @@ main은 다른 창이 이미 누른 작업이면 즉시 돌아온다(`interrupt`
 
 Claude Code CLI는 세 가지를 따로 둔다: `/tasks`에서 작업별 중지, `Ctrl+X Ctrl+K`로 백그라운드 subagent 전체 중지, Esc로 현재 응답 중지(code.claude.com/docs/en/interactive-mode, /agents, /sub-agents).
 
+권한 요청 선택지를 질문 팝오버처럼 나누는 배치(deny 왼쪽, `allowAlways`·`allow` 오른쪽 끝)와 레이블 단축(범위에 따라 "Always allow"/"Allow for session")도 검토했다. 347에서 Claude Code·Codex 선택지가 두세 줄로 갈라져 이번에는 넣지 않았다.
+
 턴이 도는 동안 글을 쓰면 Stop이 Queue로 바뀌는 지금 규칙은 다른 도구와 같은 방식이라 그대로 둔다. Cursor는 Enter로 큐에 넣고 Cmd+Enter로 바로 보낸다(cursor.com/docs/agent/overview). FlutterFlow는 빈 필드에서 Send 자리에 Stop을 보인다(docs.flutterflow.io/ffx/stop-or-steer).
 
 ## 순수 함수로 분리할 부분 (/tdd 대상)
+
 
 - `composerAction(turn, request, queueRows, limited, background)`:
   - 백그라운드이고 보낼 내용이 없으면 `stop`(대기 행이 있어도, limited여도).
@@ -49,7 +52,7 @@ Claude Code CLI는 세 가지를 따로 둔다: `/tasks`에서 작업별 중지,
   - 대상: 백그라운드 작업이 있으면 `{ background: turnId }`, 없으면 턴 Stop.
   - 상태: Stopping 여부. main의 stopping이 풀리면 이 창의 누름도 푼다.
   - 문구: 이름과 툴팁(대기 메시지 문구 포함).
-- `backgroundText(count, provider, stopping)`: Stopping 문장을 고른다.
+- `backgroundText(count, provider, stopping)` (`taskView.ts`): Stopping 문장을 고른다. 멈추는 동안 항목 높이를 유지하는 규칙은 `ConversationThread.background.test.tsx`에서 고정한다.
 - `backgroundLine`: `stopping` 입력을 지운다.
 
 ## 포맷 변경
@@ -76,7 +79,11 @@ Claude Code CLI는 세 가지를 따로 둔다: `/tasks`에서 작업별 중지,
 
 ## 드래프트
 
-- 경로: `.doan/canvases/00-upcoming/composer-stop.html` (`/design-draft`에서 작성하고 캔버스·프레임 ID는 그때 기록한다). `/tdd` 전에 사용자가 앱에서 확인한다.
+- 경로: `.doan/canvases/00-upcoming/composer-stop.html`, 캔버스 id `composer-stop`, 프레임 `popover-stop`, `background-slot`, `background-stopping`, `copy`. 사용자가 앱에서 확인해 확정했다. `/design-sync`는 앞의 세 프레임을 비교하고, `copy`는 문구와 접근성 기준이다.
+- 확정한 문구:
+  - 멈추는 중 줄 문장: "N background tasks are stopping. Claude Code won’t report on them." / "1 background task is stopping. Claude Code won’t report on it." / "Background work is stopping. Claude Code won’t report on it."
+  - 대기 메시지가 있을 때 슬롯 툴팁: "Stop background work — then sends the queued message"(여러 개면 "messages"). 설명은 "Sends the queued message once the background work stops."(여러 개면 "messages"). 출시된 `limitReset.ts` `queueButtonHint`와 같은 형식이다.
+- 높이 규칙: Stop을 눌러도 줄 항목의 높이는 바뀌지 않는다(thread follow가 높이를 본다, `docs/design/conversation.md` 'Turn indicator' Line, 'Background work line' Stop). 347에서는 두 문장의 줄 수가 같지만 280에서는 멈추는 중 문장이 한 줄 적으므로, 구현이 멈추는 동안 실행 중 문장의 높이를 유지한다(예: 그 줄 수만큼의 min-height). 드래프트 `background-stopping` (e)에 잰 값이 있다.
 - 그릴 상태:
   - 권한 요청 팝오버(Stop 없음), 질문 팝오버(왼쪽 그룹에 Skip만), 요청 대기 중 필드에 글이 있을 때의 슬롯 Stop.
   - 백그라운드 작업 줄(버튼 없음) + 슬롯 Stop, 다음 메시지 제안 placeholder와 함께 뜬 슬롯 Stop.
