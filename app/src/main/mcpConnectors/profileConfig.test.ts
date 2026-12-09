@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { claudeConfigServers, codexConfigServers } from "./profileConfig";
+import { claudeConfigServers, codexConfigServers, grokConfigServers } from "./profileConfig";
 
 test("Codex config.toml: the doan- [mcp_servers] tables with their URL strings, bare or quoted names", () => {
   const text = [
@@ -79,4 +80,16 @@ test("Codex config.toml: an unclosed multi-line string anywhere or an undecodabl
   expect(codexConfigServers("[profiles.x]\nnote = \'\'\'\nopen\n")).toBeNull();
   expect(() => codexConfigServers('[mcp_servers.doan-notion]\nurl = "https://x/\\UFFFFFFFF"\n')).not.toThrow();
   expect(codexConfigServers('[mcp_servers.doan-notion]\nurl = "https://x/\\UFFFFFFFF"\n')).toBeNull();
+});
+
+test("Grok config.toml: the doan- [mcp_servers] tables `grok mcp add` writes, with their URLs; others are left out", () => {
+  const text = readFileSync(new URL("./fixtures/grok-config.toml", import.meta.url), "utf8");
+  expect(grokConfigServers(text)).toEqual([
+    { name: "doan-notion", url: "https://mcp.notion.com/mcp", authenticated: null },
+    { name: "doan-figma", url: "https://mcp.figma.com/mcp", authenticated: null },
+  ]);
+  expect(grokConfigServers("")).toEqual([]);
+  // Read as a failure, never as no servers, so a sign-out falls back to every server Doan knows.
+  expect(grokConfigServers('[mcp_servers.doan-notion]\nurl = """\nhttps://x\n"""\n')).toBeNull();
+  expect(grokConfigServers("[[mcp_servers]]\nname = \"doan-notion\"\n")).toBeNull();
 });
