@@ -20,6 +20,7 @@ import type { EventPayload } from "./types";
 import grok from "./fixtures/acp-grok.json";
 import copilot from "./fixtures/acp-copilot.json";
 import antigravity from "./fixtures/acp-antigravity.json";
+import grokMcp from "./fixtures/acp-grok-mcp-permission.json";
 
 // An attachment read held open by a test, to stop a send while it prepares its prompt.
 const reads = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined }));
@@ -815,10 +816,29 @@ describe("Doan's built-in control server on an ACP run", () => {
     const control = () => ({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } });
     const { runner } = await open("grok", "allow", { env: { FAKE_ACP_LOG: log }, control, turnStarted });
     const created = logged(log).find(r => r.method === "session/new") as { params: { mcpServers: unknown[] } } | undefined;
-    expect(created?.params.mcpServers).toEqual([{ name: "__doan_control", command: "/doan", args: ["_control"], env: [{ name: "DOAN_CONTROL_KEY", value: "k" }] }]);
+    // Grok Build skips every tool of a server whose name starts with "__" (1.0.98), so its server has a name of its own.
+    expect(created?.params.mcpServers).toEqual([{ name: "doan_control", command: "/doan", args: ["_control"], env: [{ name: "DOAN_CONTROL_KEY", value: "k" }] }]);
     expect(turnStarted).not.toHaveBeenCalled();
     await runner.send("hi", "turn-1");
     expect(turnStarted).toHaveBeenCalledTimes(1);
+    await runner.close();
+  });
+  it("keeps the shared name for the other ACP providers", async () => {
+    const log = logFile();
+    const control = () => ({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } });
+    const { runner } = await open("copilot", "allow", { env: { FAKE_ACP_LOG: log }, control });
+    const created = logged(log).find(r => r.method === "session/new") as { params: { mcpServers: { name: string }[] } } | undefined;
+    expect(created?.params.mcpServers.map(s => s.name)).toEqual(["__doan_control"]);
+    await runner.close();
+  });
+  it("names its tool calls on the approval card as Doan's, with their arguments", async () => {
+    const dir = temp("doan-acp-mcp-"), fixture = join(dir, "grok-mcp.json");
+    const requests = grokMcp.requests.map(r => ({ ...r, params: { ...r.params, sessionId: SESSION } }));
+    writeFileSync(fixture, JSON.stringify({ ...grok, turn: [...requests, { result: { stopReason: "end_turn" } }] }));
+    const control = () => ({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } });
+    const { runner, events } = await open("grok", "allow", { args: [SERVER, fixture], control });
+    await runner.send("hi", "turn-1");
+    expect(events.filter(e => e.type === "permission.request").map(e => e.type === "permission.request" && e.summary.split("\n")[0])).toEqual(["Run doan_get_context on Doan", "Run doan_get_context on notes-server"]);
     await runner.close();
   });
 });

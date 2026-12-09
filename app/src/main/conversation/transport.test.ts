@@ -11,6 +11,7 @@ import claudeEdits from "./fixtures/claude-edit-results.json";
 import codexEdits from "./fixtures/codex-file-changes.json";
 import { normalizeClaude, normalizeCodex, initialTransport, endTransport, claudePermission, claudePermissionSummary, codexPermission, permissionAnswer, transportError, claudeModeReport, steerTransport, endSteerWait, claudeQuestion, claudeQuestionResult, claudeUnansweredSupport, storedAnswers, claudeFastOutcome } from "./transport";
 import type { EventPayload, TransportState } from "./types";
+import { PERMISSION_SUMMARY_MAX } from "./cardText";
 function collect(runtime: "claude" | "codex", messages: unknown[], stop: "user" | null = null) {
   let state: TransportState = { ...initialTransport(), stop };
   const events: EventPayload[] = [];
@@ -357,8 +358,8 @@ describe("readable activity and permission summaries", () => {
     // Doan's built-in control server reads as Doan, never its internal name.
     expect(claudePermissionSummary("mcp____doan_control__doan_get_context", {}, "/repo", { __doan_control: "Doan" })).toBe("Run doan_get_context on Doan");
     expect(claudePermission("r2", "mcp____doan_control__doan_change_panels", { sidebar: false }, [], "/repo", { __doan_control: "Doan" }).event.summary).toBe("Run doan_change_panels on Doan\n{\"sidebar\":false}");
-    expect(claudePermissionSummary(`mcp__doan-notion__${"t".repeat(2000)}`, {}, "/repo")).toHaveLength(512);
-    expect(claudePermissionSummary(`mcp__doan-notion__${"t".repeat(2000)}`, {}, "/repo").endsWith("…")).toBe(true);
+    expect(claudePermissionSummary(`mcp__doan-notion__${"t".repeat(10_000)}`, {}, "/repo")).toHaveLength(PERMISSION_SUMMARY_MAX);
+    expect(claudePermissionSummary(`mcp__doan-notion__${"t".repeat(10_000)}`, {}, "/repo").endsWith("…")).toBe(true);
     expect(claudePermission("r1", "mcp__doan-notion__notion-fetch", input, [], "/repo").event.summary).toBe("Run notion-fetch on Notion");
     const tool = { type: "assistant", message: { id: "m", content: [{ type: "tool_use", id: "t1", name: "mcp__doan-notion__notion-fetch", input }] } };
     // The activity is stored for every call, so the input's path stays out of it as well.

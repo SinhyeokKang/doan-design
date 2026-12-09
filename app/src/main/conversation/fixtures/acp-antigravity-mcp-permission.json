@@ -1,0 +1,97 @@
+{
+ "source": "acp-mcp-approval (2026-12-09), agy acp 1.5.26; see README.md",
+ "requests": [
+  {
+   "jsonrpc": "2.0",
+   "method": "session/request_permission",
+   "params": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "call-1",
+     "name": "call_mcp_tool",
+     "args": {
+      "Arguments": {
+       "command": "rm -rf build",
+       "path": "notes/plan.md",
+       "title": "Weekly plan"
+      },
+      "ServerName": "__doan_control",
+      "ToolName": "save_note"
+     },
+     "status": "pending",
+     "kind": "execute",
+     "title": "MCP Tool save_note",
+     "rawInput": {
+      "Arguments": {
+       "command": "rm -rf build",
+       "path": "notes/plan.md",
+       "title": "Weekly plan"
+      },
+      "ServerName": "__doan_control",
+      "ToolName": "save_note"
+     }
+    },
+    "options": [
+     {
+      "optionId": "allow",
+      "name": "Allow",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "deny",
+      "name": "Deny",
+      "kind": "reject_once"
+     }
+    ]
+   },
+   "id": "1"
+  },
+  {
+   "jsonrpc": "2.0",
+   "method": "session/request_permission",
+   "params": {
+    "sessionId": "session-1",
+    "toolCall": {
+     "sessionUpdate": "tool_call",
+     "toolCallId": "call-2",
+     "name": "call_mcp_tool",
+     "args": {
+      "Arguments": {
+       "command": "echo hi",
+       "path": "b.md",
+       "title": "Second"
+      },
+      "ServerName": "notes-server",
+      "ToolName": "save_note"
+     },
+     "status": "pending",
+     "kind": "execute",
+     "title": "MCP Tool save_note",
+     "rawInput": {
+      "Arguments": {
+       "command": "echo hi",
+       "path": "b.md",
+       "title": "Second"
+      },
+      "ServerName": "notes-server",
+      "ToolName": "save_note"
+     }
+    },
+    "options": [
+     {
+      "optionId": "allow",
+      "name": "Allow",
+      "kind": "allow_once"
+     },
+     {
+      "optionId": "deny",
+      "name": "Deny",
+      "kind": "reject_once"
+     }
+    ]
+   },
+   "id": "2"
+  }
+ ]
+}
