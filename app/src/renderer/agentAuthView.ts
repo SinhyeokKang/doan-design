@@ -289,10 +289,12 @@ export function cancelledAnnouncement(provider: Provider): string { return `${PR
 
 export function stopDialog(provider: Provider, intent: "signIn" | "signOut"): { title: string; body: string; cancel: Button<"dismiss">; confirm: Button<"signIn" | "signOut"> } {
   const name = PROVIDER_NAMES[provider];
+  // Grok Build gives no account identity, so any new sign-in drops its MCP tokens, not only a sign-out.
+  const reconnect = provider === "grok" || (intent === "signOut" && (provider === "claude" || provider === "codex"));
   return {
     title: `Stop ${name} conversations?`,
     // Doan does not pass how many run, so "every running" must read right for one or several.
-    body: `${intent === "signOut" ? "Signing out" : "Signing in again"} stops every running ${name} conversation. Your conversation history stays.${intent === "signOut" && (provider === "claude" || provider === "codex") ? " Its MCP connectors need connecting again." : ""}`,
+    body: `${intent === "signOut" ? "Signing out" : "Signing in again"} stops every running ${name} conversation. Your conversation history stays.${reconnect ? " Its MCP connectors need connecting again." : ""}`,
     cancel: button("dismiss", "Cancel", "subtle"), confirm: button(intent, intent === "signOut" ? "Stop and sign out" : "Stop and sign in again"),
   };
 }

@@ -68,7 +68,7 @@ function snap(rows: Partial<Record<McpProvider, Record<string, Status>>> = {}, s
   return {
     revision: ++revision, file: "ok", servers,
     antigravity: { enabled: false, configState: null, servers: [], configPath: "~/.gemini/config/mcp_config.json" },
-    providers: (["claude", "codex"] as const).map(provider => ({
+    providers: (["claude", "codex", "grok"] as const).map(provider => ({
       provider, lastChanged: meta[provider]?.lastChanged ?? null, generation: meta[provider]?.generation ?? 0,
       rows: servers.map(server => { const status = rows[provider]?.[server.name] ?? "not_connected"; return { name: server.name, failure: null, link: false, view: { status, action: ACTION[status], disabled: null, blocked: false } }; }),
     })),
@@ -158,7 +158,7 @@ const liveRegions = () => all(tree).filter(element => element.props.role === "st
 const liveText = () => announcement.mock.lastCall?.[0] ?? "";
 const signedIn = (...providers: AuthStatusDto[]) => { signIn.state.auth = { revision: 2, providers }; };
 
-test("Antigravity alone gets a reuse switch and no Add button, and appears after Claude Code and Codex when they sign in", () => {
+test("Antigravity alone gets a reuse switch and no Add button, and appears after Claude Code, Codex and Grok Build when they sign in", () => {
   signedIn(dto("antigravity", true));
   render();
   expect(reuseSwitch().props).toMatchObject({ "aria-checked": false, disabled: false });
@@ -166,9 +166,16 @@ test("Antigravity alone gets a reuse switch and no Add button, and appears after
   expect(textIs("Add server by URL")).toBeUndefined();
   expect(liveRegions()).toHaveLength(0);
   expect(liveText()).toBe("");
-  signedIn(dto("antigravity", true), dto("codex", true), dto("claude", true));
+  signedIn(dto("antigravity", true), dto("grok", true), dto("codex", true), dto("claude", true));
   render();
-  expect(all(tree).filter(element => element.type === "h2").map(element => words(element.props.children))).toEqual(["Claude Code", "Codex", "Antigravity"]);
+  expect(all(tree).filter(element => element.type === "h2").map(element => words(element.props.children))).toEqual(["Claude Code", "Codex", "Grok Build", "Antigravity"]);
+  expect(textIs("Add server by URL")).toBeDefined();
+});
+
+test("Grok Build alone gets its section and Add server by URL", () => {
+  signedIn(dto("grok", true));
+  render();
+  expect(all(tree).filter(element => element.type === "h2").map(element => words(element.props.children))).toEqual(["Grok Build"]);
   expect(textIs("Add server by URL")).toBeDefined();
 });
 
@@ -332,14 +339,14 @@ test("entering the page reads the statuses once; sections are groups named by th
   expect(api.readMcpConnectors).toHaveBeenCalledWith({ refresh: true });
   expect(api.readMcpConnectors).toHaveBeenCalledTimes(1);
   const sections = all(tree).filter(element => element.type === "section");
-  expect(sections.map(section => section.props.role)).toEqual(["group", "group"]);
+  expect(sections.map(section => section.props.role)).toEqual(["group", "group", "group"]);
   const titles = all(tree).filter(element => typeof element.props.id === "string" && sections.some(section => section.props["aria-labelledby"] === element.props.id));
-  expect(titles.map(title => words(title.props.children))).toEqual(["Claude Code", "Codex"]);
+  expect(titles.map(title => words(title.props.children))).toEqual(["Claude Code", "Codex", "Grok Build"]);
   expect(liveText()).toBe("");
   const group = byLabel("Notion for Codex")!;
   // Settings' shared preference row in a settings group.
   expect(group.props).toMatchObject({ role: "group", tabIndex: -1, className: "doan-preference-row", "data-has-icon": "" });
-  expect(all(tree).filter(element => element.props.className === "doan-settings-group" && element.props["data-layout"] === "rows")).toHaveLength(2);
+  expect(all(tree).filter(element => element.props.className === "doan-settings-group" && element.props["data-layout"] === "rows")).toHaveLength(3);
   render();
   expect(api.readMcpConnectors).toHaveBeenCalledTimes(1);
 });
@@ -474,7 +481,7 @@ test("after Add, focus goes to the new item's row group in the first section, sc
   const group = nodes.get('[data-mcp-row="claude:doan-new-example-com"]')!;
   expect(group.focus).toHaveBeenCalled();
   expect(group.scrollIntoView).toHaveBeenCalled();
-  expect(liveText().replace(/\u200b/g, "")).toBe("new.example.com added for Claude Code and Codex");
+  expect(liveText().replace(/\u200b/g, "")).toBe("new.example.com added for Doan’s agents");
 });
 
 // Main reads the new server's status after Add (McpService.add); the page shows Checking until that read publishes, then the
@@ -513,7 +520,7 @@ test("Remove asks first and locks the page; Cancel returns to the … button, Re
   expect(props.onLock).toHaveBeenLastCalledWith(true);
   const alert = () => all(tree).find(element => element.props.role === "alertdialog")!;
   expect(words(all(tree).find(element => element.props.className === "doan-dialog-title")?.props.children)).toBe("Remove mcp.example.com from Doan’s agents?");
-  expect(words(all(tree).find(element => element.props.className === "doan-dialog-description")?.props.children)).toBe("Claude Code and Codex disconnect from it. Your terminal setup is not changed.");
+  expect(words(all(tree).find(element => element.props.className === "doan-dialog-description")?.props.children)).toBe("Claude Code, Codex and Grok Build disconnect from it. Your terminal setup is not changed.");
   (alert().props.onCancel as (event: { preventDefault(): void }) => void)({ preventDefault: () => {} });
   render();
   expect(props.onLock).toHaveBeenLastCalledWith(false);
@@ -858,14 +865,14 @@ test("an entry read that rejects before any snapshot shows the read failure with
   answer(snap());
   await settle();
   expect(readFailed()).toBe(false);
-  expect(all(tree).filter(element => element.type === "section")).toHaveLength(2);
+  expect(all(tree).filter(element => element.type === "section")).toHaveLength(3);
 });
 
 test("an entry read that rejects while a snapshot is shown keeps the page as it is, with no failure line", async () => {
   api.readMcpConnectors!.mockRejectedValueOnce(new Error("ipc"));
   await settle();
   expect(readFailed()).toBe(false);
-  expect(all(tree).filter(element => element.type === "section")).toHaveLength(2);
+  expect(all(tree).filter(element => element.type === "section")).toHaveLength(3);
 });
 
 test.each([{ ok: true, name: "old" }, { ok: false, reason: "write_failed" }])("an old add reply %j leaves the next page’s pending dialog alone", async reply => {

@@ -50,9 +50,9 @@ const STATUS: Record<ConnectorStatus, string> = {
 // Said the same way as the Agents sign-in row (agentAuthView).
 export const OPEN_FAILED_TEXT = "Couldn’t open your browser. Try again.";
 export const BLOCKED_LINE = "Doan is still disconnecting the previous account. Try again later.";
-// URL servers are one list for every agent, so what happens to one is said for both.
-const BOTH = "Claude Code and Codex";
-export const MCP_HIDDEN_ANNOUNCEMENT = "MCP Connectors is available while Claude Code, Codex or Antigravity is signed in.";
+// URL servers are one list for every agent, so what happens to one is said for all of them.
+const EVERY_AGENT = "Doan’s agents";
+export const MCP_HIDDEN_ANNOUNCEMENT = "MCP Connectors is available while Claude Code, Codex, Grok Build or Antigravity is signed in.";
 
 // null: agent-auth not read yet. An unreadable account store (null) has nobody signed in.
 export function mcpAvailable(auth: AuthSnapshot | null | undefined): boolean | null {
@@ -75,9 +75,11 @@ export function mcpFailureText(failure: McpFailure, provider: McpProvider, label
     case "busy": return `${agent} is busy signing in or out. Try again in a moment.`;
     case "not_ready": return `${agent} can’t run right now. Check it in Agents, then try again.`;
     case "pending_logout": return BLOCKED_LINE;
-    case "no_link": return `${agent} didn’t send a sign-in link. If a browser is set in ${agent}’s settings, remove it, then try again.`;
+    case "no_link": return provider === "grok" ? `${agent} didn’t give a sign-in link. Try again.`
+      : `${agent} didn’t send a sign-in link. If a browser is set in ${agent}’s settings, remove it, then try again.`;
     case "approval_timeout": return `${agent} stopped waiting for ${label} to allow access. Try again, and allow access in the browser tab that opens.`;
-    case "storage_failed": return `Couldn’t save this connection securely. Allow ${agent} to use your Keychain, then try again.`;
+    case "storage_failed": return provider === "grok" ? "Couldn’t save this connection securely. Try again."
+      : `Couldn’t save this connection securely. Allow ${agent} to use your Keychain, then try again.`;
     case "disconnect_failed": return `Couldn’t disconnect ${label} from ${agent}. Try again.`;
     case "failed": return `${agent} couldn’t connect to ${label}. Check your connection and try again.`;
   }
@@ -157,8 +159,8 @@ function rowView(provider: McpProvider, server: McpServerDto, row: McpRowDto, bu
     case "connecting": {
       const cancel = button("cancel", "Cancel", "subtle", `Cancel connecting ${of}`);
       // The Agents sign-in row's alert for the same failure; Open browser keeps Open again's command.
-      if (provider === "claude" && openFailed) { notice = alert(OPEN_FAILED_TEXT, [cancel, button("openLink", "Open browser", "prominent", `Open browser to connect ${of}`, !row.link)]); break; }
-      notice = provider === "claude"
+      if (provider !== "codex" && openFailed) { notice = alert(OPEN_FAILED_TEXT, [cancel, button("openLink", "Open browser", "prominent", `Open browser to connect ${of}`, !row.link)]); break; }
+      notice = provider !== "codex"
         ? { role: "status", spinner: true, title: `Finish connecting to ${label}`, body: `Allow access to ${label} in your browser, then return here.`, actions: [cancel, button("openLink", "Open again", "subtle", `Open ${label}’s sign-in again for ${agent}`, !row.link)] }
         // Codex opens the default browser itself; Doan has no link to open again.
         : { role: "status", spinner: true, title: `Finish connecting to ${label}`, body: `Codex opened your default browser. Allow access to ${label} there, then return here.`, actions: [cancel] };
@@ -174,7 +176,7 @@ function rowView(provider: McpProvider, server: McpServerDto, row: McpRowDto, bu
   if (view.blocked) helper = BLOCKED_LINE;
   // While a Remove runs, an earlier failure's alert stays with its Retry disabled. A running attempt's own actions win
   // over the Remove failure, which shows again once it ends.
-  if (server.removeFailed && view.status !== "removing" && view.status !== "connecting") notice = alert(removeFailedText(label), [button("remove", "Retry", "prominent", `Retry removing ${label} from ${BOTH}`)]);
+  if (server.removeFailed && view.status !== "removing" && view.status !== "connecting") notice = alert(removeFailedText(label), [button("remove", "Retry", "prominent", `Retry removing ${label} from ${EVERY_AGENT}`)]);
   // A failed attempt keeps the row it returned to and puts the reason and Retry in place of the row's button.
   else if (row.failure) {
     rowButton = null;
@@ -285,9 +287,9 @@ export function mcpChangeText(change: McpChange): string | null {
     case "disconnectFailed": return `Couldn’t disconnect ${change.label} from ${agent}`;
     case "reconnectNeeded": return `${change.label} needs reconnecting for ${agent}`;
     case "checkFailed": return `Couldn’t check ${change.label} for ${agent}`;
-    case "added": return `${change.label} added for ${BOTH}`;
-    case "removed": return `${change.label} removed from ${BOTH}`;
-    case "removeFailed": return `Couldn’t remove ${change.label} from ${BOTH}`;
+    case "added": return `${change.label} added for ${EVERY_AGENT}`;
+    case "removed": return `${change.label} removed from ${EVERY_AGENT}`;
+    case "removeFailed": return `Couldn’t remove ${change.label} from ${EVERY_AGENT}`;
     case "succeeded": return null;
   }
 }

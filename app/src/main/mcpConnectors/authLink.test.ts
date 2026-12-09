@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { expect, test } from "vitest";
-import { mcpAuthLink } from "./authLink";
+import { describe, expect, test } from "vitest";
+import { grokMcpLink, mcpAuthLink } from "./authLink";
 
 // Links `claude mcp login` handed to the BROWSER hook: Notion (CIMD), Atlassian and Figma (DCR). state,
 // code_challenge and the DCR client ids are placeholders.
@@ -41,4 +41,30 @@ test.each([
 
 test("text that is not a URL is refused", () => {
   for (const raw of ["", "not a link", "https://"]) expect(mcpAuthLink(raw), raw).toBeNull();
+});
+
+// `grok mcp login` prints its prompt and link on stderr, and "MCP '<name>' is ready." on stdout once signed in.
+describe("grokMcpLink", () => {
+  const login = readFileSync(new URL("./fixtures/grok-login-notion.txt", import.meta.url), "utf8");
+  const [prompt, url] = login.split("\n");
+  const stderr = `${prompt}\n${url}\n`;
+
+  test("the link after the server's sign-in prompt passes the authorization link rules", () => {
+    expect(grokMcpLink("doan-notion", stderr)).toBe(url);
+    expect(grokMcpLink("doan-notion", `some warning\n${stderr}`)).toBe(url);
+  });
+
+  // stderr arrives in pieces: a link cut short could still parse, so only a finished line counts.
+  test("nothing is read before the link's line ends", () => {
+    expect(grokMcpLink("doan-notion", `${prompt}\n`)).toBeNull();
+    expect(grokMcpLink("doan-notion", `${prompt}\n${url!.slice(0, 120)}`)).toBeNull();
+    expect(grokMcpLink("doan-notion", `${prompt}\n${url}`)).toBeNull();
+  });
+
+  test("another server's prompt, no prompt or a link that fails the rules gives none", () => {
+    expect(grokMcpLink("doan-figma", stderr)).toBeNull();
+    expect(grokMcpLink("doan-notion", `${url}\n`)).toBeNull();
+    expect(grokMcpLink("doan-notion", `${prompt}\n${url!.replace("https://", "http://")}\n`)).toBeNull();
+    expect(grokMcpLink("doan-notion", "")).toBeNull();
+  });
 });

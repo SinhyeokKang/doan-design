@@ -35,12 +35,12 @@ test("add takes one URL string of bounded length; the service judges it", async 
   expect(b.add).toHaveBeenCalledOnce();
 });
 
-test("provider actions take a Claude or Codex provider and a doan- server name only", async () => {
+test("provider actions take a Claude Code, Codex or Grok Build provider and a doan- server name only", async () => {
   const b = backend(), ipc = new McpIpc(b);
   for (const [channel, method] of [[MCP_CHANNELS.connect, "connect"], [MCP_CHANNELS.disconnect, "disconnect"], [MCP_CHANNELS.cancel, "cancel"], [MCP_CHANNELS.openLink, "openLink"]] as const) {
     expect(await ipc.handle(channel, { provider: "codex", name: "doan-notion" })).toEqual({ ok: true });
     expect(b[method]).toHaveBeenCalledWith("codex", "doan-notion");
-    for (const value of [undefined, { provider: "grok", name: "doan-notion" }, { provider: "antigravity", name: "doan-notion" }, { provider: "codex", name: "notion" }, { provider: "codex", name: "doan-notion", url: "https://x" },
+    for (const value of [undefined, { provider: "copilot", name: "doan-notion" }, { provider: "antigravity", name: "doan-notion" }, { provider: "codex", name: "notion" }, { provider: "codex", name: "doan-notion", url: "https://x" },
       { provider: "codex" }, { provider: "toString", name: "doan-notion" }, { provider: "codex", name: "doan-" + "a".repeat(30) }]) {
       expect(await ipc.handle(channel, value)).toEqual(invalid);
     }

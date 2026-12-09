@@ -3,9 +3,9 @@ import type { Provider } from "../agentAuth/types";
 // The renderer imports this module by value, so no Node modules or main-only imports (POSTMORTEM 2026-10-30 'A renderer
 // import of a main module left the built app's window blank').
 
-// Grok Build, Antigravity and Copilot do not support Doan's MCP connectors.
-export type McpProvider = Extract<Provider, "claude" | "codex">;
-export const MCP_PROVIDERS: readonly McpProvider[] = ["claude", "codex"];
+// Antigravity (which reuses its app's servers instead) and Copilot do not support Doan's MCP connectors.
+export type McpProvider = Extract<Provider, "claude" | "codex" | "grok">;
+export const MCP_PROVIDERS: readonly McpProvider[] = ["claude", "codex", "grok"];
 
 // A server the person added by URL. name is what Doan registers with each provider: `doan-<slug>` keeps it apart from
 // the person's terminal registrations, because Codex keys its keychain entry by name and URL hash only.

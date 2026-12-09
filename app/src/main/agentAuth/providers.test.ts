@@ -38,7 +38,7 @@ describe("provider auth adapters", () => {
     // stores MCP OAuth tokens, and "auto" could silently write a file (ARCHITECTURE §7 'MCP connectors').
     expect(PROVIDER_AUTH.codex.args).toEqual(["-c", 'cli_auth_credentials_store="keyring"', "-c", 'mcp_oauth_credentials_store="keyring"']);
     expect(PROVIDER_AUTH.codex.plaintext).toEqual(["auth.json"]);
-    expect(PROVIDER_AUTH.grok).toMatchObject({ command: "grok", login: ["login", "--oauth"], status: ["models"], vault: [".grok/auth.json"], acp: { args: ["agent", "stdio"], authenticate: null, sessions: ".grok/sessions" } });
+    expect(PROVIDER_AUTH.grok).toMatchObject({ command: "grok", login: ["login", "--oauth"], status: ["models"], vault: [".grok/auth.json", ".grok/mcp_credentials.json"], acp: { args: ["agent", "stdio"], authenticate: null, sessions: ".grok/sessions" } });
   });
   it("marks only Codex as a login that clears the profile's existing login before it starts (0.164.0 login.rs)", () => {
     expect(PROVIDER_AUTH.codex.loginClears).toBe(true);

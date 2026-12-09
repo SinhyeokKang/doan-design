@@ -220,9 +220,12 @@ test("reply stop_required opens a confirmation for sign-out and for sign-in", ()
     cancel: { command: "dismiss", label: "Cancel", variant: "subtle", disabled: false }, confirm: { command: "signOut", label: "Stop and sign out", variant: "prominent", disabled: false },
   });
   expect(stopDialog("codex", "signIn")).toMatchObject({ title: "Stop Codex conversations?", body: "Signing in again stops every running Codex conversation. Your conversation history stays.", confirm: { command: "signIn", label: "Stop and sign in again" } });
-  // Only Claude Code and Codex have MCP connectors.
   expect(stopDialog("codex", "signOut").body).toBe("Signing out stops every running Codex conversation. Your conversation history stays. Its MCP connectors need connecting again.");
-  expect(stopDialog("grok", "signOut").body).toBe("Signing out stops every running Grok Build conversation. Your conversation history stays.");
+  // Grok Build drops its MCP tokens on every new sign-in too, so both of its confirmations say it.
+  expect(stopDialog("grok", "signOut").body).toBe("Signing out stops every running Grok Build conversation. Your conversation history stays. Its MCP connectors need connecting again.");
+  expect(stopDialog("grok", "signIn").body).toBe("Signing in again stops every running Grok Build conversation. Your conversation history stays. Its MCP connectors need connecting again.");
+  // Agents without Doan's MCP connectors say nothing about them.
+  for (const provider of ["antigravity", "copilot"] as const) expect(stopDialog(provider, "signOut").body).not.toContain("MCP");
 });
 
 test("current agent-auth errors map to their alerts and next actions", () => {

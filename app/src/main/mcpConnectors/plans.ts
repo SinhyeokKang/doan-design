@@ -35,10 +35,18 @@ function sameAccount(input: McpLogoutInput): boolean {
 }
 
 // A Claude sign-out adds no step: `claude auth logout` clears its MCP tokens. Codex keys tokens by name and URL hash, not
-// profile, so its sign-out and replacement log each server out first; a Claude replacement logs out after commit.
+// profile, so its sign-out and replacement log each server out first; a Claude replacement logs out after commit. Grok
+// has no MCP logout: its tokens are sealed in its vault and go with the sign-in.
 export function mcpLogoutPlan(input: McpLogoutInput): { logout: string[] } {
-  if ((input.provider === "claude" && input.kind === "signOut") || sameAccount(input)) return { logout: [] };
+  if (input.provider === "grok" || (input.provider === "claude" && input.kind === "signOut") || sameAccount(input)) return { logout: [] };
   return { logout: doan(input.servers) };
+}
+
+// Whether the provider's everConnected history goes. Grok gives no account id, and every sign-in starts from an emptied
+// vault that held its MCP tokens, so each of its replacements clears it too.
+export function mcpHistoryCleared(input: Pick<McpLogoutInput, "provider" | "kind" | "previousAccountId" | "nextAccountId">): boolean {
+  if (input.kind === "signOut" || input.provider === "grok") return true;
+  return input.previousAccountId !== null && input.nextAccountId !== null && input.previousAccountId !== input.nextAccountId;
 }
 
 export function mcpLogoutOutcome(input: McpLogoutInput, failed: readonly string[]): McpLogoutOutcome {
@@ -68,6 +76,8 @@ const PLAINTEXT: Record<McpProvider, readonly string[]> = {
   claude: [".credentials.json"],
   // Codex runs with mcp_oauth_credentials_store="keyring", so it writes no token file (ARCHITECTURE §7 'MCP connectors').
   codex: [],
+  // Grok's MCP tokens are in its vault-sealed mcp_credentials.json (agentAuth/providers.ts).
+  grok: [],
 };
 
 export function plaintextLeftovers(provider: McpProvider, files: readonly string[]): string[] {

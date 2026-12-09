@@ -25,8 +25,17 @@ const CLAUDE = agent(14, 7) + `(let ((account-lock (string-append (param "AGENT_
 (allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/mcp-refresh-doan_[a-z0-9]${"[a-z0-9_]?".repeat(15)}_${"[0-9a-f]".repeat(16)}\\.lock\\.lock$")))
 `;
 const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", 4), GROK = agent(2, 9, "", 4) + `(allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$")))
+(deny file-write-create (require-all (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$")) (require-not (vnode-type REGULAR-FILE))))
 `, GEMINI = agent(10, 5, "", 4);
 const KEYCHAIN = `(deny mach-lookup (global-name "com.apple.SecurityServer"))
+`;
+// Grok's MCP tokens refresh inside every fenced Grok process; only Doan's own `grok mcp` commands may write its MCP
+// registrations. Grok also loads the profile HOME's .claude.json servers, which no Grok process may write.
+const GROK_MCP_TOKENS = `(allow file-write* (literal (param "GROK_MCP_CREDENTIALS")) (literal (param "GROK_MCP_LOCK")))
+(deny file-write-create (require-all (literal (param "GROK_MCP_CREDENTIALS")) (require-not (vnode-type REGULAR-FILE))))
+(deny file-write-create (require-all (literal (param "GROK_MCP_LOCK")) (require-not (vnode-type REGULAR-FILE))))
+`, GROK_MCP_CONFIG = `(allow file-write* (literal (param "GROK_CONFIG")))
+`, HOME_CLAUDE_JSON = `(deny file-write* (literal (param "HOME_CLAUDE_JSON")))
 `;
 
 const U = "/Users/ada/Library/Application Support/doan";
@@ -38,11 +47,35 @@ const params = (args: readonly string[]) => {
   return out;
 };
 
+describe("Grok's MCP files", () => {
+  const G = `${U}/agent-auth/profiles/grok`;
+  it("opens config.toml only to Doan's MCP commands, on top of the token files every Grok process may write", () => {
+    expect(fencePolicy("grok", 0, false, true)).toBe(BASE + GROK + GROK_MCP_TOKENS + GROK_MCP_CONFIG + HOME_CLAUDE_JSON + KEYCHAIN);
+  });
+  it("leaves every other provider's policy as it is", () => {
+    for (const provider of ["claude", "codex", "copilot", "antigravity"] as const) expect(fencePolicy(provider, 0, false, true)).toBe(fencePolicy(provider));
+  });
+  it("names each file by its exact path in the profile", () => {
+    const turn = params(fenceArgs("grok", paths({ profile: G })));
+    expect(turn).toMatchObject({ GROK_MCP_CREDENTIALS: `${G}/.grok/mcp_credentials.json`, GROK_MCP_LOCK: `${G}/.grok/mcp_credentials.lock`, HOME_CLAUDE_JSON: `${G}/.claude.json` });
+    expect(turn).not.toHaveProperty("GROK_CONFIG");
+    expect(params(fenceArgs("grok", paths({ profile: G, mcpConfig: true }))).GROK_CONFIG).toBe(`${G}/.grok/config.toml`);
+    expect(params(fenceArgs("claude", paths({ mcpConfig: true })))).not.toHaveProperty("GROK_CONFIG");
+  });
+  it("is the command fence profileFencedCommand builds when asked for it", () => {
+    const real = (path: string) => path;
+    const command = profileFencedCommand("grok", { userData: U, exec: SANDBOX_EXEC, mcpConfig: true }, G, "/bin/grok", ["mcp", "list", "--json"], real)!;
+    expect(command.args).toContain(`GROK_CONFIG=${G}/.grok/config.toml`);
+    expect(command.args.slice(-4)).toEqual(["/bin/grok", "mcp", "list", "--json"]);
+    expect(profileFencedCommand("grok", { userData: U, exec: SANDBOX_EXEC }, G, "/bin/grok", ["models"], real)!.args.join(" ")).not.toContain("GROK_CONFIG");
+  });
+});
+
 describe("fencePolicy", () => {
   // A later conversation reads the agent's folder as its instructions, settings, skills and hooks, so a fenced run
   // writes there only what its CLI needs to.
   it("closes the agent's own folder to writes and reopens what its CLI writes", () => {
-    expect(fencePolicy("grok")).toBe(BASE + GROK + KEYCHAIN);
+    expect(fencePolicy("grok")).toBe(BASE + GROK + GROK_MCP_TOKENS + HOME_CLAUDE_JSON + KEYCHAIN);
     expect(fencePolicy("copilot")).toBe(BASE + COPILOT);
     expect(fencePolicy("codex")).toBe(BASE + CODEX);
   });

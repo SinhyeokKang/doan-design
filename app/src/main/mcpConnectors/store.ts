@@ -63,7 +63,8 @@ export class ConnectorStore {
   }
   blocked(provider: McpProvider, name: string): boolean {
     if (this.pending(provider).some(logout => logout.name === name)) return true;
-    return this.unknownRecords && CONNECTOR_NAME.test(name) && !this.cleared.has(key(provider, name)) && !this.providersCleared.has(provider);
+    // Grok never has a pending logout, so a lost pending file held none of its records.
+    return provider !== "grok" && this.unknownRecords && CONNECTOR_NAME.test(name) && !this.cleared.has(key(provider, name)) && !this.providersCleared.has(provider);
   }
   // Whether pending records were lost to an unreadable or newer file this run.
   unknown(): boolean { this.pendingFile(); return this.unknownRecords; }
