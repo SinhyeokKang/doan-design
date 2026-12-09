@@ -19,7 +19,7 @@
 | Batch | 항목 | 파일 소유 | 선행 | 모델·effort와 이유 | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
 | T1 | tasks T1 | `.scratch/`, design.md, `app/src/main/conversation/fixtures/grok-available-commands.json` | 없음 | conductor(Opus) — 위 결정 기록 | fixture grep 계정 정보 없음, design.md 관찰 | 완료 6a851f5f4 |
-| B1 | tasks T2, T3, T4 | `app/src/main/conversation/{skills,providerCommands,ipc,acpRunner}.ts`와 테스트, `app/src/main/agentAuth/{providers,fence}.ts`와 테스트, `app/src/renderer/**/useProjectSkills.ts`, `HomeComposerView.interaction.test.tsx` | T1 | Claude Opus medium — listing lease, 늦게 온 답 버리기, 캐시 분리처럼 동시성 판단이 많고 틀리면 목록이 섞인다 | `npm --prefix app test`, `typecheck`, `lint` | 진행 중 (dispatch ctx_c63e3c716b3f, worktree gps-b1, run run_4ef477acdc77) |
+| B1 | tasks T2, T3, T4 | `app/src/main/conversation/{skills,providerCommands,ipc,acpRunner}.ts`와 테스트, `app/src/main/agentAuth/{providers,fence}.ts`와 테스트, `app/src/renderer/**/useProjectSkills.ts`, `HomeComposerView.interaction.test.tsx` | T1 | Claude Opus medium — listing lease, 늦게 온 답 버리기, 캐시 분리처럼 동시성 판단이 많고 틀리면 목록이 섞인다 | `npm --prefix app test`, `typecheck`, `lint` | 구현 완료 037f5e34f·973a9939b·6e81d534a (gps-b1). 리뷰 R1: Codex Astra medium — 작성자와 다른 family로 독립 판독, 동시성 diff라 강한 모델 (dispatch ctx_484cf016f6ac) |
 | B2 | tasks T5 | `.scratch/`, B1 파일 중 표(providerCommands.ts)에서 빼는 커밋만 | B1 통합 | 정한 뒤 적는다 | `/runtime-test` 보고서·스크린샷 | 대기 |
 | T6 | tasks T6 | `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, README.md, `web/index.html`, `docs/postmortem/`, feature 디렉터리 삭제 | B2 | conductor | `verify.mjs`, tasks T6 rg 결과 없음 | 대기 |
 
