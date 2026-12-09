@@ -15,7 +15,7 @@
 - **app main**
   - `mcpConnectors/presets.ts`: `MCP_PROVIDERS`에 `grok`.
   - `mcpConnectors/service.ts`: Grok `COMMANDS`(add, login, list, doctor, remove; logout 없음). 아래 '이분 분기' 정리, `run()`의 Grok fence 분기.
-  - `mcpConnectors/status.ts`, `plans.ts`, `profileConfig.ts`, `authLink.ts`, `files.ts`, `store.ts`.
+  - `mcpConnectors/status.ts`, `plans.ts`, `authLink.ts`, `files.ts`, `store.ts`.
   - `agentAuth/providers.ts`(Grok `vault`), `agentAuth/fence.ts`(D3), `agentAuth/manager.ts`(다시 로그인 때 MCP 기록 정리 경계).
   - `controlTools.ts:292, 294`: `z.enum(MCP_PROVIDERS)`가 grok을 받는다.
   - `mcpConnectors/fixtures/fakeCli.ts`: Grok 명령 응답.
@@ -41,7 +41,8 @@
 ## 이분 분기 정리 (service.ts, plans.ts)
 
 아래는 `claude ? … : codex`나 `codex ? … : claude`로만 갈린다. 그대로 두면 grok이 다른 provider의 분기를 탄다. 각각 Grok 분기를 둔다.
-- `connectFlow`(612), `read`(861), `registered`(878), `facts`(892), `prepare`(785), `listForAuth`(588), `profileServers`(595), 기본 `baseArgs`(149).
+- `connectFlow`(612), `read`(861), `registered`(878), `prepare`(785), 기본 `baseArgs`(149). `prepare`의 reconcile은 `grok mcp list --json`이 주는 이름과 URL을 쓴다.
+- `listForAuth`(588), `profileServers`(595), `facts`(892): 로그아웃 경로에서만 쓴다. Grok은 `logoutForAuth`에서 명령 없이 끝나므로 이곳에 오지 않고, 타입(`LogoutProvider`)에서 Grok을 뺀다. 그래서 Grok `config.toml`을 직접 읽지 않는다.
 - `retryPending`(803): grok이 Claude lease 경로로 간다. Grok은 pending 기록이 없으므로 retry 대상이 아니다.
 - `unregister`(746): Remove, reconcile, `dropStale`이 모두 `COMMANDS[provider].logout`을 부른다. Grok은 `remove`만 부른다(토큰도 함께 지운다, D2).
 - `plans.ts:68` `PLAINTEXT` Record: Grok 값(없음).
@@ -56,7 +57,6 @@ ACP는 턴마다 새 프로세스를 연다(prepare.ts:210 주석; 비 Codex는 
 
 - `grokMcpLink(stdout)`: `grok mcp login` 출력에서 링크를 읽고 `mcpAuthLink` 규칙으로 검사한다.
 - `grokMcpStatus(listJson, doctorJson)`: 등록·인증 상태를 `status.ts`의 상태로 바꾼다. 모르는 모양은 Couldn’t check가 된다.
-- `profileConfig.ts`: `$HOME/.grok/config.toml`의 `[mcp_servers.doan-*]`에서 이름과 URL을 읽는다(reconcile에 쓴다).
 - `mcpLogoutPlan`·`reconcilePlan`·`unknownRecords`의 grok 분기.
 - renderer: 섹션 순서와 노출 조건, 연결 중 행 분기, 공지 문구, 확인문 조건.
 
@@ -89,6 +89,8 @@ ACP는 턴마다 새 프로세스를 연다(prepare.ts:210 주석; 비 Codex는 
 - 만료는 실제로 만들 수 없었다. `grok-doctor-expired.json`은 저장된 access·refresh 토큰을 무효 값으로 바꾸고 `token_received_at`을 8시간 앞당겨 만든 근사다(`detail` "Auth error: Internal error: OAuth client not configured"). 실제 만료나 철회의 문구는 다를 수 있다. 토큰 없음과 만료를 가르는 것은 `detail` 문구뿐이므로, Reconnect needed는 Doan의 연결 기록(`everConnected`)과 doctor의 인증 실패를 함께 보고 정한다.
 - doctor의 인증 실패 판정은 `detail`의 사람이 읽는 문구에 기댄다. Grok이 문구를 바꾸면 Couldn’t check로 떨어진다.
 - Atlassian·Figma의 승인 완료와 도구 호출은 확인하지 못했다(위 'PoC 결과').
+- vault 되쓰기는 마지막 holder가 lease를 놓을 때 한다. Grok 대화 턴이 lease를 함께 쥐고 있으면 MCP 명령이 lease를 놓아도 vault에 쓰지 않고, 그 턴이 끝날 때 쓴다. 그때 되쓰기가 실패하면 Disconnect·Remove는 이미 성공으로 끝난 뒤라, 실패는 Agents의 storage_failed로만 보인다.
+- Remove 뒤 되쓰기가 실패하면 등록은 지워졌는데 토큰은 vault에 남는다. Remove를 다시 하면 서버가 등록되어 있지 않아 성공하고, 토큰은 다음 로그아웃이나 다시 로그인까지 vault에 남는다. Doan은 토큰 항목을 직접 지우지 않는다(D2).
 
 ## 참고한 postmortem
 
