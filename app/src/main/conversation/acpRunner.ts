@@ -149,6 +149,8 @@ export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: Even
       judge(acpSessionNew(input.runtime, { result: created }));
       if (!object(created) || typeof created.sessionId !== "string" || !created.sessionId || created.sessionId.length > 512) throw new Error("session_unavailable");
       sessionId = created.sessionId; models = parseAcpModels(created, input.runtime); modes = parseAcpModes(created, input.runtime); current = created;
+      // An overflow read in the answer's own chunk, behind the answer, is known only now: the read fails, replaying nothing.
+      if (ordered && failure) throw new Error(failure);
       if (ordered) for (const call of ordered.splice(0)) call();
       else if (early.has(sessionId)) input.acpCommands?.(early.get(sessionId));
       early.clear();

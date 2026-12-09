@@ -131,6 +131,14 @@ describe("listSkills for Grok", () => {
       expect(Date.now() - began).toBeLessThan(3000);
     }
   }, 30000);
+  // The answer at the front of the chunk resolves before the overflow behind it is read; the read must still fail, so
+  // SkillCatalog stores nothing and reads again.
+  it("fails when the overflow comes in the answer's own chunk, behind the answer", async () => {
+    const path = join(repo(), ".agents", "skills", "alpha", "SKILL.md");
+    const list = { type: "available_commands_update", availableCommands: [{ name: "alpha", description: "A.", _meta: { scope: "local", path, bareName: "alpha" } }] };
+    const events = [{ type: "session_response" }, { type: "setup", phase: "response_ready" }, ...Array.from({ length: 9 }, () => list)];
+    await expect(listGrokSkills(input("custom", { env: { FAKE_GROK_EVENTS: JSON.stringify(events) } }), () => {}, () => {}, 5000)).rejects.toThrow("session_unavailable");
+  });
   it("answers the commands alone for a repository without project skills", async () => {
     expect(await listSkills(input("trusted-fenced-empty-repo", { cwd: join(root, "root", "repo-empty") }), () => {}, () => {})).toEqual([
       { kind: "command", name: "compact", description: "Compress conversation history to save context window" },
