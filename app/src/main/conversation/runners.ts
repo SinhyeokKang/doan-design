@@ -6,6 +6,8 @@ import { dirname, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { query, type EffortLevel, type PermissionResult, type PermissionUpdate, type SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { openAcp } from "./acpRunner";
+import { removeAcpSession } from "./acpSessionRemove";
+import { PROVIDER_AUTH } from "../agentAuth/providers";
 import { CodexDispatcher, RpcError } from "./dispatcher";
 import { codexInitialize, codexThreadStart, type HandshakeReply, type HandshakeVerdict } from "./handshake";
 import { afterTurnCleanup, listProcesses, OwnedGroup, ownProtocolProcess } from "./process";
@@ -55,12 +57,20 @@ export const listSkills: ReadListing<SkillSummary[]> = async (input, exited, reg
 };
 // session/new answers before Grok's setup ends, so the read waits from the answer (openAcp returns at it for a list read)
 // for the whole list; none in time, or
-// the server gone first, is a failure that stores no list. The session stays in the profile, as a model read's does.
+// the server gone first, is a failure that stores no list. Grok keeps the session's folder after session/close, so once
+// the group is gone (never under a live process) main removes that folder, without delaying or failing the answer.
 const GROK_LIST_MS = 10_000;
 export async function listGrokSkills(input: Prepared, exited: () => void, registerStop: (stop: () => Promise<void>) => void, waitMs = GROK_LIST_MS): Promise<SkillSummary[]> {
-  let list: GrokListState = GROK_LIST_START, ended = false, check = () => {}, gone = () => {};
+  let list: GrokListState = GROK_LIST_START, ended = false, check = () => {}, gone = () => {}, sessionId: string | undefined;
   const push = (event: GrokListEvent) => { const before = list; list = grokListNext(list, event); if (list !== before) check(); };
-  const runner = await openAcp({ ...input, acpCommands: update => push({ kind: "commands", update }), acpSetup: phase => push({ kind: "phase", phase }) }, () => {}, () => { ended = true; gone(); exited(); }, registerStop);
+  const sweep = () => {
+    if (!ended || !sessionId || input.sessionId) return;
+    const id = sessionId; sessionId = undefined;
+    removeAcpSession(input.configDir, PROVIDER_AUTH.grok.acp!.sessions, id)
+      .catch((error: unknown) => console.error(`doan: Grok list session ${id} not removed: ${error instanceof Error ? error.message : String(error)}`));
+  };
+  const runner = await openAcp({ ...input, acpCommands: update => push({ kind: "commands", update }), acpSetup: phase => push({ kind: "phase", phase }) }, () => {}, () => { ended = true; gone(); exited(); sweep(); }, registerStop);
+  sessionId = runner.sessionId; sweep();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const update = await new Promise<unknown>((resolve, reject) => {

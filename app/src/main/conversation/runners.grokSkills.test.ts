@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -60,7 +60,7 @@ function input(scenario: string, extra: { cwd?: string; installed?: string; env?
     env: { PATH: process.env.PATH ?? "", HOME: join(root, "home"), FAKE_GROK: scenario, ...extra.env }, installed: extra.installed ?? "1.0.98" };
 }
 const seen = () => readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l) as { method?: string });
-beforeEach(() => { root = mkdtempSync(join(tmpdir(), "doan-grok-list-")); layout(); });
+beforeEach(() => { root = realpathSync.native(mkdtempSync(join(tmpdir(), "doan-grok-list-"))); layout(); });
 afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
 describe("listSkills for Grok", () => {
@@ -162,5 +162,55 @@ describe("listSkills for Grok", () => {
   });
   it("fails when the server exits before the list is whole", async () => {
     await expect(listGrokSkills(input("trusted-fenced-subfolder", { env: { FAKE_GROK_CUT: "10", FAKE_GROK_EXIT: "1" } }), () => {}, () => {}, 5000)).rejects.toThrow("process_exited");
+  });
+});
+
+// Grok keeps every session as <profile>/.grok/sessions/<encoded cwd>/<id>/ and session/close does not remove it, so a
+// list read, one per Grok turn end, would pile up folders: main removes that read's folder once its group is gone.
+describe("the list read's own Grok session folder", () => {
+  const sessions = () => join(root, ".grok", "sessions");
+  const folder = (id = "grok-session-1") => join(sessions(), encodeURIComponent(repo()), id);
+  const made = (path: string) => { mkdirSync(path, { recursive: true }); writeFileSync(join(path, "chat_history.jsonl"), ""); return path; };
+  it("is removed after a read that answered, and only after the group is gone", async () => {
+    const own = made(folder()), other = made(folder("conversation-session"));
+    let atExit: boolean | undefined;
+    const exited = vi.fn(() => { atExit = existsSync(own); });
+    await listGrokSkills(input("trusted-fenced-fresh-profile"), exited, () => {});
+    await vi.waitFor(() => expect(existsSync(own)).toBe(false));
+    expect(atExit).toBe(true);
+    expect(existsSync(other)).toBe(true);
+    expect(existsSync(dirname(own))).toBe(true);
+  });
+  it("is removed after a read that failed once it had a session", async () => {
+    const own = made(folder());
+    await expect(listGrokSkills(input("trusted-fenced-subfolder", { env: { FAKE_GROK_CUT: "10", FAKE_GROK_EXIT: "1" } }), () => {}, () => {}, 5000)).rejects.toThrow("process_exited");
+    await vi.waitFor(() => expect(existsSync(own)).toBe(false));
+  });
+  it("stays when the sessions folder is a link", async () => {
+    const real = join(root, "elsewhere"); const own = made(join(real, encodeURIComponent(repo()), "grok-session-1"));
+    mkdirSync(join(root, ".grok"), { recursive: true }); symlinkSync(real, sessions());
+    const exited = vi.fn();
+    await listGrokSkills(input("trusted-fenced-fresh-profile"), exited, () => {});
+    await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce());
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(existsSync(own)).toBe(true);
+  });
+  it("stays, link and target, when the session folder is a link", async () => {
+    const target = made(join(root, "target")); mkdirSync(dirname(folder()), { recursive: true }); symlinkSync(target, folder());
+    const exited = vi.fn();
+    await listGrokSkills(input("trusted-fenced-fresh-profile"), exited, () => {});
+    await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce());
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(lstatSync(folder()).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(target, "chat_history.jsonl"))).toBe(true);
+  });
+  it("is logged, not failed, when it cannot be removed", async () => {
+    const own = made(folder()); chmodSync(dirname(own), 0o500);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect((await listGrokSkills(input("trusted-fenced-fresh-profile"), () => {}, () => {})).length).toBeGreaterThan(0);
+      await vi.waitFor(() => expect(logged).toHaveBeenCalledWith(expect.stringContaining("Grok list session")));
+      expect(existsSync(own)).toBe(true);
+    } finally { logged.mockRestore(); chmodSync(dirname(own), 0o700); }
   });
 });
