@@ -11,7 +11,7 @@ const FIXTURE = join(__dirname, "fixtures", "grok-available-commands.json");
 // fixture's placeholders swapped for real folders: setup phases as _x.ai/session/setup, the answer where it came, and
 // each available_commands_update. FAKE_GROK_CUT=<n> replays only the first n events and then stays silent;
 // FAKE_GROK_EXIT exits after them. The answer and what follows it go out in one write, as they can arrive together;
-// FAKE_GROK_LATE holds the last line back 200 ms. FAKE_GROK_EVENTS replaces the scenario's events. Any other request gets an empty result. Every client line goes to <root>/seen.
+// FAKE_GROK_LATE holds the last line back 200 ms. FAKE_GROK_NO_SETTER never answers session/set_config_option. FAKE_GROK_EVENTS replaces the scenario's events. Any other request gets an empty result. Every client line goes to <root>/seen.
 function fakeGrok(root: string): string {
   const command = join(root, "grok");
   writeFileSync(command, `#!/usr/bin/env node
@@ -39,7 +39,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
   if (late) setTimeout(() => process.stdout.write(late + '\\n'), 200);
   if (process.env.FAKE_GROK_EXIT) process.exit(0);
  }
- else if (r.id !== undefined) send({jsonrpc:'2.0',id:r.id,result:{}});
+ else if (r.id !== undefined && !(r.method === 'session/set_config_option' && process.env.FAKE_GROK_NO_SETTER)) send({jsonrpc:'2.0',id:r.id,result:{}});
 });
 `, { mode: 0o700 });
   return command;
@@ -108,6 +108,15 @@ describe("listSkills for Grok", () => {
     const opened = seen().find(l => l.method === "session/new") as { params?: Record<string, unknown> };
     expect(opened.params).not.toHaveProperty("additionalDirectories");
   });
+  // The wait counts from the session/new answer: a list read sets no mode or model, so a setter that never answers
+  // cannot hold it.
+  it("reads the list without waiting on a turn's mode setter", async () => {
+    const began = Date.now();
+    const rows = await listGrokSkills(input("trusted-fenced-fresh-profile", { env: { FAKE_GROK_NO_SETTER: "1" } }), () => {}, () => {}, 2000);
+    expect(rows.filter(r => r.kind === "skill").map(r => r.name)).toEqual(["alpha", "dup", "beta"]);
+    expect(Date.now() - began).toBeLessThan(5000);
+    expect(seen().map(l => l.method)).not.toContain("session/set_config_option");
+  }, 15000);
   it("answers the commands alone for a repository without project skills", async () => {
     expect(await listSkills(input("trusted-fenced-empty-repo", { cwd: join(root, "root", "repo-empty") }), () => {}, () => {})).toEqual([
       { kind: "command", name: "compact", description: "Compress conversation history to save context window" },

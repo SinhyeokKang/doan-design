@@ -146,6 +146,8 @@ export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: Even
       if (ordered) for (const call of ordered.splice(0)) call();
       else if (early.has(sessionId)) input.acpCommands?.(early.get(sessionId));
       early.clear();
+      // A list read sends no prompt, so it sets no model, effort or mode: its wait starts at this answer, not after a setter.
+      if (input.acpSetup) return;
     }
     // session/load comes back on the default model (Antigravity), so the choice is set again after every open,
     // unless the session already runs it: the setter is unverified for Copilot's only model.

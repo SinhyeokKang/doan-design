@@ -53,7 +53,8 @@ export const listSkills: ReadListing<SkillSummary[]> = async (input, exited, reg
   const runner = await (input.runtime === "claude" ? openClaude : openCodexList)(input, () => {}, exited, registerStop);
   try { return await runner.skills!(); } finally { await runner.close(); }
 };
-// session/new answers before Grok's setup ends, so the read waits from the answer for the whole list; none in time, or
+// session/new answers before Grok's setup ends, so the read waits from the answer (openAcp returns at it for a list read)
+// for the whole list; none in time, or
 // the server gone first, is a failure that stores no list. The session stays in the profile, as a model read's does.
 const GROK_LIST_MS = 10_000;
 export async function listGrokSkills(input: Prepared, exited: () => void, registerStop: (stop: () => Promise<void>) => void, waitMs = GROK_LIST_MS): Promise<SkillSummary[]> {
