@@ -287,13 +287,26 @@ describe("SkillCatalog", () => {
     const list = vi.fn(read);
     return { catalog: new SkillCatalog(prepare, list, () => clock), prepare, list, release, advance: (ms: number) => { clock += ms; }, connect: (id: string) => { connectionId = id; }, install: (version: string) => { installed = version; } };
   }
-  it("answers an empty list for Cursor and Copilot without opening anything, and reads Antigravity", async () => {
+  it("answers an empty list for Copilot without opening anything, and reads Antigravity and Grok", async () => {
     const h = catalog();
-    for (const provider of ["grok", "copilot"] as const) expect(await h.catalog.skills("/repo", provider)).toEqual({ skills: [] });
+    expect(await h.catalog.skills("/repo", "copilot")).toEqual({ skills: [] });
     expect(h.prepare).not.toHaveBeenCalled();
     expect(await h.catalog.skills("/repo", "antigravity")).toEqual({ skills: DEPLOY });
     expect(h.prepare).toHaveBeenCalledWith("/repo", "antigravity");
-    expect(h.list).toHaveBeenCalledOnce();
+    expect(await h.catalog.skills("/repo", "grok")).toEqual({ skills: DEPLOY });
+    expect(h.prepare).toHaveBeenCalledWith("/repo", "grok");
+    expect(h.list).toHaveBeenCalledTimes(2);
+  });
+  // An incomplete or failed Grok read (listGrokSkills rejects) stores no time, so the next opening reads again.
+  it("reads Grok again at once after an incomplete read, and keeps a complete one for 30 seconds", async () => {
+    let fail = true;
+    const h = catalog(async () => { if (fail) throw new Error("session_unavailable"); return DEPLOY; });
+    await expect(h.catalog.skills("/repo", "grok")).rejects.toThrow("session_unavailable");
+    fail = false;
+    expect(await h.catalog.skills("/repo", "grok")).toEqual({ skills: DEPLOY });
+    fail = true;
+    expect(await h.catalog.skills("/repo", "grok")).toEqual({ skills: DEPLOY });
+    expect(h.list).toHaveBeenCalledTimes(2);
   });
   it("reads a folder and provider at most once in 30 seconds and again after that", async () => {
     const h = catalog();

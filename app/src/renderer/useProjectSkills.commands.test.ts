@@ -47,7 +47,7 @@ test("an ACP conversation reads its commands and unconfirmed names by its id", a
 });
 
 test("an ACP agent without a conversation reads nothing and lists nothing", async () => {
-  const result = await render("grok");
+  const result = await render("copilot");
   expect(list).not.toHaveBeenCalled();
   expect(result.skills).toEqual([]);
   expect(result.passthrough).toEqual([]);
@@ -108,4 +108,32 @@ test("Antigravity reads project skills and fixed commands without a conversation
   const pendingC2 = useProjectSkills({ listConversationSkills: list }, "/code/doan", "antigravity", "idle", 0, "c2");
   expect(pendingC2.skills).toEqual(pre.skills);
   expect(pendingC2.passthrough).toEqual([]);
+});
+
+test("Grok reads the root's skills and commands without a conversation, keeps them while a conversation's read is out, and adds its passthrough", async () => {
+  const rows = [{ kind: "skill" as const, name: "alpha", description: "Alpha." }, { kind: "command" as const, name: "compact", description: "Compress." }];
+  list.mockResolvedValueOnce({ skills: rows });
+  const home = await render("grok");
+  expect(list).toHaveBeenCalledWith({ root: "/code/doan", provider: "grok" });
+  expect(home.skills).toEqual(rows);
+  expect(home.passthrough).toEqual([]);
+  list.mockImplementationOnce(() => new Promise(() => {}));
+  hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0; hooks.pending = [];
+  const pending = useProjectSkills({ listConversationSkills: list }, "/code/doan", "grok", "idle", 0, "c1");
+  for (const run of hooks.pending) run();
+  expect(list).toHaveBeenLastCalledWith({ root: "/code/doan", provider: "grok", conversationId: "c1" });
+  expect(pending.skills).toEqual(rows);
+  expect(pending.passthrough).toEqual([]);
+});
+
+// A failed list read keeps the last skills, and still takes the conversation's passthrough names main answered with it.
+test("Grok keeps its last skills and takes the conversation's passthrough when the list read fails", async () => {
+  const rows = [{ kind: "skill" as const, name: "alpha", description: "Alpha." }];
+  list.mockResolvedValueOnce({ skills: rows });
+  await render("grok");
+  list.mockResolvedValueOnce({ error: "session_unavailable", passthrough: ["goal"] });
+  const failed = await render("grok", "c1");
+  expect(list).toHaveBeenLastCalledWith({ root: "/code/doan", provider: "grok", conversationId: "c1" });
+  expect(failed.skills).toEqual(rows);
+  expect(failed.passthrough).toEqual(["goal"]);
 });

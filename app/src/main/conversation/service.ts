@@ -2646,7 +2646,7 @@ export class ConversationService {
     const connectionId = prepared.owner.connectionId, provider = prepared.runtime;
     if (this.connections.has(provider) && this.connections.get(provider) !== connectionId) return;
     const previous = this.acpLists.get(id), next = acpCommandsAfter(previous ?? null, connectionId, provider, update, prepared.installed);
-    const reported = acpReportedNames(update) ?? (previous?.connectionId === connectionId ? previous.reported : []);
+    const reported = acpReportedNames(update, provider) ?? (previous?.connectionId === connectionId ? previous.reported : []);
     if (next) this.acpLists.set(id, { ...next, provider, reported }); else this.acpLists.delete(id);
   }
   // The ACP conversation's server-reported commands sent as written (providerCommands.ts passthroughCommands), with the

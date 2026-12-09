@@ -1090,17 +1090,58 @@ test("exact skill Enter sends the displayed word and refreshes after a turn ends
   expect(doan.listConversationSkills!.mock.calls.length).toBeGreaterThan(before);
 });
 
-test("switching to Grok Build removes skills from both the field and sent request", async () => {
+const groupTabs = (tree: Record<string, unknown>[]) => tree.filter(props => props.role === "tab").map(props => props["data-group"]);
+test("switching to Grok Build reads its own list, keeping its skills in the field and sent request", async () => {
   vi.stubGlobal("document", { addEventListener: vi.fn(), removeEventListener: vi.fn(), hasFocus: () => true, querySelectorAll: () => [] });
-  doan.listConversationSkills!.mockResolvedValue({ skills: [{ name: "deploy", description: "Deploy" }] });
+  doan.listConversationSkills!.mockImplementation(async ({ provider }) => ({ skills: provider === "grok"
+    ? [{ kind: "skill", name: "deploy", description: "Grok deploy" }, { kind: "command", name: "session-info", description: "Show session details." }]
+    : [{ kind: "skill", name: "deploy", description: "Deploy" }] }));
   const { render, box, start } = setup({ segments: textSegments("/deploy"), auth: { revision: 1, providers: [dto("claude"), dto("grok")] } });
   render(); await runEffects(); await flush();
   expect(input(render()).skillNames).toEqual(new Set(["deploy"]));
   box.current = { ...box.current, provider: "grok" };
+  render(); await runEffects(); await flush();
+  expect(doan.listConversationSkills).toHaveBeenLastCalledWith({ root: ENTRY.path, provider: "grok" });
   const tree = render();
-  expect(input(tree).skillNames).toEqual(new Set());
+  expect(input(tree).skillNames).toEqual(new Set(["deploy"]));
+  expect(groupTabs(tree)).toEqual(expect.arrayContaining(["project", "commands"]));
   call(field(tree), "onKeyDown", key("Enter")); await flush();
-  expect(start.mock.calls[0]?.[0]).toMatchObject({ text: "/deploy" });
+  expect(start.mock.calls[0]?.[0]).toMatchObject({ text: "Use the project skill `deploy`.\n\n/deploy" });
+});
+test.each([true, false])("a late reply of the provider switched from never replaces Grok's list (claude first: %s)", async claudeFirst => {
+  vi.stubGlobal("document", { addEventListener: vi.fn(), removeEventListener: vi.fn(), hasFocus: () => true, querySelectorAll: () => [] });
+  const claude = deferred<{ skills: { kind: "skill"; name: string; description: string }[] }>();
+  const grok = deferred<{ skills: { kind: "skill"; name: string; description: string }[] }>();
+  doan.listConversationSkills!.mockImplementation(({ provider }) => provider === "grok" ? grok.promise : claude.promise);
+  const { render, box } = setup({ segments: textSegments("/deploy /review"), auth: { revision: 1, providers: [dto("claude"), dto("grok")] } });
+  render(); await runEffects();
+  box.current = { ...box.current, provider: "grok" };
+  render(); await runEffects();
+  const resolveClaude = async () => { claude.resolve({ skills: [{ kind: "skill", name: "deploy", description: "Claude" }] }); await flush(); };
+  const resolveGrok = async () => { grok.resolve({ skills: [{ kind: "skill", name: "review", description: "Grok" }] }); await flush(); };
+  if (claudeFirst) { await resolveClaude(); await resolveGrok(); } else { await resolveGrok(); await resolveClaude(); }
+  expect(input(render()).skillNames).toEqual(new Set(["review"]));
+});
+test("Grok Build on Home: no Project tab for an empty list, and the last list stays while it is read again", async () => {
+  vi.stubGlobal("document", { addEventListener: vi.fn(), removeEventListener: vi.fn(), hasFocus: () => true, querySelectorAll: () => [] });
+  doan.listConversationSkills!.mockResolvedValue({ skills: [{ kind: "command", name: "compact", description: "Compress." }] });
+  const { render, props } = setup({ segments: textSegments("/deploy"), provider: "grok", auth: { revision: 1, providers: [dto("grok")] } });
+  render(); await runEffects(); await flush();
+  expect(doan.listConversationSkills).toHaveBeenLastCalledWith({ root: ENTRY.path, provider: "grok" });
+  let tree = render();
+  expect(groupTabs(tree)).not.toContain("project");
+  expect(groupTabs(tree)).toContain("commands");
+  doan.listConversationSkills!.mockResolvedValue({ skills: [{ kind: "skill", name: "deploy", description: "Deploy" }, { kind: "command", name: "compact", description: "Compress." }] });
+  props.working = new Set([ENTRY.path]); render(); await runEffects();
+  props.working = new Set(); render(); await runEffects(); await flush();
+  tree = render();
+  expect(groupTabs(tree)).toEqual(expect.arrayContaining(["project", "commands"]));
+  doan.listConversationSkills!.mockImplementation(() => new Promise(() => {}));
+  props.working = new Set([ENTRY.path]); render(); await runEffects();
+  props.working = new Set(); render(); await runEffects(); await flush();
+  tree = render();
+  expect(input(tree).skillNames).toEqual(new Set(["deploy"]));
+  expect(groupTabs(tree)).toEqual(expect.arrayContaining(["project", "commands"]));
 });
 test("a refreshed list changes both highlighted names and fixed send lines", async () => {
   vi.stubGlobal("document", { addEventListener: vi.fn(), removeEventListener: vi.fn(), hasFocus: () => true, querySelectorAll: () => [] });
