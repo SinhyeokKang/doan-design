@@ -98,4 +98,5 @@ test("judges two runs' linked sources the same regardless of order", async () =>
 
 test("reads source names by the CLI's ValidateSourceName rule", () => {
   expect(readFileSync(join(__dirname, "../../../cli/internal/repo/source.go"), "utf8")).toContain(`sourceName = regexp.MustCompile(\`${SOURCE_NAME.source}\`)`);
+  expect(SOURCE_NAME.flags).toBe("");
 });
