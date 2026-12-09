@@ -117,6 +117,18 @@ describe("listSkills for Grok", () => {
     expect(Date.now() - began).toBeLessThan(5000);
     expect(seen().map(l => l.method)).not.toContain("session/set_config_option");
   }, 15000);
+  // Before the answer a list read keeps every phase and list in order, within a bound; past it the read fails at once
+  // rather than dropping lines (one of them may be the only response_ready).
+  it("fails at once when the server sends more before the answer than a list read keeps", async () => {
+    const path = join(repo(), ".agents", "skills", "alpha", "SKILL.md");
+    const list = { type: "available_commands_update", availableCommands: [{ name: "alpha", description: "A.", _meta: { scope: "local", path, bareName: "alpha" } }] };
+    const tail = [{ type: "session_response" }, { type: "setup", phase: "response_ready" }, list];
+    for (const before of [Array.from({ length: 300 }, () => ({ type: "setup", phase: "agent_build" })), Array.from({ length: 9 }, () => list)]) {
+      const began = Date.now();
+      await expect(listGrokSkills(input("custom", { env: { FAKE_GROK_EVENTS: JSON.stringify([...before, ...tail]) } }), () => {}, () => {}, 5000)).rejects.toThrow("session_unavailable");
+      expect(Date.now() - began).toBeLessThan(3000);
+    }
+  }, 30000);
   it("answers the commands alone for a repository without project skills", async () => {
     expect(await listSkills(input("trusted-fenced-empty-repo", { cwd: join(root, "root", "repo-empty") }), () => {}, () => {})).toEqual([
       { kind: "command", name: "compact", description: "Compress conversation history to save context window" },

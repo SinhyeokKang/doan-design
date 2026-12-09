@@ -124,16 +124,21 @@ export function grokRepositoryRoot(cwd: string): string {
   }
 }
 export type GrokListEvent = { kind: "phase"; phase: string } | { kind: "commands"; update: unknown };
-export type GrokListState = { state: "complete" | "empty"; update: unknown } | { state: "incomplete" };
+export type GrokListState = { state: "complete" | "empty"; update: unknown } | { state: "incomplete"; ready: boolean };
+export const GROK_LIST_START: GrokListState = { state: "incomplete", ready: false };
 // session/new answers before Grok's setup ends: an update before the _x.ai/session/setup phase response_ready can miss
 // entries, and the first one after it is the whole list (T1, grok 1.0.98). Incomplete is a failure, never "no skills".
-export function grokListState(events: readonly GrokListEvent[]): GrokListState {
-  const ready = events.findIndex(e => e.kind === "phase" && e.phase === "response_ready");
-  const first = ready < 0 ? undefined : events.slice(ready + 1).find(e => e.kind === "commands");
-  if (first?.kind !== "commands") return { state: "incomplete" };
-  const update = first.update;
+// One event at a time, so a read keeps only whether ready came and the first list after it.
+export function grokListNext(state: GrokListState, event: GrokListEvent): GrokListState {
+  if (state.state !== "incomplete") return state;
+  if (event.kind === "phase") return event.phase === "response_ready" && !state.ready ? { state: "incomplete", ready: true } : state;
+  if (!state.ready) return state;
+  const update = event.update;
   const project = record(update) && Array.isArray(update.availableCommands) && update.availableCommands.some(c => record(c) && grokProject(c));
   return { state: project ? "complete" : "empty", update };
+}
+export function grokListState(events: readonly GrokListEvent[]): GrokListState {
+  return events.reduce(grokListNext, GROK_LIST_START);
 }
 const errorCode = (error: unknown) => error instanceof Error && "code" in error ? error.code : undefined;
 const absent = (error: unknown) => errorCode(error) === "ENOENT" || errorCode(error) === "ENOTDIR";

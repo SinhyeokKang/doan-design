@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { commandLists } from "../../renderer/commandView";
 import { passthroughCommands } from "./providerCommands";
-import { acpReportedNames, allowedCommands, grokListState, grokRepositoryRoot, parseAcpCommands, parseGrokSkills, type GrokListEvent } from "./skills";
+import { acpReportedNames, allowedCommands, GROK_LIST_START, grokListNext, grokListState, grokRepositoryRoot, parseAcpCommands, parseGrokSkills, type GrokListEvent } from "./skills";
 import recorded from "./fixtures/grok-available-commands.json";
 
 type Scenario = { cwd: string; events: ({ type: string; phase?: string; availableCommands?: unknown[] })[] };
@@ -114,10 +114,17 @@ describe("grokListState", () => {
     const { events } = real("untrusted-unfenced-first-run");
     const ready = events.findIndex(e => e.kind === "phase" && e.phase === "response_ready");
     expect(events.slice(0, ready).some(e => e.kind === "commands")).toBe(true);
-    expect(grokListState(events.slice(0, ready))).toEqual({ state: "incomplete" });
-    expect(grokListState(events.slice(0, ready + 1))).toEqual({ state: "incomplete" });
-    expect(grokListState([])).toEqual({ state: "incomplete" });
-    expect(grokListState([{ kind: "commands", update: {} }, { kind: "phase", phase: "git_discovery" }])).toEqual({ state: "incomplete" });
+    expect(grokListState(events.slice(0, ready))).toEqual({ state: "incomplete", ready: false });
+    expect(grokListState(events.slice(0, ready + 1))).toEqual({ state: "incomplete", ready: true });
+    expect(grokListState([])).toEqual({ state: "incomplete", ready: false });
+    expect(grokListState([{ kind: "commands", update: {} }, { kind: "phase", phase: "git_discovery" }])).toEqual({ state: "incomplete", ready: false });
+  });
+  it("keeps the first list after ready and ignores every later event", () => {
+    const first = { kind: "commands" as const, update: { sessionUpdate: "available_commands_update", availableCommands: [] } };
+    const done = grokListNext(grokListNext(GROK_LIST_START, { kind: "phase", phase: "response_ready" }), first);
+    expect(done).toEqual({ state: "empty", update: first.update });
+    expect(grokListNext(done, { kind: "commands", update: { other: true } })).toBe(done);
+    expect(grokListNext(done, { kind: "phase", phase: "response_ready" })).toBe(done);
   });
 });
 

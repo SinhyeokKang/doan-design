@@ -25,7 +25,7 @@ const OPEN_TIMEOUT_MS = 60_000;
 const RAN = new Set(["end_turn", "max_tokens", "max_turn_requests", "refusal"]);
 const CANCEL_WAIT_MS = 5000;
 // Sessions whose command lists are kept before session/new names the run's own (Copilot pushed for one).
-const EARLY_SESSIONS = 4, ORDERED_EVENTS = 256;
+const EARLY_SESSIONS = 4, ORDERED_EVENTS = 256, ORDERED_LISTS = 8;
 // acpSetup: each phase of Grok's _x.ai/session/setup for the session being opened, so a list read knows when the
 // command list is whole (skills.ts grokListState).
 export interface AcpSetupHook { acpSetup?: (phase: string) => void }
@@ -79,7 +79,7 @@ export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: Even
       const phase = params.phase, from = params.sessionId;
       // Phases before persistence_init name no session yet.
       const call = () => { if (typeof phase === "string" && params.method === "session/new" && (from == null || from === sessionId)) input.acpSetup?.(phase); };
-      if (!sessionId && ordered) { if (ordered.length < ORDERED_EVENTS) ordered.push(call); }
+      if (!sessionId && ordered) keep(call, false);
       else call();
       return;
     }
@@ -87,7 +87,7 @@ export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: Even
     // is not known yet) and with every prompt, and every server during session/load.
     if (method === "session/update" && object(params.update) && params.update.sessionUpdate === "available_commands_update") {
       // Before the answer only each session's latest list is kept, and few sessions: a server cannot pile them up.
-      if (!sessionId && ordered) { const update = params.update, from = params.sessionId; if (ordered.length < ORDERED_EVENTS) ordered.push(() => { if (from === sessionId) input.acpCommands?.(update); }); }
+      if (!sessionId && ordered) { const update = params.update, from = params.sessionId; keep(() => { if (from === sessionId) input.acpCommands?.(update); }, true); }
       else if (!sessionId) { if (early.has(params.sessionId) || early.size < EARLY_SESSIONS) early.set(params.sessionId, params.update); }
       else if (params.sessionId === sessionId) input.acpCommands?.(params.update);
       return;
@@ -104,6 +104,12 @@ export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: Even
   // A list read judges a list by the setup phase before it, so it gets every phase and list from before the answer (which
   // can share the answer's chunk, read before the answer is) in arrival order, not only the latest list.
   const ordered: (() => void)[] | undefined = input.acpSetup ? [] : undefined;
+  // Past the bound the read fails rather than drop a line, which may be the only response_ready.
+  let orderedLists = 0;
+  const keep = (call: () => void, list: boolean) => {
+    if (ordered!.length >= ORDERED_EVENTS || (list && ++orderedLists > ORDERED_LISTS)) { if (!failure) { failure = "ACP server sent too much before session/new answered"; acp.close(); void group?.stop(); } return; }
+    ordered!.push(call);
+  };
   let sessionId = input.sessionId ?? "", models: ModelOption[] = [], modes: AcpModes | undefined, images = false;
   const decoder = new StringDecoder("utf8");
   child.stdout.on("data", (bytes: Buffer) => acp.receive(decoder.write(bytes)));
