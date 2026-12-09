@@ -27,5 +27,3 @@ fence:
   stderr; `MCP '<name>' is ready.` is on stdout.
 - `grok-doctor-unregistered.txt`: the stderr of `grok mcp doctor doan-figma --json` with only `doan-notion` registered (exit 1,
   stdout empty).
-- `grok-config.toml`: `$HOME/.grok/config.toml` after `grok mcp add doan-notion <url>`, `grok mcp add doan-figma <url>`
-  and `grok mcp add mine --transport stdio node`, in an empty temporary HOME (no sign-in needed).

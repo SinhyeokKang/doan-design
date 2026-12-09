@@ -97,11 +97,6 @@ function codexServers(text: string): ListedServer[] | null {
   return multiline ? null : servers;
 }
 
-// `grok mcp add` writes the same `[mcp_servers.<name>]` tables with a one-line `url` to `$HOME/.grok/config.toml`.
-export function grokConfigServers(text: string): ListedServer[] | null {
-  return codexConfigServers(text);
-}
-
 // Claude `.claude.json` in the profile (CLAUDE_CONFIG_DIR): the user-scope `mcpServers` map. Absent is no servers;
 // a map or entry of another shape is a failure.
 export function claudeConfigServers(text: string): ListedServer[] | null {
