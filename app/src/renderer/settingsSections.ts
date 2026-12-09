@@ -13,7 +13,7 @@ export function parseSettingsSection(value: unknown): SettingsSection | null {
   return IDS.includes(value) ? value as SettingsSection : null;
 }
 
-// mcpAvailable counts Claude Code, Codex and Antigravity. Keep a restored MCP Connectors until agent-auth is read.
+// mcpAvailable counts every signed-in MCP-capable agent (MCP_PROVIDERS or Antigravity). Keep a restored MCP Connectors until agent-auth is read.
 export function settingsSectionsShown(mcp: boolean): readonly { id: SettingsSection; title: string }[] {
   return mcp ? SETTINGS_SECTIONS : SETTINGS_SECTIONS.filter(section => section.id !== "mcp");
 }

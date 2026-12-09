@@ -375,7 +375,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const setProjectSettings = (next: typeof projectSettings) => { projectSettingsRef.current = next; setProjectSettingsState(next); };
   // A category the person or a target chose wins over the one ui-state read later.
   const sectionChosen = useRef(false);
-  // MCP Connectors exists while Claude Code or Codex is signed in; null until agent-auth is read.
+  // MCP Connectors exists while an MCP-capable agent (MCP_PROVIDERS or Antigravity) is signed in; null until agent-auth is read.
   const [mcpShown, setMcpShown] = useState<boolean | null>(null);
   const mcpShownRef = useRef(mcpShown); mcpShownRef.current = mcpShown;
   // Read once on the page when MCP Connectors turned into Agents while shown; cleared by the next move.
