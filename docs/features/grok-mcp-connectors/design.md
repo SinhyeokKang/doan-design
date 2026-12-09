@@ -27,14 +27,14 @@
 | Doan 동작 | Claude / Codex | Grok Build |
 |---|---|---|
 | 등록 + 로그인 | `claude mcp add` + `mcp login` / `codex mcp add` | `grok mcp add doan-<slug> <url>` 다음 `grok mcp login doan-<slug>` |
-| 링크 | Claude는 BROWSER 훅 링크 파일, Codex는 CLI가 직접 연다 | `BROWSER=/usr/bin/true`로 실행하고, stdout에서 "Open this URL to sign in to MCP '<name>':" 다음 줄을 읽는다(probe로 확인). 훅 방식은 fence `hooked()`와 AUTH_LINK 경로를 열어야 해서 쓰지 않는다 |
-| 상태 | `claude mcp get` / `codex mcp list --json` | `grok mcp list --json` + `grok mcp doctor <name> --json`. 인증 상태 필드는 PoC로 찾는다 |
+| 링크 | Claude는 BROWSER 훅 링크 파일, Codex는 CLI가 직접 연다 | `BROWSER=/usr/bin/true`로 실행하고, **stderr**에서 "Open this URL to sign in to MCP '<name>':" 다음 줄을 읽는다. 성공하면 stdout에 "MCP '<name>' is ready."가 나오고 0으로 끝난다(T1). Grok은 `BROWSER`도 PATH의 `open`도 부르지 않는다(T1). 유효한 토큰이 이미 있으면 링크 없이 바로 "ready"로 끝나고, 로그인마다 새 동적 클라이언트를 등록한다(T1). 훅 방식은 fence `hooked()`와 AUTH_LINK 경로를 열어야 해서 쓰지 않는다 |
+| 상태 | `claude mcp get` / `codex mcp list --json` | `grok mcp list --json`은 등록만 알려 준다(`name`, `url`, `enabled`, `scope`; 인증 필드 없음, 미등록이면 `[]`). 인증은 `grok mcp doctor <name> --json`으로 가른다: `servers[0].healthy`가 true면 연결됨, `checks`에 `label` "handshake failed"이고 `detail`에 "Auth required"(토큰 없음)나 "Auth error"(토큰은 있으나 갱신 실패)가 있으면 인증 필요(exit 1). 미등록이면 stdout이 비고 stderr에 "MCP server '<name>' not found."(exit 1). 이름을 주면 그 서버만 시작한다(T1) |
 | Disconnect | `mcp logout` | logout이 없다. D2 |
-| Remove | logout → remove | (D2가 필요하면 토큰 항목 제거) → `grok mcp remove doan-<slug>` |
-| 로그아웃·다시 로그인 | 서버별 logout(pending 기록) | 서버별 명령이 없다. vault가 토큰을 함께 버린다(D1, D5). pending 기록을 만들지 않는다 |
+| Remove | logout → remove `grok mcp remove doan-<slug>`. remove가 `config.toml` 항목과 `mcp_credentials.json`의 `<name>:<url>` 키를 함께 지운다(T1). credentials 쓰기가 막힌 fence에서는 토큰을 남긴 채 exit 0으로 끝나므로, 명령용 fence가 credentials를 열어야 한다 |
+| 로그아웃·다시 로그인 | 서버별 logout(pending 기록) | 서버별 명령이 없다. vault가 토큰을 함께 버린다(D1, D5). pending 기록을 만들지 않는다. `grok logout`은 `auth.json`만 비우고 `mcp_credentials.json`은 남긴다(T1) |
 
 - 이름: Doan 프로필의 HOME은 사람의 `~/.grok`과 분리되어 토큰 키 `<name>:<url>`이 터미널과 겹치지 않는다. 그래도 `doan-<slug>` 규칙(`CONNECTOR_NAME`)을 따른다. Grok은 `__`로 시작하는 서버 이름의 도구를 버리지만(POSTMORTEM 2026-12 'controlServerName'), `doan-`은 해당하지 않는다. 도구는 `doan-<slug>__<tool>`로 오고, `acpMcpSummary`(acp.ts:113)가 첫 `__`에서 잘라 labels로 서비스 이름을 찾는다. `MCP_PROVIDERS`에 grok을 넣으면 prepare.ts:208이 `mcp`(generation, labels)를 넘기고, acpRunner.ts:48이 labels를 읽는다.
-- 링크 검사: `mcpAuthLink`(authLink.ts)는 https, PKCE, loopback `/callback`을 요구한다. probe에서 Grok의 redirect는 `http://127.0.0.1:<port>/callback`이었다. Atlassian·Figma에서도 같은지 T1에서 본다.
+- 링크 검사: `mcpAuthLink`(authLink.ts)는 https, PKCE, loopback `/callback`을 요구한다. Notion·Atlassian·Figma 모두 Grok의 redirect는 `http://127.0.0.1:<port>/callback`이고, PKCE S256 링크라 이 규칙을 통과한다(T1, `fixtures/grok-login-notion.txt`).
 - 프로세스: loopback 리스너는 fence 정책이 `(allow default)`라 막히지 않는다. 막히는 것은 파일 쓰기다(fence.ts:63-64 Grok `AGENT_WRITES`에 `config.toml`, `mcp_credentials.*`가 없다). `McpService.run()`은 지금 Claude에만 fence를 건다(service.ts:924). Grok도 D3의 MCP 명령용 fence로 돌린다.
 - 동시성: Grok은 `mcp_credentials.lock`으로 파일을 잠근다. `acquire(…, "mcp")`는 대화 run을 배제하지 않으므로, Doan의 D2 수정은 working copy를 거치고 턴 중이면 D4를 따른다.
 
@@ -50,7 +50,7 @@
 
 ## 턴 적용
 
-ACP는 턴마다 새 프로세스를 연다(prepare.ts:210 주석; 비 Codex는 `previousExit`→`endAfterTurn`, service.ts:677-681). 그래서 러너를 닫았다 다시 열 필요가 없고, 연결 변화는 다음 턴의 새 `session/load`가 읽는다. 새 `session/load`가 바뀐 서버를 실제로 불러오는지와 `doan_control`과 함께 뜨는지는 T1에서 확인한다. load가 실패하면 기존 ACP load 실패 처리를 그대로 쓴다.
+ACP는 턴마다 새 프로세스를 연다(prepare.ts:210 주석; 비 Codex는 `previousExit`→`endAfterTurn`, service.ts:677-681). 그래서 러너를 닫았다 다시 열 필요가 없고, 연결 변화는 다음 턴의 새 `session/load`가 읽는다. T1에서 서버를 추가한 뒤 새 프로세스의 `session/load`가 추가된 서버를 불러왔고(`_x.ai/mcp/servers_updated`, 서버별 `_x.ai/mcp/server_status`), `mcpServers`로 넘긴 `doan_control`의 도구(`doan_control__doan_ping`)와 커넥터 도구(`doan-notion__notion-search`)가 한 턴에서 함께 불렸다. load가 실패하면 기존 ACP load 실패 처리를 그대로 쓴다.
 
 ## 순수 함수로 떼어 낼 부분 (/tdd 대상)
 
@@ -74,20 +74,22 @@ ACP는 턴마다 새 프로세스를 연다(prepare.ts:210 주석; 비 Codex는 
 - ARCHITECTURE 'Agent authentication': Grok `vault` 목록, 'Fence'(976행 "Grok Build's settings … closed")에 D3.
 - `doan check` 규칙과 canvas 컨벤션은 영향이 없다.
 
-## PoC 의존
+## PoC 결과 (T1, Grok Build 1.0.98, grok-4.7 effort low)
 
-T1이 먼저다. 확정되지 않은 가정:
-- fence 안에서 `mcp add`(config.toml), `mcp login`(credentials·lock), 턴 중 토큰 갱신 쓰기가 D3 정책으로 통과하는지
-- 상태 판정 필드
-- `remove`가 토큰을 지우는지(D2)
-- 돌고 있는 프로세스가 토큰 파일을 다시 쓰는지(D4)
-- 새 `session/load`가 바뀐 서버를 불러오는지, `doan_control`과 함께 뜨는지
-- Atlassian·Figma의 동적 등록과 redirect
-- vault working copy 되쓰기와 Grok의 토큰 갱신이 부딪치는지
+증거: 작업 checkout의 `.scratch/grok-poc-evidence/`(커밋하지 않음), 인계는 `.scratch/handoff-A.md`.
+- fence: `profileFencedCommand`의 Grok 정책을 `.scratch/` 스크립트로 재현했다. D3 명령용 허용을 literal 경로 `config.toml`, `mcp_credentials.json`, `mcp_credentials.lock` 셋으로만 주어도 `mcp add`·`remove`(config.toml), `mcp login`(credentials·lock, config.toml 쓰기 없음)이 통과했다. 지금 정책 그대로면 `mcp add`가 "failed to write …/.grok/config.toml: Operation not permitted"로 실패한다. 턴용 허용(`mcp_credentials.json`·`.lock`)만으로 `doctor`와 실제 턴 안의 토큰 갱신 쓰기가 통과했고(access·refresh 토큰이 바뀜), 턴 fence는 `config.toml` 쓰기를 거부했다. `config.toml`의 tmp 이름은 따로 필요하지 않았다(기존 `GROK_REPLACE` `.<pid>.<n>.tmp` 규칙이 함께 걸려 있다). 거부는 unified log에 남지 않아 오류 문구와 허용 목록을 좁혀 가며 확인했다.
+- `list`·`doctor`는 기존 Grok fence 그대로(D3 허용 없이) 돈다. 단 토큰이 만료 직전이면 `doctor`도 갱신을 쓴다.
+- 턴 중 바깥에서 `mcp_credentials.json`의 키를 지우면 Grok은 턴 끝에도, 프로세스가 끝난 뒤에도 그 키를 다시 쓰지 않았다. 같은 턴 안에서 다른 서버의 토큰을 갱신해 파일을 다시 써도 지운 키는 돌아오지 않았다. 지운 뒤 그 서버의 다음 호출은 같은 턴 안에서도 "Auth required"로 실패했다(Grok이 호출 때 파일을 다시 읽는다).
+- `remove`는 토큰을 지우므로 같은 이름과 URL로 다시 `add`하면 로그인 없이 연결되지 않는다. 토큰이 남아 있으면 다시 `add`만으로 연결된다(credentials 쓰기를 막고 remove한 뒤 확인).
+- Atlassian(`/v1/mcp`)과 Figma는 Grok의 동적 클라이언트 등록("Grok")을 받고 loopback redirect로 승인 화면까지 갔다. 두 서비스 계정 로그인이 ego에 없어서 최종 승인과 토큰 저장은 확인하지 못했다. Atlassian 승인 화면은 `/v1` 엔드포인트가 2027년 3월에 지원 종료된다고 알린다.
+- 토큰 키는 `<name>:<url>`이고 값은 `client_id`, `token_response`(access·refresh 토큰, Notion은 workspace·user 정보 포함), `granted_scopes`, `token_received_at`, `issuer`다. 갱신 뒤에는 `token_response`가 토큰 필드만 남도록 줄어든다.
+- vault working copy 되쓰기와 Grok의 토큰 갱신의 충돌은 이 PoC에서 확인하지 않았다(앱 없이 돌렸다). T5에서 본다.
 
-## 한계 (T1 결과에 따라)
+## 한계 (T1 결과)
 
-- 만료를 가르는 필드를 찾지 못하면 Grok 항목은 Reconnect needed를 보여 주지 못하고, 첫 호출이 실패해야 드러난다.
+- 만료는 실제로 만들 수 없었다. `grok-doctor-expired.json`은 저장된 access·refresh 토큰을 무효 값으로 바꾸고 `token_received_at`을 8시간 앞당겨 만든 근사다(`detail` "Auth error: Internal error: OAuth client not configured"). 실제 만료나 철회의 문구는 다를 수 있다. 토큰 없음과 만료를 가르는 것은 `detail` 문구뿐이므로, Reconnect needed는 Doan의 연결 기록(`everConnected`)과 doctor의 인증 실패를 함께 보고 정한다.
+- doctor의 인증 실패 판정은 `detail`의 사람이 읽는 문구에 기댄다. Grok이 문구를 바꾸면 Couldn’t check로 떨어진다.
+- Atlassian·Figma의 승인 완료와 도구 호출은 확인하지 못했다(위 'PoC 결과').
 
 ## 참고한 postmortem
 
