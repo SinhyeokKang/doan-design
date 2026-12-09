@@ -95,6 +95,7 @@ import { electronUpdater, hasFeedConfig, releaseNotesUrl, UpdateService } from "
 import { updateEligibility } from "./update/eligibility";
 import { installGate } from "./update/gate";
 import { REPOSITORY_URL } from "./repository";
+import { creditLinkUrl } from "./credit";
 import { createStarPrompt, type StarPromptStore } from "./starPromptStore";
 import { updateView, type UpdateMenuView } from "./update/view";
 import { senderAllowed, type WindowKind } from "./senderAllowed";
@@ -1999,10 +2000,11 @@ async function start(): Promise<void> {
     stars.opened();
     return true;
   });
-  // Home's credit line: the same fixed URL, without touching the star card's state.
-  handle("repository:open", false, async (_event, value: unknown) => {
-    if (value !== undefined) return false;
-    try { await electronShell.openExternal(REPOSITORY_URL); return true; } catch { return false; }
+  // Home's credit line names one of main's fixed addresses by key, without touching the star card's state.
+  handle("credit:open", false, async (_event, value: unknown) => {
+    const url = creditLinkUrl(value);
+    if (url === null) return false;
+    try { await electronShell.openExternal(url); return true; } catch { return false; }
   });
   handle("star:dismiss", undefined, (_event, value: unknown) => { if (value === undefined) stars.dismissed(); });
   // A conversation running or waiting for an answer puts the card off.
