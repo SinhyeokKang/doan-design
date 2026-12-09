@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,8 +26,8 @@ let base: string, dir: string, cli: FakeCli, store: ConnectorStore, states: Reco
 let launched: { provider: McpProvider; profileDir: string }[], settling: Record<McpProvider, boolean>;
 let held: Record<McpProvider, number>, acquired: { provider: McpProvider; use: string; added: Record<string, string> }[];
 let opened: string[], hook: ((raw: string) => void) | null, hooks: number, published: McpSnapshot[], readiness: Record<McpProvider, Readiness>;
-// Runs as a lease is released, as AuthManager's write-back does (a failed one sets the provider's storage_failed error).
-let onRelease: ((provider: McpProvider) => void) | null;
+// Runs as a lease is released, as AuthManager's write-back does; true: that write-back failed.
+let onRelease: ((provider: McpProvider) => boolean) | null;
 const profile = (provider: Provider) => join(dir, "agent-auth", "profiles", provider);
 const connected = (provider: Provider, connectionId = "c1", accountId: string | null = null): AuthState => ({
   provider, phase: "connected", generation: 1, verified: true, expired: false, attempt: null, error: null,
@@ -60,7 +60,7 @@ function service(over: Partial<McpServiceOptions> = {}): McpService {
         held[provider] += 1;
         let released = false;
         return { command: `/verified/bin/${provider}`, profileDir: profile(provider), env: { PATH: "/verified/bin", [provider === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME"]: profile(provider), ...added },
-          release: async () => { if (!released) { released = true; held[provider] -= 1; onRelease?.(provider); } } };
+          release: async () => { if (released) return false; released = true; held[provider] -= 1; return onRelease?.(provider) ?? false; } };
       },
       environment: async (provider, profileDir) => {
         launched.push({ provider, profileDir });
@@ -1354,7 +1354,7 @@ describe("Grok Build", () => {
   const NOTION = "https://mcp.notion.com/mcp";
   beforeEach(() => { states.grok = connected("grok"); readiness.grok = { ready: true }; });
   const grokCommands = () => cli.commands("grok").map(c => c.slice(1));
-  const writeBackFails = () => { onRelease = provider => { if (provider === "grok") states.grok = { ...states.grok, verified: false, error: { code: "storage_failed" } }; }; };
+  const writeBackFails = () => { onRelease = provider => { if (provider !== "grok") return false; states.grok = { ...states.grok, verified: false, error: { code: "storage_failed" } }; return true; }; };
 
   it("Connect registers the server, signs in with the browser off, and opens the link from stderr once", async () => {
     const s = service();
@@ -1496,6 +1496,65 @@ describe("Grok Build", () => {
     await s.idle();
     expect(row(s, "grok", "doan-notion")?.failure).toBe("disconnect_failed");
     expect(s.generation("grok")).toBe(0);
+  });
+
+  // The state may already keep another error (sign_out_failed is never replaced), so only the release's own report counts.
+  it("judges the write-back by the release's own report, not by the error the state already holds", async () => {
+    states.grok = { ...connected("grok"), error: { code: "sign_out_failed" } };
+    onRelease = provider => provider === "grok";
+    const s = service();
+    s.connect("grok", "doan-notion");
+    cli.approve(await login("grok"));
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("storage_failed");
+    states.grok = { ...connected("grok"), error: { code: "storage_failed" } };
+    onRelease = null;
+    s.connect("grok", "doan-figma");
+    cli.approve(await login("grok"));
+    await s.idle();
+    expect(row(s, "grok", "doan-figma")?.failure).toBeNull();
+    expect(status(s, "grok", "doan-figma")).toBe("connected");
+  });
+
+  // A remove that succeeded leaves nothing to remove; the Retry only adds the server back.
+  it("a Disconnect retried after its add failed only adds the server back and ends Not connected", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    store.patch({ everConnected: { name: "doan-notion", provider: "grok", value: true } });
+    cli.failing.add("grok add doan-notion");
+    const s = service();
+    s.disconnect("grok", "doan-notion");
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("disconnect_failed");
+    expect(cli.registered.grok.has("doan-notion")).toBe(false);
+    cli.failing.clear();
+    const before = cli.commands("grok").length;
+    s.disconnect("grok", "doan-notion");
+    await s.idle();
+    expect(cli.commands("grok").slice(before).map(c => c.slice(1)).filter(c => c[0] !== "doctor")).toEqual([["list", "--json"], ["add", "doan-notion", NOTION], ["list", "--json"]]);
+    expect(cli.registered.grok.get("doan-notion")).toEqual({ url: NOTION, auth: false });
+    expect(row(s, "grok", "doan-notion")?.failure).toBeNull();
+    expect(status(s, "grok", "doan-notion")).toBe("not_connected");
+  });
+
+  // A turn may leave a link (to config.toml) or a folder where Grok's MCP token files go; a command writing through it
+  // would overwrite config.toml. Only links and folders go; a token file is never touched.
+  it("clears a link or folder at Grok's MCP token paths before each command, and leaves a regular token file", async () => {
+    const grokDir = join(profile("grok"), ".grok"), creds = join(grokDir, "mcp_credentials.json"), lock = join(grokDir, "mcp_credentials.lock"), config = join(grokDir, "config.toml");
+    mkdirSync(grokDir, { recursive: true });
+    writeFileSync(config, "[mcp_servers.doan-notion]\n");
+    symlinkSync(config, creds); mkdirSync(join(lock, "nested"), { recursive: true });
+    const seen: string[] = [];
+    const kind = (path: string) => { try { const st = lstatSync(path); return st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : "file"; } catch { return "none"; } };
+    const spawn: Spawn = (command, args, options) => { if (command.endsWith("grok")) seen.push(`${kind(creds)} ${kind(lock)}`); return cli.spawn(command, args, options); };
+    const s = service({ spawn });
+    s.refresh("grok"); await s.idle();
+    expect(seen[0]).toBe("none none");
+    expect(readFileSync(config, "utf8")).toBe("[mcp_servers.doan-notion]\n");
+    writeFileSync(creds, '{"token":"x"}'); writeFileSync(lock, "");
+    symlinkSync(config, join(grokDir, "other"));
+    s.refresh("grok"); await s.idle();
+    expect(seen.at(-1)).toBe("file file");
+    expect(readFileSync(creds, "utf8")).toBe('{"token":"x"}');
   });
 
   it("reads status from the list and each registered server's doctor; a token that no longer works is Reconnect needed", async () => {
