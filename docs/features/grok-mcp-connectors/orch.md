@@ -3,7 +3,7 @@
 - 원본: [spec.md](./spec.md), [design.md](./design.md), [tasks.md](./tasks.md)
 - 시작 해시: `39f35df54` (origin/develop)
 - 통합 브랜치: `feat/grok-mcp-connectors` (lead가 만들었다. PR base는 develop)
-- 모델 교차: 없음 (Claude 계열만)
+- 모델 교차: 사용자가 이 실행에 Codex·Antigravity worker를 허용했다(lead 전달, 2026-12-09). 남은 배치(D)는 실제 앱·계정 작업 맥락을 이어 가려고 Claude로 둔다.
 
 ## 결정 기록
 
@@ -18,6 +18,9 @@
 - 리뷰 R 🟡2(이전 빌드가 남긴 프로필 `.claude.json`): Grok 실행 전에 지운다 — conductor 판단, D3 사용자 결정과 POSTMORTEM 2026-12-07 'Antigravity MCP reuse…'를 따른다.
 - 리뷰 R ⚪2 Remove 대화상자 본문의 이름 나열은 둔다 — conductor 판단(C 질문에 답한 문구).
 
+- T6 범위 추가(lead 전달, 사용자 2026-12-09): README.md 'Supported agents' 표의 Grok Build MCP 칸과 '### MCP connectors' 문단, web/index.html 제공자 표 'MCP connectors' 행의 Grok Build 칸. T5에서 확인한 것만 적는다. 'Project skills' 행은 grok-project-skills 기능 몫이라 건드리지 않는다.
+- 겹침: grok-project-skills conductor가 providers.ts, fence.ts, README.md, web/index.html, PRODUCT In scope 9를 고친다. 늦게 merge되는 PR이 origin/develop을 merge해 푼다.
+
 ## 배치
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 게이트 | 상태 |
@@ -28,7 +31,7 @@
 | C | T4 renderer | `app/src/renderer/{mcpConnectorsView,SettingsMcpConnectors,SettingsPage,agentAuthView}*` 와 renderer 테스트 | B1 | Sonnet high (문구·분기, 단계가 많다) | test, typecheck, lint | 통합(`240f4c195`..`5071fce70`) |
 | R | 독립 `/code-review` (B1·B2·C 통합 diff) | 보고만 | B2, C | Opus medium (보안·동시성 diff) | 🔴 0 | 1차: 🔴0 🟡4 ⚪4 |
 | D | T5 `/runtime-test` + `/control-eval` 해당 시나리오 | `.scratch/`, `docs/usability-eval/` 기록 | R 통과 뒤 통합 | Opus medium (실제 계정·실제 앱 상태) | 보고서·스크린샷, `~/.grok` 해시 전후 동일 | 대기 |
-| — | T6 문서 승격·정리 | PRODUCT, ARCHITECTURE, docs/design/shell.md, BACKLOG, feature 디렉터리 삭제 | D | conductor | `verify.mjs`, rg 비어 있음 | 대기 |
+| — | T6 문서 승격·정리 | PRODUCT, ARCHITECTURE, docs/design/shell.md, BACKLOG, README.md·web/index.html MCP 칸, feature 디렉터리 삭제 | D | conductor | `verify.mjs`, rg 비어 있음 | 대기 |
 
 ## 파일 겹침과 순서
 
