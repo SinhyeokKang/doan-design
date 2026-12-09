@@ -13,3 +13,12 @@ export function mcpAuthLink(raw: string): string | null {
       !Number.isInteger(port) || port < 1024 || port > 65535 || redirect.pathname !== "/callback" || redirect.username || redirect.password) return null;
   return raw;
 }
+
+// `grok mcp login <name>` prints its prompt and then the link on stderr. Only a finished line is read: stderr arrives in
+// pieces, and a link cut short could still pass the checks.
+export function grokMcpLink(name: string, stderr: string): string | null {
+  const lines = stderr.split("\n");
+  const at = lines.findIndex(line => line.trim() === `Open this URL to sign in to MCP '${name}':`);
+  if (at === -1 || at + 2 > lines.length - 1) return null;
+  return mcpAuthLink(lines[at + 1]!.trim());
+}

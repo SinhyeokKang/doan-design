@@ -1,0 +1,47 @@
+{
+  "sources": [
+    {
+      "path": "~/.grok/config.toml",
+      "status": {
+        "status": "found",
+        "server_count": 2
+      }
+    },
+    {
+      "path": "~/.claude.json",
+      "status": {
+        "status": "not_found"
+      }
+    },
+    {
+      "path": ".mcp.json",
+      "status": {
+        "status": "not_found"
+      }
+    }
+  ],
+  "servers": [
+    {
+      "name": "doan-notion",
+      "transport": "http",
+      "target": "https://mcp.notion.com/mcp",
+      "source": "config",
+      "checks": [
+        {
+          "label": "server started",
+          "passed": true,
+          "detail": "0.0s"
+        },
+        {
+          "label": "handshake failed",
+          "passed": false,
+          "detail": "Send message error Transport [rmcp::transport::worker::WorkerTransport<rmcp::transport::streamable_http_client::StreamableHttpClientWorker<xai_grok_mcp::mcp_http_client::McpHttpClient<rmcp::transport::auth::AuthClient<reqwest::async_impl::client::Client>>>>] error: Auth error: Internal error: OAuth client not configured, when send initialize request",
+          "hint": "check server logs"
+        }
+      ],
+      "healthy": false
+    }
+  ],
+  "healthy_count": 0,
+  "failing_count": 1
+}

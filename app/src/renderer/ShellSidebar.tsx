@@ -91,7 +91,7 @@ interface Props {
   // Why, while locked: the unavailable menu and delete buttons give it in their tooltip and description.
   lockReason?: string | null;
   // The Settings page: the project tree gives way to its categories, a plain list of buttons; choosing one leaves focus on its row.
-  // mcp: MCP Connectors is listed only while Claude Code or Codex is signed in.
+  // mcp: MCP Connectors is listed only while an MCP-capable agent (MCP_PROVIDERS or Antigravity) is signed in.
   settings?: { section: SettingsSection; select(section: SettingsSection): void; mcp?: boolean };
   canvasMenu: CanvasMenu;
   // A canvas row drags as a chip only where the row menu could add it (reason null); judge is App's reason for that row

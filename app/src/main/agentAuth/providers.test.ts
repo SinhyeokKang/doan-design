@@ -38,7 +38,7 @@ describe("provider auth adapters", () => {
     // stores MCP OAuth tokens, and "auto" could silently write a file (ARCHITECTURE §7 'MCP connectors').
     expect(PROVIDER_AUTH.codex.args).toEqual(["-c", 'cli_auth_credentials_store="keyring"', "-c", 'mcp_oauth_credentials_store="keyring"']);
     expect(PROVIDER_AUTH.codex.plaintext).toEqual(["auth.json"]);
-    expect(PROVIDER_AUTH.grok).toMatchObject({ command: "grok", login: ["login", "--oauth"], status: ["models"], vault: [".grok/auth.json"], acp: { args: ["--trust", "agent", "stdio"], authenticate: null, sessions: ".grok/sessions" } });
+    expect(PROVIDER_AUTH.grok).toMatchObject({ command: "grok", login: ["login", "--oauth"], status: ["models"], vault: [".grok/auth.json", ".grok/mcp_credentials.json"], acp: { args: ["--trust", "agent", "stdio"], authenticate: null, sessions: ".grok/sessions" } });
   });
   it("trusts the repository only for Grok's ACP runs, never its login or status", () => {
     expect(PROVIDER_AUTH.grok.acp!.args[0]).toBe("--trust");

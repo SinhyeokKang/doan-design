@@ -1146,20 +1146,20 @@ test("a workspace Locate or a Set Up reroot of the loaded root keeps the workspa
   expect(loadedOf(find(ShellSidebar)[0]!)).toBe("/w/a2");
 });
 
-const signedIn = (claude: boolean, codex: boolean, antigravity = false) => ({ revision: 1, providers: [["claude", claude], ["codex", codex], ["antigravity", antigravity], ["grok", true]].map(([provider, account]) => ({ provider, account: account ? { email: "a@b.c" } : null })) });
-function signIns(claude: boolean, codex: boolean, antigravity = false) { harness.signIn.state.auth = signedIn(claude, codex, antigravity); harness.signIn.listener?.(); render(); }
+const signedIn = (claude: boolean, codex: boolean, antigravity = false, grok = false) => ({ revision: 1, providers: [["claude", claude], ["codex", codex], ["grok", grok], ["antigravity", antigravity], ["copilot", true]].map(([provider, account]) => ({ provider, account: account ? { email: "a@b.c" } : null })) });
+function signIns(claude: boolean, codex: boolean, antigravity = false, grok = false) { harness.signIn.state.auth = signedIn(claude, codex, antigravity, grok); harness.signIn.listener?.(); render(); }
 
-test.each([[false, true, false], [false, false, true]])("MCP Connectors opens for signed-in providers (%s, %s, %s) and falls back to Agents once", (claude, codex, antigravity) => {
+test.each([[false, true, false, false], [false, false, true, false], [false, false, false, true]])("MCP Connectors opens for signed-in providers (%s, %s, %s, %s) and falls back to Agents once", (claude, codex, antigravity, grok) => {
   render();
   folders([listed("/w/a")]);
-  signIns(claude, codex, antigravity);
+  signIns(claude, codex, antigravity, grok);
   cmdComma({ section: "mcp" });
   expect(settings()!.props).toMatchObject({ section: "mcp", arrival: { focus: { kind: "heading" } } });
   expect(settings()!.props.sidebar.props.settings).toMatchObject({ section: "mcp", mcp: true });
   const seq = settings()!.props.arrival!.seq;
   signIns(false, false);
   expect(settings()!.props).toMatchObject({ section: "agents", arrival: { focus: { kind: "heading" }, seq: seq + 1 } });
-  expect((settings()!.props as unknown as { announcement?: string }).announcement).toBe("MCP Connectors is available while Claude Code, Codex or Antigravity is signed in.");
+  expect((settings()!.props as unknown as { announcement?: string }).announcement).toBe("MCP Connectors is available while Claude Code, Codex, Grok Build or Antigravity is signed in.");
   expect(settings()!.props.sidebar.props.settings).toMatchObject({ section: "agents", mcp: false });
   signIns(false, false);
   expect(settings()!.props.arrival!.seq).toBe(seq + 1);

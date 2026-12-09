@@ -11,11 +11,11 @@ const file = (value: unknown) => JSON.stringify(value);
 describe("mcp-connectors.json", () => {
   test("no file reads as no URL servers and nothing connected yet", () => {
     expect(parseConnectorsFile(null)).toEqual({ ok: true, file: EMPTY_CONNECTORS });
-    expect(EMPTY_CONNECTORS).toEqual({ v: 1, servers: [], everConnected: {} });
+    expect(EMPTY_CONNECTORS).toEqual({ v: 2, servers: [], everConnected: {} });
   });
 
   test("URL servers and per-provider everConnected, presets included, read back as written", () => {
-    const value: ConnectorsFile = { v: 1, servers: [example, { name: "doan-example-com-2", url: "https://example.com/other" }], everConnected: { "doan-notion": ["claude", "codex"], "doan-example-com": ["codex"] } };
+    const value: ConnectorsFile = { v: 2, servers: [example, { name: "doan-example-com-2", url: "https://example.com/other" }], everConnected: { "doan-notion": ["claude", "codex", "grok"], "doan-example-com": ["codex"] } };
     expect(parseConnectorsFile(file(value))).toEqual({ ok: true, file: value });
   });
 
@@ -33,8 +33,22 @@ describe("mcp-connectors.json", () => {
     expect(parseConnectorsFile(text)).toEqual({ ok: false, code: "broken" });
   });
 
+  // Doan before Grok Build reads a v 2 file as newer and leaves it alone, rather than as broken over its grok entries.
+  test("a v 1 file reads as the same servers and history, as v 2", () => {
+    const servers = [example];
+    const everConnected = { "doan-notion": ["claude", "codex"], "doan-example-com": ["codex"] };
+    expect(parseConnectorsFile(file({ v: 1, servers, everConnected }))).toEqual({ ok: true, file: { v: 2, servers, everConnected } });
+    expect(parseConnectorsFile(file({ v: 1, servers: [], everConnected: { "doan-notion": ["grok"] } }))).toEqual({ ok: true, file: { v: 2, servers: [], everConnected: { "doan-notion": ["grok"] } } });
+  });
+
+  test("a v 1 file is written back as v 2 at its first patch", () => {
+    const read = parseConnectorsFile(file({ v: 1, servers: [], everConnected: {} }));
+    if (!read.ok) throw new Error("unreadable");
+    expect(patchConnectors(read.file, { everConnected: { name: "doan-notion", provider: "grok", value: true } })).toEqual({ v: 2, servers: [], everConnected: { "doan-notion": ["grok"] } });
+  });
+
   test("a later v is newer and never read", () => {
-    expect(parseConnectorsFile(file({ v: 2, servers: "anything" }))).toEqual({ ok: false, code: "newer" });
+    expect(parseConnectorsFile(file({ v: 3, servers: "anything" }))).toEqual({ ok: false, code: "newer" });
   });
 
   test.each([
@@ -51,16 +65,17 @@ describe("mcp-connectors.json", () => {
     ["two servers with one name", { v: 1, servers: [example, { ...example, url: "https://example.com/b" }], everConnected: {} }],
     ["two servers with one URL", { v: 1, servers: [example, { ...example, name: "doan-example-com-2" }], everConnected: {} }],
     ["everConnected for an unknown server", { v: 1, servers: [], everConnected: { "doan-example-com": ["codex"] } }],
-    ["everConnected for an unsupported provider", { v: 1, servers: [], everConnected: { "doan-notion": ["grok"] } }],
+    ["everConnected for an unsupported provider", { v: 1, servers: [], everConnected: { "doan-notion": ["antigravity"] } }],
     ["everConnected with a repeated provider", { v: 1, servers: [], everConnected: { "doan-notion": ["codex", "codex"] } }],
     ["everConnected with no provider", { v: 1, servers: [], everConnected: { "doan-notion": [] } }],
-  ])("%s is broken", (_, value) => {
+  ])("%s is broken, in v 1 and v 2 alike", (_, value) => {
     expect(parseConnectorsFile(file(value))).toEqual({ ok: false, code: "broken" });
+    expect(parseConnectorsFile(file({ ...value, v: 2 }))).toEqual({ ok: false, code: "broken" });
   });
 
   test("adding a URL server appends it; a taken name or URL, a preset's, or a malformed server is refused", () => {
     const added = patchConnectors(EMPTY_CONNECTORS, { add: example });
-    expect(added).toEqual({ v: 1, servers: [example], everConnected: {} });
+    expect(added).toEqual({ v: 2, servers: [example], everConnected: {} });
     expect(patchConnectors(added!, { add: { name: "doan-example-com-2", url: "https://example.com/b" } })?.servers).toEqual([example, { name: "doan-example-com-2", url: "https://example.com/b" }]);
     for (const server of [
       { name: "doan-example-com", url: "https://example.com/b" }, { name: "doan-example-com-2", url: example.url },
@@ -70,20 +85,23 @@ describe("mcp-connectors.json", () => {
   });
 
   test("removing a URL server drops it and its everConnected; a preset or an unknown name is refused", () => {
-    const current: ConnectorsFile = { v: 1, servers: [example], everConnected: { "doan-example-com": ["claude"], "doan-notion": ["codex"] } };
-    expect(patchConnectors(current, { remove: "doan-example-com" })).toEqual({ v: 1, servers: [], everConnected: { "doan-notion": ["codex"] } });
+    const current: ConnectorsFile = { v: 2, servers: [example], everConnected: { "doan-example-com": ["claude"], "doan-notion": ["codex"] } };
+    expect(patchConnectors(current, { remove: "doan-example-com" })).toEqual({ v: 2, servers: [], everConnected: { "doan-notion": ["codex"] } });
     expect(patchConnectors(current, { remove: "doan-notion" })).toBeNull();
     expect(patchConnectors(current, { remove: "doan-other" })).toBeNull();
   });
 
   test("everConnected is set and cleared per provider, for presets and URL servers alike", () => {
-    let current: ConnectorsFile | null = { v: 1, servers: [example], everConnected: {} };
+    let current: ConnectorsFile | null = { v: 2, servers: [example], everConnected: {} };
     current = patchConnectors(current, { everConnected: { name: "doan-notion", provider: "codex", value: true } });
     current = patchConnectors(current!, { everConnected: { name: "doan-notion", provider: "claude", value: true } });
     current = patchConnectors(current!, { everConnected: { name: "doan-example-com", provider: "codex", value: true } });
     // Providers keep one order whatever order they connected in, and a repeat changes nothing.
     current = patchConnectors(current!, { everConnected: { name: "doan-notion", provider: "codex", value: true } });
     expect(current!.everConnected).toEqual({ "doan-notion": ["claude", "codex"], "doan-example-com": ["codex"] });
+    current = patchConnectors(current!, { everConnected: { name: "doan-notion", provider: "grok", value: true } });
+    expect(current!.everConnected["doan-notion"]).toEqual(["claude", "codex", "grok"]);
+    current = patchConnectors(current!, { everConnected: { name: "doan-notion", provider: "grok", value: false } });
     current = patchConnectors(current!, { everConnected: { name: "doan-notion", provider: "claude", value: false } });
     current = patchConnectors(current!, { everConnected: { name: "doan-example-com", provider: "codex", value: false } });
     expect(current!.everConnected).toEqual({ "doan-notion": ["codex"] });
@@ -97,7 +115,7 @@ describe("mcp-connectors.json", () => {
       const read = parseConnectorUrl(text);
       if (!read.ok) throw new Error(text);
       const added = patchConnectors(EMPTY_CONNECTORS, { add: { name: "doan-example-com", url: read.url } });
-      expect(added, text).toEqual({ v: 1, servers: [{ name: "doan-example-com", url: read.url }], everConnected: {} });
+      expect(added, text).toEqual({ v: 2, servers: [{ name: "doan-example-com", url: read.url }], everConnected: {} });
       expect(parseConnectorsFile(JSON.stringify(added)), text).toEqual({ ok: true, file: added });
     }
   });

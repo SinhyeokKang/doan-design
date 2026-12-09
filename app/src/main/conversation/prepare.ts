@@ -215,7 +215,7 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
         // The process group is gone. Clear stale tools before releasing the profile to other operations.
         try { end?.(); }
         finally { await lease.release(); }
-      } : lease.release;
+      } : async () => { await lease.release(); };
       return {
         runtime: provider, command: lease.command, args: [...adapter.args, ...runArgs], configDir, cwd,
         env: { ...lease.env, PATH: `${dirname(cli)}:${lease.env.PATH}`, ...(provider === "claude" ? promptSuggestionEnv(lease.promptSuggestion) : {}) }, ...(stored ? { sessionId: stored.session.sessionId } : {}),

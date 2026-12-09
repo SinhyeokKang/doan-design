@@ -151,9 +151,10 @@ export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
     // The shared rule covers render and play; export and config follow the mode's sandbox so Full access can run them.
     vault: null, plaintext: ["auth.json"], settings: { ...SKILL_STUB, "rules/doan.rules": codexRuleText() }, ...CLI_RUN, loginClears: true, identity: "codex-app-server", parseStatus: codexStatus },
   // Grok Build stores OIDC credentials in ~/.grok/auth.json under a dedicated HOME; --oauth forces browser loopback
-  // login in non-TTY runs. ACP already reads the cached login during session/new and session/load.
+  // login in non-TTY runs. ACP already reads the cached login during session/new and session/load. Its MCP tokens are
+  // plaintext too, so they are sealed with the login and go with every sign-in and sign-out.
   grok: { command: "grok", args: [], env: {}, login: ["login", "--oauth"], status: ["models"], logout: null,
-    vault: [".grok/auth.json"], plaintext: [], settings: HOME_STUB(".grok"), acpAuth: null,
+    vault: [".grok/auth.json", ".grok/mcp_credentials.json"], plaintext: [], settings: HOME_STUB(".grok"), acpAuth: null,
     // --trust (a global flag, before the subcommand) trusts the cwd's repository for this process only: a fenced run
     // cannot write trusted_folders.toml. Untrusted, Grok skips the repository's AGENTS.md, skills, hooks and MCP servers.
     acp: { args: ["--trust", "agent", "stdio"], authenticate: null, sessions: ".grok/sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null, parseStatus: grokStatus },

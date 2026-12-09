@@ -1,0 +1,3 @@
+Open this URL to sign in to MCP 'doan-notion':
+https://mcp.notion.com/authorize?response_type=code&client_id=GROK_DCR_CLIENT_ID&state=STATE&code_challenge=CODE_CHALLENGE&code_challenge_method=S256&redirect_uri=http%3A%2F%2F127.0.0.1%3A53448%2Fcallback&scope=default&resource=https%3A%2F%2Fmcp.notion.com%2Fmcp
+MCP 'doan-notion' is ready.

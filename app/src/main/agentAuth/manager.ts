@@ -10,7 +10,7 @@ import { AGY_OPEN, AUTH_LINK_FILE, BROWSER_HOOK, acceptsAcpServer, callbackAddre
 import { probeShell } from "../onboarding/machine";
 import { findOnPath } from "../onboarding/states";
 import { readRegularFileNoFollowSync } from "../regularFile";
-import { CODEX_DOTENV, fencedEverywhere, profileFencedCommand } from "./fence";
+import { CODEX_DOTENV, fencedEverywhere, GROK_HOME_CLAUDE_JSON, profileFencedCommand } from "./fence";
 import { providerEnv } from "./environment";
 import { codexAccountEmail, withIdentity } from "./identity";
 import { CODEX_RETIRED_SETTINGS, label, PROVIDER_AUTH, type ProviderAuth } from "./providers";
@@ -24,7 +24,8 @@ export type Spawn = (command: string, args: string[], options: { cwd: string; en
 export interface AuthPrompt { provider: Provider; attemptId: string; owner: number; url: string }
 // A provider process using the dedicated profile; sign-in and sign-out wait until every lease is released.
 // promptSuggestion is applied only by a Claude run's preparation (prepare.ts), so it is kept out of env.
-export interface Lease { command: string; env: Record<string, string>; profileDir: string; promptSuggestion?: string; release(): Promise<void>; quiet?(on: boolean): void }
+// release resolves true when this release's own write-back to the vault failed (it then marks the state storage_failed).
+export interface Lease { command: string; env: Record<string, string>; profileDir: string; promptSuggestion?: string; release(): Promise<boolean | void>; quiet?(on: boolean): void }
 export type Started = { ok: true; attemptId: string; done: Promise<AuthState> } | { ok: false; reason: AuthRejection; state: AuthState };
 // A check's own result once its write-back is done; "replaced": a sign-in or sign-out took its place before the result.
 export type CheckOutcome = "ok" | "replaced" | "network" | "check_failed" | "account_mismatch" | "storage_failed";
@@ -309,10 +310,10 @@ export class AuthManager {
       if (released || use !== "run" || on === quiet) return;
       quiet = on; this.conversations.set(provider, (this.conversations.get(provider) ?? 0) + (on ? -1 : 1));
     }, release: async () => {
-      if (released) return;
+      if (released) return false;
       released = true;
       // The run counts until its write-back lands, so a sign-out cannot delete a vault the write-back recreates.
-      try { this.lost(provider, await this.drop(provider)); } finally { counts(-1); }
+      try { const lost = await this.drop(provider); this.lost(provider, lost); return lost !== null; } finally { counts(-1); }
     } };
   }
 
@@ -732,6 +733,9 @@ export class AuthManager {
     for (const [rel, text] of Object.entries(this.adapters[provider].settings)) this.options.storage.writeSetting(provider, rel, text, profile);
     // A .env a turn wrote before the fence closed it would still set every later Codex process's environment.
     if (provider === "codex") for (const rel of [CODEX_DOTENV, ...CODEX_RETIRED_SETTINGS]) this.options.storage.removePlanted(provider, rel, profile);
+    // Grok starts the servers its HOME's .claude.json names, and never writes the file itself; one a turn wrote before
+    // the fence closed it goes.
+    if (provider === "grok") this.options.storage.removePlanted(provider, GROK_HOME_CLAUDE_JSON, profile);
     return { command: located.command, env: this.childEnv(provider, located.path, profileDir, added), profileDir, ...(located.promptSuggestion === undefined ? {} : { promptSuggestion: located.promptSuggestion }) };
   }
   private childEnv(provider: Provider, path: string, profileDir: string, added: Record<string, string>): Record<string, string> {
