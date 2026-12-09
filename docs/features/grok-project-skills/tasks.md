@@ -29,14 +29,14 @@
 ## T2. 순수 함수
 
 - `parseGrokSkills`: 프로젝트 scope(local과 repo), 저장소 root 안의 실제 경로만, `doan`과 이름 충돌 제외, 상한.
-- `grokListState`: 완성, 빈 목록, 미완.
-- `providerCommands.ts`: Grok 행(T1에서 동작한 커맨드, 버전과 함께). passthrough에서 프로젝트 스킬 이름을 뺀다. 같은 이름이면 스킬이 이긴다.
+- `grokListState`: 완성, 빈 목록, 미완. 규칙은 design.md '프로젝트 스킬 목록' 판정(`response_ready` 뒤 첫 업데이트).
+- `providerCommands.ts`: Grok 행(T1에서 동작한 `compact`, `session-info`, 버전 1.0.98). passthrough에서 프로젝트 스킬 이름을 뺀다. 같은 이름이면 스킬이 이긴다.
 
 검증: `npm --prefix app test` 통과. T1 fixture로 다음을 확인한다.
 - 사용자·번들·워크플로 항목이 빠진다.
 - root 밖 경로와 심볼릭 링크가 빠진다.
-- 이름 `compact`인 프로젝트 스킬이 커맨드를 이긴다.
-- 13개짜리 업데이트만 받으면 미완이다.
+- Grok이 `local:compact`(`bareName: compact`)로 보고한 스킬은 빠진다. 이름이 표의 커맨드와 같은 프로젝트 스킬(합성 항목)은 커맨드를 이긴다.
+- `response_ready` 앞의 업데이트만 받으면 미완이다(fixture `untrusted-unfenced-first-run`의 앞부분).
 - 표에 올린 커맨드는 카드가 아니다(`notAllowed`).
 - 낮거나 모르는 Grok 버전에서는 커맨드가 없다.
 
@@ -46,7 +46,7 @@
 
 ## T3. main 배선
 
-- `agentAuth/providers.ts`: T1에서 고른 방법으로 Grok 프로세스에 신뢰를 준다. (c)라면 `fence.ts`가 `trusted_folders.toml`을 닫아 두는지 확인한다.
+- `agentAuth/providers.ts`: Grok `acp.args`를 `["--trust", "agent", "stdio"]`로 바꾼다(T1에서 고른 (a)). 로그인·상태 명령에는 붙이지 않는다. `fence.ts`의 `AGENT_WRITES.grok`에 `trusted_folders.toml`이 없는 채로 남는지(신뢰가 저장되지 않는지) 테스트로 고정한다.
 - `conversation/skills.ts`: Grok 목록 읽기. listing lease 아래에서 `openAcp`의 collector로 `session/new`를 열고, 판정 뒤 세션과 프로세스를 닫는다. 미완과 오류는 시간을 저장하지 않는다.
 - `conversation/ipc.ts`: Grok일 때 `extra`는 `[]`, `passthrough`만 붙인다.
 
