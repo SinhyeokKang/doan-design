@@ -8,6 +8,7 @@ import type { Provider } from "../main/agentAuth/types";
 import type { UsageEntry } from "../main/agentAuth/usageTypes";
 import type { McpAddReply, McpAntigravityReuseReply, McpReply, McpSnapshot } from "../main/mcpConnectors/ipc";
 import type { McpProvider } from "../main/mcpConnectors/presets";
+import type { CreditLink } from "../main/credit";
 import type { ShellActivity } from "../main/shellActivity";
 import type { ConversationService, ScheduledItem, StartRequest, TakenDraft } from "../main/conversation/service";
 import type { ConversationError, ScheduledSend } from "../main/conversation/ipc";
@@ -542,7 +543,7 @@ const api = {
   openStarRepository: (): Promise<boolean> => ipcRenderer.invoke("star:open"),
   dismissStarPrompt: (): Promise<void> => ipcRenderer.invoke("star:dismiss"),
   // Home's credit line; main holds the URL.
-  openRepository: (): Promise<boolean> => ipcRenderer.invoke("repository:open"),
+  openCreditLink: (link: CreditLink): Promise<boolean> => ipcRenderer.invoke("credit:open", link),
   // A conversation running or waiting for an answer, which puts the card off.
   starPromptBusy: (): Promise<boolean> => ipcRenderer.invoke("star:busy"),
   // The menu's Restart to Update was blocked: main has shown the window; open the header button's popover.

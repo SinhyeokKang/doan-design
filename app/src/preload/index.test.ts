@@ -490,10 +490,12 @@ test("star calls use fixed channels and send no data", async () => {
   }
 });
 
-// Home's credit line: main holds the repository URL, so the request carries none.
-test("the repository link uses a fixed channel and sends no data", async () => {
-  await api.openRepository();
-  expect(mocks.invoke).toHaveBeenLastCalledWith("repository:open");
+// Home's credit line: main holds the addresses, so a request names one by key and carries no URL.
+test("a credit link uses a fixed channel and sends only its key", async () => {
+  for (const key of ["owner", "site", "repository", "contact"] as const) {
+    await api.openCreditLink(key);
+    expect(mocks.invoke).toHaveBeenLastCalledWith("credit:open", key);
+  }
 });
 
 test("the star moment is a subscription with no first read, and it unsubscribes", () => {
