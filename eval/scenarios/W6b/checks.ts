@@ -28,7 +28,7 @@ class Doc(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.templates = 0; self.in_style = False; self.hrefs = []; self.css = []; self.symbols = {}; self.uses = []; self.symbol = None
     def handle_starttag(self, tag, attrs):
-        a = dict(attrs)
+        a = dict(reversed(attrs))
         if tag == 'template': self.templates += 1
         if self.templates: return
         if tag == 'style': self.in_style = True

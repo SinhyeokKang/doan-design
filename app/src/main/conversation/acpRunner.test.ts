@@ -20,6 +20,7 @@ import type { EventPayload } from "./types";
 import grok from "./fixtures/acp-grok.json";
 import copilot from "./fixtures/acp-copilot.json";
 import antigravity from "./fixtures/acp-antigravity.json";
+import grokMcp from "./fixtures/acp-grok-mcp-permission.json";
 
 // An attachment read held open by a test, to stop a send while it prepares its prompt.
 const reads = vi.hoisted(() => ({ gate: undefined as Promise<void> | undefined }));
@@ -318,6 +319,14 @@ it("logs a redacted stderr tail when an ACP server exits before it is ready, and
   } finally { log.mockRestore(); }
 });
 describe("stderrTail", () => {
+  it("redacts a crafted 16 KB stderr line in linear time", () => {
+    for (const line of ["token".repeat(500), "token".repeat(3_276), "a".repeat(16_384), "tokenx ".repeat(2_340), `${"x".repeat(16_000)}token=abc`, "\"token\"".repeat(2_000)]) {
+      const began = performance.now();
+      stderrTail(line);
+      expect(performance.now() - began, line.slice(0, 12)).toBeLessThan(500);
+    }
+    expect(stderrTail(`a"token=1 xapi_key: 'v' ${"token".repeat(3)}"=2 foo=secret=3`)).toBe(`a"token="[redacted]" xapi_key: "[redacted]" ${"token".repeat(3)}"="[redacted]" foo=secret="[redacted]"`);
+  });
   it("keeps a short stderr as it is, without its trailing newline", () => {
     expect(stderrTail(`${EPERM}\n`)).toBe(EPERM);
     const app = "Error: EPERM: operation not permitted, mkdir '/Users/ada/Library/Application Support/doan/agent-auth/profiles/grok/.grok/sessions/workspace'";
@@ -807,10 +816,29 @@ describe("Doan's built-in control server on an ACP run", () => {
     const control = () => ({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } });
     const { runner } = await open("grok", "allow", { env: { FAKE_ACP_LOG: log }, control, turnStarted });
     const created = logged(log).find(r => r.method === "session/new") as { params: { mcpServers: unknown[] } } | undefined;
-    expect(created?.params.mcpServers).toEqual([{ name: "__doan_control", command: "/doan", args: ["_control"], env: [{ name: "DOAN_CONTROL_KEY", value: "k" }] }]);
+    // Grok Build skips every tool of a server whose name starts with "__" (1.0.98), so its server has a name of its own.
+    expect(created?.params.mcpServers).toEqual([{ name: "doan_control", command: "/doan", args: ["_control"], env: [{ name: "DOAN_CONTROL_KEY", value: "k" }] }]);
     expect(turnStarted).not.toHaveBeenCalled();
     await runner.send("hi", "turn-1");
     expect(turnStarted).toHaveBeenCalledTimes(1);
+    await runner.close();
+  });
+  it("keeps the shared name for the other ACP providers", async () => {
+    const log = logFile();
+    const control = () => ({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } });
+    const { runner } = await open("copilot", "allow", { env: { FAKE_ACP_LOG: log }, control });
+    const created = logged(log).find(r => r.method === "session/new") as { params: { mcpServers: { name: string }[] } } | undefined;
+    expect(created?.params.mcpServers.map(s => s.name)).toEqual(["__doan_control"]);
+    await runner.close();
+  });
+  it("names its tool calls on the approval card as Doan's, with their arguments", async () => {
+    const dir = temp("doan-acp-mcp-"), fixture = join(dir, "grok-mcp.json");
+    const requests = grokMcp.requests.map(r => ({ ...r, params: { ...r.params, sessionId: SESSION } }));
+    writeFileSync(fixture, JSON.stringify({ ...grok, turn: [...requests, { result: { stopReason: "end_turn" } }] }));
+    const control = () => ({ command: "/doan", args: ["_control"], env: { DOAN_CONTROL_KEY: "k" } });
+    const { runner, events } = await open("grok", "allow", { args: [SERVER, fixture], control });
+    await runner.send("hi", "turn-1");
+    expect(events.filter(e => e.type === "permission.request").map(e => e.type === "permission.request" && e.summary.split("\n")[0])).toEqual(["Run doan_get_context on Doan", "Run doan_get_context on notes-server"]);
     await runner.close();
   });
 });

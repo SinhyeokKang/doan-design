@@ -40,6 +40,8 @@ const REMEASURE_MS = 50;
 // Two frames share the canvas URL while the old one stays, and main proves neither shown then (seenProof.ts).
 export const RELOAD_SWAP_MS = 20 * REMEASURE_MS;
 export const RELOAD_HOLD_MS = 250;
+// App draws the board-width failure's first sentence in bold, cut from the message by this heading.
+export const NO_WIDTH_HEADING = "Couldn’t read a valid board width.";
 // A later cursor reading may no longer be where the click was.
 const CLICK_CURSOR_MS = 500;
 // A label's selection reply comes within milliseconds; a later one is no longer the right-click's.
@@ -1101,7 +1103,7 @@ export class CanvasController {
       this.clearSelectionHistory();
       this.dropFrame();
       this.state.status = "noWidth";
-      this.state.message = "Couldn’t read a valid board width. Run doan check in a terminal to diagnose the canvas.";
+      this.state.message = `${NO_WIDTH_HEADING} Run doan check in a terminal to diagnose the canvas.`;
       this.publish();
       return;
     }

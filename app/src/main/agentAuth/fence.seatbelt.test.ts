@@ -25,8 +25,8 @@ function world(provider: Provider, prefix = join(tmpdir(), "doan-seatbelt-")) {
   return { userData, profile };
 }
 // Each path is created with its parents by a shell inside the fence; the answer is the paths that were written.
-function written(provider: Provider, rels: readonly string[], { userData, profile } = world(provider)): string[] {
-  const paths = resolveFencePaths({ provider, userData, profileDir: profile, attachments: [] }, path => realpathSync.native(path))!;
+function written(provider: Provider, rels: readonly string[], { userData, profile } = world(provider), mcpConfig = false): string[] {
+  const paths = resolveFencePaths({ provider, userData, profileDir: profile, attachments: [], ...mcpConfig ? { mcpConfig } : {} }, path => realpathSync.native(path))!;
   const script = 'for rel in "$@"; do mkdir -p "$(dirname "$PROFILE/$rel")" 2>/dev/null; if : >> "$PROFILE/$rel" 2>/dev/null; then echo "$rel"; fi; done';
   const run = spawnSync(SANDBOX_EXEC, [...fenceArgs(provider, paths), "/bin/sh", "-c", script, "sh", ...rels], { env: { PATH: "/usr/bin:/bin", PROFILE: profile }, encoding: "utf8" });
   expect(run.status).toBe(0);
@@ -124,6 +124,83 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     expect(run.stdout.trim()).toBe("done");
     expect(readFileSync(join(w.profile, ".grok/auth.json"), "utf8")).toBe("new");
     expect(readFileSync(join(w.profile, ".grok/config.toml"), "utf8")).toBe("old");
+  });
+  // A turn refreshes MCP tokens but must not plant a server: config.toml and the HOME's .claude.json (whose mcpServers
+  // Grok starts) stay closed. Only the exact token file and its lock open, not names beside them.
+  it("lets a Grok turn write its MCP tokens and neither config.toml nor .claude.json", () => {
+    expect(written("grok", [
+      ".grok/mcp_credentials.json", ".grok/mcp_credentials.lock",
+      ".grok/mcp_credentials.json.bak", ".grok/mcp_credentials.jsonx", ".grok/mcp_credentials.lockx", ".grok/config.toml", ".grok/config.toml.bak", ".claude.json", ".CLAUDE.json",
+    ])).toEqual([".grok/mcp_credentials.json", ".grok/mcp_credentials.lock"]);
+  });
+  it("lets Doan's grok mcp commands write config.toml and the tokens, still not .claude.json or the rest of the folder", () => {
+    expect(written("grok", [
+      ".grok/config.toml", ".grok/mcp_credentials.json", ".grok/mcp_credentials.lock",
+      ".grok/config.toml.bak", ".grok/config.tomlx", ".claude.json", ".grok/skills/a/SKILL.md", ".grok/hooks/a.json",
+    ], world("grok"), true)).toEqual([".grok/config.toml", ".grok/mcp_credentials.json", ".grok/mcp_credentials.lock"]);
+  });
+  it("lets only the command fence replace config.toml through Grok's temporary file; neither moves a file onto .claude.json", () => {
+    for (const mcpConfig of [false, true]) {
+      const w = world("grok");
+      writeFileSync(join(w.profile, ".grok/config.toml"), "old");
+      const paths = resolveFencePaths({ provider: "grok", userData: w.userData, profileDir: w.profile, attachments: [], ...mcpConfig ? { mcpConfig } : {} }, path => realpathSync.native(path))!;
+      const script = 'cd "$PROFILE/.grok" && printf new > .22751.1.tmp && mv .22751.1.tmp config.toml 2>/dev/null; cd "$PROFILE" && printf x > planted && mv planted .claude.json 2>/dev/null; ln -s planted .claude.json 2>/dev/null; echo done';
+      const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("grok", paths), "/bin/sh", "-c", script], { env: { PATH: "/usr/bin:/bin", PROFILE: w.profile }, encoding: "utf8" });
+      expect(run.stdout.trim()).toBe("done");
+      expect(readFileSync(join(w.profile, ".grok/config.toml"), "utf8"), String(mcpConfig)).toBe(mcpConfig ? "new" : "old");
+      expect(() => lstatSync(join(w.profile, ".claude.json")), String(mcpConfig)).toThrow();
+    }
+  });
+  // A link or folder a turn puts at a token path would carry a later command's token write into config.toml, so at those
+  // two paths only a regular file can be created; Grok's own creation and rewrite stay open. A hard link to config.toml
+  // needs config.toml writable, which only Doan's own commands have.
+  it("lets any Grok process create only regular files at its MCP token paths", () => {
+    for (const mcpConfig of [false, true]) {
+      const w = world("grok");
+      writeFileSync(join(w.profile, ".grok/config.toml"), "old");
+      const paths = resolveFencePaths({ provider: "grok", userData: w.userData, profileDir: w.profile, attachments: [], ...mcpConfig ? { mcpConfig } : {} }, path => realpathSync.native(path))!;
+      const script = [
+        'cd "$PROFILE/.grok"',
+        "ln -s config.toml mcp_credentials.json 2>/dev/null && echo link-json",
+        "ln -s config.toml mcp_credentials.lock 2>/dev/null && echo link-lock",
+        "mkdir mcp_credentials.json 2>/dev/null && echo dir-json",
+        "mkdir mcp_credentials.lock 2>/dev/null && echo dir-lock",
+        ...mcpConfig ? [] : ["ln config.toml mcp_credentials.json 2>/dev/null && echo hard-json", "ln config.toml mcp_credentials.lock 2>/dev/null && echo hard-lock"],
+        "printf '{}' > mcp_credentials.json && echo create-json",
+        ": > mcp_credentials.lock && echo create-lock",
+        "printf '{\"a\":1}' > mcp_credentials.json && echo rewrite-json",
+        "printf x > .22751.3.tmp && mv .22751.3.tmp mcp_credentials.json && echo replace-json",
+      ].join("; ");
+      const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("grok", paths), "/bin/sh", "-c", script], { env: { PATH: "/usr/bin:/bin", PROFILE: w.profile }, encoding: "utf8" });
+      expect(run.stdout.trim().split("\n"), String(mcpConfig)).toEqual(["create-json", "create-lock", "rewrite-json", "replace-json"]);
+      expect(lstatSync(join(w.profile, ".grok/mcp_credentials.json")).isFile()).toBe(true);
+      expect(lstatSync(join(w.profile, ".grok/mcp_credentials.lock")).isFile()).toBe(true);
+      expect(readFileSync(join(w.profile, ".grok/config.toml"), "utf8"), String(mcpConfig)).toBe("old");
+    }
+  });
+  // Grok replaces auth.json, its tokens and (in Doan's commands) config.toml through .<pid>.<n>.tmp, so only a regular
+  // file may be created at such a name in any Grok fence; Grok's own replace stays open.
+  it("lets any Grok process create only regular files at its temporary names", () => {
+    for (const mcpConfig of [false, true]) {
+      const w = world("grok");
+      writeFileSync(join(w.profile, ".grok/config.toml"), "old");
+      writeFileSync(join(w.profile, "outside"), "outside");
+      const paths = resolveFencePaths({ provider: "grok", userData: w.userData, profileDir: w.profile, attachments: [], ...mcpConfig ? { mcpConfig } : {} }, path => realpathSync.native(path))!;
+      const script = [
+        'cd "$PROFILE/.grok"',
+        'ln -s "$PROFILE/outside" .22751.5.tmp 2>/dev/null && echo link',
+        "ln -s config.toml .22751.6.tmp 2>/dev/null && echo link-config",
+        "mkdir .22751.7.tmp 2>/dev/null && echo dir",
+        'ln -s "$PROFILE/outside" sessions/l 2>/dev/null; mv sessions/l .22751.8.tmp 2>/dev/null && echo moved-link',
+        "printf new > .22751.9.tmp && mv .22751.9.tmp auth.json && echo replace-auth",
+        "printf new > .22751.10.tmp && mv .22751.10.tmp config.toml 2>/dev/null && echo replace-config",
+      ].join("; ");
+      mkdirSync(join(w.profile, ".grok/sessions"));
+      const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("grok", paths), "/bin/sh", "-c", script], { env: { PATH: "/usr/bin:/bin", PROFILE: w.profile }, encoding: "utf8" });
+      expect(run.stdout.trim().split("\n"), String(mcpConfig)).toEqual(mcpConfig ? ["replace-auth", "replace-config"] : ["replace-auth"]);
+      expect(readFileSync(join(w.profile, ".grok/config.toml"), "utf8"), String(mcpConfig)).toBe(mcpConfig ? "new" : "old");
+      expect(readFileSync(join(w.profile, "outside"), "utf8")).toBe("outside");
+    }
   });
   it("keeps Grok's settings read-only under a short dedicated HOME", () => {
     const w = world("grok", "/private/tmp/d-");
@@ -227,5 +304,19 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
     expect(lstatSync(profileTokens).isSymbolicLink()).toBe(true);
     expect(statSync(realTokens).ino).toBe(before.ino);
     expect(readFileSync(realTokens, "utf8")).toBe('{"token":"v2"}');
+  });
+});
+
+// Grok Build and Antigravity keep their sign-in in a vault file and get no Keychain; Claude Code and Codex read their own
+// items in the fence, and Copilot keeps it until probed without.
+const keychainOpen = usable && spawnSync("/usr/bin/security", ["list-keychains"]).status === 0;
+describe.runIf(keychainOpen)("the outer fence's Keychain", () => {
+  const lists = (provider: Provider) => {
+    const { userData, profile } = world(provider);
+    const paths = resolveFencePaths({ provider, userData, profileDir: profile, attachments: [] }, path => realpathSync.native(path))!;
+    return spawnSync(SANDBOX_EXEC, [...fenceArgs(provider, paths), "/usr/bin/security", "list-keychains"]).status === 0;
+  };
+  it("is out of reach for Grok Build and Antigravity and open to Claude, Codex and Copilot", () => {
+    expect((["grok", "antigravity", "claude", "codex", "copilot"] as const).map(lists)).toEqual([false, false, true, true, true]);
   });
 });

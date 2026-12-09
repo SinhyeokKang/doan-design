@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { commandAction } from "./commandAction";
+import { commandAction, PLAY_SESSION } from "./commandAction";
 
 // The presets main's memo holds (designSkills.ts knownPreset).
 const KNOWN = (id: string) => ["clarify", "polish"].includes(id);
@@ -173,4 +175,9 @@ describe("commandAction: preset reads", () => {
     for (const command of ["doan design-skill Clarify", "doan design-skill a_b", "doan design-skill a.b", `doan design-skill ${"a".repeat(513)}`]) expect(commandAction(command, known)).toBeNull();
     expect(asked).toEqual([]);
   });
+});
+
+it("reads play session ids by the CLI's playSessionID rule", () => {
+  expect(readFileSync(join(__dirname, "../../../../cli/internal/cli/play_args.go"), "utf8")).toContain(`playSessionID = regexp.MustCompile(\`${PLAY_SESSION.source}\`)`);
+  expect(PLAY_SESSION.flags).toBe("");
 });

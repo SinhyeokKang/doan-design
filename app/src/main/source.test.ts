@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
 import { folderState } from "./folderState";
+import { SOURCE_NAME } from "./source";
 import { folderEntry } from "./view";
 import { sourceRepositories } from "./onboarding/repository";
 
@@ -91,4 +94,9 @@ test("judges two runs' linked sources the same regardless of order", async () =>
   expect(sameLinkedSources([web], [web, mobile])).toBe(false);
   expect(sameLinkedSources([web], [{ ...web, path: "/elsewhere" }])).toBe(false);
   expect(sameLinkedSources([web], [{ path: "/code/web" }])).toBe(false);
+});
+
+test("reads source names by the CLI's ValidateSourceName rule", () => {
+  expect(readFileSync(join(__dirname, "../../../cli/internal/repo/source.go"), "utf8")).toContain(`sourceName = regexp.MustCompile(\`${SOURCE_NAME.source}\`)`);
+  expect(SOURCE_NAME.flags).toBe("");
 });

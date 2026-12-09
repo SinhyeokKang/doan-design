@@ -347,7 +347,9 @@ test("docked tray CSS: trigger values in the standard ink, drawer names in the m
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   expect(css).toContain('.docked .composer-tray :is(.composer-agent, .composer-effort, .composer-permission:not([data-mode="bypass"]):not([data-warning])):not(:disabled) { color: var(--text-standard); }');
   expect(css).toContain(".doan-button .label.placeholder { color: var(--text-metadata); }");
-  expect(css).toContain(".composer-tray .doan-button { margin-left: calc(-1 * var(--space-2)); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); color: var(--text-subtle); }");
+  expect(css).toContain(".composer-tray .doan-button { margin-left: calc(-1 * var(--space-2)); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); font-weight: var(--type-weight-regular); }");
+  // Weightless, so Full access's ink still outranks it and a disabled trigger takes the shared disabled ink.
+  expect(css).toContain(".composer-tray .doan-button:where(:not(:disabled, [data-disabled])) { color: var(--text-subtle); }");
 });
 
 // The docked buddy stands on the card's top edge (the shell, dockedBuddyShell.ts, reads these attributes).

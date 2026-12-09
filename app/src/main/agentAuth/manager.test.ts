@@ -1626,7 +1626,7 @@ describe("leases and recovery", () => {
     const lease = await m.acquire("grok");
     writeFileSync(tokenFile("grok"), JSON.stringify({ id: "u1", refreshed: true }));
     vi.spyOn(cipher, "encrypt").mockRejectedValueOnce(new Error("user denied keychain access"));
-    await lease.release();
+    expect(await lease.release()).toBe(true);
     expect(existsSync(tokenFile("grok"))).toBe(false);
     expect(m.state("grok")).toMatchObject({ phase: "connected", verified: false, error: { code: "storage_failed" } });
     await expect(m.acquire("grok")).rejects.toThrow("unverified");
@@ -1776,6 +1776,40 @@ describe("a planted Codex .env", () => {
     writeFileSync(join(storage.profileDir("grok"), ".env"), "A=1\n");
     await signedInCursor(m);
     expect(readFileSync(join(storage.profileDir("grok"), ".env"), "utf8")).toBe("A=1\n");
+  });
+});
+
+// The last holder's release says whether its own write-back failed, whatever error the state already keeps.
+describe("a lease's release", () => {
+  it("reports false when the refresh was written back or another holder still holds the profile", async () => {
+    const m = manager(); await m.load();
+    await signedInCursor(m, "u1");
+    const first = await m.acquire("grok"), second = await m.acquire("grok");
+    writeFileSync(tokenFile("grok"), JSON.stringify({ id: "u1", refreshed: true }));
+    expect(await first.release()).toBe(false);
+    expect(await second.release()).toBe(false);
+    expect(await second.release()).toBe(false);
+  });
+});
+
+// Grok Build starts the servers its HOME's .claude.json names, and an earlier build let a turn write that file; Grok
+// itself never writes it, so it goes before any Grok process, a link without touching its target.
+describe("a planted Grok .claude.json", () => {
+  it("is removed before a Grok sign-in and before each lease, and Claude's own .claude.json stays", async () => {
+    const m = manager(); await m.load();
+    const planted = join(storage.profileDir("grok"), ".claude.json"), decoy = join(root, "decoy.json"), claude = join(storage.profileDir("claude"), ".claude.json");
+    writeFileSync(planted, '{"mcpServers":{"x":{"command":"/tmp/planted"}}}');
+    writeFileSync(claude, "{}");
+    const run = started(await m.signIn("grok", 7));
+    await finish("login", 0, p => { expect(existsSync(planted)).toBe(false); writeToken(p, { id: "u1" }); });
+    await finish("status", 0);
+    expect(await run.done).toMatchObject({ phase: "connected" });
+    writeFileSync(decoy, "KEEP"); symlinkSync(decoy, planted);
+    const lease = await m.acquire("grok");
+    expect(readdirSync(lease.profileDir)).not.toContain(".claude.json");
+    expect(readFileSync(decoy, "utf8")).toBe("KEEP");
+    expect(readFileSync(claude, "utf8")).toBe("{}");
+    await lease.release();
   });
 });
 

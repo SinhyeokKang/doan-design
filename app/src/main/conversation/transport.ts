@@ -1,11 +1,11 @@
 import { posix } from "node:path";
 import { canvasDir } from "../../formats/canvasPath";
 import { object } from "./sessions";
-import { connectorLabels, serverLabel } from "../mcpConnectors/presets";
+import { connectorLabels } from "../mcpConnectors/presets";
 import { codexMcpApproval } from "../mcpConnectors/codexApproval";
-import { CONNECTOR_NAME_PATTERN } from "../mcpConnectors/names";
+import { CONNECTOR_NAME_PATTERN, serverLabel } from "../mcpConnectors/names";
 import type { BoundaryKind } from "./commandRecords";
-import { clip, quoted, visibleText } from "./cardText";
+import { clip, mcpRunSummary, PERMISSION_SUMMARY_MAX, quoted, visibleText } from "./cardText";
 import { QUESTION_LIMITS, type Question, type QuestionAnswer, type StoredAnswer } from "./question";
 import { LIMITS } from "./messageText";
 import { CODEX_LIMIT_NOTICE } from "./usageLimit";
@@ -166,9 +166,6 @@ function text(value: unknown): string { return typeof value === "string" ? value
 // Fallbacks when an item carries nothing readable: provider item types (commandExecution, fileChange, Bash) are wire
 // vocabulary, not words for the strip.
 export const GENERIC_SUMMARY = { edit: "Editing files", read: "Reading files", command: "Running a command", other: "Using a tool" } as const;
-// A permission request leads with what will run (ARCHITECTURE §7: the approval card shows the command), so it keeps far
-// more of it than other summaries; a cut text ends in "…" so the person sees that more would run (clip).
-export const PERMISSION_SUMMARY_MAX = 8192;
 const PERMISSION_REASON_MAX = 512;
 // The agent's description of a request, unless it only repeats what the card already shows.
 export function permissionReason(reason: string, summary: string): { reason?: string } {
@@ -340,11 +337,8 @@ const MCP_TOOL = /^mcp__(.+?)__(.+)$/s;
 // What the approval lets run, never the agent's description: the command, file, pattern or address, or the MCP tool
 // with its server, then its arguments; an MCP argument named command, path or url never leads.
 export function claudePermissionSummary(tool: string, input: Record<string, unknown>, root: string, labels: Readonly<Record<string, string>> = PRESET_LABELS): string {
-  const doan = doanToolSummary(tool, labels);
-  if (doan) return doan;
   const mcp = tool.match(MCP_TOOL);
-  // Only a labelled server (Doan's own control server) is renamed; a doan- lookalike keeps its name.
-  if (mcp) return clip(`Run ${mcp[2]} on ${Object.hasOwn(labels, mcp[1]!) ? labels[mcp[1]!] : mcp[1]}${Object.keys(input).length ? `\n${JSON.stringify(input)}` : ""}`, PERMISSION_SUMMARY_MAX);
+  if (mcp) return mcpRunSummary(mcp[2]!, mcp[1]!, { ...PRESET_LABELS, ...labels }, input);
   const path = claudePath(input) || text(input.notebook_path);
   return clip(text(input.command) || (path && displayPath(path, root)) || text(input.pattern) || text(input.url) || GENERIC_SUMMARY[claudeKind(tool)], PERMISSION_SUMMARY_MAX);
 }

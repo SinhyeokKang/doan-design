@@ -5,7 +5,7 @@ import { MCP_PROVIDERS, PRESETS, type ConnectorServer, type McpProvider } from "
 // defaults: the providers keep Doan's registrations (ARCHITECTURE §7 'MCP connectors'). Exact keys keep extras out.
 
 // everConnected: per server, presets included, provider connection history since the last sign-out or confirmed account change.
-export interface ConnectorsFile { v: 1; servers: ConnectorServer[]; everConnected: Record<string, McpProvider[]> }
+export interface ConnectorsFile { v: 2; servers: ConnectorServer[]; everConnected: Record<string, McpProvider[]> }
 // broken: unreadable or invalid. newer: a later Doan wrote it; never read or written.
 export type ConnectorsRead = { ok: true; file: ConnectorsFile } | { ok: false; code: "broken" | "newer" };
 export type ConnectorsPatch =
@@ -21,7 +21,7 @@ export interface PendingLogoutsFile { v: 1; logouts: PendingLogout[] }
 export type PendingLogoutsRead = { ok: true; file: PendingLogoutsFile } | { ok: false; code: "broken" | "newer" };
 export type PendingLogoutsPatch = { add: PendingLogout[] } | { remove: { provider: McpProvider; name: string } };
 
-export const EMPTY_CONNECTORS: ConnectorsFile = { v: 1, servers: [], everConnected: {} };
+export const EMPTY_CONNECTORS: ConnectorsFile = { v: 2, servers: [], everConnected: {} };
 export const EMPTY_PENDING: PendingLogoutsFile = { v: 1, logouts: [] };
 
 const PRESET_NAMES = new Set(PRESETS.map(preset => preset.name));
@@ -30,15 +30,18 @@ const PRESET_URLS = new Set(PRESETS.map(preset => preset.url));
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const exactKeys = (value: Record<string, unknown>, keys: readonly string[]) => Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 const provider = (value: unknown): value is McpProvider => MCP_PROVIDERS.some(p => p === value);
+// Grok never has a pending logout, and Doan before Grok Build reads a grok record as a broken file.
+const pendingProvider = (value: unknown): value is McpProvider => value === "claude" || value === "codex";
 const name = (value: unknown): value is string => typeof value === "string" && CONNECTOR_NAME.test(value);
 const unique = (values: readonly string[]) => new Set(values).size === values.length;
 
-function version(text: string | null): { v: 1; value: Record<string, unknown> } | { v: "none" } | { v: "broken" | "newer" } {
+// latest: the highest v this Doan reads; every v from 1 up to it is read.
+function version(text: string | null, latest: number): { v: number; value: Record<string, unknown> } | { v: "none" } | { v: "broken" | "newer" } {
   if (text === null) return { v: "none" };
   let value: unknown;
   try { value = JSON.parse(text); } catch { return { v: "broken" }; }
   if (!record(value) || typeof value.v !== "number" || !Number.isInteger(value.v) || value.v < 1) return { v: "broken" };
-  return value.v > 1 ? { v: "newer" } : { v: 1, value };
+  return value.v > latest ? { v: "newer" } : { v: value.v, value };
 }
 
 // Stored URLs are already normalized, so a duplicate is an equal string.
@@ -47,7 +50,7 @@ function validServer(value: unknown): value is ConnectorServer {
   return storedConnectorUrl(value.url) && !PRESET_URLS.has(value.url);
 }
 
-function validConnectors(value: Record<string, unknown>): value is Record<string, unknown> & ConnectorsFile {
+function validConnectors(value: Record<string, unknown>): value is Record<string, unknown> & Omit<ConnectorsFile, "v"> {
   if (!exactKeys(value, ["v", "servers", "everConnected"]) || !Array.isArray(value.servers) || !value.servers.every(validServer) || !record(value.everConnected)) return false;
   const servers: ConnectorServer[] = value.servers;
   if (!unique(servers.map(s => s.name)) || !unique(servers.map(s => s.url))) return false;
@@ -56,11 +59,13 @@ function validConnectors(value: Record<string, unknown>): value is Record<string
     known.has(key) && Array.isArray(providers) && providers.length > 0 && providers.every(provider) && unique(providers));
 }
 
+// v 2 only marks that grok may appear, so a Doan before Grok Build reads the file as newer instead of broken; a v 1
+// file reads as v 2 and is written as v 2.
 export function parseConnectorsFile(text: string | null): ConnectorsRead {
-  const read = version(text);
+  const read = version(text, 2);
   if (read.v === "none") return { ok: true, file: EMPTY_CONNECTORS };
-  if (read.v !== 1) return { ok: false, code: read.v };
-  return validConnectors(read.value) ? { ok: true, file: read.value } : { ok: false, code: "broken" };
+  if (typeof read.v !== "number") return { ok: false, code: read.v };
+  return validConnectors(read.value) ? { ok: true, file: { ...read.value, v: 2 } } : { ok: false, code: "broken" };
 }
 
 // null: the patch does not apply (a taken name or URL, a preset, an unknown server, a malformed server).
@@ -95,7 +100,7 @@ export function patchConnectors(file: ConnectorsFile, patch: ConnectorsPatch): C
 }
 
 export function validLogout(value: unknown): value is PendingLogout {
-  return record(value) && exactKeys(value, ["provider", "name", "url"]) && provider(value.provider) && name(value.name) &&
+  return record(value) && exactKeys(value, ["provider", "name", "url"]) && pendingProvider(value.provider) && name(value.name) &&
     typeof value.url === "string" && parseConnectorUrl(value.url).ok && value.url === value.url.trim();
 }
 
@@ -106,9 +111,9 @@ function validPending(value: Record<string, unknown>): value is Record<string, u
 }
 
 export function parsePendingLogouts(text: string | null): PendingLogoutsRead {
-  const read = version(text);
+  const read = version(text, 1);
   if (read.v === "none") return { ok: true, file: EMPTY_PENDING };
-  if (read.v !== 1) return { ok: false, code: read.v };
+  if (typeof read.v !== "number") return { ok: false, code: read.v };
   return validPending(read.value) ? { ok: true, file: read.value } : { ok: false, code: "broken" };
 }
 

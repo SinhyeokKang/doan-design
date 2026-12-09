@@ -3,8 +3,11 @@ name: CI
 on:
   pull_request:
     branches: [develop, main]
+  # No push run on develop: code reaches it only through pull requests, whose runs gate it, and a push run there
+  # competed with them for macOS runners. main changes only at a release or publish, and its runs also save the
+  # npm and Go caches that every pull request can restore (main is the default branch).
   push:
-    branches: [develop, main]
+    branches: [main]
   workflow_call:
 
 permissions:

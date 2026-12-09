@@ -86,3 +86,36 @@ it("a Codex sign-out stops a lease-free pending MCP logout before its own MCP st
   // The stopped retry never cleared the record; the sign-out's own MCP step logged the server out in the live profile.
   expect(cli.commands("codex").filter(c => c[1] === "logout").length).toBeGreaterThanOrEqual(2);
 }, 20_000);
+
+// Grok gives no account id and its MCP tokens go with the vault at every sign-in, so each sign-in again (and a
+// sign-out) runs the MCP step and clears Grok's connection history, leaving other providers' history.
+it("a Grok sign-in again and a Grok sign-out each clear Grok's connection history through the MCP step", async () => {
+  const userData = join(root, "userData");
+  mkdirSync(userData);
+  const store = new ConnectorStore(userData);
+  const grok: ProviderAuth = { ...codex, command: "grok", args: [] };
+  const m = new AuthManager({
+    storage: new AuthStorage(join(root, "agent-auth"), fakeCipher()), spawn, inherited: { HOME: "/Users/ada", PATH: "/usr/bin" }, appRuntime: "/data/runtime.json",
+    adapters: { claude: codex, codex, grok, antigravity: codex, copilot: codex }, statusTimeoutMs: 60_000,
+    locate: async provider => ({ command: `/verified/bin/${provider}`, path: "/verified/bin" }),
+    stopMcp: provider => service?.stopProvider(provider) ?? Promise.resolve(),
+    mcpLogout: (provider, request) => service?.logoutForAuth(provider, request) ?? Promise.resolve({ failed: [] }),
+  });
+  await m.load();
+  service = new McpService({
+    store, auth: m, preferences: createPreferencesStore(join(userData, "preferences.json")),
+    realHome: join(root, "home"), userDataDir: userData, antigravityProfileDir: profile => join(userData, "agent-auth", "profiles", profile),
+    readiness: () => ({ ready: false, cause: "not_connected", action: "signIn" }), spawn: cli.spawn, spawnPty: cli.spawnPty,
+    openExternal: async () => {}, publish: () => {},
+  });
+  await (await m.signIn("grok", 7) as { done: Promise<unknown> }).done;
+  const connected = () => { store.patch({ everConnected: { name: "doan-notion", provider: "grok", value: true } }); store.patch({ everConnected: { name: "doan-notion", provider: "codex", value: true } }); };
+  const history = () => { const read = store.connectors(); return read.ok ? read.file.everConnected : null; };
+  connected();
+  await (await m.signIn("grok", 7) as { done: Promise<unknown> }).done;
+  expect(history()).toEqual({ "doan-notion": ["codex"] });
+  connected();
+  await (await m.signOut("grok") as { done: Promise<unknown> }).done;
+  expect(history()).toEqual({ "doan-notion": ["codex"] });
+  expect(cli.commands("grok")).toEqual([]);
+}, 20_000);

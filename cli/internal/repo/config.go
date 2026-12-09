@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"path"
 	"slices"
 	"strings"
@@ -41,8 +42,12 @@ func ParseConfig(data []byte) (Config, string) {
 		return Config{}, "invalid_config"
 	}
 	if n, ok := obj["v"].(json.Number); ok {
+		// Only a whole v above the known versions can come from a newer Doan; 0, negatives and fractions are broken.
 		v, err := n.Float64()
-		if err != nil || (v != 1 && v != 2 && v != 3) {
+		if v < 1 || (err == nil && v != math.Trunc(v)) {
+			return Config{}, "invalid_config"
+		}
+		if err != nil || v > 3 {
 			return Config{}, "unsupported_version"
 		}
 		obj["v"] = v

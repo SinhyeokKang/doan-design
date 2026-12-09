@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstat, readdir, readFile, readlink } from "node:fs/promises";
+import { constants } from "node:fs";
+import { lstat, open, readdir, readFile, readlink } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
@@ -14,7 +15,16 @@ async function tree(path: string): Promise<unknown> {
     const meta = { mode: info.mode, ino: info.ino, dev: info.dev };
     if (info.isSymbolicLink()) return { ...meta, link: await readlink(path) };
     if (info.isDirectory()) return { ...meta, children: await Promise.all((await readdir(path)).sort().map(async name => [name, await tree(join(path, name))])) };
-    return { ...meta, hash: hash(await readFile(path)) };
+    if (!info.isFile()) return { ...meta, kind: info.isFIFO() ? "fifo" : info.isSocket() ? "socket" : "other" };
+    // Open non-blocking without following links so a FIFO swapped in after lstat cannot block a libuv thread.
+    const handle = await open(path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+    try {
+      const opened = await handle.stat();
+      if (!opened.isFile()) return { ...meta, kind: opened.isFIFO() ? "fifo" : opened.isSocket() ? "socket" : "other" };
+      return { ...meta, hash: hash(await handle.readFile()) };
+    } finally {
+      await handle.close();
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
     throw error;

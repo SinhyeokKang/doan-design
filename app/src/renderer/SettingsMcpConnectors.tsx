@@ -464,7 +464,7 @@ function RemoveAlert({ label, busy, failed, confirm, close }: { label: string; b
   return <dialog className="doan-dialog doan-scroll" data-ui-size="compact" role="alertdialog" aria-labelledby="mcp-remove-title" aria-describedby="mcp-remove-body" ref={openModal}
     onCancel={event => { event.preventDefault(); close(); }} onKeyDown={dialogKeys(close)}>
     <div className="doan-dialog-header"><div className="doan-dialog-heading"><h3 className="doan-dialog-title" id="mcp-remove-title">{`Remove ${label} from Doan’s agents?`}</h3>
-      <p className="doan-dialog-description" id="mcp-remove-body">Claude Code and Codex disconnect from it. Your terminal setup is not changed.</p></div></div>
+      <p className="doan-dialog-description" id="mcp-remove-body">Claude Code, Codex and Grok Build disconnect from it. Your terminal setup is not changed.</p></div></div>
     {failed && <p className="doan-notice error" role="alert" id="mcp-remove-error"><AlertIcon /><span className="selectable">{removeFailedText(label)}</span></p>}
     <div className="doan-dialog-actions">
       <button type="button" className="doan-button" data-ui-variant="subtle" autoFocus aria-disabled={busy || undefined} data-disabled={busy ? "" : undefined} onClick={close}>Cancel</button>

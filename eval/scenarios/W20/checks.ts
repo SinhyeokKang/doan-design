@@ -22,12 +22,16 @@ class Styles(HTMLParser):
             self.templates += 1
         if self.templates:
             return
-        attrs = dict(attrs)
+        attrs = dict(reversed(attrs))
         if tag == 'link' and 'stylesheet' in (attrs.get('rel') or '').lower().split():
             self.links.append(attrs.get('href'))
         if tag == 'style':
             self.in_style = True
         self.css.append(attrs.get('style') or '')
+    def handle_startendtag(self, tag, attrs):
+        self.handle_starttag(tag, attrs)
+        if tag != 'template':
+            self.handle_endtag(tag)
     def handle_endtag(self, tag):
         if tag == 'template':
             self.templates = max(0, self.templates - 1)

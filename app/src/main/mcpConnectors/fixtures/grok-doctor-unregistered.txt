@@ -1,0 +1,2 @@
+MCP server 'doan-figma' not found.
+Available servers: doan-notion

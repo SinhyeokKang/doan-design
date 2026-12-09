@@ -89,8 +89,8 @@ export const UI_STATE_MAX_BYTES = 64 * 1024;
 // No window is wider; the renderer clamps a kept width (the panel's or the sidebar's) to its own bounds.
 const RIGHT_PANEL_MAX_SAVED_WIDTH = 10_000;
 
-// The kebab canvas id rule `doan check` enforces (`cli/internal/check/check.go`).
-const CANVAS_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+// The kebab canvas id rule `doan check` enforces (`cli/internal/canvas/canvas.go` IDPattern).
+export const CANVAS_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 // The conversation id rule main's history files enforce (`main/conversation/io.ts`).
 const CONVERSATION_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 

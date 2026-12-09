@@ -346,13 +346,125 @@ test("a toggle group is a 2px track on the hover backdrop, its pressed item rais
   expect(css.indexOf(':is(.doan-button, .doan-icon-button):is(:disabled, [data-disabled]) { background: var(--affordance-disabled)')).toBeGreaterThan(-1);
 });
 
-// One shared rule draws every button spinner in the button's ink; screen rules may not draw their own.
-test("a spinner inside a button is 14px in the button's ink, from one shared rule", () => {
+// Every sheet the renderer loads: the pages' stylesheet links and their relative @imports, so a new sheet is read too.
+function loadedSheets(): { name: string; css: string }[] {
+  const root = new URL("../", import.meta.url), seen = new Set<string>(), out: { name: string; css: string }[] = [];
+  const visit = (url: URL) => {
+    if (seen.has(url.href)) return;
+    seen.add(url.href);
+    const css = readFileSync(url, "utf8");
+    out.push({ name: url.href.slice(root.href.length), css });
+    for (const m of css.matchAll(/@import\s+"(\.{1,2}\/[^"]+)"/g)) visit(new URL(m[1]!, url));
+  };
+  for (const page of ["../index.html", "../prototype.html"]) {
+    const url = new URL(page, import.meta.url);
+    for (const m of readFileSync(url, "utf8").matchAll(/<link rel="stylesheet" href="([^"]+)"/g)) visit(new URL(m[1]!, url));
+  }
+  return out;
+}
+// Each style rule's selector list and declarations; at-rule preludes are skipped, nested rules read on their own.
+function styleRules(css: string): { selectors: string[]; body: string }[] {
+  return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{};]+)\{([^{}]*)/g)]
+    .map((m) => ({ list: (m[1] ?? "").trim(), body: m[2] ?? "" })).filter(({ list }) => !list.startsWith("@"))
+    .map(({ list, body }) => ({ selectors: splitTop(list, (c) => c === ","), body }));
+}
+// Splits at depth 0 (outside () and []), dropping empty pieces.
+function splitTop(text: string, at: (c: string) => boolean): string[] {
+  const out: string[] = []; let depth = 0, from = 0;
+  for (let i = 0; i <= text.length; i++) {
+    const c = text[i] ?? ",";
+    if (c === "(" || c === "[") depth++; else if (c === ")" || c === "]") depth--;
+    else if (i === text.length || (depth === 0 && at(c))) { out.push(text.slice(from, i).trim()); from = i + 1; }
+  }
+  return out.filter(Boolean);
+}
+// Compounds and combinators in order, split outside () and []: ".a > .b .c" → [".a", ">", ".b", " ", ".c"].
+function compounds(selector: string): string[] {
+  const out: string[] = []; let depth = 0, current = "", combinator = "";
+  const flush = () => { if (!current) return; if (out.length) out.push(combinator || " "); out.push(current); current = ""; combinator = ""; };
+  for (const c of selector.trim()) {
+    if (c === "(" || c === "[") depth++; else if (c === ")" || c === "]") depth--;
+    if (depth === 0 && /[\s>+~]/.test(c)) { flush(); if (!/\s/.test(c)) combinator = c; continue; }
+    current += c;
+  }
+  flush();
+  return out;
+}
+const outsideParens = (compound: string) => compound.replace(/\((?:[^()]|\([^()]*\))*\)/g, "()");
+const DS_CONTROL = /doan-(button|icon-button|menu-item)(?![\w-])/;
+
+// Why a screen rule may reach a spinner inside a DS control, or null when its shape cannot: the spinner is the subject,
+// named outside any pseudo-class, under a direct parent the rule names by class or id (a DS control is never a <p>),
+// which is not a DS control. Any other selector that mentions a spinner fails rather than being skipped.
+function spinnerReach(selector: string): string | null {
+  if (!/doan-spinner(?![\w-])/.test(selector)) return null;
+  if (selector.includes("&")) return "nested";
+  const parts = compounds(selector), subject = parts.at(-1)!;
+  if (!/\.doan-spinner(?![\w-])/.test(outsideParens(subject)) || /doan-spinner/.test(subject.replace(/\.doan-spinner(?![\w-])/, "")) || parts.slice(0, -1).some((p) => /doan-spinner/.test(p))) return "spinner is not the plain subject";
+  if (parts.at(-2) !== ">") return "no direct parent";
+  const parent = parts.at(-3)!;
+  if (!/[.#]/.test(outsideParens(parent)) && !/^p$/.test(parent)) return "parent names no class or id";
+  if (DS_CONTROL.test(parent)) return "parent is a DS control";
+  return null;
+}
+
+// One shared rule draws every spinner inside a button or menu row in its ink. A screen rule reaches only a spinner
+// whose direct parent it names, and never one directly inside a DS control, so it cannot override the shared rule.
+test("a spinner inside a button or menu row is 14px in its ink, from one shared rule no screen rule reaches", () => {
   const css = read("./controls.css");
-  expect(rule(css, ":is(.doan-button, .doan-icon-button) > .doan-spinner"))
+  expect(rule(css, ":is(.doan-button, .doan-icon-button, .doan-menu-item) > .doan-spinner"))
     .toBe("width: var(--size-icon-sm); height: var(--size-icon-sm); border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor;");
-  const styles = read("../styles.css");
-  for (const gone of [".doan-dialog-actions .doan-button > .doan-spinner", ".composer-send .doan-spinner", ".bg-line .bg-stop .doan-spinner", ".q-send .doan-spinner", ".problem-busy .doan-spinner"]) expect(styles, gone).not.toContain(`${gone} {`);
+  for (const selector of [".canvas-status > * > .doan-spinner", ".x > button > .doan-spinner", ".x > [aria-busy] > .doan-spinner", ".x > :not(p) > .doan-spinner",
+    ".x > :is(.y) > .doan-spinner", "& > .doan-spinner", ":where(.doan-spinner, .c)", ":is(.doan-spinner, .c)", ".x .doan-spinner", ".x > .doan-button.y > .doan-spinner",
+    ".doan-spinner", ".x:has(.doan-spinner) > .y", ".x > .y > :is(.doan-spinner)"]) expect(spinnerReach(selector), selector).not.toBeNull();
+  for (const selector of [".row-slot > .doan-spinner", ".canvas-status > p > .doan-spinner", ".conversation-thread .msg-sending > .doan-spinner", ".x > .y:not(.z) > .doan-spinner.w"])
+    expect(spinnerReach(selector), selector).toBeNull();
+  const sheets = loadedSheets().filter(({ name }) => name !== "ds/controls.css");
+  expect(sheets.map(({ name }) => name)).toEqual(expect.arrayContaining(["styles.css", "doany.css", "ds/surfaces.css"]));
+  let spinnerRules = 0;
+  for (const { name, css: sheet } of sheets) for (const { selectors } of styleRules(sheet)) for (const selector of selectors) {
+    if (!/doan-spinner/.test(selector)) continue;
+    spinnerRules++;
+    expect(spinnerReach(selector), `${name}: ${selector}`).toBeNull();
+  }
+  expect(spinnerRules).toBeGreaterThan(0);
+});
+
+// POSTMORTEM 2026-11-26 (aria-disabled Send kept its dark label): a screen rule that inks a DS button, icon button or menu
+// row loads after the shared disabled rule and wins at the same weight, so it names a disabled state (excluding it, or
+// drawing it). The rules below name none; each control is never natively disabled or data-disabled, or keeps its ink on
+// purpose, as noted.
+test("screen rules that ink a DS control leave its disabled ink to the shared rule", () => {
+  const unchecked = new Set([
+    ".ob-steps .doan-button.current", // the current step is never disabled
+    ":is(.ob-steps .doan-button, .shell-modes button).current",
+    ".shell-projects-action.doan-icon-button", // aria-disabled only, drawn by its own rule
+    ".shell-more.doan-icon-button",
+    ".composer-tools > .doan-icon-button:not(.composer-send)", // :disabled restated below; never data-disabled alone
+    ':is(.doan-button.composer-permission, .doan-button.settings-select)[data-mode="bypass"]', // Full access keeps its danger ink
+    ".doan-button.composer-permission[data-warning]",
+    ".conversation-thread .md-code .doan-icon-button",
+    ".conversation-thread .marker .doan-button", // :disabled restated below
+    ".conv-menu .doan-menu-item.current",
+    ".conv-delete.doan-icon-button", // aria-disabled only, drawn by its own rule
+    ".cv-delete.doan-icon-button",
+    ".doan-canvas-head .doan-icon-button", // :disabled restated below; Radix sets data-disabled with disabled
+    ".doan-canvas-tools .doan-icon-button", // aria-disabled only, drawn by its own rule
+    ".doan-conv-head .doan-icon-button",
+    ".conversation-thread .ap-head .doan-icon-button",
+    ".doan-find .doan-icon-button", // aria-disabled only, drawn by its own rule
+    ".doan-agent .doan-button.doan-agent-action",
+  ]);
+  const found: string[] = [];
+  for (const { name, css } of loadedSheets().filter(({ name }) => !name.startsWith("ds/"))) for (const { selectors, body } of styleRules(css)) {
+    if (!/(^|;)\s*(color|background|background-color|border-color)\s*:/.test(body)) continue;
+    for (const selector of selectors) {
+      const subject = compounds(selector).at(-1)!;
+      if (DS_CONTROL.test(subject) && !subject.includes("::") && !subject.includes("disabled")) found.push(`${name}: ${selector}`);
+    }
+  }
+  expect(found.filter((at) => !unchecked.has(at.slice(at.indexOf(": ") + 2))), "inks a DS control without a disabled state").toEqual([]);
+  expect([...unchecked].filter((selector) => !found.some((at) => at.endsWith(`: ${selector}`))), "no longer found").toEqual([]);
 });
 
 // Unavailable controls, busy ones included, use the arrow cursor.

@@ -31,6 +31,7 @@ export class DockedSupport {
   started: Record<string, PermissionModeId> = {};
   // By attachment key.
   thumbnails: Record<string, string> = {};
+  private presetRead = 0;
 
   constructor(private changed: () => void, private calls: DockedSupportCalls) {}
 
@@ -42,10 +43,14 @@ export class DockedSupport {
     void this.retryPresets();
   }
   // Retry keeps the failed reply, its line and itself, until the answer (DESIGN 'Busy action').
+  // Reads can overlap (a mount while one is out, Retry): only the newest one's answer lands.
   retryPresets(): Promise<boolean> {
+    const read = ++this.presetRead;
     return this.calls.designSkills.list().catch(() => undefined).then(reply => {
-      this.presets = reply ?? { v: 1, ok: false, error: { code: "cli_error", reason: "failed", message: "" } } as PresetListReply;
-      this.changed();
+      if (read === this.presetRead) {
+        this.presets = reply ?? { v: 1, ok: false, error: { code: "cli_error", reason: "failed", message: "" } } as PresetListReply;
+        this.changed();
+      }
       return reply?.ok === true;
     });
   }

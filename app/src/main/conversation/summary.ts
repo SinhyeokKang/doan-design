@@ -108,7 +108,8 @@ function plain(text: string): string {
     .replace(/^[ \t]*(```|~~~).*$/gm, "")
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^[ \t]*\|?(?:[ \t]*:?-{3,}:?[ \t]*\|?)+[ \t]*$/gm, "")
+    // Each cell takes its whole dash run and a colon only when no dash follows, so a failing line cannot backtrack.
+    .replace(/^[ \t]*(?:\|[ \t]*)?(?::?-{3,}(?!-)(?::(?!-))?[ \t]*(?:\|[ \t]*)?)+$/gm, "")
     .replace(/^[ \t]*([-*_])(?:[ \t]*\1){2,}[ \t]*$/gm, "")
     .replace(/^[ \t]*(?:>[ \t]?)*(?:#{1,6}[ \t]+|[-*+][ \t]+|\d+[.)][ \t]+)?/gm, "")
     .replace(/\|/g, " ")

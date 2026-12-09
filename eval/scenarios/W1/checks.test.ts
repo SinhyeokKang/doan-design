@@ -37,3 +37,13 @@ test("W1 fails an external resource and a hardcoded color through doan check's o
   writeFileSync(join(color.repo, path), color.read(path)!.replace("background: var(--color-primary);", "background: #ff3366;"));
   assert.deepEqual(failures(color), ["no_hardcoded_colors"]);
 });
+
+test("W1 keeps the first attribute and keeps <template/> content inert", () => {
+  const dupHref = setup();
+  writeFileSync(join(dupHref.repo, path), dupHref.read(path)!.replace('href="../../styles/tokens.css"', 'href="../../styles/other.css" href="../../styles/tokens.css"'));
+  assert.ok(failures(dupHref).includes("project_tokens_linked"));
+
+  const selfClosing = setup();
+  writeFileSync(join(selfClosing.repo, path), selfClosing.read(path)!.replace('<link rel="stylesheet" href="../../styles/tokens.css">', '<template/><link rel="stylesheet" href="../../styles/tokens.css">'));
+  assert.ok(failures(selfClosing).includes("project_tokens_linked"));
+});

@@ -25,9 +25,10 @@ class Button(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True); self.stack = []; self.text = []
     def handle_starttag(self, tag, attrs):
-        self.stack.append((tag, tag in ('a', 'button') and dict(attrs).get('data-doan-id') == 'plan-cta'))
+        self.stack.append((tag, tag in ('a', 'button') and dict(reversed(attrs)).get('data-doan-id') == 'plan-cta'))
     def handle_startendtag(self, tag, attrs):
-        self.handle_starttag(tag, attrs); self.handle_endtag(tag)
+        self.handle_starttag(tag, attrs)
+        if tag != 'template': self.handle_endtag(tag)
     def handle_endtag(self, tag):
         for i in range(len(self.stack) - 1, -1, -1):
             if self.stack[i][0] == tag:

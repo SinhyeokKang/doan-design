@@ -7,7 +7,8 @@ import { cleanupAfterRun, type CleanupSteps } from "./cleanup.ts";
 import { EFFORT, MODELS, MAX_SCENARIOS, SNAPSHOT_FILES, mainCheckoutFrom, profilePaths } from "./config.ts";
 import { planRepeat, parseControlArgs } from "./plan.ts";
 import { preflightProblems, type PreflightFacts } from "./preflight.ts";
-import { selectionKey } from "./selection.ts";
+import { readSelection, selectionKey } from "./selection.ts";
+import type { Session } from "./app.ts";
 import { restoreSnapshot, takeSnapshot } from "./snapshot.ts";
 import { callerTurnFiles, startedConversationFiles, teeConversation, teeFileName, teeFirstTime, teeLine, teePids, teeTextBetween } from "./tee.ts";
 
@@ -87,10 +88,82 @@ test("preflight refuses a signed-out provider or a model missing from its list, 
 test("a selection key names the canvas, frame and element only, so html and text changes do not count", () => {
   assert.equal(selectionKey(null), null);
   assert.equal(selectionKey(undefined), null);
+  assert.equal(selectionKey([]), null);
   assert.equal(selectionKey({ root: "/r", canvas: { path: ".doan/canvases/a.html" } }), ".doan/canvases/a.html##");
   assert.equal(selectionKey({ root: "/r", canvas: { path: ".doan/canvases/a.html", id: "a" }, frame: { id: "welcome", title: "Welcome" } }), ".doan/canvases/a.html#welcome#");
   assert.equal(selectionKey({ root: "/r", canvas: { path: "p" }, frame: { id: "w" }, element: { selector: "button", html: "<button>x</button>", text: "x" } }),
     selectionKey({ root: "/r", canvas: { path: "p" }, frame: { id: "w" }, element: { selector: "button", html: "<button>y</button>" } }));
+  const last = { canvas: { path: "p" }, frame: { id: "w" }, element: { selector: "#last", html: "<div>2</div>", text: "2" } };
+  const firstA = { canvas: { path: "p" }, frame: { id: "w" }, element: { selector: "#first-a" } };
+  const firstB = { canvas: { path: "p" }, frame: { id: "w" }, element: { selector: "#first-b" } };
+  assert.equal(selectionKey([last]), "p#w##last");
+  assert.notEqual(selectionKey([firstA, last]), selectionKey([firstB, last]));
+});
+
+test("readSelection queries app-socket v14 and returns the whole selections list", async () => {
+  const { createServer } = await import("node:net");
+  const dir = await mkdtemp("/tmp/doan-ce-sel-");
+  const socketPath = join(dir, "app.sock");
+  const runtimeFile = join(dir, "runtime.json");
+  const seenRequests: unknown[] = [];
+  let replyPayload: unknown = { v: 14, ok: true, result: {} };
+  const server = createServer(conn => {
+    let buf = "";
+    conn.on("data", chunk => {
+      buf += String(chunk);
+      const end = buf.indexOf("\n");
+      if (end < 0) return;
+      seenRequests.push(JSON.parse(buf.slice(0, end)));
+      conn.end(JSON.stringify(replyPayload) + "\n");
+    });
+  });
+  await new Promise<void>(resolve => server.listen(socketPath, resolve));
+  try {
+    await writeFile(runtimeFile, JSON.stringify({ v: 1, socket: socketPath, token: "t".repeat(64) }));
+    assert.deepEqual(await readSelection(runtimeFile, "/r"), []);
+    const selections = [
+      { canvas: { path: ".doan/canvases/a.html" }, frame: { id: "f1" }, element: { selector: "#a" } },
+      { canvas: { path: ".doan/canvases/a.html" }, frame: { id: "f2" }, element: { selector: "#b", html: "<b>b</b>" } },
+    ];
+    replyPayload = { v: 14, ok: true, result: { selections } };
+    assert.deepEqual(await readSelection(runtimeFile, "/r"), selections);
+    assert.deepEqual(seenRequests, [
+      { v: 14, token: "t".repeat(64), root: "/r" },
+      { v: 14, token: "t".repeat(64), root: "/r" },
+    ]);
+  } finally {
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("closeApp clears its race timer once app.close settles", async () => {
+  const { closeApp } = await import("./app.ts");
+  const activeTimers = new Set<ReturnType<typeof setTimeout>>();
+  const realSetTimeout = globalThis.setTimeout;
+  const realClearTimeout = globalThis.clearTimeout;
+  globalThis.setTimeout = ((...args: Parameters<typeof setTimeout>) => {
+    const id = realSetTimeout(...args);
+    activeTimers.add(id);
+    return id;
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = ((id: ReturnType<typeof setTimeout> | undefined) => {
+    if (id !== undefined) activeTimers.delete(id);
+    return realClearTimeout(id);
+  }) as typeof clearTimeout;
+  try {
+    const fakeApp = {
+      process: () => ({ exitCode: 0, signalCode: null, kill: () => {} }),
+      evaluate: async () => {},
+      close: async () => {},
+    };
+    await closeApp({ app: fakeApp } as unknown as Session);
+    assert.equal(activeTimers.size, 0);
+  } finally {
+    for (const id of activeTimers) realClearTimeout(id);
+    globalThis.setTimeout = realSetTimeout;
+    globalThis.clearTimeout = realClearTimeout;
+  }
 });
 
 test("the tee writes Claude frames of both directions except stream events", () => {

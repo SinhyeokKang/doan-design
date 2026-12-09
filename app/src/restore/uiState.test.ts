@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "vitest";
-import { conversationCanvasKey, parseInspectorState, parseUiState, UI_STATE_MAX_BYTES, withoutCanvas, withoutConversation, withoutRoots, withoutUnlisted, withoutVanishedFolders, withoutVanishedSort } from "./uiState";
+import { CANVAS_ID, conversationCanvasKey, parseInspectorState, parseUiState, UI_STATE_MAX_BYTES, withoutCanvas, withoutConversation, withoutRoots, withoutUnlisted, withoutVanishedFolders, withoutVanishedSort } from "./uiState";
 
 const saved = ["/repo/a", "/repo/b"];
 const view = { scale: 1, x: 10, y: -20 };
@@ -684,4 +686,9 @@ test("forgets a folder's sort order only when every worktree of the project was 
   expect(withoutVanishedSort(sort, [listing(), null])).toBe(sort);
   expect(withoutVanishedSort({ ".doan/ds/inputs": "name" }, [listing(".doan/ds/inputs.html")])).toBeUndefined();
   expect(withoutVanishedSort(undefined, [listing()])).toBeUndefined();
+});
+
+test("restores the canvas id rule the CLI enforces", () => {
+  expect(readFileSync(join(__dirname, "../../../cli/internal/canvas/canvas.go"), "utf8")).toContain(`IDPattern = regexp.MustCompile(\`${CANVAS_ID.source}\`)`);
+  expect(CANVAS_ID.flags).toBe("");
 });

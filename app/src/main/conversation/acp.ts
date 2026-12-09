@@ -5,8 +5,8 @@ import { QUESTION_LIMITS, type Question } from "./question";
 import { countTextChange } from "./editLines";
 import { presetMemo } from "../designSkills";
 import { commandAction, type CommandAction } from "./commandAction";
-import { callIdOf, contextBefore, contextValue, displayPath, editResult, GENERAL_STAGE, GENERIC_SUMMARY, PERMISSION_SUMMARY_MAX, permissionReason, storableText, transportError } from "./transport";
-import { clip, quoted } from "./cardText";
+import { callIdOf, contextBefore, contextValue, displayPath, editResult, GENERAL_STAGE, GENERIC_SUMMARY, permissionReason, storableText, transportError } from "./transport";
+import { clip, mcpRunSummary, PERMISSION_SUMMARY_MAX, quoted } from "./cardText";
 import type { EventPayload, FailureCode, PermissionOption, TransportResult, TransportState, TurnStage } from "./types";
 
 // Agent Client Protocol (https://agentclientprotocol.com) over newline-delimited JSON-RPC 2.0 on stdio.
@@ -87,7 +87,8 @@ export function acpErrorText(error: Record<string, unknown>): string {
 export interface AcpChoice { option: PermissionOption; optionId: string }
 // ACP option kinds are allow_once | allow_always | reject_once | reject_always; doan offers allow, deny and, only when
 // the agent offers one, allow always. A one-time choice is preferred so a deny never becomes a standing rule.
-export function acpPermission(params: Record<string, unknown>, requestId: string, root: string): { event: Extract<EventPayload, { type: "permission.request" }>; choices: AcpChoice[] } | null {
+// labels: the run's server labels (its control server as Doan), for an MCP call's summary.
+export function acpPermission(params: Record<string, unknown>, requestId: string, root: string, labels: Readonly<Record<string, string>> = {}): { event: Extract<EventPayload, { type: "permission.request" }>; choices: AcpChoice[] } | null {
   if (!Array.isArray(params.options)) return null;
   const options = params.options.filter(object).filter(o => typeof o.optionId === "string" && o.optionId.length <= 512 && typeof o.kind === "string");
   const pick = (...kinds: string[]) => { for (const kind of kinds) { const found = options.find(o => o.kind === kind); if (found) return String(found.optionId); } return null; };
@@ -104,8 +105,17 @@ export function acpPermission(params: Record<string, unknown>, requestId: string
   if (!allow && !always) return null;
   const tool = object(params.toolCall) ? params.toolCall : {};
   const title = str(tool.title);
-  const summary = clip(acpOperation(tool, root) || title || GENERIC_SUMMARY[ACTIVITY[str(tool.kind)] ?? "other"], PERMISSION_SUMMARY_MAX);
+  const summary = acpMcpSummary(tool, labels) ?? clip(acpOperation(tool, root) || title || GENERIC_SUMMARY[ACTIVITY[str(tool.kind)] ?? "other"], PERMISSION_SUMMARY_MAX);
   return { event: { type: "permission.request", requestId, tool: typeof tool.kind === "string" ? storableText(tool.kind) : "other", summary, ...permissionReason(title, summary), options: choices.map(c => c.option) }, choices };
+}
+// An MCP call's tool, server and arguments, as each server nests them: agy's rawInput {ServerName, ToolName, Arguments},
+// Grok Build's {variant: "UseTool", tool_name: "<server>__<tool>", tool_input} (fixtures acp-*-mcp-permission.json).
+function acpMcpSummary(tool: Record<string, unknown>, labels: Readonly<Record<string, string>>): string | null {
+  const input = object(tool.rawInput) ? tool.rawInput : {};
+  if (typeof input.ServerName === "string" && typeof input.ToolName === "string") return mcpRunSummary(input.ToolName, input.ServerName, labels, input.Arguments);
+  if (input.variant !== "UseTool" || typeof input.tool_name !== "string") return null;
+  const cut = input.tool_name.indexOf("__");
+  return cut > 0 ? mcpRunSummary(input.tool_name.slice(cut + 2), input.tool_name.slice(0, cut), labels, input.tool_input) : null;
 }
 // What an ACP request lets run, when its tool call names it: the command (Copilot's title is a fixed phrase and the
 // command is only in rawInput), else every path it touches.

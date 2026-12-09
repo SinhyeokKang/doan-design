@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +26,8 @@ let base: string, dir: string, cli: FakeCli, store: ConnectorStore, states: Reco
 let launched: { provider: McpProvider; profileDir: string }[], settling: Record<McpProvider, boolean>;
 let held: Record<McpProvider, number>, acquired: { provider: McpProvider; use: string; added: Record<string, string> }[];
 let opened: string[], hook: ((raw: string) => void) | null, hooks: number, published: McpSnapshot[], readiness: Record<McpProvider, Readiness>;
+// Runs as a lease is released, as AuthManager's write-back does; true: that write-back failed.
+let onRelease: ((provider: McpProvider) => boolean) | null;
 const profile = (provider: Provider) => join(dir, "agent-auth", "profiles", provider);
 const connected = (provider: Provider, connectionId = "c1", accountId: string | null = null): AuthState => ({
   provider, phase: "connected", generation: 1, verified: true, expired: false, attempt: null, error: null,
@@ -58,7 +60,7 @@ function service(over: Partial<McpServiceOptions> = {}): McpService {
         held[provider] += 1;
         let released = false;
         return { command: `/verified/bin/${provider}`, profileDir: profile(provider), env: { PATH: "/verified/bin", [provider === "claude" ? "CLAUDE_CONFIG_DIR" : "CODEX_HOME"]: profile(provider), ...added },
-          release: async () => { if (!released) { released = true; held[provider] -= 1; } } };
+          release: async () => { if (released) return false; released = true; held[provider] -= 1; return onRelease?.(provider) ?? false; } };
       },
       environment: async (provider, profileDir) => {
         launched.push({ provider, profileDir });
@@ -85,12 +87,12 @@ const fileJson = () => JSON.parse(readFileSync(join(dir, "mcp-connectors.json"),
 beforeEach(() => {
   base = realpathSync(mkdtempSync(join(tmpdir(), "doan-mcp-service-")));
   dir = join(base, "userData");
-  for (const provider of ["claude", "codex", "antigravity"] as const) mkdirSync(profile(provider), { recursive: true });
+  for (const provider of ["claude", "codex", "grok", "antigravity"] as const) mkdirSync(profile(provider), { recursive: true });
   cli = new FakeCli(); store = new ConnectorStore(dir);
   preferences = createPreferencesStore(prefsFile());
-  states = { claude: connected("claude"), codex: connected("codex"), antigravity: connected("antigravity") }; refusals = {};
-  held = { claude: 0, codex: 0 }; acquired = []; launched = []; settling = { claude: false, codex: false }; opened = []; hook = null; hooks = 0; published = [];
-  readiness = { claude: { ready: true }, codex: { ready: true } };
+  states = { claude: connected("claude"), codex: connected("codex"), grok: { ...connected("grok"), connection: null, phase: "disconnected", verified: false }, antigravity: connected("antigravity") }; refusals = {};
+  held = { claude: 0, codex: 0, grok: 0 }; acquired = []; launched = []; settling = { claude: false, codex: false, grok: false }; opened = []; hook = null; hooks = 0; published = []; onRelease = null;
+  readiness = { claude: { ready: true }, codex: { ready: true }, grok: { ready: false, cause: "not_connected", action: "signIn" } };
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); rmSync(base, { recursive: true, force: true }); });
 
@@ -184,7 +186,7 @@ describe("connect", () => {
     expect(fileJson().everConnected).toEqual({ "doan-notion": ["claude"] });
     expect(s.generation("claude")).toBe(1);
     expect(s.generation("codex")).toBe(0);
-    expect(held).toEqual({ claude: 0, codex: 0 });
+    expect(held).toEqual({ claude: 0, codex: 0, grok: 0 });
     expect(hook).toBeNull();
   });
 
@@ -417,7 +419,7 @@ describe("status reads", () => {
     expect(status(s, "codex", "doan-notion")).toBe("not_connected");
     expect(status(s, "claude", "doan-notion")).toBe("reconnect_needed");
     expect(status(s, "claude", "doan-atlassian")).toBe("not_connected");
-    expect(held).toEqual({ claude: 0, codex: 0 });
+    expect(held).toEqual({ claude: 0, codex: 0, grok: 0 });
   });
 
   it("a refresh during a running read reads again after it, so a change the first read missed shows", async () => {
@@ -445,6 +447,17 @@ describe("status reads", () => {
     await s.idle();
     expect(status(s, "claude", "doan-figma")).toBe("check_failed");
     expect(status(s, "claude", "doan-notion")).toBe("not_connected");
+  });
+
+  // A registration under the server's name at another URL is not that server (ARCHITECTURE §7 'Registration'), so its
+  // sign-in never reads as the stored server's.
+  it.each(["claude", "codex"] as const)("%s: a signed-in registration of another URL under the server's name reads as Not connected", async provider => {
+    cli.registered[provider].set("doan-notion", { url: "https://old.example.com/mcp", auth: true });
+    cli.registered[provider].set("doan-figma", { url: "https://mcp.figma.com/mcp", auth: true });
+    const s = service();
+    s.refresh(); await s.idle();
+    expect(status(s, provider, "doan-notion")).toBe("not_connected");
+    expect(status(s, provider, "doan-figma")).toBe("connected");
   });
 });
 
@@ -784,7 +797,7 @@ describe("sign-out and replacement logout", () => {
     await s.idle();
     expect(row(s, "claude", "doan-notion")?.view).toMatchObject({ status: "not_connected", action: "connect", blocked: false });
     expect(row(s, "claude", "doan-figma")?.view).toMatchObject({ status: "not_connected", action: "connect", blocked: true });
-    expect(fileJson()).toEqual({ v: 1, servers: [custom], everConnected: { "doan-notion": ["codex"] } });
+    expect(fileJson()).toEqual({ v: 2, servers: [custom], everConnected: { "doan-notion": ["codex"] } });
   });
 
   // The new account is already committed while the step runs, and nothing at startup re-runs it: a quit or crash during
@@ -1182,7 +1195,7 @@ describe("settled publish", () => {
     await s.idle();
     const end = settled("codex", "doan-notion", "connecting");
     expect(end?.row?.view.status).toBe("connected");
-    expect(end?.snapshot.providers.map(p => [p.provider, p.generation])).toEqual([["claude", 0], ["codex", 1]]);
+    expect(end?.snapshot.providers.map(p => [p.provider, p.generation])).toEqual([["claude", 0], ["codex", 1], ["grok", 0]]);
   });
 
   it("a successful Disconnect publishes Not connected when it ends, before the follow-up read", async () => {
@@ -1206,7 +1219,7 @@ describe("settled publish", () => {
     s.connect("codex", "doan-figma");
     await s.idle();
     expect(row(s, "codex", "doan-figma")?.failure).toBe("failed");
-    expect(s.snapshot().providers.map(p => p.generation)).toEqual([0, 0]);
+    expect(s.snapshot().providers.map(p => p.generation)).toEqual([0, 0, 0]);
   });
 
   // A status read that started before a success must not overwrite it.
@@ -1261,7 +1274,7 @@ describe("settled publish", () => {
     cli.registered.codex.set("doan-mcp-example-com", { url: "https://mcp.example.com/mcp", auth: true });
     s.remove("doan-mcp-example-com");
     await s.idle();
-    expect(s.snapshot().providers.map(p => p.generation)).toEqual([1, 1]);
+    expect(s.snapshot().providers.map(p => p.generation)).toEqual([1, 1, 0]);
   });
 });
 
@@ -1334,6 +1347,452 @@ describe("outer fence", () => {
 });
 
 
+
+// Grok Build: no MCP logout, the link on stderr, status from list plus doctor, and tokens in its vault working copy.
+describe("Grok Build", () => {
+  const GROK_LINK = readFileSync(new URL("./fixtures/grok-login-notion.txt", import.meta.url), "utf8").split("\n")[1]!;
+  const NOTION = "https://mcp.notion.com/mcp";
+  beforeEach(() => { states.grok = connected("grok"); readiness.grok = { ready: true }; });
+  const grokCommands = () => cli.commands("grok").map(c => c.slice(1));
+  const writeBackFails = () => { onRelease = provider => { if (provider !== "grok") return false; states.grok = { ...states.grok, verified: false, error: { code: "storage_failed" } }; return true; }; };
+
+  it("Connect registers the server, signs in with the browser off, and opens the link from stderr once", async () => {
+    const s = service();
+    expect(s.connect("grok", "doan-notion")).toEqual({ ok: true });
+    const p = await login("grok");
+    expect(p.env).toMatchObject({ BROWSER: "/usr/bin/true" });
+    expect(p.pty).toBe(false);
+    expect(grokCommands()).toEqual([["list", "--json"], ["add", "doan-notion", NOTION], ["login", "doan-notion"]]);
+    await until(() => opened.length === 1, "link opened");
+    expect(opened).toEqual([GROK_LINK]);
+    expect(hooks).toBe(0);
+    expect(row(s, "grok", "doan-notion")?.link).toBe(true);
+    expect(await s.openLink("grok", "doan-notion")).toEqual({ ok: true });
+    expect(opened).toEqual([GROK_LINK, GROK_LINK]);
+    cli.approve(p);
+    await s.idle();
+    expect(status(s, "grok", "doan-notion")).toBe("connected");
+    expect(fileJson().everConnected).toEqual({ "doan-notion": ["grok"] });
+    expect(s.generation("grok")).toBe(1);
+    expect(held.grok).toBe(0);
+    expect(acquired.every(a => a.use === "mcp")).toBe(true);
+  });
+
+  it("a registration that already holds a token connects at once, without a link", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    const s = service();
+    s.connect("grok", "doan-notion");
+    await s.idle();
+    expect(grokCommands().filter(c => c[0] === "add")).toEqual([]);
+    expect(opened).toEqual([]);
+    expect(status(s, "grok", "doan-notion")).toBe("connected");
+  });
+
+  it("fails with no_link when no link comes within the link limit", async () => {
+    vi.useFakeTimers();
+    // A login that prints nothing and never exits.
+    cli.hanging.add("grok login doan-notion");
+    const s = service();
+    s.connect("grok", "doan-notion");
+    const p = await login("grok");
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(p.stopped).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(p.stopped).toBe(true);
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("no_link");
+    expect(opened).toEqual([]);
+  });
+
+  it("opens no link that fails the MCP link check, and so fails with no_link", async () => {
+    vi.useFakeTimers();
+    cli.hanging.add("grok login doan-notion");
+    const s = service();
+    s.connect("grok", "doan-notion");
+    const p = await login("grok");
+    p.print(`Open this URL to sign in to MCP 'doan-notion':\n${GROK_LINK.replace("redirect_uri=http%3A%2F%2F127.0.0.1", "redirect_uri=http%3A%2F%2Fevil.example")}\n`, "stderr");
+    p.print(`Open this URL to sign in to MCP 'doan-figma':\n${GROK_LINK}\n`, "stderr");
+    expect(opened).toEqual([]);
+    await vi.advanceTimersByTimeAsync(31_000);
+    await s.idle();
+    expect(opened).toEqual([]);
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("no_link");
+  });
+
+  it("stops waiting for the browser five minutes after the link", async () => {
+    vi.useFakeTimers();
+    const s = service();
+    s.connect("grok", "doan-notion");
+    const p = await login("grok");
+    await until(() => opened.length === 1, "link opened");
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - 1_000);
+    expect(p.stopped).toBe(false);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("approval_timeout");
+  });
+
+  it("a cancel in the browser's place ends silently and keeps the registration; quitting cancels too", async () => {
+    const s = service();
+    s.connect("grok", "doan-notion");
+    const p = await login("grok");
+    expect(s.cancel("grok", "doan-notion")).toEqual({ ok: true });
+    expect(p.stopped).toBe(true);
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBeNull();
+    expect(cli.registered.grok.has("doan-notion")).toBe(true);
+    expect(status(s, "grok", "doan-notion")).toBe("not_connected");
+    s.connect("grok", "doan-notion");
+    const q = await login("grok");
+    const quit = s.quit();
+    expect(q.stopped).toBe(true);
+    await quit;
+    expect(existsSync(join(dir, "mcp-connectors.json"))).toBe(false);
+  });
+
+  it("a refused sign-in fails with Retry", async () => {
+    const s = service();
+    s.connect("grok", "doan-notion");
+    cli.refuse(await login("grok"));
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("failed");
+  });
+
+  // The token lands in the vault only through the lease's write-back; one that fails leaves the vault without it.
+  it("a write-back of the vault that fails ends the Connect as storage_failed", async () => {
+    writeBackFails();
+    const s = service();
+    s.connect("grok", "doan-notion");
+    cli.approve(await login("grok"));
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("storage_failed");
+    expect(existsSync(join(dir, "mcp-connectors.json"))).toBe(false);
+  });
+
+  // `grok mcp remove` also drops the token (Grok has no logout); adding the same name and URL back signs nothing in.
+  it("Disconnect removes the server and adds it back without a sign-in, so it is Not connected", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    store.patch({ everConnected: { name: "doan-notion", provider: "grok", value: true } });
+    const s = service();
+    expect(s.disconnect("grok", "doan-notion")).toEqual({ ok: true });
+    await s.idle();
+    expect(grokCommands()).toEqual([["list", "--json"], ["remove", "doan-notion"], ["add", "doan-notion", NOTION], ["list", "--json"], ["doctor", "doan-notion", "--json"]]);
+    expect(cli.registered.grok.get("doan-notion")).toEqual({ url: NOTION, auth: false });
+    expect(fileJson().everConnected).toEqual({});
+    expect(status(s, "grok", "doan-notion")).toBe("not_connected");
+    expect(s.generation("grok")).toBe(1);
+  });
+
+  it("a failed remove or a failed write-back is disconnect_failed", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    cli.failing.add("grok remove doan-notion");
+    const s = service();
+    s.disconnect("grok", "doan-notion");
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")).toMatchObject({ failure: "disconnect_failed", view: { status: "connected" } });
+    cli.failing.clear();
+    writeBackFails();
+    s.disconnect("grok", "doan-notion");
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("disconnect_failed");
+    expect(s.generation("grok")).toBe(0);
+  });
+
+  // The state may already keep another error (sign_out_failed is never replaced), so only the release's own report counts.
+  it("judges the write-back by the release's own report, not by the error the state already holds", async () => {
+    states.grok = { ...connected("grok"), error: { code: "sign_out_failed" } };
+    onRelease = provider => provider === "grok";
+    const s = service();
+    s.connect("grok", "doan-notion");
+    cli.approve(await login("grok"));
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("storage_failed");
+    states.grok = { ...connected("grok"), error: { code: "storage_failed" } };
+    onRelease = null;
+    s.connect("grok", "doan-figma");
+    cli.approve(await login("grok"));
+    await s.idle();
+    expect(row(s, "grok", "doan-figma")?.failure).toBeNull();
+    expect(status(s, "grok", "doan-figma")).toBe("connected");
+  });
+
+  // A remove that succeeded leaves nothing to remove; the Retry only adds the server back.
+  it("a Disconnect retried after its add failed only adds the server back and ends Not connected", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    store.patch({ everConnected: { name: "doan-notion", provider: "grok", value: true } });
+    cli.failing.add("grok add doan-notion");
+    const s = service();
+    s.disconnect("grok", "doan-notion");
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("disconnect_failed");
+    expect(cli.registered.grok.has("doan-notion")).toBe(false);
+    cli.failing.clear();
+    const before = cli.commands("grok").length;
+    s.disconnect("grok", "doan-notion");
+    await s.idle();
+    expect(cli.commands("grok").slice(before).map(c => c.slice(1)).filter(c => c[0] !== "doctor")).toEqual([["list", "--json"], ["add", "doan-notion", NOTION], ["list", "--json"]]);
+    expect(cli.registered.grok.get("doan-notion")).toEqual({ url: NOTION, auth: false });
+    expect(row(s, "grok", "doan-notion")?.failure).toBeNull();
+    expect(status(s, "grok", "doan-notion")).toBe("not_connected");
+  });
+
+  // A turn may leave a link (to config.toml) or a folder where Grok's MCP token files go; a command writing through it
+  // would overwrite config.toml. Only links and folders go; a token file is never touched.
+  it("clears a link or folder at Grok's MCP token paths before each command, and leaves a regular token file", async () => {
+    const grokDir = join(profile("grok"), ".grok"), creds = join(grokDir, "mcp_credentials.json"), lock = join(grokDir, "mcp_credentials.lock"), config = join(grokDir, "config.toml");
+    mkdirSync(grokDir, { recursive: true });
+    writeFileSync(config, "[mcp_servers.doan-notion]\n");
+    symlinkSync(config, creds); mkdirSync(join(lock, "nested"), { recursive: true });
+    const seen: string[] = [];
+    const kind = (path: string) => { try { const st = lstatSync(path); return st.isSymbolicLink() ? "link" : st.isDirectory() ? "dir" : "file"; } catch { return "none"; } };
+    const spawn: Spawn = (command, args, options) => { if (command.endsWith("grok")) seen.push(`${kind(creds)} ${kind(lock)}`); return cli.spawn(command, args, options); };
+    const s = service({ spawn });
+    s.refresh("grok"); await s.idle();
+    expect(seen[0]).toBe("none none");
+    expect(readFileSync(config, "utf8")).toBe("[mcp_servers.doan-notion]\n");
+    writeFileSync(creds, '{"token":"x"}'); writeFileSync(lock, "");
+    symlinkSync(config, join(grokDir, "other"));
+    s.refresh("grok"); await s.idle();
+    expect(seen.at(-1)).toBe("file file");
+    expect(readFileSync(creds, "utf8")).toBe('{"token":"x"}');
+  });
+
+  // Grok replaces its files through .<pid>.<n>.tmp beside them. Only a file Grok itself could have made there (regular,
+  // one link) may stay: a concurrent turn's own replace can be under way.
+  it("clears every link, folder and multiply linked file at Grok's temporary names before each command", async () => {
+    const grokDir = join(profile("grok"), ".grok"), outside = join(base, "outside");
+    mkdirSync(grokDir, { recursive: true }); writeFileSync(outside, "outside");
+    const at = (rel: string) => join(grokDir, rel);
+    const plant = () => {
+      symlinkSync(outside, at(".1.0.tmp")); mkdirSync(at(".1.1.tmp/nested"), { recursive: true }); linkSync(outside, at(".1.2.tmp")); writeFileSync(at(".1.3.tmp"), "inflight");
+      symlinkSync(outside, at(".tmp")); symlinkSync(outside, at("x.1.0.tmp"));
+    };
+    plant();
+    const seen: string[][] = [];
+    const spawn: Spawn = (command, args, options) => { if (command.endsWith("grok")) seen.push(readdirSync(grokDir).sort()); return cli.spawn(command, args, options); };
+    const s = service({ spawn });
+    s.refresh("grok"); await s.idle();
+    expect(seen[0]).toEqual([".1.3.tmp", ".tmp", "x.1.0.tmp"]);
+    expect(readFileSync(outside, "utf8")).toBe("outside");
+    expect(lstatSync(outside).nlink).toBe(1);
+    expect(readFileSync(at(".1.3.tmp"), "utf8")).toBe("inflight");
+  });
+
+  // Only Doan's own add and remove write config.toml, and Grok makes it a fresh regular file; anything else there is not
+  // Doan's, so it goes and the attempt fails.
+  it.each(["link", "hard link"] as const)("a config.toml left as a %s after an add fails the Connect and is removed", async kind => {
+    const grokDir = join(profile("grok"), ".grok"), config = join(grokDir, "config.toml"), outside = join(base, "outside");
+    mkdirSync(grokDir, { recursive: true }); writeFileSync(outside, "[mcp_servers.doan-notion]\n");
+    const spawn: Spawn = (command, args, options) => {
+      if (command.endsWith("grok") && args[1] === "add") { rmSync(config, { force: true }); if (kind === "link") symlinkSync(outside, config); else linkSync(outside, config); }
+      return cli.spawn(command, args, options);
+    };
+    const s = service({ spawn });
+    s.connect("grok", "doan-notion");
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("failed");
+    expect(grokCommands().map(c => c[0])).not.toContain("login");
+    expect(existsSync(config)).toBe(false);
+    expect(lstatSync(config, { throwIfNoEntry: false })).toBeUndefined();
+    expect(readFileSync(outside, "utf8")).toBe("[mcp_servers.doan-notion]\n");
+  });
+
+  it("a config.toml that is not a single regular file after a remove fails the Disconnect and is removed", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    const grokDir = join(profile("grok"), ".grok"), config = join(grokDir, "config.toml");
+    mkdirSync(grokDir, { recursive: true });
+    const spawn: Spawn = (command, args, options) => {
+      if (command.endsWith("grok") && args[1] === "remove") { rmSync(config, { force: true }); mkdirSync(config); }
+      return cli.spawn(command, args, options);
+    };
+    const s = service({ spawn });
+    s.disconnect("grok", "doan-notion");
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("disconnect_failed");
+    expect(grokCommands().map(c => c[0])).not.toContain("add");
+    expect(existsSync(config)).toBe(false);
+  });
+
+  // Doan registers only URL servers, and only its own commands write config.toml: a server with no URL is not Doan's.
+  it("a listed server with no URL fails the status read and the Connect", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    cli.registered.grok.set("planted", { url: undefined as unknown as string, auth: false });
+    const s = service();
+    s.refresh("grok"); await s.idle();
+    expect(status(s, "grok", "doan-notion")).toBe("check_failed");
+    expect(grokCommands().filter(c => c[0] === "doctor")).toEqual([]);
+    s.connect("grok", "doan-figma");
+    await s.idle();
+    expect(row(s, "grok", "doan-figma")?.failure).toBe("failed");
+    expect(grokCommands().filter(c => c[0] === "add" || c[0] === "login")).toEqual([]);
+  });
+
+  it("reads status from the list and each registered server's doctor; a token that no longer works is Reconnect needed", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    cli.registered.grok.set("doan-figma", { url: "https://mcp.figma.com/mcp", auth: false });
+    store.patch({ everConnected: { name: "doan-figma", provider: "grok", value: true } });
+    const s = service();
+    s.refresh("grok"); await s.idle();
+    expect(status(s, "grok", "doan-notion")).toBe("connected");
+    expect(status(s, "grok", "doan-figma")).toBe("reconnect_needed");
+    expect(status(s, "grok", "doan-atlassian")).toBe("not_connected");
+    expect(grokCommands().filter(c => c[0] === "doctor").map(c => c[1]).sort()).toEqual(["doan-figma", "doan-notion"]);
+  });
+
+  it("a doctor answer Doan does not know, or a failed list, reads as Couldn’t check", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    cli.failing.add("grok doctor doan-notion");
+    const s = service();
+    s.refresh("grok"); await s.idle();
+    expect(status(s, "grok", "doan-notion")).toBe("check_failed");
+    expect(status(s, "grok", "doan-figma")).toBe("not_connected");
+    cli.failing.add("grok list");
+    s.refresh("grok"); await s.idle();
+    expect(status(s, "grok", "doan-figma")).toBe("check_failed");
+  });
+
+  it("Remove runs only grok mcp remove, which drops the token with the registration", async () => {
+    const s = service();
+    s.add("https://mcp.example.com/mcp"); await s.idle();
+    cli.registered.grok.set("doan-mcp-example-com", { url: "https://mcp.example.com/mcp", auth: true });
+    expect(s.remove("doan-mcp-example-com")).toEqual({ ok: true });
+    await s.idle();
+    expect(grokCommands().filter(c => c[0] !== "list" && c[0] !== "doctor")).toEqual([["remove", "doan-mcp-example-com"]]);
+    expect(cli.registered.grok.has("doan-mcp-example-com")).toBe(false);
+    expect(fileJson().servers).toEqual([]);
+  });
+
+  // A documented limit (ARCHITECTURE 'Token storage'): the registration is gone, so the retry only drops the row.
+  it("a Remove whose vault write-back failed is marked failed, and its retry succeeds with the token left in the vault", async () => {
+    const s = service();
+    s.add("https://mcp.example.com/mcp"); await s.idle();
+    cli.registered.grok.set("doan-mcp-example-com", { url: "https://mcp.example.com/mcp", auth: true });
+    writeBackFails();
+    s.remove("doan-mcp-example-com");
+    await s.idle();
+    expect(s.snapshot().servers.find(server => server.name === "doan-mcp-example-com")?.removeFailed).toBe(true);
+    expect(cli.registered.grok.has("doan-mcp-example-com")).toBe(false);
+    s.remove("doan-mcp-example-com");
+    await s.idle();
+    expect(s.snapshot().servers.find(server => server.name === "doan-mcp-example-com")).toBeUndefined();
+  });
+
+  it.each(["expired", "unverified", "settling"] as const)("a %s sign-in is skipped by Remove, and its leftover registration goes once it is ready", async why => {
+    const name = "doan-mcp-example-com", url = "https://mcp.example.com/mcp";
+    states.grok = { ...connected("grok"), expired: why === "expired", verified: why !== "unverified" };
+    settling.grok = why === "settling";
+    readiness.grok = { ready: false, cause: "reauth_required", action: "signIn" };
+    refusals.grok = "not_ready";
+    const s = service();
+    s.authChanged("grok"); await s.idle();
+    s.add(url);
+    cli.registered.grok.set(name, { url, auth: true });
+    s.remove(name); await s.idle();
+    expect(fileJson().servers).toEqual([]);
+    expect(cli.registered.grok.has(name)).toBe(true);
+    delete refusals.grok;
+    states.grok = connected("grok"); readiness.grok = { ready: true }; settling.grok = false;
+    s.authChanged("grok"); await s.idle();
+    expect(grokCommands().filter(c => c[0] === "remove")).toEqual([["remove", name]]);
+    expect(cli.registered.grok.has(name)).toBe(false);
+  });
+
+  // Grok gives no account id, and a sign-in starts from an emptied vault that held its MCP tokens.
+  it.each([
+    ["a sign-out", "signOut", null, null],
+    ["a sign-in again to the same account", "replace", "a", "a"],
+    ["a sign-in to another account", "replace", "a", "b"],
+    ["a sign-in with no account ids", "replace", null, null],
+  ] as const)("%s clears Grok's connection history and runs no command, so its rows are Not connected", async (_, kind, previousAccountId, nextAccountId) => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    store.patch({ everConnected: { name: "doan-notion", provider: "grok", value: true } });
+    store.patch({ everConnected: { name: "doan-notion", provider: "claude", value: true } });
+    const s = service();
+    const run = vi.fn(async () => ({ code: 0, stdout: "", stderr: "" }));
+    expect(await s.logoutForAuth("grok", { kind, previousAccountId, nextAccountId, staging: null, profileDir: profile("grok"), run })).toEqual({ failed: [] });
+    expect(run).not.toHaveBeenCalled();
+    expect(fileJson().everConnected).toEqual({ "doan-notion": ["claude"] });
+    expect(store.pending("grok")).toEqual([]);
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: false });
+    s.refresh("grok"); await s.idle();
+    expect(status(s, "grok", "doan-notion")).toBe("not_connected");
+  });
+
+  it("adding a URL server registers nothing with Grok; its first Connect does", async () => {
+    states.claude = { ...connected("claude"), connection: null, phase: "disconnected" }; readiness.claude = { ready: false, cause: "not_connected", action: "signIn" };
+    states.codex = { ...connected("codex"), connection: null, phase: "disconnected" }; readiness.codex = { ready: false, cause: "not_connected", action: "signIn" };
+    const s = service();
+    expect(s.add("https://mcp.example.com/mcp")).toMatchObject({ ok: true });
+    await s.idle();
+    expect(grokCommands().filter(c => c[0] === "add")).toEqual([]);
+    expect(cli.registered.grok.size).toBe(0);
+    s.connect("grok", "doan-mcp-example-com");
+    cli.approve(await login("grok"));
+    await s.idle();
+    expect(cli.registered.grok.get("doan-mcp-example-com")).toEqual({ url: "https://mcp.example.com/mcp", auth: true });
+  });
+
+  it("Claude and Grok connect the same server at once, each in its own profile", async () => {
+    const s = service();
+    expect(s.connect("claude", "doan-notion")).toEqual({ ok: true });
+    expect(s.connect("grok", "doan-notion")).toEqual({ ok: true });
+    const claude = await login("claude"), grok = await login("grok");
+    hook!(LINK);
+    await until(() => opened.length === 2, "both links opened");
+    expect(opened.sort()).toEqual([LINK, GROK_LINK].sort());
+    cli.approve(grok); cli.approve(claude);
+    await s.idle();
+    expect(status(s, "claude", "doan-notion")).toBe("connected");
+    expect(status(s, "grok", "doan-notion")).toBe("connected");
+    expect(fileJson().everConnected).toEqual({ "doan-notion": ["claude", "grok"] });
+  });
+
+  it("a doan- registration at another URL is removed when Grok gets ready, and replaced at the Connect that finds it", async () => {
+    cli.registered.grok.set("doan-notion", { url: "https://old.example/mcp", auth: true });
+    cli.registered.grok.set("doan-gone", { url: "https://gone.example/mcp", auth: false });
+    cli.registered.grok.set("notion", { url: NOTION, auth: true });
+    const s = service();
+    s.authChanged("grok"); await s.idle();
+    expect(cli.registered.grok.has("doan-gone")).toBe(false);
+    expect(cli.registered.grok.has("notion")).toBe(true);
+    // A preset under its name at another URL is the stale one; it goes too and the row reads Not connected.
+    expect(cli.registered.grok.has("doan-notion")).toBe(false);
+    cli.registered.grok.set("doan-notion", { url: "https://old.example/mcp", auth: true });
+    s.connect("grok", "doan-notion");
+    const p = await login("grok");
+    expect(grokCommands().slice(-4)).toEqual([["list", "--json"], ["remove", "doan-notion"], ["add", "doan-notion", NOTION], ["login", "doan-notion"]]);
+    cli.approve(p);
+    await s.idle();
+    expect(cli.registered.grok.get("doan-notion")).toEqual({ url: NOTION, auth: true });
+  });
+
+  it("runs every Grok command under the MCP command fence from the profile; none when it cannot be built", async () => {
+    const EXEC = "/fence/sandbox-exec";
+    const seen: { command: string; args: string[] }[] = [];
+    const unwrap = (args: string[]) => { let i = 0; while (args[i] === "-p" || args[i] === "-D") i += 2; return { command: args[i]!, args: args.slice(i + 1) }; };
+    const spawn: Spawn = (command, args, options) => { seen.push({ command, args }); const r = command === EXEC ? unwrap(args) : { command, args }; return cli.spawn(r.command, r.args, options); };
+    const s = service({ spawn, fence: { userData: dir, exec: EXEC } });
+    s.connect("grok", "doan-notion");
+    cli.approve(await login("grok"));
+    await s.idle();
+    const grok = seen.filter(c => c.command === EXEC && unwrap(c.args).command === "/verified/bin/grok");
+    expect(grok.map(c => unwrap(c.args).args[1])).toEqual(expect.arrayContaining(["list", "add", "login", "doctor"]));
+    expect(seen.filter(c => c.command === "/verified/bin/grok")).toEqual([]);
+    const real = realpathSync.native(profile("grok"));
+    for (const c of grok) {
+      expect(c.args).toContain(`GROK_CONFIG=${real}/.grok/config.toml`);
+      expect(c.args).toContain(`HOME_CLAUDE_JSON=${real}/.claude.json`);
+    }
+    // A profile outside agent-auth/profiles cannot be fenced: nothing starts.
+    const broken = service({ spawn, fence: { userData: join(base, "elsewhere"), exec: EXEC } });
+    const before = cli.processes.length;
+    broken.connect("grok", "doan-figma");
+    await broken.idle();
+    expect(cli.processes.length).toBe(before);
+    expect(row(broken, "grok", "doan-figma")?.failure).toBe("failed");
+  });
+});
+
 describe("Antigravity MCP reuse", () => {
   const off = { enabled: false, configState: null, servers: [], configPath: "~/.gemini/config/mcp_config.json" };
   const request = (kind: McpLogoutRequest["kind"]): McpLogoutRequest => ({
@@ -1341,7 +1800,7 @@ describe("Antigravity MCP reuse", () => {
     run: async () => { throw new Error("Antigravity MCP cleanup has no CLI step"); },
   });
 
-  it.each([["broken", "{"], ["newer", '{"v":2}']])("works with a %s connectors file", async (state, content) => {
+  it.each([["broken", "{"], ["newer", '{"v":3}']])("works with a %s connectors file", async (state, content) => {
     const path = join(dir, "mcp-connectors.json");
     write(path, content);
     userServer("one");
@@ -1373,7 +1832,7 @@ describe("Antigravity MCP reuse", () => {
   });
 
   it("rereads on toggle, page entry and Antigravity auth changes, publishing each snapshot", async () => {
-    readiness = { claude: { ready: false, cause: "not_connected", action: "signIn" }, codex: { ready: false, cause: "not_connected", action: "signIn" } };
+    readiness = { claude: { ready: false, cause: "not_connected", action: "signIn" }, codex: { ready: false, cause: "not_connected", action: "signIn" }, grok: { ready: false, cause: "not_connected", action: "signIn" } };
     const read = vi.spyOn(antigravityConfig, "readAntigravityMcpConfig");
     const s = service(), ipc = new McpIpc(s);
     const last = () => published.at(-1)?.antigravity;

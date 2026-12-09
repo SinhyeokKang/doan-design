@@ -29,7 +29,7 @@ function snapshot(rows: Partial<Record<McpProvider, Record<string, ConnectorStat
   return {
     revision: 1, file: "ok", servers,
     antigravity: { enabled: false, configState: null, servers: [], configPath: "~/.gemini/config/mcp_config.json" }, ...extra,
-    providers: (["claude", "codex"] as const).map(provider => ({
+    providers: (["claude", "codex", "grok"] as const).map(provider => ({
       provider, lastChanged: meta[provider]?.lastChanged ?? null, generation: meta[provider]?.generation ?? 0,
       rows: servers.map(server => {
         const spec = rows[provider]?.[server.name] ?? "not_connected";
@@ -43,21 +43,24 @@ function status(provider: Provider, signedIn = true, readiness: Readiness = { re
 }
 const AUTH: AuthSnapshot = { revision: 1, providers: [status("claude"), status("codex"), status("grok"), status("copilot", false), status("antigravity", false)] };
 const auth = (claude: boolean, codex: boolean, extra: Partial<Record<"claude" | "codex", AuthStatusDto>> = {}): AuthSnapshot =>
-  ({ revision: 1, providers: [extra.claude ?? status("claude", claude), extra.codex ?? status("codex", codex), status("grok")] });
+  ({ revision: 1, providers: [extra.claude ?? status("claude", claude), extra.codex ?? status("codex", codex), status("copilot")] });
 const find = (view: ReturnType<typeof mcpPageView>, provider: McpProvider, name: string): McpRowView =>
   view.sections.find(section => section.provider === provider)!.rows.find(row => row.name === name)!;
 
-test("the category exists while Claude Code, Codex or Antigravity is signed in; unknown until agent-auth is read", () => {
+test("the category exists while Claude Code, Codex, Grok Build or Antigravity is signed in; unknown until agent-auth is read", () => {
+  expect(mcpAvailable({ revision: 1, providers: [status("grok")] })).toBe(true);
+  expect(mcpAvailable({ revision: 1, providers: [status("grok", false)] })).toBe(false);
   expect(mcpAvailable(auth(true, false))).toBe(true);
   expect(mcpAvailable(auth(false, true))).toBe(true);
   expect(mcpAvailable({ revision: 1, providers: [status("antigravity")] })).toBe(true);
   expect(mcpAvailable({ revision: 1, providers: [status("antigravity", false)] })).toBe(false);
-  // Grok Build's sign-in does not count: it can't use these servers yet.
+  // GitHub Copilot's sign-in does not count: it can't use these servers yet.
   expect(mcpAvailable(auth(false, false))).toBe(false);
   // An unreadable account store signs nobody in.
   expect(mcpAvailable(null)).toBe(false);
   expect(mcpAvailable(undefined)).toBeNull();
-  expect(MCP_HIDDEN_ANNOUNCEMENT).toBe("MCP Connectors is available while Claude Code, Codex or Antigravity is signed in.");
+  expect(MCP_HIDDEN_ANNOUNCEMENT).toBe("MCP Connectors is available while Claude Code, Codex, Grok Build or Antigravity is signed in.");
+  expect(runningNoticeText("grok")).toBe("Applies from Grok Build’s next turn. The running turn keeps its current tools.");
   expect(runningNoticeText("antigravity")).toBe("Applies from Antigravity’s next turn. The running turn keeps its current tools.");
 });
 
@@ -130,8 +133,8 @@ test.each<{ transport: AntigravityMcpTransport; target: string; logo: string | n
   expect(antigravityMcpLogo({ transport, target })).toBe(logo);
 });
 
-test("one section per signed-in agent, Claude Code then Codex; unsupported providers and signed-out agents get none", () => {
-  expect(mcpPageView(snapshot({}), AUTH).sections.map(section => [section.provider, section.title])).toEqual([["claude", "Claude Code"], ["codex", "Codex"]]);
+test("one section per signed-in agent, Claude Code, Codex, then Grok Build; unsupported providers and signed-out agents get none", () => {
+  expect(mcpPageView(snapshot({}), AUTH).sections.map(section => [section.provider, section.title])).toEqual([["claude", "Claude Code"], ["codex", "Codex"], ["grok", "Grok Build"]]);
   expect(mcpPageView(snapshot({}), auth(false, true)).sections.map(section => section.provider)).toEqual(["codex"]);
   expect(mcpPageView(snapshot({}), undefined).sections).toEqual([]);
 });
@@ -171,6 +174,24 @@ test("a failed Open again turns the Connecting notice into the sign-in row's ale
   expect(find(mcpPageView(snapshot({ claude: { "doan-notion": "not_connected" } }), AUTH, () => null, failed), "claude", "doan-notion").notice).toBeNull();
   // Another row is unchanged.
   expect(find(mcpPageView(snapshot({ claude: { "doan-figma": ["connecting", { link: true }] } }), AUTH, () => null, failed), "claude", "doan-figma").notice).toMatchObject({ role: "status", title: "Finish connecting to Figma" });
+});
+
+// Doan opens Grok Build's link, as it does Claude Code's; only Codex opens the browser itself.
+test("a connecting Grok Build row offers Cancel and Open again, and the browser alert when it doesn't open", () => {
+  const connecting = (failed: boolean) => find(mcpPageView(snapshot({ grok: { "doan-notion": ["connecting", { link: true }] } }), AUTH, () => null, () => failed), "grok", "doan-notion");
+  expect(connecting(false).notice).toMatchObject({ role: "status", spinner: true, title: "Finish connecting to Notion", body: "Allow access to Notion in your browser, then return here." });
+  expect(connecting(false).notice!.actions.map(action => [action.command, action.label, action.disabled, action.ariaLabel])).toEqual([
+    ["cancel", "Cancel", false, "Cancel connecting Notion for Grok Build"], ["openLink", "Open again", false, "Open Notion’s sign-in again for Grok Build"]]);
+  expect(connecting(true).notice).toMatchObject({ role: "alert", body: "Couldn’t open your browser. Try again.", actions: [
+    { command: "cancel" }, { command: "openLink", label: "Open browser", ariaLabel: "Open browser to connect Notion for Grok Build" }] });
+  expect(JSON.stringify([connecting(false), connecting(true)])).not.toContain("Codex");
+});
+
+// Grok Build keeps these tokens in Doan's vault rather than the Keychain, and reads no browser setting.
+test("Grok Build's missing-link and storage failures name neither the Keychain nor a browser setting", () => {
+  expect(mcpFailureText("no_link", "grok", "Notion")).toBe("Grok Build didn’t give a sign-in link. Try again.");
+  expect(mcpFailureText("storage_failed", "grok", "Notion")).toBe("Couldn’t save this connection securely. Try again.");
+  expect(mcpFailureText("approval_timeout", "grok", "Notion")).toBe("Grok Build stopped waiting for Notion to allow access. Try again, and allow access in the browser tab that opens.");
 });
 
 test("status lines are present participles without an ellipsis; Checking, Disconnecting and Removing disable the row's action", () => {
@@ -234,7 +255,7 @@ test("Remove is disabled while any agent connects the server; a failed Remove ke
   expect(find(busy, "claude", URL_SERVER.name).menu).toMatchObject({ disabled: false, removeDisabled: true });
   const failed = mcpPageView(snapshot({}, { servers: [...PRESET_SERVERS, { ...URL_SERVER, removeFailed: true }] }), AUTH);
   for (const provider of ["claude", "codex"] as const) expect(find(failed, provider, URL_SERVER.name).notice).toMatchObject({
-    role: "alert", body: "Couldn’t remove mcp.example.com from Doan’s agents. Try again.", actions: [{ command: "remove", label: "Retry", ariaLabel: "Retry removing mcp.example.com from Claude Code and Codex" }] });
+    role: "alert", body: "Couldn’t remove mcp.example.com from Doan’s agents. Try again.", actions: [{ command: "remove", label: "Retry", ariaLabel: "Retry removing mcp.example.com from Doan’s agents" }] });
 });
 
 test("an agent that is signed in but can't run gives the reason in its section header and disables every button", () => {
@@ -293,8 +314,9 @@ test("a cancelled Connect says nothing; a failure, an added and a removed server
   const cancelled = snapshot({ codex: { "doan-notion": "not_connected", "doan-figma": "connecting" } }, {}, { codex: { generation: 2 } });
   expect(mcpChanges(before, cancelled)).toEqual([]);
   const failed = snapshot({ codex: { "doan-figma": ["not_connected", { failure: "failed" }] } }, { servers: PRESET_SERVERS }, { codex: { generation: 2 } });
-  expect(mcpChanges(before, failed).map(mcpChangeText).filter(Boolean)).toEqual(["Codex couldn’t connect to Figma", "mcp.example.com removed from Claude Code and Codex"]);
-  expect(mcpChanges(failed, snapshot({})).map(mcpChangeText).filter(Boolean)).toEqual(["mcp.example.com added for Claude Code and Codex"]);
+  expect(mcpChanges(before, failed).map(mcpChangeText).filter(Boolean)).toEqual(["Codex couldn’t connect to Figma", "mcp.example.com removed from Doan’s agents"]);
+  expect(mcpChanges(failed, snapshot({})).map(mcpChangeText).filter(Boolean)).toEqual(["mcp.example.com added for Doan’s agents"]);
+  expect(mcpChangeText({ kind: "removeFailed", name: URL_SERVER.name, label: URL_SERVER.label })).toBe("Couldn’t remove mcp.example.com from Doan’s agents");
 });
 
 function watchHarness(running: McpProvider[] = [], shown = false) {

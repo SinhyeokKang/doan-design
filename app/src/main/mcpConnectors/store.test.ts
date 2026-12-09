@@ -14,9 +14,9 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 test("a missing connectors file reads as empty; a patch writes it whole and leaves no temporary file", () => {
   const store = new ConnectorStore(dir);
-  expect(store.connectors()).toEqual({ ok: true, file: { v: 1, servers: [], everConnected: {} } });
+  expect(store.connectors()).toEqual({ ok: true, file: { v: 2, servers: [], everConnected: {} } });
   const added = store.patch({ add: { name: "doan-mcp-example-com", url: "https://mcp.example.com/mcp" } });
-  expect(added).toEqual({ ok: true, file: { v: 1, servers: [{ name: "doan-mcp-example-com", url: "https://mcp.example.com/mcp" }], everConnected: {} } });
+  expect(added).toEqual({ ok: true, file: { v: 2, servers: [{ name: "doan-mcp-example-com", url: "https://mcp.example.com/mcp" }], everConnected: {} } });
   expect(JSON.parse(readFileSync(connectorsFile(), "utf8"))).toEqual(added.ok && added.file);
   expect(readdirSync(dir)).toEqual(["mcp-connectors.json"]);
   expect(new ConnectorStore(dir).connectors()).toEqual(added);
@@ -32,11 +32,11 @@ test("an unreadable connectors file stays an error: patches are refused and the 
 });
 
 test("a connectors file from a newer Doan is never read or written", () => {
-  writeFileSync(connectorsFile(), JSON.stringify({ v: 2, servers: [] }));
+  writeFileSync(connectorsFile(), JSON.stringify({ v: 3, servers: [] }));
   const store = new ConnectorStore(dir);
   expect(store.connectors()).toEqual({ ok: false, code: "newer" });
   expect(store.patch({ add: { name: "doan-mcp-example-com", url: "https://mcp.example.com/mcp" } })).toEqual({ ok: false, code: "newer" });
-  expect(JSON.parse(readFileSync(connectorsFile(), "utf8"))).toEqual({ v: 2, servers: [] });
+  expect(JSON.parse(readFileSync(connectorsFile(), "utf8"))).toEqual({ v: 3, servers: [] });
 });
 
 test("a patch that does not apply is refused without a write", () => {
@@ -135,4 +135,34 @@ test("an invalid pending record is refused", () => {
   expect(store.record([{ provider: "codex", name: "notion", url: "https://mcp.notion.com/mcp" }])).toBe(false);
   expect(store.blocked("codex", "notion")).toBe(false);
   expect(existsSync(pendingFile())).toBe(false);
+});
+
+test("a v 1 connectors file is read and rewritten as v 2 by its next patch", () => {
+  writeFileSync(connectorsFile(), JSON.stringify({ v: 1, servers: [], everConnected: { "doan-notion": ["codex"] } }));
+  const store = new ConnectorStore(dir);
+  expect(store.patch({ everConnected: { name: "doan-notion", provider: "grok", value: true } })).toEqual({ ok: true, file: { v: 2, servers: [], everConnected: { "doan-notion": ["codex", "grok"] } } });
+  expect(JSON.parse(readFileSync(connectorsFile(), "utf8"))).toEqual({ v: 2, servers: [], everConnected: { "doan-notion": ["codex", "grok"] } });
+});
+
+// Grok has no per-server logout, so it never has pending logouts, and a lost pending file holds none of its records.
+test("an unreadable or newer pending file blocks Claude and Codex but never Grok", () => {
+  writeFileSync(pendingFile(), "[]");
+  const broken = new ConnectorStore(dir);
+  expect(broken.unknown()).toBe(true);
+  expect(broken.blocked("claude", "doan-notion")).toBe(true);
+  expect(broken.blocked("grok", "doan-notion")).toBe(false);
+  expect(broken.blocked("grok", "doan-anything")).toBe(false);
+  writeFileSync(pendingFile(), JSON.stringify({ v: 2, logouts: [] }));
+  const newer = new ConnectorStore(dir);
+  expect(newer.unknown()).toBe(true);
+  expect(newer.blocked("codex", "doan-notion")).toBe(true);
+  expect(newer.blocked("grok", "doan-notion")).toBe(false);
+});
+
+test("a Grok pending logout is never recorded, so the file stays readable by Doan before Grok Build", () => {
+  const store = new ConnectorStore(dir);
+  expect(store.record([{ provider: "grok", name: "doan-notion", url: "https://mcp.notion.com/mcp" }])).toBe(false);
+  expect(existsSync(pendingFile())).toBe(false);
+  expect(store.blocked("grok", "doan-notion")).toBe(false);
+  expect(store.pending("grok")).toEqual([]);
 });

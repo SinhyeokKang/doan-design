@@ -50,8 +50,7 @@ class Doc(HTMLParser):
         if tag not in VOID: self.stack.append({'index': index, 'tag': tag, 'start': self.at()})
     def handle_startendtag(self, tag, attrs):
         self.handle_starttag(tag, attrs)
-        if tag == 'template': self.templates -= 1; return
-        if self.templates: return
+        if tag == 'template' or self.templates: return
         if tag not in VOID: self.stack.pop()
         self.text = None
     def handle_endtag(self, tag):

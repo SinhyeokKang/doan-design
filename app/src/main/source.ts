@@ -14,7 +14,7 @@ export interface ProjectSource {
 export interface LinkedSource { name?: string; path: string }
 
 // Same rule as the CLI's `ValidateSourceName`.
-const SOURCE_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const SOURCE_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
 export function projectSource(value: unknown): ProjectSource | undefined {
   if (!value || typeof value !== "object") return undefined;

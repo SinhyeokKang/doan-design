@@ -1,10 +1,9 @@
 import { normalize, sliceUnits, spliceUnits, textSegments, unitLength, type FieldSegment } from "./anchorField";
 import { fieldListItems, type ListKind } from "./composerLists";
+import { commandNameCandidates } from "../main/conversation/providerCommands";
 
 export interface SkillRun { start: number; end: number; name: string }
 const SPACE = /\p{White_Space}/u;
-const HANGUL = /[\uac00-\ud7a3\u1100-\u11ff\u3130-\u318f]/u;
-const TRAILING = /[.,;:!?)\]}"'’”…。、，．！？：；）」』]+$/u;
 
 export function skillWords(text: string, names: ReadonlySet<string>): SkillRun[] {
   const runs: SkillRun[] = [];
@@ -12,11 +11,7 @@ export function skillWords(text: string, names: ReadonlySet<string>): SkillRun[]
   for (const match of text.matchAll(/[^\p{White_Space}]+/gu)) {
     const word = match[0];
     if (!word.startsWith("/")) continue;
-    const name = word.slice(1), candidates = new Set([name, name.replace(TRAILING, "")]);
-    for (let i = 1; i < name.length; i++) {
-      if (!HANGUL.test(name[i - 1]!) && HANGUL.test(name[i]!)) candidates.add(name.slice(0, i));
-    }
-    const found = [...candidates].filter(candidate => candidate.length > 0 && names.has(candidate)).sort((a, b) => b.length - a.length)[0];
+    const found = commandNameCandidates(word.slice(1)).filter(candidate => names.has(candidate)).sort((a, b) => b.length - a.length)[0];
     if (found !== undefined) runs.push({ start: match.index, end: match.index + found.length + 1, name: found });
   }
   return runs;

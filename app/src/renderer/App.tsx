@@ -44,7 +44,7 @@ import { retryButton } from "./ListRetryButton";
 import { announcedAgain } from "./listRetry";
 import { Clocked } from "./Clocked";
 import { useActivationFocus } from "./activationFocus";
-import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, routeCanvasPublish, type CanvasState, type CanvasWorkTarget, type PickResult } from "./CanvasController";
+import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, NO_WIDTH_HEADING, routeCanvasPublish, type CanvasState, type CanvasWorkTarget, type PickResult } from "./CanvasController";
 import { headerMove } from "./worktreeSwitchModel";
 import { CanvasHeader, type CanvasHeaderNavigation } from "./CanvasHeader";
 import { CanvasTools, type CaptureTool, type ExportTool, type PickerTool, type PlayTool } from "./CanvasTools";
@@ -375,7 +375,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const setProjectSettings = (next: typeof projectSettings) => { projectSettingsRef.current = next; setProjectSettingsState(next); };
   // A category the person or a target chose wins over the one ui-state read later.
   const sectionChosen = useRef(false);
-  // MCP Connectors exists while Claude Code or Codex is signed in; null until agent-auth is read.
+  // MCP Connectors exists while an MCP-capable agent (MCP_PROVIDERS or Antigravity) is signed in; null until agent-auth is read.
   const [mcpShown, setMcpShown] = useState<boolean | null>(null);
   const mcpShownRef = useRef(mcpShown); mcpShownRef.current = mcpShown;
   // Read once on the page when MCP Connectors turned into Agents while shown; cleared by the next move.
@@ -2163,8 +2163,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const found = (ok: boolean) => { if (!ok) live.current.toast.show("This frame is no longer in the canvas."); };
     controller.current?.openCanvas(result.root, row, frameId === undefined ? undefined : { frame: frameId }, { unavailable, ...(result.kind === "frame" ? { found, index: result.frameIndex } : {}), opened: () => completeNavigation(result.root) });
   }
-  // ARCHITECTURE §7 'Deep links'. A link comes only from a person, so an open dialog is dismissed first through its own
-  // cancel event; one that refuses (busy) keeps the move from happening.
+  // ARCHITECTURE §7 'Deep links' 'Shared decision': after the locked-page and first-run checks, an open dialog is
+  // dismissed through its own cancel event; one that refuses (busy) keeps the move from happening.
   function openLink(result: OpenLinkResult) {
     if (result.kind !== "navigate") { live.current.toast.show(openLinkRefusal(result)); return; }
     const decision = decideOpen(result, openPage());
@@ -3819,7 +3819,7 @@ function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, vi
       {canvasFailedShown(retry, canvasKey, state.status) ? <div className="canvas-status-block"><AlertIcon size={20} /><h2 id={CANVAS_FAILED_ID}>{announcedAgain("Couldn’t load the canvas", retry.failures)}</h2><p>Run doan check in a terminal.</p>
           {retryButton({ running: retry.running, variant: "subtle", describedBy: CANVAS_FAILED_ID, onRetry: () => { setRetry(current => canvasRetryPressed(current, canvasKey)); command("reload"); } })}</div>
         : state.status === "loading" ? <CanvasLoading />
-        : state.status === "noWidth" ? <p className="selectable"><b>Couldn’t read a valid board width.</b>{state.message.slice("Couldn’t read a valid board width.".length)}</p>
+        : state.status === "noWidth" ? <p className="selectable"><b>{NO_WIDTH_HEADING}</b>{state.message.slice(NO_WIDTH_HEADING.length)}</p>
         : <p className="selectable">{state.message}</p>}
     </div>}
     {/* Picking is a mode the person turned on, so its hint sits by the tools, out of the agent notices' column, whose

@@ -86,29 +86,41 @@ RAW = ('style', 'script', 'template')
 class P(HTMLParser):
     def __init__(self, src):
         super().__init__(convert_charrefs=True)
-        self.src = src; self.starts = [0]; self.stack = []; self.skip = 0
+        self.src = src; self.starts = [0]; self.stack = []; self.skip = 0; self.templates = 0
         self.frames = {}; self.elements = {}; self.css = []
         for i, ch in enumerate(src):
             if ch == '\\n': self.starts.append(i + 1)
     def at(self):
         line, col = self.getpos(); return self.starts[line - 1] + col
     def node(self, tag, attrs):
-        a = dict(attrs)
+        a = dict(reversed(attrs))
         return {'tag': tag, 'frame': a.get('data-doan-frame'), 'id': a.get('data-doan-id'), 'start': self.at(), 'text': []}
     def handle_starttag(self, tag, attrs):
+        if tag == 'template':
+            self.templates += 1; self.skip += 1
+            self.stack.append({'tag': tag, 'frame': None, 'id': None, 'start': self.at(), 'text': []})
+            return
+        if self.templates:
+            if tag not in VOID:
+                if tag in RAW: self.skip += 1
+                self.stack.append({'tag': tag, 'frame': None, 'id': None, 'start': self.at(), 'text': []})
+            return
         n = self.node(tag, attrs)
         if tag in VOID: return self.finish(n, n['start'] + len(self.get_starttag_text()))
         if tag in RAW: self.skip += 1
         self.stack.append(n)
     def handle_startendtag(self, tag, attrs):
+        if tag == 'template': return self.handle_starttag(tag, attrs)
+        if self.templates: return
         n = self.node(tag, attrs); self.finish(n, n['start'] + len(self.get_starttag_text()))
     def handle_endtag(self, tag):
         if not any(n['tag'] == tag for n in self.stack): return
         end = self.src.find('>', self.at()) + 1
         while self.stack:
             n = self.stack.pop()
+            if n['tag'] == 'template': self.templates = max(0, self.templates - 1)
             if n['tag'] in RAW: self.skip -= 1
-            self.finish(n, end)
+            if not self.templates: self.finish(n, end)
             if n['tag'] == tag: break
     def handle_data(self, data):
         if self.stack and self.stack[-1]['tag'] == 'style' and self.skip == 1: self.css.append(data)

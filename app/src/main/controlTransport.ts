@@ -7,6 +7,9 @@ import { serveStdio, StdioServerTransport, type StdioServerHandle } from "@model
 import type { ControlAuthority, ControlCaller } from "./controlAuthority";
 
 export const INTERNAL_CONTROL_SERVER = "__doan_control";
+// Grok Build 1.0.98 skips every tool of a server whose name starts with "__" ("invalid or ambiguous qualified name"), so
+// its runs name the server without them; every other provider keeps the name its tools and records already carry.
+export const controlServerName = (provider: string): string => provider === "grok" ? "doan_control" : INTERNAL_CONTROL_SERVER;
 export interface ControlTransport { socket: string; close(): Promise<void> }
 
 // Hosts MCP separately from the CLI's one-request socket; each accepted connection keeps a fixed credential.

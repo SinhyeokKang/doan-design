@@ -2,7 +2,7 @@ import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { PreferencesSnapshot } from "../main/preferences";
-import { initialCanvasState } from "./CanvasController";
+import { initialCanvasState, NO_WIDTH_HEADING } from "./CanvasController";
 
 // App gives the sidebar canvas notices from main's `unseen` rows, tells main which canvas the page shows, and
 // toasts read-state failures with Retry. Hooks run as plain state.
@@ -249,4 +249,13 @@ test.each([
   const paragraph = canvasPane().find(element => element.type === "p" && words(element.props.children).includes(message.slice(-10)))!;
   expect(classOf(paragraph)).toContain("selectable");
   expect(canvasPane().filter(element => element.type === "b" || element.type === "button").some(element => classOf(element).includes("selectable"))).toBe(false);
+});
+
+// The controller's message leads with the shared heading, which App draws in bold with the rest after it.
+test("the board width status draws the controller's heading in bold and the rest of its message after it", async () => {
+  await start(rows({}), [], workspace);
+  showState({ status: "noWidth", message: `${NO_WIDTH_HEADING} Set a width on the board.` });
+  const paragraph = canvasPane().find(element => element.type === "p" && all(element).some(child => child.type === "b"))!;
+  expect(all(paragraph).find(child => child.type === "b")!.props.children).toBe(NO_WIDTH_HEADING);
+  expect(words(paragraph.props.children)).toBe(`${NO_WIDTH_HEADING} Set a width on the board.`);
 });

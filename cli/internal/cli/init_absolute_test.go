@@ -87,3 +87,18 @@ func TestInitRejectsInvalidAbsoluteTokenWithoutWrites(t *testing.T) {
 		})
 	}
 }
+
+// The config init publishes holds the resolved token path, so that path must satisfy the config schema too.
+func TestInitRejectsTokenLinkWhoseTargetBreaksTheConfigSchema(t *testing.T) {
+	root := t.TempDir()
+	putFile(t, root, "c:/t.css", ":root{--x:red}")
+	if err := os.Symlink("c:/t.css", filepath.Join(root, "tokens.css")); err != nil {
+		t.Fatal(err)
+	}
+	failure(t, root, "usage_error", "init", "--token-css", "tokens.css")
+	for _, p := range []string{".doan", ".doan/canvases", ".gitattributes"} {
+		if _, err := os.Lstat(filepath.Join(root, p)); !os.IsNotExist(err) {
+			t.Fatalf("unexpected write %s: %v", p, err)
+		}
+	}
+}

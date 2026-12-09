@@ -242,6 +242,14 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 			return Outcome{}, usageError("Initialization path leaves repository: " + p)
 		}
 	}
+	b, e := json.MarshalIndent(config, "", "  ")
+	if e != nil {
+		return Outcome{}, internal(e)
+	}
+	// The resolved token path can break the schema where the typed one did not; init must never publish a broken config.
+	if _, code := repo.ParseConfig(b); code != "" {
+		return Outcome{}, usageError("Config paths must satisfy the config schema")
+	}
 	created := []string{}
 	// The repository is the first write, after every check that can refuse; a later failure removes it again.
 	var claimed repo.ClaimedGit
@@ -256,10 +264,6 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 				return Outcome{}, failure
 			}
 		}
-	}
-	b, e := json.MarshalIndent(config, "", "  ")
-	if e != nil {
-		return Outcome{}, internal(e)
 	}
 	// For separate folders, reserve the mapping before changing project files.
 	publish := func() error {
@@ -315,10 +319,7 @@ func initWithRename(ctx Context, f Flags, args []string, rename func(string, str
 		e = writeProjectConfig(root, nil, publish)
 	}
 	if e != nil {
-		if problem, ok := e.(*Error); ok {
-			return Outcome{}, problem
-		}
-		return Outcome{}, internal(e)
+		return Outcome{}, sourceWriteFailure(e)
 	}
 	created = append(created, ".doan/config.json")
 	sort.Strings(created)

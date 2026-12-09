@@ -371,3 +371,73 @@ test("beginRealStateWindow captures userAppPid at start only and reads only app-
     "  106 /tmp/home/Applications/Doan.app/Contents/MacOS/Doan",
   ].join("\n")), [101, 102]);
 });
+
+test("real-state records FIFOs under userData by kind without hanging", async () => {
+  const home = await mkdtemp(join(tmpdir(), "doan-state-fifo-"));
+  try {
+    const source = join(home, "fixture.mjs");
+    await writeFile(source, `
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { realState, assertRealState } from ${JSON.stringify(new URL("./real-state.ts", import.meta.url).href)};
+const dir = join(process.env.HOME, 'Library/Application Support/doan/agent-auth/profiles/p');
+await mkdir(dir, { recursive: true });
+const before = await realState();
+const fifo = join(dir, 'pipe');
+execFileSync('mkfifo', [fifo]);
+const withFifo = await realState();
+assert.notDeepEqual(withFifo, before);
+await assertRealState(withFifo);
+await rm(fifo);
+await writeFile(fifo, 'now a regular file');
+await assert.rejects(assertRealState(withFifo), /real onboarding state changed/);
+`);
+    const result = await promisify(execFile)(process.execPath, [source], {
+      env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex") },
+      timeout: 30_000,
+    });
+    assert.equal(result.stderr, "");
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("real-state records sockets under userData by kind without failing", async () => {
+  const home = await mkdtemp(join(tmpdir(), "doan-state-socket-"));
+  try {
+    const source = join(home, "fixture.mjs");
+    await writeFile(source, `
+import assert from 'node:assert/strict';
+import { createServer } from 'node:net';
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { realState, assertRealState } from ${JSON.stringify(new URL("./real-state.ts", import.meta.url).href)};
+const dir = join(process.env.HOME, 'Library/Application Support/doan/agent-auth/profiles/p');
+await mkdir(dir, { recursive: true });
+const before = await realState();
+const sock = join(dir, 's.sock');
+const server = createServer();
+const prev = process.cwd();
+process.chdir(dir);
+try {
+  await new Promise(resolve => server.listen('s.sock', resolve));
+} finally {
+  process.chdir(prev);
+}
+try {
+  const withSock = await realState();
+  assert.notDeepEqual(withSock, before);
+  await assertRealState(withSock);
+} finally {
+  await new Promise(resolve => server.close(() => resolve()));
+}
+await rm(sock, { force: true });
+await assertRealState(before);
+`);
+    const result = await promisify(execFile)(process.execPath, [source], {
+      env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: join(home, ".claude"), CODEX_HOME: join(home, ".codex") },
+      timeout: 30_000,
+    });
+    assert.equal(result.stderr, "");
+  } finally { await rm(home, { recursive: true, force: true }); }
+});

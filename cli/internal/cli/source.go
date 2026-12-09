@@ -210,11 +210,7 @@ func publishSource(root, home, userData string, seen repo.SourceMappingFile, exp
 	}
 	changed, err := repo.WriteSourceConfig(root, home, mapping, validate, publish)
 	if err != nil {
-		var problem *Error
-		if errors.As(err, &problem) {
-			return nil, problem
-		}
-		return nil, internal(err)
+		return nil, sourceWriteFailure(err)
 	}
 	if changed {
 		written = append(written, repo.SourceMappingLabel)
@@ -225,6 +221,18 @@ func publishSource(root, home, userData string, seen repo.SourceMappingFile, exp
 // sourcePromotionGuidance tells the person what moved when a second source made the project v3.
 func sourcePromotionGuidance(name string) string {
 	return "Sources now have their own folders, so the first source's files moved from .doan/source/ to .doan/sources/" + name + "/. Token CSS and shared paths were updated; change canvas links from ../source/ to ../sources/" + name + "/ and data-doan-implements paths from .doan/source/ to .doan/sources/" + name + "/."
+}
+
+// sourceWriteFailure keeps a command's own failure unless joined with a rollback error, and reports a mapping-file refusal as usage_error (§12 'Linked source').
+func sourceWriteFailure(err error) *Error {
+	if problem, ok := err.(*Error); ok {
+		return problem
+	}
+	var refusal *repo.SourceMappingRefusal
+	if errors.As(err, &refusal) {
+		return &Error{Code: "usage_error", Message: refusal.Message, NextSteps: []string{refusal.Step}}
+	}
+	return internal(err)
 }
 
 func staleLink() *Error {

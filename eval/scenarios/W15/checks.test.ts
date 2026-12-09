@@ -72,6 +72,8 @@ test("W15 ignores inert templates for board elements and for frame marks", () =>
   // A registration with an unresolvable receiver is interaction, so a mark is needed; one inside a template does not count.
   const templated = addScript(unmarked, wireUnknown).replace("</body>", `<template><section data-doan-frame="extra"${mark}><button class="ghost">x</button></section></template>\n</body>`);
   assert.deepEqual(withCanvas(templated), ["prototype_marked"]);
+  const selfClosing = addScript(unmarked, wireUnknown).replace("</body>", `<template/><section data-doan-frame="extra"${mark}><button class="ghost">x</button></section>\n</body>`);
+  assert.deepEqual(withCanvas(selfClosing), ["prototype_marked"]);
 });
 
 test("W15 attributes each click registration by its receiver", () => {

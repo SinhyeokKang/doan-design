@@ -1,6 +1,6 @@
 import { codexStartupGate, STARTUP_LIMIT_MS, STARTUP_NOTICE_MS } from "../mcpConnectors/startupGate";
 import { CONNECTOR_NAME_PATTERN } from "../mcpConnectors/names";
-import { serverLabel } from "../mcpConnectors/presets";
+import { serverLabel } from "../mcpConnectors/names";
 import { object } from "./sessions";
 import type { EventPayload } from "./types";
 

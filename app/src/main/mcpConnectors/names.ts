@@ -6,6 +6,11 @@ export const MAX_SLUG = 16;
 // is shared with the readers of a provider's tool names and config headers, so a name Doan writes is one they match.
 export const CONNECTOR_NAME_PATTERN = `doan-[a-z0-9][a-z0-9-]{0,${MAX_SLUG - 1}}`;
 export const CONNECTOR_NAME = new RegExp(`^${CONNECTOR_NAME_PATTERN}$`);
+// What a summary calls a server. A Doan connector missing from the labels (removed meanwhile) shows its slug, never the
+// internal name; any other server, a doan- lookalike included, keeps the name its provider gave it.
+export function serverLabel(name: string, labels: Readonly<Record<string, string>>): string {
+  return Object.hasOwn(labels, name) ? labels[name]! : CONNECTOR_NAME.test(name) ? name.slice(5) : name;
+}
 
 export type UrlRejection = "empty" | "too_long" | "invalid" | "not_https" | "credentials" | "fragment";
 export type ConnectorUrlRead = { ok: true; url: string } | { ok: false; reason: UrlRejection };

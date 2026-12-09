@@ -45,10 +45,10 @@ export function inScope(rel: string, scope: readonly string[]): boolean {
 }
 
 // Same rule as `repo.Withheld` in the CLI, whatever `.doan/config.json` lists (ARCHITECTURE §3 'Never served').
-// Letter case is ignored because the volume usually ignores it.
+// ASCII letter case is ignored because the volume usually ignores it; only A-Z folds, since Go and JS lower-case U+0130 differently.
 export function withheld(rel: string): boolean {
   return rel.split("/").some((segment) => {
-    const lower = segment.toLowerCase();
+    const lower = segment.replace(/[A-Z]/g, (c) => c.toLowerCase());
     return lower === ".git" || lower.startsWith(".env");
   });
 }

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FolderEntry } from "../main/view";
-import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, MEASURE_ANSWER_MS, RELOAD_HOLD_MS, RELOAD_SWAP_MS, routeCanvasPublish, viewOnlyChange } from "./CanvasController";
+import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, MEASURE_ANSWER_MS, NO_WIDTH_HEADING, RELOAD_HOLD_MS, RELOAD_SWAP_MS, routeCanvasPublish, viewOnlyChange } from "./CanvasController";
 import { boardToScreen, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, screenToBoard } from "./viewport";
 import { unavailableCanvasMessage } from "./quickOpen";
 import { SELECTION_LOST } from "./selection";
@@ -2235,6 +2235,8 @@ it("does not diagnose missing markup when the board width could not be read", ()
     const { width, ...row } = h.row;
     h.controller.updateEntries([{ kind: "list", path: "/repo", servedRev: 1, canvases: [row] }]);
     expect(h.changed.mock.lastCall?.[0].message).toBe("Couldn’t read a valid board width. Run doan check in a terminal to diagnose the canvas.");
+    // App draws this heading in bold and the rest after it, so the message starts with the shared heading.
+    expect(h.changed.mock.lastCall?.[0].message.startsWith(`${NO_WIDTH_HEADING} `)).toBe(true);
   } finally { h.controller.dispose(); }
 });
 
