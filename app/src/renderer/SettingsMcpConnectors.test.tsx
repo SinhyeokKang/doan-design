@@ -520,7 +520,7 @@ test("Remove asks first and locks the page; Cancel returns to the … button, Re
   expect(props.onLock).toHaveBeenLastCalledWith(true);
   const alert = () => all(tree).find(element => element.props.role === "alertdialog")!;
   expect(words(all(tree).find(element => element.props.className === "doan-dialog-title")?.props.children)).toBe("Remove mcp.example.com from Doan’s agents?");
-  expect(words(all(tree).find(element => element.props.className === "doan-dialog-description")?.props.children)).toBe("Claude Code and Codex disconnect from it. Your terminal setup is not changed.");
+  expect(words(all(tree).find(element => element.props.className === "doan-dialog-description")?.props.children)).toBe("Claude Code, Codex and Grok Build disconnect from it. Your terminal setup is not changed.");
   (alert().props.onCancel as (event: { preventDefault(): void }) => void)({ preventDefault: () => {} });
   render();
   expect(props.onLock).toHaveBeenLastCalledWith(false);
