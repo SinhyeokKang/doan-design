@@ -2,13 +2,13 @@ import { expect, test } from "vitest";
 import { connectorName, connectorWithUrl, parseConnectorUrl } from "./names";
 import { connectorLabel, connectorLabels, MCP_PROVIDERS, PRESETS } from "./presets";
 
-test("the presets are Notion, Atlassian and Figma under fixed doan- names, and only Claude Code and Codex connect", () => {
+test("the presets are Notion, Atlassian and Figma under fixed doan- names, and Claude Code, Codex and Grok Build connect", () => {
   expect(PRESETS).toEqual([
     { name: "doan-notion", label: "Notion", url: "https://mcp.notion.com/mcp" },
     { name: "doan-atlassian", label: "Atlassian", url: "https://mcp.atlassian.com/v1/mcp" },
     { name: "doan-figma", label: "Figma", url: "https://mcp.figma.com/mcp" },
   ]);
-  expect(MCP_PROVIDERS).toEqual(["claude", "codex"]);
+  expect(MCP_PROVIDERS).toEqual(["claude", "codex", "grok"]);
 });
 
 test("a URL server is shown by its host; labels cover the presets and every URL server", () => {

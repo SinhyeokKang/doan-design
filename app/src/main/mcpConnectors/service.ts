@@ -112,6 +112,12 @@ const COMMANDS = {
     add: (server: ConnectorServer) => ["mcp", "add", server.name, "--url", server.url],
     login: (name: string) => ["mcp", "login", name], logout: (name: string) => ["mcp", "logout", name], remove: (name: string) => ["mcp", "remove", name],
   },
+  // Grok has no MCP logout; its remove drops the server's token too.
+  grok: {
+    list: ["mcp", "list", "--json"], get: () => null,
+    add: (server: ConnectorServer) => ["mcp", "add", server.name, server.url],
+    login: (name: string) => ["mcp", "login", name], logout: (name: string) => ["mcp", "remove", name], remove: (name: string) => ["mcp", "remove", name],
+  },
 } as const;
 
 // One attempt per provider, and every command chain that can change a profile's registrations runs in that provider's
@@ -147,7 +153,7 @@ export class McpService implements McpConversationFacts {
   constructor(private readonly options: McpServiceOptions) {
     this.limits = { ...LIMITS, ...options.limits };
     this.hookLinks = options.hookLinks ?? fileHookLinks;
-    this.baseArgs = options.baseArgs ?? { claude: PROVIDER_AUTH.claude.args, codex: PROVIDER_AUTH.codex.args };
+    this.baseArgs = options.baseArgs ?? { claude: PROVIDER_AUTH.claude.args, codex: PROVIDER_AUTH.codex.args, grok: PROVIDER_AUTH.grok.args };
     this.newId = options.newId ?? randomUUID;
   }
 

@@ -88,9 +88,9 @@ beforeEach(() => {
   for (const provider of ["claude", "codex", "antigravity"] as const) mkdirSync(profile(provider), { recursive: true });
   cli = new FakeCli(); store = new ConnectorStore(dir);
   preferences = createPreferencesStore(prefsFile());
-  states = { claude: connected("claude"), codex: connected("codex"), antigravity: connected("antigravity") }; refusals = {};
-  held = { claude: 0, codex: 0 }; acquired = []; launched = []; settling = { claude: false, codex: false }; opened = []; hook = null; hooks = 0; published = [];
-  readiness = { claude: { ready: true }, codex: { ready: true } };
+  states = { claude: connected("claude"), codex: connected("codex"), grok: { ...connected("grok"), connection: null, phase: "disconnected", verified: false }, antigravity: connected("antigravity") }; refusals = {};
+  held = { claude: 0, codex: 0, grok: 0 }; acquired = []; launched = []; settling = { claude: false, codex: false, grok: false }; opened = []; hook = null; hooks = 0; published = [];
+  readiness = { claude: { ready: true }, codex: { ready: true }, grok: { ready: false, cause: "not_connected", action: "signIn" } };
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); rmSync(base, { recursive: true, force: true }); });
 
@@ -184,7 +184,7 @@ describe("connect", () => {
     expect(fileJson().everConnected).toEqual({ "doan-notion": ["claude"] });
     expect(s.generation("claude")).toBe(1);
     expect(s.generation("codex")).toBe(0);
-    expect(held).toEqual({ claude: 0, codex: 0 });
+    expect(held).toEqual({ claude: 0, codex: 0, grok: 0 });
     expect(hook).toBeNull();
   });
 
@@ -417,7 +417,7 @@ describe("status reads", () => {
     expect(status(s, "codex", "doan-notion")).toBe("not_connected");
     expect(status(s, "claude", "doan-notion")).toBe("reconnect_needed");
     expect(status(s, "claude", "doan-atlassian")).toBe("not_connected");
-    expect(held).toEqual({ claude: 0, codex: 0 });
+    expect(held).toEqual({ claude: 0, codex: 0, grok: 0 });
   });
 
   it("a refresh during a running read reads again after it, so a change the first read missed shows", async () => {
@@ -795,7 +795,7 @@ describe("sign-out and replacement logout", () => {
     await s.idle();
     expect(row(s, "claude", "doan-notion")?.view).toMatchObject({ status: "not_connected", action: "connect", blocked: false });
     expect(row(s, "claude", "doan-figma")?.view).toMatchObject({ status: "not_connected", action: "connect", blocked: true });
-    expect(fileJson()).toEqual({ v: 1, servers: [custom], everConnected: { "doan-notion": ["codex"] } });
+    expect(fileJson()).toEqual({ v: 2, servers: [custom], everConnected: { "doan-notion": ["codex"] } });
   });
 
   // The new account is already committed while the step runs, and nothing at startup re-runs it: a quit or crash during
@@ -1193,7 +1193,7 @@ describe("settled publish", () => {
     await s.idle();
     const end = settled("codex", "doan-notion", "connecting");
     expect(end?.row?.view.status).toBe("connected");
-    expect(end?.snapshot.providers.map(p => [p.provider, p.generation])).toEqual([["claude", 0], ["codex", 1]]);
+    expect(end?.snapshot.providers.map(p => [p.provider, p.generation])).toEqual([["claude", 0], ["codex", 1], ["grok", 0]]);
   });
 
   it("a successful Disconnect publishes Not connected when it ends, before the follow-up read", async () => {
@@ -1217,7 +1217,7 @@ describe("settled publish", () => {
     s.connect("codex", "doan-figma");
     await s.idle();
     expect(row(s, "codex", "doan-figma")?.failure).toBe("failed");
-    expect(s.snapshot().providers.map(p => p.generation)).toEqual([0, 0]);
+    expect(s.snapshot().providers.map(p => p.generation)).toEqual([0, 0, 0]);
   });
 
   // A status read that started before a success must not overwrite it.
@@ -1272,7 +1272,7 @@ describe("settled publish", () => {
     cli.registered.codex.set("doan-mcp-example-com", { url: "https://mcp.example.com/mcp", auth: true });
     s.remove("doan-mcp-example-com");
     await s.idle();
-    expect(s.snapshot().providers.map(p => p.generation)).toEqual([1, 1]);
+    expect(s.snapshot().providers.map(p => p.generation)).toEqual([1, 1, 0]);
   });
 });
 
@@ -1352,7 +1352,7 @@ describe("Antigravity MCP reuse", () => {
     run: async () => { throw new Error("Antigravity MCP cleanup has no CLI step"); },
   });
 
-  it.each([["broken", "{"], ["newer", '{"v":2}']])("works with a %s connectors file", async (state, content) => {
+  it.each([["broken", "{"], ["newer", '{"v":3}']])("works with a %s connectors file", async (state, content) => {
     const path = join(dir, "mcp-connectors.json");
     write(path, content);
     userServer("one");
@@ -1384,7 +1384,7 @@ describe("Antigravity MCP reuse", () => {
   });
 
   it("rereads on toggle, page entry and Antigravity auth changes, publishing each snapshot", async () => {
-    readiness = { claude: { ready: false, cause: "not_connected", action: "signIn" }, codex: { ready: false, cause: "not_connected", action: "signIn" } };
+    readiness = { claude: { ready: false, cause: "not_connected", action: "signIn" }, codex: { ready: false, cause: "not_connected", action: "signIn" }, grok: { ready: false, cause: "not_connected", action: "signIn" } };
     const read = vi.spyOn(antigravityConfig, "readAntigravityMcpConfig");
     const s = service(), ipc = new McpIpc(s);
     const last = () => published.at(-1)?.antigravity;

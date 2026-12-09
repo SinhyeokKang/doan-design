@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import type { AuthProcess, Spawn } from "../../agentAuth/manager";
 import type { McpProvider } from "../presets";
 
-// A stand-in for `claude mcp` and `codex mcp` in a Doan profile, answering in the PoC output formats (fixtures/).
+// A stand-in for `claude mcp`, `codex mcp` and `grok mcp` in a Doan profile, answering in the PoC output formats (fixtures/).
 // Logins stay open until a test approves, refuses or stops them; any command can be made to fail or hang.
 
 export class FakeProcess implements AuthProcess {
@@ -22,10 +23,21 @@ export class FakeProcess implements AuthProcess {
 }
 
 interface Server { url: string; auth: boolean }
-export const BASE_ARGS: Record<McpProvider, string[]> = { claude: [], codex: ["-c", 'mcp_oauth_credentials_store="keyring"'] };
+export const BASE_ARGS: Record<McpProvider, string[]> = { claude: [], codex: ["-c", 'mcp_oauth_credentials_store="keyring"'], grok: [] };
+
+const fixture = (name: string) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+// The link of grok-login-notion.txt, for whichever server is signing in.
+const grokLink = (url: string) => fixture("grok-login-notion.txt").split("\n")[1]!
+  .replaceAll(encodeURIComponent("https://mcp.notion.com/mcp"), encodeURIComponent(url)).replace("https://mcp.notion.com/", `${new URL(url).origin}/`);
+// `grok mcp doctor <name> --json` for one registered server.
+function grokDoctor(name: string, server: Server): string {
+  const doctor = JSON.parse(fixture(server.auth ? "grok-doctor-connected.json" : "grok-doctor-needs-auth.json"));
+  doctor.servers[0] = { ...doctor.servers[0], name, target: server.url };
+  return JSON.stringify(doctor, null, 2);
+}
 
 export class FakeCli {
-  readonly registered: Record<McpProvider, Map<string, Server>> = { claude: new Map(), codex: new Map() };
+  readonly registered: Record<McpProvider, Map<string, Server>> = { claude: new Map(), codex: new Map(), grok: new Map() };
   readonly processes: FakeProcess[] = [];
   // "<provider> <verb> <name>" (or "<provider> <verb>" for list) of commands that exit 1, or never exit until stopped.
   readonly failing = new Set<string>();
@@ -39,7 +51,12 @@ export class FakeCli {
     return this.processes.filter(p => (!provider || p.provider === provider) && ["login", "add"].includes(p.sub[1]!) && this.isLogin(p) && !p.stopped && !this.done.has(p));
   }
   commands(provider?: McpProvider): string[][] { return this.processes.filter(p => !provider || p.provider === provider).map(p => p.sub); }
-  approve(p: FakeProcess): void { const server = this.server(p); if (server) server.auth = true; this.close(p, 0); }
+  approve(p: FakeProcess): void {
+    const server = this.server(p);
+    if (server) server.auth = true;
+    if (p.provider === "grok") p.print(`MCP '${p.sub[2]}' is ready.\n`);
+    this.close(p, 0);
+  }
   refuse(p: FakeProcess, code = 1): void { this.close(p, code); }
 
   private readonly done = new Set<FakeProcess>();
@@ -48,7 +65,7 @@ export class FakeCli {
   private close(p: FakeProcess, code: number | null): void { if (this.done.has(p)) return; this.done.add(p); p.finish(code); }
 
   private start(command: string, args: string[], options: { cwd: string; env: Record<string, string> }, pty: boolean): FakeProcess {
-    const provider: McpProvider = command.endsWith("codex") ? "codex" : "claude";
+    const provider: McpProvider = command.endsWith("codex") ? "codex" : command.endsWith("grok") ? "grok" : "claude";
     const p = new FakeProcess(provider, command, args, options.env, options.cwd, pty, stopped => this.close(stopped, null));
     this.processes.push(p);
     queueMicrotask(() => this.answer(p));
@@ -63,6 +80,7 @@ export class FakeCli {
     const servers = this.registered[p.provider];
     if (this.hanging.has(key)) return;
     if (this.failing.has(key)) { p.print("Error: something failed\n", "stderr"); return this.close(p, 1); }
+    if (p.provider === "grok") return this.answerGrok(p, verb, name);
     if (p.provider === "codex" && verb === "add") {
       // `codex mcp add` registers and then starts the OAuth sign-in itself.
       servers.set(name, { url: p.sub[p.sub.indexOf("--url") + 1]!, auth: false });
@@ -105,6 +123,36 @@ export class FakeCli {
         if (!servers.delete(name)) return this.close(p, 1);
         return this.close(p, 0);
       }
+    }
+    this.close(p, 2);
+  }
+
+  // Grok has no logout; its remove also drops the server's token, and its login prints the link on stderr.
+  private answerGrok(p: FakeProcess, verb: string, name: string): void {
+    const servers = this.registered.grok;
+    const server = servers.get(name);
+    const notFound = () => { p.print(`MCP server '${name}' not found.\n`, "stderr"); this.close(p, 1); };
+    switch (verb) {
+      case "list":
+        p.print(JSON.stringify([...servers].map(([n, s]) => ({ url: s.url, enabled: true, name: n, scope: "user" })), null, 2));
+        return this.close(p, 0);
+      case "add":
+        servers.set(name, { url: p.sub[3]!, auth: false });
+        p.print(`Added HTTP MCP server '${name}' with URL: ${p.sub[3]} to user config\n`);
+        return this.close(p, 0);
+      case "doctor":
+        if (!server) return notFound();
+        p.print(grokDoctor(name, server));
+        return this.close(p, server.auth ? 0 : 1);
+      case "login":
+        if (!server) return notFound();
+        if (server.auth) { p.print(`MCP '${name}' is ready.\n`); return this.close(p, 0); }
+        if (this.loginOutput) { p.print(this.loginOutput, "stderr"); return this.close(p, 1); }
+        p.print(`Open this URL to sign in to MCP '${name}':\n${grokLink(server.url)}\n`, "stderr");
+        return;
+      case "remove":
+        if (!servers.delete(name)) return notFound();
+        return this.close(p, 0);
     }
     this.close(p, 2);
   }

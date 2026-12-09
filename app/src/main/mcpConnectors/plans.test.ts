@@ -5,7 +5,7 @@ import { codexServerToml, mcpHistoryCleared, mcpLogoutOutcome, mcpLogoutPlan, pl
 import { grokMcpServers } from "./status";
 
 describe("reconcilePlan", () => {
-  const file = { v: 1 as const, servers: [{ name: "doan-example-com", url: "https://example.com/mcp" }], everConnected: {} };
+  const file = { v: 2 as const, servers: [{ name: "doan-example-com", url: "https://example.com/mcp" }], everConnected: {} };
   // Registrations whose URL the list did not give.
   const names = (list: string[]) => list.map(name => ({ name, url: null }));
 
