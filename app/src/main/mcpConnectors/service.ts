@@ -1,6 +1,6 @@
 import type { ControlExecution } from "../controlOperations";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { authTempDir, hookLinks as fileHookLinks, QUIT_WAIT_MS, type AuthProcess, type Lease, type McpLogoutRequest, type Spawn } from "../agentAuth/manager";
 import { AUTH_LINK_FILE } from "../agentAuth/antigravity";
@@ -122,6 +122,8 @@ const GROK = {
   list: ["mcp", "list", "--json"], doctor: (name: string) => ["mcp", "doctor", name, "--json"],
   add: (server: ConnectorServer) => ["mcp", "add", server.name, server.url], login: (name: string) => ["mcp", "login", name], remove: (name: string) => ["mcp", "remove", name],
 } as const;
+// The token files every Grok fence lets a process write (agentAuth/fence.ts).
+const GROK_TOKEN_PATHS = [".grok/mcp_credentials.json", ".grok/mcp_credentials.lock"];
 // Doan opens the link once; a Grok that starts honoring BROWSER still opens none (POSTMORTEM 2026-10-30 'Doan opened a
 // second Codex sign-in page').
 const NO_BROWSER = "/usr/bin/true";
@@ -623,17 +625,19 @@ export class McpService implements McpConversationFacts {
       if (this.options.store.blocked(provider, server.name) && !await this.retryPending(provider, server.name, attempt, server.url)) throw new Failure("pending_logout");
       if (attempt.stopped) return;
       const hooked = provider === "claude" ? this.hookLinks(authTempDir(this.options.userDataDir), raw => this.linked(attempt, raw)) : null;
+      let lost: boolean | void = false;
       try {
         const lease = await this.lease(provider);
         try {
           if (hooked) await this.claudeConnect(attempt, lease, server, hooked.env);
           else if (provider === "grok") await this.grokConnect(attempt, lease, server);
           else await this.codexConnect(attempt, lease, server);
-        } finally { await lease.release(); }
+        } finally { lost = await lease.release(); }
       } finally { hooked?.close(); }
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- stop() or quit() can set these while the awaited call runs
       if (attempt.stopped || this.closed) return;
-      if (provider === "grok" && !this.grokWrittenBack()) throw new Failure("storage_failed");
+      // Grok's token reaches its vault only through this write-back.
+      if (provider === "grok" && lost === true) throw new Failure("storage_failed");
       this.options.store.patch({ everConnected: { name: server.name, provider, value: true } });
       this.succeeded(provider, server.name, { registered: true, authenticated: true });
     } catch (error) { this.failed(provider, server.name, attempt, error); }
@@ -749,23 +753,39 @@ export class McpService implements McpConversationFacts {
   private async disconnectFlow(provider: McpProvider, server: ConnectorServer, attempt: Attempt): Promise<void> {
     try {
       const lease = await this.lease(provider);
+      let lost: boolean | void = false;
       try {
-        // Grok has no logout: its remove drops the token, and the same name and URL are added back with none.
-        for (const args of provider === "grok" ? [GROK.remove(server.name), GROK.add(server)] : [COMMANDS[provider].logout(server.name)]) {
-          const run = await this.run(attempt, lease, provider, args, { timeoutMs: this.limits.commandMs });
+        if (provider === "grok") await this.grokDisconnect(attempt, lease, server);
+        else {
+          const run = await this.run(attempt, lease, provider, COMMANDS[provider].logout(server.name), { timeoutMs: this.limits.commandMs });
           if (attempt.stopped) return;
           if (run.code !== 0) throw new Failure("disconnect_failed", run.code);
         }
-      } finally { await lease.release(); }
+      } finally { lost = await lease.release(); }
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- stop() or quit() can set these while the awaited call runs
       if (attempt.stopped || this.closed) return;
       // The vault would hand the token back to the next Grok process.
-      if (provider === "grok" && !this.grokWrittenBack()) throw new Failure("disconnect_failed");
+      if (provider === "grok" && lost === true) throw new Failure("disconnect_failed");
       // A disconnected row is Not connected, not Reconnect needed (PRODUCT §5 item 0 'Settings page', MCP Connectors).
       this.options.store.patch({ everConnected: { name: server.name, provider, value: false } });
       this.succeeded(provider, server.name, { registered: true, authenticated: false });
     } catch (error) {
       this.failed(provider, server.name, attempt, error instanceof Failure && error.code !== "busy" && error.code !== "not_ready" ? new Failure("disconnect_failed", error.exitCode) : error);
+    }
+  }
+
+  // Grok has no logout: its remove drops the token, and the same name and URL are added back with none. Each step runs
+  // only if still needed, so a Retry after a remove that succeeded only adds.
+  private async grokDisconnect(attempt: Attempt, lease: Lease, server: ConnectorServer): Promise<void> {
+    const listed = await this.grokList(attempt, lease);
+    if (attempt.stopped) return;
+    if (!listed.servers) throw new Failure("disconnect_failed", listed.exitCode);
+    const steps = listed.servers.some(each => each.name === server.name) ? [GROK.remove(server.name), GROK.add(server)] : [GROK.add(server)];
+    for (const args of steps) {
+      const run = await this.run(attempt, lease, "grok", args, { timeoutMs: this.limits.commandMs });
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- stop() can set this while the awaited call runs
+      if (attempt.stopped) return;
+      if (run.code !== 0) throw new Failure("disconnect_failed", run.code);
     }
   }
 
@@ -782,12 +802,15 @@ export class McpService implements McpConversationFacts {
     try {
       for (const provider of MCP_PROVIDERS) {
         if (this.readyKey(provider) === null) continue;
-        const removed = await this.exclusive(provider, async () => {
+        const { removed, lost } = await this.exclusive(provider, async () => {
           const lease = await this.lease(provider);
-          try { return await this.unregister(attempt, lease, provider, name, true); } finally { await lease.release(); }
+          let removed: boolean;
+          try { removed = await this.unregister(attempt, lease, provider, name, true); }
+          catch (error) { await lease.release(); throw error; }
+          return { removed, lost: await lease.release() === true };
         });
         if (attempt.stopped) return;
-        if (provider === "grok" && removed && !this.grokWrittenBack()) throw new Error("Grok's vault was not written back after the remove");
+        if (provider === "grok" && removed && lost) throw new Error("Grok's vault was not written back after the remove");
         if (removed) touched.push(provider);
       }
       if (attempt.stopped || this.closed) return;
@@ -1005,8 +1028,6 @@ export class McpService implements McpConversationFacts {
     const run = await this.run(owner, lease, "grok", [...GROK.list], { timeoutMs: this.limits.commandMs });
     return { servers: run.code === 0 ? grokMcpServers(run.stdout) : null, exitCode: run.code };
   }
-  // The lease's release wrote Grok's working copy back to its vault; a failure marks the sign-in storage_failed.
-  private grokWrittenBack(): boolean { return this.options.auth.state("grok").error?.code !== "storage_failed"; }
   private async claudeList(owner: Owner, lease: Lease): Promise<ListedServer[] | null> {
     const run = await this.run(owner, lease, "claude", [...COMMANDS.claude.list], { timeoutMs: this.limits.commandMs });
     return parseClaudeMcpList(run.output, run.code ?? -1);
@@ -1026,6 +1047,7 @@ export class McpService implements McpConversationFacts {
     const authLink = env[AUTH_LINK_FILE];
     const launch = fence ? profileFencedCommand(provider, authLink === undefined ? fence : { ...fence, authLink }, lease.profileDir, lease.command, [...this.baseArgs[provider], ...args]) : { command: lease.command, args: [...this.baseArgs[provider], ...args] };
     if (!launch) throw new Failure("failed");
+    if (provider === "grok") this.clearGrokTokenPaths(lease.profileDir);
     let child: AuthProcess;
     try { child = spawn(launch.command, launch.args, { cwd: options.cwd ?? lease.profileDir, env }); }
     catch { throw new Failure("failed"); }
@@ -1073,6 +1095,17 @@ export class McpService implements McpConversationFacts {
     this.work(owner, this.exclusive(provider, async () => { if (!owner.stopped && !this.closed) await step(owner); })
       .catch(error => console.error(`doan: ${provider} MCP background work failed: ${message(error)}`))
       .finally(() => { chores.delete(owner); if (!owner.stopped && !this.closed) then?.(); }));
+  }
+  // A turn may leave a link (to config.toml, which this command's fence opens) or a folder at a token path. Only those
+  // go: a regular token file is never read, written or removed. Any failure keeps the command from starting.
+  private clearGrokTokenPaths(profileDir: string): void {
+    for (const rel of GROK_TOKEN_PATHS) {
+      const path = join(profileDir, rel);
+      try {
+        const found = lstatSync(path, { throwIfNoEntry: false });
+        if (found && (found.isSymbolicLink() || found.isDirectory())) removePlaintextFile(path, dirname(dirname(profileDir)));
+      } catch { throw new Failure("failed"); }
+    }
   }
   // true: a plaintext credential file was there; null: unknown. The auth root is the profile's grandparent
   // (AuthStorage.profileDir).

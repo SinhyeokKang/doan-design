@@ -55,6 +55,7 @@ const GROK_MCP_CONFIG = `(allow file-write* (literal (param "GROK_CONFIG")))
 `;
 const HOME_CLAUDE_JSON = `(deny file-write* (literal (param "HOME_CLAUDE_JSON")))
 `;
+export const GROK_HOME_CLAUDE_JSON = ".claude.json";
 
 // The agent's folder is closed but for this allowlist (ARCHITECTURE §7 'Fence'). dirs open whole subtrees; files are
 // PREFIX rules (lock, temp, backup, WAL names), so a short entry opens its siblings too. pattern: a regex inside the folder.
@@ -131,7 +132,7 @@ export function fenceArgs(provider: Provider, paths: FencePaths): string[] {
   if (hooked(provider)) params.push(["BROWSER_HOOK", `${u}/agent-auth/${provider === "antigravity" ? "agy-bin/open" : "browser-hook"}`]);
   params.push(...agentParams(provider, p));
   if (provider === "grok") {
-    params.push(["GROK_MCP_CREDENTIALS", `${p}/.grok/mcp_credentials.json`], ["GROK_MCP_LOCK", `${p}/.grok/mcp_credentials.lock`], ["HOME_CLAUDE_JSON", `${p}/.claude.json`]);
+    params.push(["GROK_MCP_CREDENTIALS", `${p}/.grok/mcp_credentials.json`], ["GROK_MCP_LOCK", `${p}/.grok/mcp_credentials.lock`], ["HOME_CLAUDE_JSON", `${p}/${GROK_HOME_CLAUDE_JSON}`]);
     if (paths.mcpConfig) params.push(["GROK_CONFIG", `${p}/.grok/config.toml`]);
   }
   attachments.slice(1).forEach((dir, i) => params.push([`ATTACHMENTS_${i + 2}`, dir]));

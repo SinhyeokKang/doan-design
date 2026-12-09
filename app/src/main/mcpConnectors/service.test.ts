@@ -1476,7 +1476,7 @@ describe("Grok Build", () => {
     const s = service();
     expect(s.disconnect("grok", "doan-notion")).toEqual({ ok: true });
     await s.idle();
-    expect(grokCommands()).toEqual([["remove", "doan-notion"], ["add", "doan-notion", NOTION], ["list", "--json"], ["doctor", "doan-notion", "--json"]]);
+    expect(grokCommands()).toEqual([["list", "--json"], ["remove", "doan-notion"], ["add", "doan-notion", NOTION], ["list", "--json"], ["doctor", "doan-notion", "--json"]]);
     expect(cli.registered.grok.get("doan-notion")).toEqual({ url: NOTION, auth: false });
     expect(fileJson().everConnected).toEqual({});
     expect(status(s, "grok", "doan-notion")).toBe("not_connected");
