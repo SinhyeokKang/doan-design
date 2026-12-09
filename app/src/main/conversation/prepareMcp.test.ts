@@ -31,10 +31,10 @@ function account(provider: Provider): { runtime: AccountRuntime; root: string } 
 
 // A Claude or Codex doan-account run carries its provider's connector generation and the
 // connector names, read when asked; without the connectors service they are generation 0 and the presets.
-it("hands Claude and Codex runs their provider's connector facts, read when asked", async () => {
-  const generations = { claude: 3, codex: 7 }; let labels: Record<string, string> = { "doan-example-com": "example.com" };
-  const connectors = { generation: (provider: "claude" | "codex") => generations[provider], labels: () => labels };
-  for (const provider of ["claude", "codex"] as const) {
+it("hands Claude, Codex and Grok runs their provider's connector facts, read when asked", async () => {
+  const generations = { claude: 3, codex: 7, grok: 5 }; let labels: Record<string, string> = { "doan-example-com": "example.com" };
+  const connectors = { generation: (provider: "claude" | "codex" | "grok") => generations[provider], labels: () => labels };
+  for (const provider of ["claude", "codex", "grok"] as const) {
     const h = account(provider);
     const run = await createAccountPrepare(h.runtime, CLI, undefined, undefined, connectors)({ root: h.root, mode: "new", runtime: provider, text: "x", anchors: [] });
     expect(run.mcp?.generation()).toBe(generations[provider]);

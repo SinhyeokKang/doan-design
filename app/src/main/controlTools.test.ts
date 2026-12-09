@@ -183,6 +183,18 @@ describe("registered app control tools", () => {
     expect(shownCanvasAfter(null, true)).toBeNull();
     expect(shownCanvasAfter({ root: "/unlisted", path: "b.html" }, false)).toBeNull();
   });
+  it("takes Grok Build like Claude Code and Codex as a connector provider, and no provider without connectors", () => {
+    const tools = registered().tools;
+    const target = { name: "doan-notion", serverState: "a".repeat(64), generation: 0, accountGeneration: 1 };
+    for (const provider of ["claude", "codex", "grok"]) {
+      expect(tools.get("doan_inspect_connector")!.config.inputSchema.safeParse({ provider, name: "doan-notion" }).success, provider).toBe(true);
+      expect(tools.get("doan_connector_action")!.config.inputSchema.safeParse({ target: { ...target, provider }, action: "connect" }).success, provider).toBe(true);
+    }
+    for (const provider of ["copilot", "antigravity"]) {
+      expect(tools.get("doan_inspect_connector")!.config.inputSchema.safeParse({ provider, name: "doan-notion" }).success, provider).toBe(false);
+      expect(tools.get("doan_connector_action")!.config.inputSchema.safeParse({ target: { ...target, provider }, action: "connect" }).success, provider).toBe(false);
+    }
+  });
   it("names the panel tool, not the project-list tool, for hiding the sidebar", () => {
     const tools = registered().tools;
     expect(tools.get("doan_change_panels")!.config.description).toContain("Show or hide the sidebar");
