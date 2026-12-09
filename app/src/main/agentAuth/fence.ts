@@ -49,7 +49,10 @@ const GROK_REPLACE = `(allow file-write* (regex (string-append "^" (regex-quote 
 
 // Every Grok process refreshes MCP tokens in place; only Doan's `grok mcp` commands write config.toml (its tmp name is
 // GROK_REPLACE's), so a turn cannot register a server. Grok also starts the servers the HOME's .claude.json names.
+// Only a regular file may be created at a token path: a link or folder there would carry a command's write elsewhere.
 const GROK_MCP_TOKENS = `(allow file-write* (literal (param "GROK_MCP_CREDENTIALS")) (literal (param "GROK_MCP_LOCK")))
+(deny file-write-create (require-all (literal (param "GROK_MCP_CREDENTIALS")) (require-not (vnode-type REGULAR-FILE))))
+(deny file-write-create (require-all (literal (param "GROK_MCP_LOCK")) (require-not (vnode-type REGULAR-FILE))))
 `;
 const GROK_MCP_CONFIG = `(allow file-write* (literal (param "GROK_CONFIG")))
 `;

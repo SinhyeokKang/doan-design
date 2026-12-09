@@ -151,8 +151,9 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
       expect(() => lstatSync(join(w.profile, ".claude.json")), String(mcpConfig)).toThrow();
     }
   });
-  // A link or folder at a token path would carry a command's token write into config.toml, so at those two paths only a
-  // regular file can be created; Grok's own creation and in-place rewrite stay open.
+  // A link or folder a turn puts at a token path would carry a later command's token write into config.toml, so at those
+  // two paths only a regular file can be created; Grok's own creation and rewrite stay open. A hard link to config.toml
+  // needs config.toml writable, which only Doan's own commands have.
   it("lets any Grok process create only regular files at its MCP token paths", () => {
     for (const mcpConfig of [false, true]) {
       const w = world("grok");
@@ -164,8 +165,7 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
         "ln -s config.toml mcp_credentials.lock 2>/dev/null && echo link-lock",
         "mkdir mcp_credentials.json 2>/dev/null && echo dir-json",
         "mkdir mcp_credentials.lock 2>/dev/null && echo dir-lock",
-        "ln config.toml mcp_credentials.json 2>/dev/null && echo hard-json",
-        "ln config.toml mcp_credentials.lock 2>/dev/null && echo hard-lock",
+        ...mcpConfig ? [] : ["ln config.toml mcp_credentials.json 2>/dev/null && echo hard-json", "ln config.toml mcp_credentials.lock 2>/dev/null && echo hard-lock"],
         "printf '{}' > mcp_credentials.json && echo create-json",
         ": > mcp_credentials.lock && echo create-lock",
         "printf '{\"a\":1}' > mcp_credentials.json && echo rewrite-json",
