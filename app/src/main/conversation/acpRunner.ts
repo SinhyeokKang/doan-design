@@ -92,6 +92,10 @@ export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: Even
       else if (params.sessionId === sessionId) input.acpCommands?.(params.update);
       return;
     }
+    // Grok's /compact answers with no text or update, only this notification (T1, 1.0.98); service.ts draws it for a
+    // running /compact turn only.
+    if (method === "_x.ai/session_notification" && input.runtime === "grok" && prompting && params.sessionId === sessionId &&
+      object(params.update) && params.update.sessionUpdate === "auto_compact_completed") { input.boundary?.("compacted"); return; }
     if (method !== "session/update" || !prompting || params.sessionId !== sessionId || !object(params.update)) return;
     apply(normalizeAcp(state, params.update, input.cwd));
   }, detail => { failure = detail; void group?.stop(); });

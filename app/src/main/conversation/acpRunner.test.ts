@@ -620,6 +620,23 @@ it("reports a compacted boundary for a silent Antigravity end_turn and skips whe
   expect(textBoundaries).toEqual([]);
 });
 
+// Grok's /compact sends no text and no session/update; its only sign is this notification before end_turn (T1, 1.0.98).
+it("reports a compacted boundary for Grok's auto_compact_completed and none for other session notifications", async () => {
+  const compacted = { jsonrpc: "2.0", method: "_x.ai/session_notification", params: { sessionId: SESSION, update: { sessionUpdate: "auto_compact_completed", tokens_before: 13428, tokens_after: 13428, summary_preview: null }, _meta: { eventId: "e-53" } } };
+  const other = { jsonrpc: "2.0", method: "_x.ai/session_notification", params: { sessionId: SESSION, update: { kind: "response_completed" } } };
+  const elsewhere = { ...compacted, params: { ...compacted.params, sessionId: "another-session" } };
+  const run = async (turn: unknown[]) => {
+    const file = join(temp("doan-grok-compact-"), "acp-grok-compact.json");
+    writeFileSync(file, JSON.stringify({ ...grok, turn: [turn[0], ...turn], result: { stopReason: "end_turn" } }));
+    const boundaries: string[] = [];
+    const runner = await openAcp(input("grok", { args: [SERVER, file], boundary: kind => boundaries.push(kind) }), () => {}, () => {}, () => {});
+    await runner.send("/compact", "turn-1");
+    return boundaries;
+  };
+  expect(await run([other, compacted])).toEqual(["compacted"]);
+  expect(await run([other, elsewhere])).toEqual([]);
+});
+
 // An authenticate that never answers may be a slow network as well as a missing sign-in, so it is retryable.
 it("reads an agy authenticate that never answers as a process exit, not a sign-in to renew", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });

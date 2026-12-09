@@ -415,6 +415,30 @@ describe("Antigravity /compact", () => {
   });
 });
 
+describe("Grok /compact", () => {
+  it("draws the compaction its notification reports once in this run and rebuilds it on restart", async () => {
+    const h = fixture("grok");
+    const id = await h.start("hello");
+    h.service.receive(id, { type: "turn.done" }); h.exits[0]!();
+    await h.service.send(id, "/compact", []);
+    const turnId = h.service.read(id).events.filter(e => e.type === "user.message").at(-1)!.turnId;
+    expect(h.prompts().at(-1)).toBe("/compact");
+    h.inputs[1]!.boundary!("compacted"); h.inputs[1]!.boundary!("compacted");
+    h.service.receive(id, { type: "turn.done" }); h.exits[1]!();
+    expect(h.signals).toEqual([{ conversationId: id, turnId, kind: "compacted" }]);
+    expect(h.service.read(id).commands.boundaries).toEqual([{ turnId, kind: "compacted" }]);
+    expect(h.restart().read(id).commands.boundaries).toEqual([{ turnId, kind: "compacted" }]);
+  });
+  it("draws nothing for an automatic compaction during an ordinary turn", async () => {
+    const h = fixture("grok");
+    const id = await h.start("hello");
+    h.inputs[0]!.boundary!("compacted");
+    h.service.receive(id, { type: "turn.done" }); h.exits[0]!();
+    expect(h.signals).toEqual([]);
+    expect(h.service.read(id).commands.boundaries).toEqual([]);
+  });
+});
+
 // An answer to a reply question is always plain text, never judged as a built-in, card or ACP passthrough command.
 describe("reply-question answers never run as commands", () => {
   const ask = (requestId: string, options: string[]) => ({
