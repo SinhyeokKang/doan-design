@@ -1447,7 +1447,7 @@ describe("Grok Build", () => {
     const quit = s.quit();
     expect(q.stopped).toBe(true);
     await quit;
-    expect(fileJson().everConnected).toEqual({});
+    expect(existsSync(join(dir, "mcp-connectors.json"))).toBe(false);
   });
 
   it("a refused sign-in fails with Retry", async () => {

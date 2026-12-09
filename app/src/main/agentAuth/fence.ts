@@ -14,7 +14,8 @@ export type FenceMechanism = "fence" | "codex-profile";
 // Real paths: Seatbelt compares resolved paths, so an unresolved -D value matches nothing. Codex gets its whole attachment
 // directory, not this turn's, because one server serves many turns and a policy is fixed at process start.
 // authLink: the sign-in link file of a process whose browser hook writes one (agentAuth/manager.ts hookLinks).
-export interface FencePaths { userData: string; profile: string; attachments: readonly string[]; authLink?: string }
+// mcpConfig: one of Doan's own `grok mcp` commands, which may write Grok's MCP registrations.
+export interface FencePaths { userData: string; profile: string; attachments: readonly string[]; authLink?: string; mcpConfig?: boolean }
 
 // The last matching rule wins, so the userData deny comes first. Ancestor metadata lets realpathSync reach the profile.
 const BASE = `(version 1)
@@ -44,6 +45,15 @@ const CLAUDE_REFRESH = `(let ((account-lock (string-append (param "AGENT_FOLDER"
 `;
 // grok writes auth.json (sign-in, sign-out) to .<pid>.<n>.tmp beside it and renames it into place.
 const GROK_REPLACE = `(allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$")))
+`;
+
+// Every Grok process refreshes MCP tokens in place; only Doan's `grok mcp` commands write config.toml (its tmp name is
+// GROK_REPLACE's), so a turn cannot register a server. Grok also starts the servers the HOME's .claude.json names.
+const GROK_MCP_TOKENS = `(allow file-write* (literal (param "GROK_MCP_CREDENTIALS")) (literal (param "GROK_MCP_LOCK")))
+`;
+const GROK_MCP_CONFIG = `(allow file-write* (literal (param "GROK_CONFIG")))
+`;
+const HOME_CLAUDE_JSON = `(deny file-write* (literal (param "HOME_CLAUDE_JSON")))
 `;
 
 // The agent's folder is closed but for this allowlist (ARCHITECTURE §7 'Fence'). dirs open whole subtrees; files are
@@ -104,8 +114,9 @@ const codexSettingsFiles = (profile: string) => [`${profile}/config.toml`, `${pr
 const AUTH_LINK = `(allow file-write* (literal (param "AUTH_LINK")))
 `;
 // attachments: the number of attachment directories; each one past the first gets its own parameter and rule.
-export function fencePolicy(provider: Provider, attachments = 0, authLink = false): string {
-  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + (provider === "grok" ? GROK_REPLACE : "") + (hooked(provider) ? HOOK : "") + (keychainClosed(provider) ? KEYCHAIN : "");
+export function fencePolicy(provider: Provider, attachments = 0, authLink = false, mcpConfig = false): string {
+  const grok = provider === "grok" ? GROK_REPLACE + GROK_MCP_TOKENS + (mcpConfig ? GROK_MCP_CONFIG : "") + HOME_CLAUDE_JSON : "";
+  let text = BASE + agentRule(provider) + (provider === "claude" ? CLAUDE_REFRESH : "") + grok + (hooked(provider) ? HOOK : "") + (keychainClosed(provider) ? KEYCHAIN : "");
   if (provider === "antigravity") {
     text += `(deny file-write* (subpath (string-append (param "PROFILE") "/${ANTIGRAVITY_MCP_REUSE_MARKER}")))\n`;
   }
@@ -119,10 +130,14 @@ export function fenceArgs(provider: Provider, paths: FencePaths): string[] {
     ["RUNTIME", `${u}/${CONVERSATION_RUNTIME}`], ["ATTACHMENTS", attachments[0] ?? p]];
   if (hooked(provider)) params.push(["BROWSER_HOOK", `${u}/agent-auth/${provider === "antigravity" ? "agy-bin/open" : "browser-hook"}`]);
   params.push(...agentParams(provider, p));
+  if (provider === "grok") {
+    params.push(["GROK_MCP_CREDENTIALS", `${p}/.grok/mcp_credentials.json`], ["GROK_MCP_LOCK", `${p}/.grok/mcp_credentials.lock`], ["HOME_CLAUDE_JSON", `${p}/.claude.json`]);
+    if (paths.mcpConfig) params.push(["GROK_CONFIG", `${p}/.grok/config.toml`]);
+  }
   attachments.slice(1).forEach((dir, i) => params.push([`ATTACHMENTS_${i + 2}`, dir]));
   if (paths.authLink) params.push(["AUTH_LINK", paths.authLink]);
   // Paths go in -D, never into the policy text, so quotes or parentheses in a path cannot change the policy.
-  return ["-p", fencePolicy(provider, attachments.length, paths.authLink !== undefined), ...params.flatMap(([name, value]) => ["-D", `${name}=${value}`])];
+  return ["-p", fencePolicy(provider, attachments.length, paths.authLink !== undefined, paths.mcpConfig === true), ...params.flatMap(([name, value]) => ["-D", `${name}=${value}`])];
 }
 // sandbox-exec's own refusal (65 for a policy error, 71 when it cannot exec the command) comes with its own
 // "sandbox-exec:" line; a CLI that exits 65 or 71 by itself writes none, and failed as a CLI.
@@ -137,8 +152,8 @@ export function fencedCommand(command: string, args: readonly string[], fence?: 
 export const fencedEverywhere = (provider: Provider) => provider === "copilot" || provider === "grok" || provider === "antigravity";
 // Outside conversations: processes that start agent-writable MCP servers (.claude.json; for the usage read also any
 // .mcp.json above its cwd), and processes covered by fencedEverywhere. null: no fence can be built, so do not start.
-export function profileFencedCommand(provider: Provider, setup: { userData: string; exec?: string; authLink?: string }, profileDir: string, command: string, args: readonly string[], realpath: (path: string) => string = path => realpathSync.native(path)): { command: string; args: string[] } | null {
-  const paths = resolveFencePaths({ provider, userData: setup.userData, profileDir, attachments: [], ...setup.authLink !== undefined ? { authLink: setup.authLink } : {} }, realpath);
+export function profileFencedCommand(provider: Provider, setup: { userData: string; exec?: string; authLink?: string; mcpConfig?: boolean }, profileDir: string, command: string, args: readonly string[], realpath: (path: string) => string = path => realpathSync.native(path)): { command: string; args: string[] } | null {
+  const paths = resolveFencePaths({ provider, userData: setup.userData, profileDir, attachments: [], ...setup.authLink !== undefined ? { authLink: setup.authLink } : {}, ...setup.mcpConfig ? { mcpConfig: true } : {} }, realpath);
   return paths ? fencedCommand(command, args, fenceArgs(provider, paths), setup.exec) : null;
 }
 
@@ -146,7 +161,7 @@ export function profileFencedCommand(provider: Provider, setup: { userData: stri
 const CONTROL = /[\x00-\x1f\x7f]/;
 const usable = (path: string) => path.startsWith("/") && !CONTROL.test(path);
 // null: the fence cannot be built, and the run must not start without it.
-export function resolveFencePaths(input: { provider: Provider; userData: string; profileDir: string; attachments: readonly string[]; authLink?: string }, realpath: (path: string) => string): FencePaths | null {
+export function resolveFencePaths(input: { provider: Provider; userData: string; profileDir: string; attachments: readonly string[]; authLink?: string; mcpConfig?: boolean }, realpath: (path: string) => string): FencePaths | null {
   if (![input.userData, input.profileDir, ...input.attachments].every(usable)) return null;
   let userData: string, profile: string;
   try { userData = realpath(input.userData); profile = realpath(input.profileDir); } catch { return null; }
@@ -162,7 +177,7 @@ export function resolveFencePaths(input: { provider: Provider; userData: string;
     if (!authLink || !usable(authLink) || !authLink.startsWith(tmp) || !authLink.endsWith("/links") || !dir || dir.includes("/")) return null;
   }
   const store = `${userData}/attachments`;
-  const link = authLink === undefined ? {} : { authLink };
+  const link = { ...authLink === undefined ? {} : { authLink }, ...input.mcpConfig ? { mcpConfig: true } : {} };
   if (input.provider === "codex") return { userData, profile, attachments: [store], ...link };
   // A pasted file is <store>/<id>/<file> (attachments.ts). Each path is resolved like userData, so one recorded through a
   // link still matches; one that does not resolve stays closed.
