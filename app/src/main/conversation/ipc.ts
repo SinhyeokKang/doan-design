@@ -162,8 +162,9 @@ export function conversationHandler(service: ConversationService, projects: () =
         if (typeof raw.root !== "string" || raw.root.length > LIMITS.path || !validProvider(raw.provider) || !home.skills || (raw.conversationId !== undefined && !validId(raw.conversationId))) throw new Error("bad_request");
         if (!projects().some(p => p.path === raw.root)) throw new Error("project_not_open");
         const listed = await home.skills.skills(raw.root, raw.provider);
-        // Antigravity's fixed commands already come from SkillCatalog; only passthrough names come from the session.
-        const extra = raw.conversationId === undefined || raw.provider === "antigravity" ? [] : service.acpCommands(raw.conversationId, raw.root, raw.provider);
+        // Antigravity's fixed commands and Grok's listed ones already come from SkillCatalog; only passthrough names come
+        // from the session.
+        const extra = raw.conversationId === undefined || raw.provider === "antigravity" || raw.provider === "grok" ? [] : service.acpCommands(raw.conversationId, raw.root, raw.provider);
         // passthrough: the server's unconfirmed commands, sent as written but shown in no row.
         return raw.conversationId === undefined ? listed : { skills: [...listed.skills, ...extra], passthrough: service.acpPassthrough(raw.conversationId, raw.root, raw.provider) };
       }

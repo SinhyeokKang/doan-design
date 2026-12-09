@@ -169,7 +169,7 @@ it("answers conversation:skills for an open project and refuses other windows, f
       expect(await handle(true, "skills", bad)).toEqual({ error: "bad_request" });
     expect(prepare).not.toHaveBeenCalled();
     expect(await handle(true, "skills", { root: "/repo", provider: "claude" })).toEqual({ skills: [{ kind: "skill", name: "deploy", description: "Ship." }] });
-    expect(await handle(true, "skills", { root: "/repo", provider: "grok" })).toEqual({ skills: [] });
+    expect(await handle(true, "skills", { root: "/repo", provider: "copilot" })).toEqual({ skills: [] });
     expect(list).toHaveBeenCalledOnce();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
@@ -215,6 +215,42 @@ it("does not duplicate Antigravity fixed commands with acpCommands while keeping
     });
     expect(acp).not.toHaveBeenCalled();
     expect(pass).toHaveBeenCalledWith(id, "/repo", "antigravity");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+// Grok's listed commands come from SkillCatalog's own session, so a conversation adds only its passthrough names, and
+// the Home answer (no conversationId) never carries a conversation's.
+it("lists Grok's commands once and keeps the Home answer apart from a conversation's", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
+  try {
+    const prepare = vi.fn<Prepare>(async request => ({ ...preparedRun(request, "grok"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, installed: "1.0.98" }));
+    const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
+    const acp = vi.spyOn(service, "acpCommands").mockReturnValue([{ kind: "command", name: "compact", description: "Server compact." }]);
+    const pass = vi.spyOn(service, "acpPassthrough").mockReturnValue(["goal"]);
+    const rows = [{ kind: "skill" as const, name: "alpha", description: "Alpha." }, { kind: "command" as const, name: "compact", description: "Compress." }];
+    const list = vi.fn(async () => rows);
+    const skills = new SkillCatalog((root, provider) => prepare({ root, mode: "new", runtime: provider, text: "", anchors: [] }), list);
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
+    const id = "6190301c-24ce-42a9-8a51-ad4fdf91835e";
+    expect(await handle(true, "skills", { root: "/repo", provider: "grok", conversationId: id })).toEqual({ skills: rows, passthrough: ["goal"] });
+    expect(await handle(true, "skills", { root: "/repo", provider: "grok" })).toEqual({ skills: rows });
+    expect(acp).not.toHaveBeenCalled();
+    expect(pass).toHaveBeenCalledWith(id, "/repo", "grok");
+    expect(list).toHaveBeenCalledOnce();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+it("answers Grok's conversation:skills with the start code when it is signed out, expired or below its minimum", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
+  try {
+    // An expired sign-in prepares as not_logged_in (prepare.ts); a build below the minimum as runtime_unsupported.
+    for (const code of ["not_logged_in", "runtime_unsupported", "cli_missing"]) {
+      const prepare = vi.fn<Prepare>(async () => { throw new Error(code); });
+      const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
+      const list = vi.fn();
+      const skills = new SkillCatalog((root, provider) => prepare({ root, mode: "new", runtime: provider, text: "", anchors: [] }), list);
+      const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
+      expect(await handle(true, "skills", { root: "/repo", provider: "grok" })).toEqual({ error: code });
+      expect(list).not.toHaveBeenCalled();
+    }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 it("answers conversation:skills with the start code when the provider cannot be read", async () => {

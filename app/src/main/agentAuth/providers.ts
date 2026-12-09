@@ -154,7 +154,9 @@ export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
   // login in non-TTY runs. ACP already reads the cached login during session/new and session/load.
   grok: { command: "grok", args: [], env: {}, login: ["login", "--oauth"], status: ["models"], logout: null,
     vault: [".grok/auth.json"], plaintext: [], settings: HOME_STUB(".grok"), acpAuth: null,
-    acp: { args: ["agent", "stdio"], authenticate: null, sessions: ".grok/sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null, parseStatus: grokStatus },
+    // --trust (a global flag, before the subcommand) trusts the cwd's repository for this process only: a fenced run
+    // cannot write trusted_folders.toml. Untrusted, Grok skips the repository's AGENTS.md, skills, hooks and MCP servers.
+    acp: { args: ["--trust", "agent", "stdio"], authenticate: null, sessions: ".grok/sessions" }, verifyByRun: false, hookLink: null, loginClears: false, identity: null, parseStatus: grokStatus },
   antigravity: { command: "agy", args: [], env: { AGY_CLI_FORCE_FILE_TOKEN_STORAGE: "true", AGY_CLI_DISABLE_AUTO_UPDATE: "true" }, login: [], status: [], logout: null,
     // agy cannot initialize these config files inside the fence, and sign-in needs them.
     vault: [".gemini/antigravity-cli/antigravity-oauth-token"], plaintext: [], settings: { ...HOME_STUB(".gemini/config"),

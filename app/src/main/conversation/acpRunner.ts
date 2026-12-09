@@ -25,10 +25,13 @@ const OPEN_TIMEOUT_MS = 60_000;
 const RAN = new Set(["end_turn", "max_tokens", "max_turn_requests", "refusal"]);
 const CANCEL_WAIT_MS = 5000;
 // Sessions whose command lists are kept before session/new names the run's own (Copilot pushed for one).
-const EARLY_SESSIONS = 4;
+const EARLY_SESSIONS = 4, ORDERED_EVENTS = 256;
+// acpSetup: each phase of Grok's _x.ai/session/setup for the session being opened, so a list read knows when the
+// command list is whole (skills.ts grokListState).
+export interface AcpSetupHook { acpSetup?: (phase: string) => void }
 // One server per turn: it is opened for a prompt, resumes the session with session/load and is stopped when the turn
 // ends, so the account lease (and the plaintext working credential) never outlives a running turn.
-export async function openAcp(input: Prepared, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void): Promise<Runner> {
+export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void): Promise<Runner> {
   // agy hands its own sign-in to `open` (the lease's shim records it): the run ends as a sign-in to renew at once, rather
   // than waiting out an authenticate that never answers, and the connection is checked again.
   let lost = false;
@@ -72,11 +75,20 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
     if (object(params.toolCall)) apply(normalizeAcp(state, { ...params.toolCall, sessionUpdate: "tool_call_update", status: "pending" }, input.cwd));
     permissions.set(requestId, { rpc, choices: request.choices }); emit(request.event);
   }, (method, params) => {
+    if (method === "_x.ai/session/setup") {
+      const phase = params.phase, from = params.sessionId;
+      // Phases before persistence_init name no session yet.
+      const call = () => { if (typeof phase === "string" && params.method === "session/new" && (from == null || from === sessionId)) input.acpSetup?.(phase); };
+      if (!sessionId && ordered) { if (ordered.length < ORDERED_EVENTS) ordered.push(call); }
+      else call();
+      return;
+    }
     // A command list comes at the server's own times: Copilot pushes one before session/new answers (when the session id
     // is not known yet) and with every prompt, and every server during session/load.
     if (method === "session/update" && object(params.update) && params.update.sessionUpdate === "available_commands_update") {
       // Before the answer only each session's latest list is kept, and few sessions: a server cannot pile them up.
-      if (!sessionId) { if (early.has(params.sessionId) || early.size < EARLY_SESSIONS) early.set(params.sessionId, params.update); }
+      if (!sessionId && ordered) { const update = params.update, from = params.sessionId; if (ordered.length < ORDERED_EVENTS) ordered.push(() => { if (from === sessionId) input.acpCommands?.(update); }); }
+      else if (!sessionId) { if (early.has(params.sessionId) || early.size < EARLY_SESSIONS) early.set(params.sessionId, params.update); }
       else if (params.sessionId === sessionId) input.acpCommands?.(params.update);
       return;
     }
@@ -85,6 +97,9 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
   }, detail => { failure = detail; void group?.stop(); });
   // Command lists pushed before session/new named the session, by session id, passed on once it did.
   const early = new Map<unknown, unknown>();
+  // A list read judges a list by the setup phase before it, so it gets every phase and list from before the answer (which
+  // can share the answer's chunk, read before the answer is) in arrival order, not only the latest list.
+  const ordered: (() => void)[] | undefined = input.acpSetup ? [] : undefined;
   let sessionId = input.sessionId ?? "", models: ModelOption[] = [], modes: AcpModes | undefined, images = false;
   const decoder = new StringDecoder("utf8");
   child.stdout.on("data", (bytes: Buffer) => acp.receive(decoder.write(bytes)));
@@ -124,7 +139,8 @@ export async function openAcp(input: Prepared, emit: (event: EventPayload) => vo
       judge(acpSessionNew(input.runtime, { result: created }));
       if (!object(created) || typeof created.sessionId !== "string" || !created.sessionId || created.sessionId.length > 512) throw new Error("session_unavailable");
       sessionId = created.sessionId; models = parseAcpModels(created, input.runtime); modes = parseAcpModes(created, input.runtime); current = created;
-      if (early.has(sessionId)) input.acpCommands?.(early.get(sessionId));
+      if (ordered) for (const call of ordered.splice(0)) call();
+      else if (early.has(sessionId)) input.acpCommands?.(early.get(sessionId));
       early.clear();
     }
     // session/load comes back on the default model (Antigravity), so the choice is set again after every open,

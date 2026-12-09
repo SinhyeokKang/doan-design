@@ -12,7 +12,7 @@ import { afterTurnCleanup, listProcesses, OwnedGroup, ownProtocolProcess } from 
 import { readRegularFileNoFollowSync } from "../regularFile";
 import { object } from "./sessions";
 import { applyClaudeFastUnavailable, parseClaudeModels, parseCodexModels } from "./models";
-import { allowedCommands, parseClaudeCommands, parseClaudeSkills, parseCodexSkills, scanAntigravityProjectSkills } from "./skills";
+import { allowedCommands, grokListState, grokRepositoryRoot, parseAcpCommands, parseClaudeCommands, parseClaudeSkills, parseCodexSkills, parseGrokSkills, scanAntigravityProjectSkills, type GrokListEvent } from "./skills";
 import { claudeBoundary } from "./commandRecords";
 import { commandName, commandRequest } from "./providerCommands";
 import { CodexStartupWatch, codexProfileServers } from "./mcpStartup";
@@ -41,17 +41,38 @@ export const listModels: ReadModels = async (input, exited, registerStop) => {
   try { return await runner.models!(); } finally { await runner.close(); }
 };
 // The same prompt-free read for the folder's project skills, then the built-in commands Doan runs at the installed
-// version (skills.ts allowedCommands). Antigravity scans .agents/skills directly without spawning a server; other ACP
-// command lists come only with a session.
+// version (skills.ts allowedCommands). Antigravity scans .agents/skills directly without spawning a server; Grok's list
+// comes with a session of its own; Copilot's only with a conversation's session.
 export const listSkills: ReadListing<SkillSummary[]> = async (input, exited, registerStop) => {
   if (input.runtime === "antigravity") {
     try { return [...scanAntigravityProjectSkills(input.cwd), ...allowedCommands("antigravity", input.installed)]; }
     finally { exited(); }
   }
+  if (input.runtime === "grok") return listGrokSkills(input, exited, registerStop);
   if (input.runtime !== "claude" && input.runtime !== "codex") throw new Error("runtime_unsupported");
   const runner = await (input.runtime === "claude" ? openClaude : openCodexList)(input, () => {}, exited, registerStop);
   try { return await runner.skills!(); } finally { await runner.close(); }
 };
+// session/new answers before Grok's setup ends, so the read waits from the answer for the whole list; none in time, or
+// the server gone first, is a failure that stores no list. The session stays in the profile, as a model read's does.
+const GROK_LIST_MS = 10_000;
+export async function listGrokSkills(input: Prepared, exited: () => void, registerStop: (stop: () => Promise<void>) => void, waitMs = GROK_LIST_MS): Promise<SkillSummary[]> {
+  const events: GrokListEvent[] = [];
+  let ended = false, check = () => {}, gone = () => {};
+  const push = (event: GrokListEvent) => { events.push(event); check(); };
+  const runner = await openAcp({ ...input, acpCommands: update => push({ kind: "commands", update }), acpSetup: phase => push({ kind: "phase", phase }) }, () => {}, () => { ended = true; gone(); exited(); }, registerStop);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const update = await new Promise<unknown>((resolve, reject) => {
+      check = () => { const state = grokListState(events); if (state.state !== "incomplete") resolve(state.update); };
+      gone = () => reject(new Error("process_exited"));
+      timer = setTimeout(() => reject(new Error("session_unavailable")), waitMs);
+      check();
+      if (ended) gone();
+    });
+    return [...parseGrokSkills(update, grokRepositoryRoot(input.cwd)), ...parseAcpCommands("grok", update, input.installed)];
+  } finally { clearTimeout(timer); await runner.close(); }
+}
 // Fast for a Claude run: the flag-tier setting, since an SDK run is off with sdk_opt_in_required otherwise, even with
 // fastMode in the project's .claude/settings.json. A run without Fast passes nothing.
 export function claudeFastSettings(fast: boolean | undefined): { settings?: { fastMode: true } } {
