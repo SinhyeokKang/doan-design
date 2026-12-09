@@ -11,12 +11,14 @@
 - T6 문서 승격은 conductor가 직접 한다 — conductor 판단, orchestrate §5가 승격을 conductor 몫으로 둔다.
 - T2와 T3는 한 worker(B)가 두 Task로 나눠 한다. T2를 먼저 통합해 `MCP_PROVIDERS`에 grok이 들어간 뒤 T3(B)와 T4(C)를 병렬로 돌린다 — conductor 판단, `presets.ts`를 둘이 같이 고치지 않게 한다.
 - T1 결과가 D1~D4나 D3 fence 가정과 다르면 문서를 고치기 전에 사용자에게 묻는다.
+- T1: Grok이 프로필 HOME의 `.claude.json` mcpServers도 읽고, 지금 fence가 이 파일 쓰기를 막지 않는다. 사용자 결정(2026-12-09): 이번 기능에서 Grok fence가 `$HOME/.claude.json` 쓰기를 닫는다(B2).
+- T1: D4는 조건대로 없앤다(턴이 바깥에서 지운 키를 다시 쓰지 않았다). D2는 'remove가 토큰도 지운다' 분기다 — 둘 다 결정 문장 안의 분기라 묻지 않았다.
 
 ## 배치
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
-| A | T1 PoC | `.scratch/` probe, `app/src/main/mcpConnectors/fixtures/grok-*`, design.md 관찰 기록 | 없음 | Opus medium (실제 계정·fence·보안 판단) | fixture 6개, grep 비어 있음, design.md 관찰 | 대기 |
+| A | T1 PoC | `.scratch/` probe, `app/src/main/mcpConnectors/fixtures/grok-*`, design.md 관찰 기록 | 없음 | Opus medium (실제 계정·fence·보안 판단) | fixture 6개, grep 비어 있음, design.md 관찰 | 진행(`193f9188b`, 문서 후속 중) |
 | B1 | T2 순수 함수·형식 | `mcpConnectors/{presets,status,plans,profileConfig,authLink,files,store}.ts`, `fixtures/fakeCli.ts`, 해당 테스트 | A | Opus medium (형식 버전·reconcile 판단) | `npm --prefix app test`, typecheck | 대기 |
 | B2 | T3 main 배선 | `mcpConnectors/service.ts`, `agentAuth/{providers,fence,manager}.ts`, `controlTools.ts`, `conversation/prepare*.ts`, 해당 테스트 | B1 | Opus medium (fence·vault·동시성) | test, typecheck, lint | 대기 |
 | C | T4 renderer | `app/src/renderer/{mcpConnectorsView,SettingsMcpConnectors,SettingsPage,agentAuthView}*` 와 renderer 테스트 | B1 | Sonnet high (문구·분기, 단계가 많다) | test, typecheck, lint | 대기 |
