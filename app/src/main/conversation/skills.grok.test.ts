@@ -166,14 +166,25 @@ describe("Grok commands", () => {
   });
   it("passes through no project skill name, so a skill's word gets its skill line", () => {
     const { updates } = real("trusted-fenced-fresh-profile");
-    const reported = acpReportedNames(updates.at(-1))!;
+    const reported = acpReportedNames(updates.at(-1), "grok")!;
     expect(reported).not.toEqual(expect.arrayContaining(["alpha"]));
     for (const name of ["alpha", "dup", "escape", "beta", "doan", "local:compact"]) expect(reported, name).not.toContain(name);
     expect(passthroughCommands("grok", reported)).toEqual(["always-approve", "feedback", "deep-research", "workflow", "goal", "loop"]);
   });
+  // _meta.scope is Grok's contract; another ACP server's rows keep their meaning whatever extension metadata they carry.
+  it("leaves other ACP providers' rows alone whatever _meta.scope they carry", () => {
+    const update = { sessionUpdate: "available_commands_update", availableCommands: [
+      { name: "compact", description: "Compact.", _meta: { scope: "local" } }, { name: "fleet", description: "Fleet.", _meta: { scope: "repo" } },
+    ] };
+    expect(acpReportedNames(update, "copilot")).toEqual(["compact", "fleet"]);
+    expect(acpReportedNames(update, "antigravity")).toEqual(["compact", "fleet"]);
+    expect(acpReportedNames(update, "grok")).toEqual([]);
+    expect(parseAcpCommands("copilot", update, "1.0.105")).toEqual([command("compact", "Compact.")]);
+    expect(parseAcpCommands("grok", update, "1.0.98")).toEqual([]);
+  });
   it("keeps user and bundled skill names as passthrough, as before", () => {
     const { updates } = real("untrusted-fenced");
-    expect(passthroughCommands("grok", acpReportedNames(updates.at(-1))!)).toEqual(expect.arrayContaining(["doan", "code-review", "learn-traces"]));
+    expect(passthroughCommands("grok", acpReportedNames(updates.at(-1), "grok")!)).toEqual(expect.arrayContaining(["doan", "code-review", "learn-traces"]));
   });
   it("lets a project skill named like a table command win over the command", () => {
     const { cwd } = real("trusted-fenced-fresh-profile");
@@ -187,7 +198,7 @@ describe("Grok commands", () => {
     ] };
     const rows = [...parseGrokSkills(update, root), ...parseAcpCommands("grok", update, "1.0.98")];
     expect(rows).toEqual([skill("compact", "Mine."), command("compact", "Compress history."), command("session-info", "Show session details.")]);
-    const lists = commandLists("grok", rows, acpReportedNames(update)!);
+    const lists = commandLists("grok", rows, acpReportedNames(update, "grok")!);
     expect([...lists.skills]).toEqual(["compact"]);
     expect([...lists.commands]).toEqual(["session-info"]);
     expect([...lists.passthrough]).toEqual([]);

@@ -101,6 +101,8 @@ export function parseAntigravitySkills(entries: readonly { dir: string; content:
 // (those above it up to the repository root) is the project's; "user", "bundled", workflows and built-ins are not.
 const GROK_PROJECT = new Set<unknown>(["local", "repo"]);
 const grokProject = (c: Record<string, unknown>) => record(c._meta) && GROK_PROJECT.has(c._meta.scope);
+// _meta.scope is Grok's own contract, so only Grok's rows are read by it.
+const grokSkill = (provider: Provider, c: Record<string, unknown>) => provider === "grok" && grokProject(c);
 // Grok reports a linked skill by its unresolved path in the repository, so the real path decides; one it renamed for a
 // collision with its built-ins (name "local:compact", bareName "compact") cannot be written as the skill's own word.
 export function parseGrokSkills(update: unknown, root: string): SkillSummary[] {
@@ -205,14 +207,14 @@ export function parseClaudeCommands(commands: unknown, installed: string | undef
 export function parseAcpCommands(provider: Provider, update: unknown, installed: string | undefined): SkillSummary[] {
   if (!record(update) || update.sessionUpdate !== "available_commands_update" || !Array.isArray(update.availableCommands)) throw new Error("session_unavailable");
   // A Grok project entry is a skill, so it never lends a built-in its description.
-  const rows = update.availableCommands.filter(record).filter(c => name(c.name) && !grokProject(c));
+  const rows = update.availableCommands.filter(record).filter(c => name(c.name) && !grokSkill(provider, c));
   return allowedCommands(provider, installed, new Map(rows.map(c => [c.name as string, typeof c.description === "string" ? firstLine(c.description) : ""])));
 }
 // Every command name an available_commands_update reports, the ones Doan does not list included; null for one it cannot
 // read, as parseAcpCommands refuses it. Grok's project entries are skills, never sent as written: the skill line wins.
-export function acpReportedNames(update: unknown): string[] | null {
+export function acpReportedNames(update: unknown, provider: Provider): string[] | null {
   if (!record(update) || update.sessionUpdate !== "available_commands_update" || !Array.isArray(update.availableCommands)) return null;
-  return [...new Set(update.availableCommands.filter(record).filter(c => !grokProject(c)).map(c => c.name).filter(name))].slice(0, ROWS);
+  return [...new Set(update.availableCommands.filter(record).filter(c => !grokSkill(provider, c)).map(c => c.name).filter(name))].slice(0, ROWS);
 }
 // The commands an ACP conversation's connection last reported, pushed at the server's own times. An unreadable update
 // keeps the list; another connection never shows it (POSTMORTEM 2026-11-06).
