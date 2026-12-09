@@ -15,12 +15,12 @@ test("grok mcp list --json: every server with its URL and no sign-in state", () 
   expect(grokMcpServers(fixture("grok-list-connected.json"))).toEqual([{ name: "doan-notion", url: "https://mcp.notion.com/mcp", authenticated: null }]);
   expect(grokMcpServers(fixture("grok-list-needs-auth.json"))).toEqual([{ name: "doan-notion", url: "https://mcp.notion.com/mcp", authenticated: null }]);
   expect(grokMcpServers(fixture("grok-list-unregistered.json"))).toEqual([]);
-  const stdio = { command: "node", args: [], enabled: true, name: "mine", scope: "user" };
-  expect(grokMcpServers(JSON.stringify([stdio]))).toEqual([{ name: "mine", url: null, authenticated: null }]);
 });
 
-test("grok mcp list --json: anything but an array of named servers is unreadable", () => {
-  for (const text of ["", "{", "{}", "null", "[1]", '[{"url":"https://x"}]', '[{"name":""}]']) expect(grokMcpServers(text), text).toBeNull();
+// Doan registers only URL servers, so a server with no URL (stdio) makes the whole list unreadable.
+test("grok mcp list --json: anything but an array of named URL servers is unreadable", () => {
+  const stdio = { command: "node", args: [], enabled: true, name: "mine", scope: "user" };
+  for (const text of ["", "{", "{}", "null", "[1]", '[{"url":"https://x"}]', '[{"name":""}]', '[{"name":"a"}]', JSON.stringify([stdio])]) expect(grokMcpServers(text), text).toBeNull();
 });
 
 test("grok mcp doctor: a healthy server reads as signed in", () => {

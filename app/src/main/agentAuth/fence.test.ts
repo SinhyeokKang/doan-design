@@ -25,6 +25,7 @@ const CLAUDE = agent(14, 7) + `(let ((account-lock (string-append (param "AGENT_
 (allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/mcp-refresh-doan_[a-z0-9]${"[a-z0-9_]?".repeat(15)}_${"[0-9a-f]".repeat(16)}\\.lock\\.lock$")))
 `;
 const CODEX = agent(8, 6, "\\.sqlite[^/]*$"), COPILOT = agent(3, 3, "", 4), GROK = agent(2, 9, "", 4) + `(allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$")))
+(deny file-write-create (require-all (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$")) (require-not (vnode-type REGULAR-FILE))))
 `, GEMINI = agent(10, 5, "", 4);
 const KEYCHAIN = `(deny mach-lookup (global-name "com.apple.SecurityServer"))
 `;

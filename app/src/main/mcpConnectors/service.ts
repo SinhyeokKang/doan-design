@@ -122,8 +122,11 @@ const GROK = {
   list: ["mcp", "list", "--json"], doctor: (name: string) => ["mcp", "doctor", name, "--json"],
   add: (server: ConnectorServer) => ["mcp", "add", server.name, server.url], login: (name: string) => ["mcp", "login", name], remove: (name: string) => ["mcp", "remove", name],
 } as const;
-// The token files every Grok fence lets a process write (agentAuth/fence.ts).
+// The token files every Grok fence lets a process write, and the temporary names Grok replaces files through
+// (agentAuth/fence.ts).
 const GROK_TOKEN_PATHS = [".grok/mcp_credentials.json", ".grok/mcp_credentials.lock"];
+const GROK_TMP = /^\.[0-9]+\.[0-9]+\.tmp$/;
+const GROK_CONFIG = ".grok/config.toml";
 // Doan opens the link once; a Grok that starts honoring BROWSER still opens none (POSTMORTEM 2026-10-30 'Doan opened a
 // second Codex sign-in page').
 const NO_BROWSER = "/usr/bin/true";
@@ -1047,7 +1050,7 @@ export class McpService implements McpConversationFacts {
     const authLink = env[AUTH_LINK_FILE];
     const launch = fence ? profileFencedCommand(provider, authLink === undefined ? fence : { ...fence, authLink }, lease.profileDir, lease.command, [...this.baseArgs[provider], ...args]) : { command: lease.command, args: [...this.baseArgs[provider], ...args] };
     if (!launch) throw new Failure("failed");
-    if (provider === "grok") this.clearGrokTokenPaths(lease.profileDir);
+    if (provider === "grok") this.clearGrokLeftovers(lease.profileDir);
     let child: AuthProcess;
     try { child = spawn(launch.command, launch.args, { cwd: options.cwd ?? lease.profileDir, env }); }
     catch { throw new Failure("failed"); }
@@ -1065,6 +1068,7 @@ export class McpService implements McpConversationFacts {
     try {
       const code = await child.exit;
       await child.gone;
+      if (provider === "grok" && (args[1] === "add" || args[1] === "remove")) this.checkGrokConfig(lease.profileDir, code);
       return { code, output, stdout, stderr, timedOut };
     } finally { clearTimeout(timer); owner.processes.delete(child); }
   }
@@ -1096,16 +1100,31 @@ export class McpService implements McpConversationFacts {
       .catch(error => console.error(`doan: ${provider} MCP background work failed: ${message(error)}`))
       .finally(() => { chores.delete(owner); if (!owner.stopped && !this.closed) then?.(); }));
   }
-  // A turn may leave a link (to config.toml, which this command's fence opens) or a folder at a token path. Only those
-  // go: a regular token file is never read, written or removed. Any failure keeps the command from starting.
-  private clearGrokTokenPaths(profileDir: string): void {
-    for (const rel of GROK_TOKEN_PATHS) {
-      const path = join(profileDir, rel);
-      try {
-        const found = lstatSync(path, { throwIfNoEntry: false });
-        if (found && (found.isSymbolicLink() || found.isDirectory())) removePlaintextFile(path, dirname(dirname(profileDir)));
-      } catch { throw new Failure("failed"); }
-    }
+  // Token paths and temporary names keep only regular files (ARCHITECTURE 'Grok MCP fence'); a single-name temporary file
+  // may be a concurrent turn's own replace. Any failure keeps the command from starting.
+  private clearGrokLeftovers(profileDir: string): void {
+    const root = dirname(dirname(profileDir)), folder = join(profileDir, ".grok");
+    try {
+      for (const rel of GROK_TOKEN_PATHS) {
+        const path = join(profileDir, rel), found = lstatSync(path, { throwIfNoEntry: false });
+        if (found && (found.isSymbolicLink() || found.isDirectory())) removePlaintextFile(path, root);
+      }
+      if (!lstatSync(folder, { throwIfNoEntry: false })?.isDirectory()) return;
+      for (const name of readdirSync(folder).filter(each => GROK_TMP.test(each))) {
+        const path = join(folder, name), found = lstatSync(path, { throwIfNoEntry: false });
+        if (found && !(found.isFile() && found.nlink === 1)) removePlaintextFile(path, root);
+      }
+    } catch { throw new Failure("failed"); }
+  }
+  // Grok writes config.toml as a new regular file; anything else there after Doan's own add or remove is not Doan's, so
+  // it goes and the attempt fails.
+  private checkGrokConfig(profileDir: string, exitCode: number | null): void {
+    const path = join(profileDir, GROK_CONFIG);
+    let found;
+    try { found = lstatSync(path, { throwIfNoEntry: false }); } catch { throw new Failure("failed", exitCode); }
+    if (!found || (found.isFile() && found.nlink === 1)) return;
+    try { removePlaintextFile(path, dirname(dirname(profileDir))); } catch (error) { console.error(`doan: Grok's config.toml could not be removed: ${message(error)}`); }
+    throw new Failure("failed", exitCode);
   }
   // true: a plaintext credential file was there; null: unknown. The auth root is the profile's grandparent
   // (AuthStorage.profileDir).

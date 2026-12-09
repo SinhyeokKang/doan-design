@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1557,6 +1557,76 @@ describe("Grok Build", () => {
     expect(readFileSync(creds, "utf8")).toBe('{"token":"x"}');
   });
 
+  // Grok replaces its files through .<pid>.<n>.tmp beside them. Only a file Grok itself could have made there (regular,
+  // one link) may stay: a concurrent turn's own replace can be under way.
+  it("clears every link, folder and multiply linked file at Grok's temporary names before each command", async () => {
+    const grokDir = join(profile("grok"), ".grok"), outside = join(base, "outside");
+    mkdirSync(grokDir, { recursive: true }); writeFileSync(outside, "outside");
+    const at = (rel: string) => join(grokDir, rel);
+    const plant = () => {
+      symlinkSync(outside, at(".1.0.tmp")); mkdirSync(at(".1.1.tmp/nested"), { recursive: true }); linkSync(outside, at(".1.2.tmp")); writeFileSync(at(".1.3.tmp"), "inflight");
+      symlinkSync(outside, at(".tmp")); symlinkSync(outside, at("x.1.0.tmp"));
+    };
+    plant();
+    const seen: string[][] = [];
+    const spawn: Spawn = (command, args, options) => { if (command.endsWith("grok")) seen.push(readdirSync(grokDir).sort()); return cli.spawn(command, args, options); };
+    const s = service({ spawn });
+    s.refresh("grok"); await s.idle();
+    expect(seen[0]).toEqual([".1.3.tmp", ".tmp", "x.1.0.tmp"]);
+    expect(readFileSync(outside, "utf8")).toBe("outside");
+    expect(lstatSync(outside).nlink).toBe(1);
+    expect(readFileSync(at(".1.3.tmp"), "utf8")).toBe("inflight");
+  });
+
+  // Only Doan's own add and remove write config.toml, and Grok makes it a fresh regular file; anything else there is not
+  // Doan's, so it goes and the attempt fails.
+  it.each(["link", "hard link"] as const)("a config.toml left as a %s after an add fails the Connect and is removed", async kind => {
+    const grokDir = join(profile("grok"), ".grok"), config = join(grokDir, "config.toml"), outside = join(base, "outside");
+    mkdirSync(grokDir, { recursive: true }); writeFileSync(outside, "[mcp_servers.doan-notion]\n");
+    const spawn: Spawn = (command, args, options) => {
+      if (command.endsWith("grok") && args[1] === "add") { rmSync(config, { force: true }); if (kind === "link") symlinkSync(outside, config); else linkSync(outside, config); }
+      return cli.spawn(command, args, options);
+    };
+    const s = service({ spawn });
+    s.connect("grok", "doan-notion");
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("failed");
+    expect(grokCommands().map(c => c[0])).not.toContain("login");
+    expect(existsSync(config)).toBe(false);
+    expect(lstatSync(config, { throwIfNoEntry: false })).toBeUndefined();
+    expect(readFileSync(outside, "utf8")).toBe("[mcp_servers.doan-notion]\n");
+  });
+
+  it("a config.toml that is not a single regular file after a remove fails the Disconnect and is removed", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    const grokDir = join(profile("grok"), ".grok"), config = join(grokDir, "config.toml");
+    mkdirSync(grokDir, { recursive: true });
+    const spawn: Spawn = (command, args, options) => {
+      if (command.endsWith("grok") && args[1] === "remove") { rmSync(config, { force: true }); mkdirSync(config); }
+      return cli.spawn(command, args, options);
+    };
+    const s = service({ spawn });
+    s.disconnect("grok", "doan-notion");
+    await s.idle();
+    expect(row(s, "grok", "doan-notion")?.failure).toBe("disconnect_failed");
+    expect(grokCommands().map(c => c[0])).not.toContain("add");
+    expect(existsSync(config)).toBe(false);
+  });
+
+  // Doan registers only URL servers, and only its own commands write config.toml: a server with no URL is not Doan's.
+  it("a listed server with no URL fails the status read and the Connect", async () => {
+    cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
+    cli.registered.grok.set("planted", { url: undefined as unknown as string, auth: false });
+    const s = service();
+    s.refresh("grok"); await s.idle();
+    expect(status(s, "grok", "doan-notion")).toBe("check_failed");
+    expect(grokCommands().filter(c => c[0] === "doctor")).toEqual([]);
+    s.connect("grok", "doan-figma");
+    await s.idle();
+    expect(row(s, "grok", "doan-figma")?.failure).toBe("failed");
+    expect(grokCommands().filter(c => c[0] === "add" || c[0] === "login")).toEqual([]);
+  });
+
   it("reads status from the list and each registered server's doctor; a token that no longer works is Reconnect needed", async () => {
     cli.registered.grok.set("doan-notion", { url: NOTION, auth: true });
     cli.registered.grok.set("doan-figma", { url: "https://mcp.figma.com/mcp", auth: false });
@@ -1592,7 +1662,8 @@ describe("Grok Build", () => {
     expect(fileJson().servers).toEqual([]);
   });
 
-  it("Remove fails while the vault write-back fails, so a token cannot outlive its registration", async () => {
+  // A documented limit (ARCHITECTURE 'Token storage'): the registration is gone, so the retry only drops the row.
+  it("a Remove whose vault write-back failed is marked failed, and its retry succeeds with the token left in the vault", async () => {
     const s = service();
     s.add("https://mcp.example.com/mcp"); await s.idle();
     cli.registered.grok.set("doan-mcp-example-com", { url: "https://mcp.example.com/mcp", auth: true });
@@ -1600,6 +1671,10 @@ describe("Grok Build", () => {
     s.remove("doan-mcp-example-com");
     await s.idle();
     expect(s.snapshot().servers.find(server => server.name === "doan-mcp-example-com")?.removeFailed).toBe(true);
+    expect(cli.registered.grok.has("doan-mcp-example-com")).toBe(false);
+    s.remove("doan-mcp-example-com");
+    await s.idle();
+    expect(s.snapshot().servers.find(server => server.name === "doan-mcp-example-com")).toBeUndefined();
   });
 
   it.each(["expired", "unverified", "settling"] as const)("a %s sign-in is skipped by Remove, and its leftover registration goes once it is ready", async why => {

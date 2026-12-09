@@ -178,6 +178,30 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
       expect(readFileSync(join(w.profile, ".grok/config.toml"), "utf8"), String(mcpConfig)).toBe("old");
     }
   });
+  // Grok replaces auth.json, its tokens and (in Doan's commands) config.toml through .<pid>.<n>.tmp, so only a regular
+  // file may be created at such a name in any Grok fence; Grok's own replace stays open.
+  it("lets any Grok process create only regular files at its temporary names", () => {
+    for (const mcpConfig of [false, true]) {
+      const w = world("grok");
+      writeFileSync(join(w.profile, ".grok/config.toml"), "old");
+      writeFileSync(join(w.profile, "outside"), "outside");
+      const paths = resolveFencePaths({ provider: "grok", userData: w.userData, profileDir: w.profile, attachments: [], ...mcpConfig ? { mcpConfig } : {} }, path => realpathSync.native(path))!;
+      const script = [
+        'cd "$PROFILE/.grok"',
+        'ln -s "$PROFILE/outside" .22751.5.tmp 2>/dev/null && echo link',
+        "ln -s config.toml .22751.6.tmp 2>/dev/null && echo link-config",
+        "mkdir .22751.7.tmp 2>/dev/null && echo dir",
+        'ln -s "$PROFILE/outside" sessions/l 2>/dev/null; mv sessions/l .22751.8.tmp 2>/dev/null && echo moved-link',
+        "printf new > .22751.9.tmp && mv .22751.9.tmp auth.json && echo replace-auth",
+        "printf new > .22751.10.tmp && mv .22751.10.tmp config.toml 2>/dev/null && echo replace-config",
+      ].join("; ");
+      mkdirSync(join(w.profile, ".grok/sessions"));
+      const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("grok", paths), "/bin/sh", "-c", script], { env: { PATH: "/usr/bin:/bin", PROFILE: w.profile }, encoding: "utf8" });
+      expect(run.stdout.trim().split("\n"), String(mcpConfig)).toEqual(mcpConfig ? ["replace-auth", "replace-config"] : ["replace-auth"]);
+      expect(readFileSync(join(w.profile, ".grok/config.toml"), "utf8"), String(mcpConfig)).toBe(mcpConfig ? "new" : "old");
+      expect(readFileSync(join(w.profile, "outside"), "utf8")).toBe("outside");
+    }
+  });
   it("keeps Grok's settings read-only under a short dedicated HOME", () => {
     const w = world("grok", "/private/tmp/d-");
     const sibling = join(w.profile, ".cursor");

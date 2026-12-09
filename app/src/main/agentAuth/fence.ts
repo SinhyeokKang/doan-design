@@ -43,8 +43,11 @@ const CLAUDE_REFRESH = `(let ((account-lock (string-append (param "AGENT_FOLDER"
   (allow file-write* (literal account-lock) (literal (string-append account-lock ".owner")) (prefix (string-append account-lock ".owner.tmp."))))
 (allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/mcp-refresh-doan_[a-z0-9]${"[a-z0-9_]?".repeat(MAX_SLUG - 1)}_${"[0-9a-f]".repeat(16)}\\.lock\\.lock$")))
 `;
-// grok writes auth.json (sign-in, sign-out) to .<pid>.<n>.tmp beside it and renames it into place.
-const GROK_REPLACE = `(allow file-write* (regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$")))
+// grok writes auth.json (sign-in, sign-out) to .<pid>.<n>.tmp beside it and renames it into place. Only a regular file
+// may be created at that name, as Grok creates it.
+const GROK_TMP = `(regex (string-append "^" (regex-quote (param "AGENT_FOLDER")) #"/\\.[0-9]+\\.[0-9]+\\.tmp$"))`;
+const GROK_REPLACE = `(allow file-write* ${GROK_TMP})
+(deny file-write-create (require-all ${GROK_TMP} (require-not (vnode-type REGULAR-FILE))))
 `;
 
 // Every Grok process refreshes MCP tokens in place; only Doan's `grok mcp` commands write config.toml (its tmp name is

@@ -56,16 +56,16 @@ export function codexMcpServers(text: string): ListedServer[] | null {
   return servers;
 }
 
-// `grok mcp list --json`: every registered server with its URL (null for a stdio command). It says nothing about
-// sign-in, so authenticated is always null; grokMcpDoctor reads that.
+// `grok mcp list --json`: every registered server with its URL. It says nothing about sign-in, so authenticated is always
+// null; grokMcpDoctor reads that. Doan registers only URL servers, so a server with none (a stdio command) is unreadable.
 export function grokMcpServers(text: string): ListedServer[] | null {
   let value: unknown;
   try { value = JSON.parse(text); } catch { return null; }
   if (!Array.isArray(value)) return null;
   const servers: ListedServer[] = [];
   for (const item of value) {
-    if (typeof item !== "object" || item === null || typeof item.name !== "string" || !item.name) return null;
-    servers.push({ name: item.name, url: typeof item.url === "string" ? item.url : null, authenticated: null });
+    if (typeof item !== "object" || item === null || typeof item.name !== "string" || !item.name || typeof item.url !== "string") return null;
+    servers.push({ name: item.name, url: item.url, authenticated: null });
   }
   return servers;
 }
