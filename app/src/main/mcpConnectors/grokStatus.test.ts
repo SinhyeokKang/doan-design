@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
+import { grokMcpLink } from "./authLink";
+import { FakeCli, type FakeProcess } from "./fixtures/fakeCli";
 import { grokMcpDoctor, grokMcpServers, grokMcpStatus } from "./status";
 
 // Real Grok Build 1.0.98 outputs (fixtures/README.md). `grok mcp list --json` says only what is registered; the sign-in
@@ -67,4 +69,32 @@ test("grokMcpStatus: an unreadable or failed list, a missing doctor or one that 
   expect(grokMcpStatus("doan-notion", list("grok-list-connected.json"), null)).toBeNull();
   expect(grokMcpStatus("doan-notion", list("grok-list-connected.json"), NOT_FOUND)).toBeNull();
   expect(grokMcpStatus("doan-notion", list("grok-list-connected.json"), { stdout: "", stderr: "", code: 1 })).toBeNull();
+});
+
+// Service tests drive the fake Grok CLI, so its answers must stay in the shapes the real one prints.
+test("the fake grok mcp answers in the shapes these readers take", async () => {
+  const cli = new FakeCli();
+  const run = async (...args: string[]) => {
+    const p = cli.spawn("/verified/bin/grok", ["mcp", ...args], { cwd: "/", env: {} }) as FakeProcess;
+    const out = { stdout: "", stderr: "" };
+    p.onOutput((text, stream) => { out[stream ?? "stdout"] += text; });
+    return { p, out, exit: p.exit };
+  };
+  const result = async (...args: string[]) => { const r = await run(...args); const code = await r.exit; return { ...r.out, code }; };
+  const status = async (name: string) => grokMcpStatus(name, await result("list", "--json"), await result("doctor", name, "--json"));
+  expect(await status("doan-example-com")).toEqual({ registered: false });
+  expect((await result("add", "doan-example-com", "https://example.com/mcp")).code).toBe(0);
+  expect(grokMcpServers((await result("list", "--json")).stdout)).toEqual([{ name: "doan-example-com", url: "https://example.com/mcp", authenticated: null }]);
+  expect(await status("doan-example-com")).toEqual({ registered: true, authenticated: false });
+  const login = await run("login", "doan-example-com");
+  await expect.poll(() => grokMcpLink("doan-example-com", login.out.stderr)).toMatch(/^https:\/\/example\.com\/authorize\?/);
+  expect(cli.logins("grok")).toEqual([login.p]);
+  cli.approve(login.p);
+  expect(await login.exit).toBe(0);
+  expect(login.out.stdout).toBe("MCP 'doan-example-com' is ready.\n");
+  expect(await status("doan-example-com")).toEqual({ registered: true, authenticated: true });
+  expect(await result("login", "doan-example-com")).toEqual({ stdout: "MCP 'doan-example-com' is ready.\n", stderr: "", code: 0 });
+  expect((await result("remove", "doan-example-com")).code).toBe(0);
+  expect(await status("doan-example-com")).toEqual({ registered: false });
+  expect(await result("doctor", "doan-example-com", "--json")).toEqual({ stdout: "", stderr: "MCP server 'doan-example-com' not found.\n", code: 1 });
 });
