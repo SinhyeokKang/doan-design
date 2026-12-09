@@ -77,7 +77,9 @@ describe("listSkills for Grok", () => {
     expect(stops).toHaveLength(1);
     await vi.waitFor(() => expect(exited).toHaveBeenCalledOnce());
     // No prompt, and no session/close: it would not remove the session folder (T1).
-    expect(seen().map(l => l.method)).not.toEqual(expect.arrayContaining(["session/prompt", "session/close"]));
+    const methods = seen().map(l => l.method);
+    expect(methods).not.toContain("session/prompt");
+    expect(methods).not.toContain("session/close");
   });
   it("waits past the answer for the update after response_ready", async () => {
     // Here the only updates come after the answer and after response_ready.
