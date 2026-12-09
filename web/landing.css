@@ -4,13 +4,13 @@ body{margin:0;background:var(--surface-panel);font-family:var(--type-family);col
 h1,h2,h3,h4,h5,h6,p,ul,ol,dl,dd,figure{margin:0;padding:0}
 ul,ol{list-style:none}
 a{color:inherit;text-decoration:none}
-code{font-family:var(--type-family-mono);font-size:.88em;letter-spacing:0}
+code:not(.win *){font-family:var(--type-family-mono);font-size:.88em;letter-spacing:0}
 .i{width:16px;height:16px;flex:none;display:block}
 
 /* ---------- page ---------- */
 .page{--gutter:128px;position:relative;max-width:1440px;margin-inline:auto;background:var(--surface-panel);color:var(--text-standard);container:page/inline-size;overflow:clip}
 .wrap{padding-inline:var(--gutter)}
-.page :is(h1,h2){font-weight:560;text-wrap:balance}
+.page :is(h1,h2):not(.win *){font-weight:560;text-wrap:balance}
 .nav{position:sticky;top:0;z-index:5;height:72px;background:color-mix(in srgb,var(--surface-panel) 86%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 .nav-in{height:100%;display:flex;align-items:center;padding-inline:40px}
 .pg-logo{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:600;letter-spacing:-.02em}
@@ -19,6 +19,7 @@ code{font-family:var(--type-family-mono);font-size:.88em;letter-spacing:0}
 .links a:first-child{color:var(--text-standard)}
 .nav-r{margin-left:auto;display:flex;align-items:center;gap:20px;font-size:15px;color:var(--text-subtle)}
 .gh{display:flex;align-items:center;gap:8px}
+.gh .i{color:var(--text-standard)}
 .btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;border-radius:var(--radius-pill);font-size:15px;font-weight:550;letter-spacing:-.01em;white-space:nowrap;transition:background-color .2s}
 .btn.sm{height:38px;padding:0 16px;font-size:14px;color:var(--text-standard)}
 .btn.primary{background:var(--affordance-prominent);color:var(--text-on-prominent)}
@@ -201,7 +202,7 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
 .pg-term-bar{display:flex;align-items:center;gap:7px;height:36px;padding:0 14px;color:var(--neutral-7);font-size:12px}
 .pg-term-bar i{width:11px;height:11px;border-radius:50%}
 .pg-term-bar i:nth-child(1){background:var(--mock-light-close)}.pg-term-bar i:nth-child(2){background:var(--mock-light-minimize)}.pg-term-bar i:nth-child(3){background:var(--mock-light-zoom)}
-.pg-term-bar span{margin:0 auto;padding-right:60px}
+.pg-term-bar span{min-width:0;margin:0 auto;padding-right:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .pg-term-body{padding:8px 18px 18px;white-space:nowrap}
 .pg-term-body p{margin-top:6px}
 .pg-term-body .u{color:var(--neutral-1);margin-bottom:6px}
@@ -275,7 +276,7 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
   .trust{gap:32px}
   .card{height:400px}
   .card-copy{padding:28px 24px 0}
-  .card-copy h3{font-size:21px;line-height:27px}
+  .card-copy h3,.pg-term-copy h3{font-size:21px;line-height:27px}
   .card-copy p{font-size:15px;line-height:23px}
   .card-ui{margin-top:24px}
   .tbl{margin-top:40px;padding:4px 14px 10px}
@@ -286,6 +287,7 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
   .tbl .o{font-size:11px;padding:1px 6px;white-space:normal;line-height:14px}
   .pg-term-card{grid-template-columns:1fr;gap:24px;padding:28px 24px 0}
   .pg-term{margin-right:-60px;border-radius:12px 0 0 0;font-size:11px;line-height:18px}
+  .pg-term-bar span{padding-right:24px}
   .foot{margin-top:96px}
   .foot-top{grid-template-columns:1fr;gap:40px}
   .foot-cols{gap:40px;flex-wrap:wrap}
@@ -310,7 +312,7 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
   .composer-input.mk-chip-on .mk-chipslot { display: inline; }
   .mk-send.press { transform: scale(.9); }
   .thread-item.mk-i { display: none; }
-  .thread-item.mk-i.in { display: block; animation: mk-enter var(--time-thread-enter) ease-out; }
+  .thread-item.mk-i.in { display: flex; animation: mk-enter var(--time-thread-enter) ease-out; }
   .mk-card .s1, .mk-card .s2, .mk-card .s3 { display: none; }
   .mk-card[data-s="1"] .s1, .mk-card[data-s="2"] .s2, .mk-card[data-s="3"] .s3 { display: inline; }
   .mk-card[data-s="1"] .cc-icon .s1, .mk-card[data-s="2"] .cc-icon .s1 { display: block; }
