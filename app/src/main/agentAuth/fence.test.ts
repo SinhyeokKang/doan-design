@@ -125,6 +125,20 @@ describe("fenceArgs", () => {
     expect(Object.keys(params(fenceArgs("grok", paths({ profile: grokProfile }))))).not.toContain("HOME_STORE_5");
     for (const provider of ["claude", "codex"] as const) expect(Object.keys(params(fenceArgs(provider, paths())))).not.toContain("HOME_STORE_1");
   });
+  // --trust stays per process only while the profile's trusted_folders.toml is closed (providers.ts acp.args).
+  it("keeps Grok's trusted_folders.toml closed, so a run's trust is never stored", () => {
+    const profile = `${U}/agent-auth/profiles/grok`, trusted = `${profile}/.grok/trusted_folders.toml`;
+    const reopened = Object.entries(params(fenceArgs("grok", paths({ profile })))).filter(([name]) => /^AGENT_(DIR|FILE)_/.test(name)).map(([, value]) => value);
+    expect(reopened.length).toBeGreaterThan(0);
+    for (const path of reopened) expect(trusted.startsWith(path), path).toBe(false);
+    // The policy's own tmp-name rule, anchored at the Grok folder as Seatbelt anchors it.
+    const tmp = /\(regex-quote \(param "AGENT_FOLDER"\)\) #"([^"]+)"/.exec(fencePolicy("grok"))?.[1];
+    expect(tmp).toBeDefined();
+    const folder = params(fenceArgs("grok", paths({ profile }))).AGENT_FOLDER!, rule = new RegExp(`^${folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${tmp!}`);
+    expect(rule.test(`${folder}/.123.4.tmp`)).toBe(true);
+    expect(rule.test(trusted)).toBe(false);
+    expect(fencePolicy("grok")).not.toContain("trusted");
+  });
   it("reopens only Copilot's sessions, logs, plugin data, login and settings", () => {
     const profile = `${U}/agent-auth/profiles/copilot`, c = `${profile}/.copilot`;
     expect(params(fenceArgs("copilot", paths({ profile })))).toMatchObject({ AGENT_DIR_1: `${c}/session-state`, AGENT_DIR_2: `${c}/logs`, AGENT_DIR_3: `${c}/plugin-data`,

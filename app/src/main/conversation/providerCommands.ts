@@ -20,7 +20,10 @@ export const COMMAND_ALLOWLIST: Record<Provider, { version: string; commands: re
     { name: "compact", description: "Summarize the conversation to free up context." },
     { name: "review", description: "Review the current changes." },
   ] },
-  grok: { version: "1.0.98", commands: [] },
+  grok: { version: "1.0.98", commands: [
+    { name: "compact", description: "Compress conversation history to save context window" },
+    { name: "session-info", description: "Show session details (model, turns, context usage)" },
+  ] },
   copilot: { version: "1.0.105", commands: ["compact", "context", "init", "rename", "review", "session", "usage"].map(name => ({ name, description: "" })) },
   antigravity: { version: "1.5.21", commands: [
     { name: "compact", description: "Compact the conversation now (summarize history to free up the context window)." },

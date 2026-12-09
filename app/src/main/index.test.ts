@@ -1055,26 +1055,40 @@ describe("the GitHub star card", () => {
   });
 });
 
-// Home's credit line: the repository link opens main's fixed URL, never one the renderer sends, and leaves the star
-// card's state alone.
-describe("the Home credit's repository link", () => {
-  test("opens only main's fixed repository URL and does not count as the star card's open", async () => {
-    expect(await invoke("repository:open", window().webContents, null)).toBe(true);
-    expect(mocks.electronShell.openExternal).toHaveBeenCalledExactlyOnceWith("https://github.com/SinhyeokKang/doan-design");
+// Home's credit line: each link names one of main's fixed addresses by key, never a URL, and leaves the star card's
+// state alone.
+describe("the Home credit's links", () => {
+  test("each key opens only main's fixed address and does not count as the star card's open", async () => {
+    const expected = [
+      ["owner", "https://github.com/SinhyeokKang"],
+      ["site", "https://doan.design"],
+      ["repository", "https://github.com/SinhyeokKang/doan-design"],
+      ["contact", "mailto:ox501501@gmail.com"],
+    ] as const;
+    for (const [key, url] of expected) {
+      mocks.electronShell.openExternal.mockClear();
+      expect(await invoke("credit:open", window().webContents, null, key), key).toBe(true);
+      expect(mocks.electronShell.openExternal).toHaveBeenCalledExactlyOnceWith(url);
+    }
     expect(mocks.starPrompt.opened).not.toHaveBeenCalled();
   });
 
-  test("a browser that did not open answers false", async () => {
+  test("a browser or mail app that did not open answers false", async () => {
     mocks.electronShell.openExternal.mockRejectedValueOnce(new Error("no handler"));
-    expect(await invoke("repository:open", window().webContents, null)).toBe(false);
+    expect(await invoke("credit:open", window().webContents, null, "contact")).toBe(false);
   });
 
-  test("other senders and requests with data are refused, and nothing opens", async () => {
+  test("other senders, unknown keys and URLs are refused, and nothing opens", async () => {
     const other = new mocks.Window({ show: false }).webContents;
-    expect(await invoke("repository:open", other, null)).toBe(false);
-    expect(await invoke("repository:open", window().webContents, {})).toBe(false);
-    expect(await invoke("repository:open", window().webContents, null, "https://evil.example")).toBe(false);
+    expect(await invoke("credit:open", other, null, "owner")).toBe(false);
+    for (const value of [undefined, {}, "toString", "https://evil.example", "mailto:someone@example.com"]) {
+      expect(await invoke("credit:open", window().webContents, null, value), String(value)).toBe(false);
+    }
     expect(mocks.electronShell.openExternal).not.toHaveBeenCalled();
+  });
+
+  test("the old repository channel is gone", async () => {
+    expect(mocks.ipc.has("repository:open")).toBe(false);
   });
 });
 

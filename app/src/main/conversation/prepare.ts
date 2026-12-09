@@ -2,6 +2,7 @@ import { closeSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
 import { runProcess } from "../onboarding/machine";
 import { promptSuggestionEnv } from "./environment";
+import { ACP_SESSION_ID } from "./acpSessionRemove";
 import { canonicalDirectory, claudeOccupancy, claudeProjectFind, codexSessionExists, openRegular } from "./io";
 import { PROVIDER_AUTH } from "../agentAuth/providers";
 import { insideRoot, parseCliVersion, versionStatus } from "./sessions";
@@ -57,7 +58,7 @@ const RUN_ARGS: Record<"claude" | "codex", string[]> = { claude: [], codex: ["-c
 // A stored ACP session is a directory or <id>.<ext> file in the provider's sessions directory (or one level deeper under
 // a workspace folder, as Grok stores .grok/sessions/<encoded-cwd>/<id>/); session/load is the final admission.
 export function acpSessionExists(profileDir: string, sessions: string, id: string): boolean {
-  if (!/^[A-Za-z0-9_-]{1,128}$/.test(id)) return false;
+  if (!ACP_SESSION_ID.test(id)) return false;
   try {
     const dir = join(profileDir, sessions);
     if (canonicalDirectory(dir) !== dir) return false;
