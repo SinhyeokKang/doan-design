@@ -60,6 +60,7 @@ test("the category exists while Claude Code, Codex, Grok Build or Antigravity is
   expect(mcpAvailable(null)).toBe(false);
   expect(mcpAvailable(undefined)).toBeNull();
   expect(MCP_HIDDEN_ANNOUNCEMENT).toBe("MCP Connectors is available while Claude Code, Codex, Grok Build or Antigravity is signed in.");
+  expect(runningNoticeText("grok")).toBe("Applies from Grok Build’s next turn. The running turn keeps its current tools.");
   expect(runningNoticeText("antigravity")).toBe("Applies from Antigravity’s next turn. The running turn keeps its current tools.");
 });
 
