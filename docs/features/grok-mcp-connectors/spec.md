@@ -25,17 +25,16 @@
 4. 연결한 서버의 도구는 Grok Build 대화의 다음 턴부터 쓸 수 있다. 실행 중인 턴은 지금 도구를 그대로 쓰고, 섹션에는 "Applies from Grok Build’s next turn. The running turn keeps its current tools."가 나온다.
 5. 권한 카드는 "Run <tool> on <서비스 이름>"으로 읽힌다. Doan 커넥터의 내부 이름(`doan-<slug>`)과 인자는 보여 주지 않는다. 버튼은 기존 ACP 규칙을 따른다(Always allow는 에이전트가 선택을 저장한다고 알린다).
 6. Disconnect가 끝나면 그 서버의 Grok 토큰이 없어지고, 다음 도구 호출은 인증 실패가 된다. 등록은 남고 항목은 Not connected로 돌아간다. Remove는 Grok 등록과 토큰을 모두 없앤다. 준비되지 않은(만료, 미확인, 교체 정리 중) Grok은 건너뛰고, 다음에 준비될 때 남은 등록을 정리한다.
-7. Grok Build 턴이 도는 동안 누른 Disconnect나 Remove는 그 턴이 끝날 때까지 Disconnecting·Removing으로 머문다. 그동안 "Waits for Grok Build’s running turn to finish."를 보여 주고, 턴이 끝나면 실행한다. 턴이 없으면 바로 실행한다. 이 규칙은 T1에서 돌고 있는 Grok 프로세스가 토큰 파일을 다시 쓴다고 확인될 때만 필요하다.
-8. Grok MCP 토큰은 평소 Grok의 vault에 봉인되어 있고, Grok 프로세스가 프로필을 쥔 동안만 평문 working copy로 존재한다.
-9. Grok Build에서 로그아웃하거나 다시 로그인하면(같은 계정이든 다른 계정이든, 만료 뒤든) Grok의 MCP 토큰과 연결 기록이 사라지고, 항목은 Not connected로 돌아가 Connect를 보여 준다. 로그아웃과 Sign in again 확인문에는 둘 다 "Its MCP connectors need connecting again."이 붙는다.
-10. Settings 설명문에서 Grok Build를 "can’t use" 목록에서 빼고, 섹션을 사용할 수 있는 에이전트 목록에 넣는다.
-11. 사람의 실제 `~/.grok/config.toml`과 `~/.grok/mcp_credentials.json`은 Connect, Disconnect, Remove, 로그아웃, 다시 로그인 전후에 해시가 같다(파일이 없으면 계속 없다).
+7. Grok MCP 토큰은 평소 Grok의 vault에 봉인되어 있고, Grok 프로세스가 프로필을 쥔 동안만 평문 working copy로 존재한다.
+8. Grok Build에서 로그아웃하거나 다시 로그인하면(같은 계정이든 다른 계정이든, 만료 뒤든) Grok의 MCP 토큰과 연결 기록이 사라지고, 항목은 Not connected로 돌아가 Connect를 보여 준다. 로그아웃과 Sign in again 확인문에는 둘 다 "Its MCP connectors need connecting again."이 붙는다.
+9. Settings 설명문에서 Grok Build를 "can’t use" 목록에서 빼고, 섹션을 사용할 수 있는 에이전트 목록에 넣는다.
+10. 사람의 실제 `~/.grok/config.toml`과 `~/.grok/mcp_credentials.json`은 Connect, Disconnect, Remove, 로그아웃, 다시 로그인 전후에 해시가 같다(파일이 없으면 계속 없다).
 
 ## PRODUCT 변경 (T6에서 반영)
 
 - §3 In scope 9: 대상에 Grok Build를 넣는다. "Grok Build and GitHub Copilot cannot use the servers"를 Copilot만으로 줄인다. "the tokens in the OS keychain"에 Grok의 vault 예외를 넣는다. "For Claude Code and Codex" 두 bullet(터미널 분리, 원격 OAuth 서버만)에 Grok Build를 넣는다.
 - §3 'MCP tools': 대상 provider에 Grok Build를 넣는다.
-- §5 item 0: 157행 Settings 사이드바 조건, 172행 카테고리 조건과 공지, 173행 섹션 순서·설명·"Claude Code and Codex each list", 175행 Connect(Grok 링크), 176행 Disconnect(턴 대기 예외), 180행 로그아웃·교체(Grok은 다시 로그인할 때마다 토큰을 버린다, Sign in again 확인문), 181행 pending logout(Grok에는 해당하지 않는다).
+- §5 item 0: 157행 Settings 사이드바 조건, 172행 카테고리 조건과 공지, 173행 섹션 순서·설명·"Claude Code and Codex each list", 175행 Connect(Grok 링크), 176행 Disconnect(Grok은 remove 뒤 로그인 없이 add), 180행 로그아웃·교체(Grok은 다시 로그인할 때마다 토큰을 버린다, Sign in again 확인문), 181행 pending logout(Grok에는 해당하지 않는다).
 
 ## 비목표
 

@@ -16,7 +16,7 @@
 4. `grok mcp remove` 뒤 `mcp_credentials.json`에 키가 남는지. 같은 이름과 URL로 다시 `add`하면 로그인 없이 연결되는지(D2).
 5. 턴이 도는 동안 바깥에서 토큰 키를 지우면, 턴 끝에 Grok이 파일을 다시 써서 되살리는지(D4).
 6. 서버를 추가한 뒤 새 `grok agent stdio` 프로세스의 `session/load`가 그 서버를 불러오는지. `doan_control`을 `mcpServers`로 함께 넘겨도 두 서버의 도구가 모두 뜨는지.
-7. Atlassian·Figma가 Grok의 동적 클라이언트 등록을 받는지.
+7. Atlassian·Figma가 Grok의 동적 클라이언트 등록을 받는지. (T1: 둘 다 받았다. 두 서비스 계정 로그인이 없어 최종 승인, 토큰 저장, 도구 호출은 확인하지 못했다.)
 
 검증: 관찰을 design.md에 기록하고 가설이 틀린 행을 고친다. D1~D4나 D3 fence 가설이 틀리면, 문서를 고치기 전에 사용자에게 결정 질문을 올린다. 출력 모양은 `app/src/main/mcpConnectors/fixtures/`에 `grok-list-connected.json`, `grok-list-needs-auth.json`, `grok-list-unregistered.json`, `grok-doctor-connected.json`, `grok-doctor-expired.json`, `grok-login-notion.txt`로 저장한다. 토큰, 이메일, 계정 ID가 없는지 `grep -rniE "token|@|eyJ" app/src/main/mcpConnectors/fixtures/grok-*`로 확인한다.
 
@@ -25,7 +25,7 @@
 ## T2. 순수 함수, provider 목록, 형식
 
 - `MCP_PROVIDERS`에 `grok`을 넣는다. `files.ts`는 `v: 2`로 쓰고 v1과 v2를 모두 읽는다.
-- `grokMcpLink`, `grokMcpStatus`(모르는 모양은 Couldn’t check), `profileConfig`의 Grok `config.toml` 읽기, `dropGrokCredential`.
+- `grokMcpLink`, `grokMcpStatus`(모르는 모양은 Couldn’t check), `profileConfig`의 Grok `config.toml` 읽기.
 - `mcpLogoutPlan`(Grok: signOut·replace 모두 `logout: []`이고 기록만 비운다), `reconcilePlan`의 grok 분기. `unknownRecords`는 Grok을 막지 않는다.
 - `fakeCli.ts`에 Grok 명령 응답을 넣는다.
 
@@ -36,16 +36,17 @@
 ## T3. main 배선
 
 - `service.ts`: Grok `COMMANDS`(add, login, list, doctor, remove). design.md '이분 분기 정리'의 모든 위치에 Grok 분기를 둔다. `run()`에서 Grok은 D3 명령용 fence로 돈다.
-- 흐름: Connect는 stdout에서 링크를 읽고, Open again, Cancel, 5분 제한을 둔다. Disconnect와 Remove는 D2를 쓰고, T1 5번이 참이면 D4 대기를 둔다.
+- 흐름: Connect는 stderr에서 링크를 읽고, Open again, Cancel, 5분 제한을 둔다. Disconnect는 D2(remove 뒤 로그인 없이 add), Remove는 `remove`다. 턴 중에도 기다리지 않는다(D4 없음).
 - `agentAuth/providers.ts`: Grok `vault`에 `.grok/mcp_credentials.json`을 넣는다.
-- `agentAuth/fence.ts`: D3. 대화 fence는 `mcp_credentials.json`·`.lock`만, MCP 명령 fence는 `config.toml`과 그 tmp·lock까지 연다.
+- `agentAuth/fence.ts`: D3. 대화 fence는 `mcp_credentials.json`·`.lock`만, MCP 명령 fence는 여기에 `config.toml`까지 연다. 두 fence 모두 프로필 HOME의 `.claude.json`을 닫는다.
 - `agentAuth/manager.ts`와 `logoutForAuth`: Grok 로그아웃과 모든 다시 로그인에서 `everConnected`를 비운다(D5).
 - `controlTools.ts`: 스키마가 `MCP_PROVIDERS`를 따라 grok을 받는지 확인한다.
 
 검증: `npm --prefix app test` 통과. 테스트 대상은 `mcpConnectors/service.test.ts`, `authWiring.test.ts`, `agentAuth/providers.test.ts`, `fence.test.ts`, `fence.seatbelt.test.ts`, `conversation/prepareMcp.test.ts`이고, 새 케이스는 다음과 같다.
 - Connect 성공, 링크가 오지 않음, 5분 초과, 브라우저에서 취소, 종료하면 취소됨
 - vault 봉인이나 되쓰기 실패가 `storage_failed`로 끝남
-- Disconnect가 토큰 키 하나만 지움, 턴 중 Disconnect가 턴 끝을 기다림(D4)
+- Disconnect가 remove 뒤 로그인 없이 add함(D2)
+- 대화 fence와 MCP 명령 fence가 프로필 HOME의 `.claude.json` 쓰기를 거부함
 - Remove가 준비되지 않은 Grok을 건너뛰고, 준비된 뒤 정리함(`readyKey`)
 - 같은 계정과 다른 계정으로 다시 로그인한 뒤 Not connected
 - Grok만 signed in일 때 URL 서버를 추가해도 등록하지 않음(첫 Connect에서 등록)
@@ -65,7 +66,6 @@
 - 연결 중 행: Grok은 Claude와 같다(Open again, Cancel, `OPEN_FAILED_TEXT` alert).
 - `BOTH`를 쓰는 공지와 Retry aria-label을 "Doan’s agents"로 바꾼다.
 - `mcpFailureText`의 Grok `storage_failed`와 `no_link` 문구(design.md 'UI').
-- D4 대기 줄 "Waits for Grok Build’s running turn to finish."(T1 5번이 참일 때만).
 - 로그아웃과 Sign in again 확인문에 Grok도 "Its MCP connectors need connecting again."을 붙인다.
 - 설명문: "MCP servers that Claude Code, Codex and Grok Build can use in Doan conversations, connected separately from your terminal. Claude Code also uses the servers connected to your claude.ai account. Antigravity can optionally reuse the MCP servers configured in your Antigravity app. GitHub Copilot can’t use MCP servers yet."
 
