@@ -131,7 +131,12 @@ describe("fenceArgs", () => {
     const reopened = Object.entries(params(fenceArgs("grok", paths({ profile })))).filter(([name]) => /^AGENT_(DIR|FILE)_/.test(name)).map(([, value]) => value);
     expect(reopened.length).toBeGreaterThan(0);
     for (const path of reopened) expect(trusted.startsWith(path), path).toBe(false);
-    expect(/\/\.[0-9]+\.[0-9]+\.tmp$/.test(trusted)).toBe(false);
+    // The policy's own tmp-name rule, anchored at the Grok folder as Seatbelt anchors it.
+    const tmp = /\(regex-quote \(param "AGENT_FOLDER"\)\) #"([^"]+)"/.exec(fencePolicy("grok"))?.[1];
+    expect(tmp).toBeDefined();
+    const folder = params(fenceArgs("grok", paths({ profile }))).AGENT_FOLDER!, rule = new RegExp(`^${folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}${tmp!}`);
+    expect(rule.test(`${folder}/.123.4.tmp`)).toBe(true);
+    expect(rule.test(trusted)).toBe(false);
     expect(fencePolicy("grok")).not.toContain("trusted");
   });
   it("reopens only Copilot's sessions, logs, plugin data, login and settings", () => {
