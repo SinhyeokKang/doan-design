@@ -31,6 +31,8 @@ const KEYCHAIN = `(deny mach-lookup (global-name "com.apple.SecurityServer"))
 // Grok's MCP tokens refresh inside every fenced Grok process; only Doan's own `grok mcp` commands may write its MCP
 // registrations. Grok also loads the profile HOME's .claude.json servers, which no Grok process may write.
 const GROK_MCP_TOKENS = `(allow file-write* (literal (param "GROK_MCP_CREDENTIALS")) (literal (param "GROK_MCP_LOCK")))
+(deny file-write-create (require-all (literal (param "GROK_MCP_CREDENTIALS")) (require-not (vnode-type REGULAR-FILE))))
+(deny file-write-create (require-all (literal (param "GROK_MCP_LOCK")) (require-not (vnode-type REGULAR-FILE))))
 `, GROK_MCP_CONFIG = `(allow file-write* (literal (param "GROK_CONFIG")))
 `, HOME_CLAUDE_JSON = `(deny file-write* (literal (param "HOME_CLAUDE_JSON")))
 `;

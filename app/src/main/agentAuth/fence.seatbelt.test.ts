@@ -151,6 +151,33 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
       expect(() => lstatSync(join(w.profile, ".claude.json")), String(mcpConfig)).toThrow();
     }
   });
+  // A link or folder at a token path would carry a command's token write into config.toml, so at those two paths only a
+  // regular file can be created; Grok's own creation and in-place rewrite stay open.
+  it("lets any Grok process create only regular files at its MCP token paths", () => {
+    for (const mcpConfig of [false, true]) {
+      const w = world("grok");
+      writeFileSync(join(w.profile, ".grok/config.toml"), "old");
+      const paths = resolveFencePaths({ provider: "grok", userData: w.userData, profileDir: w.profile, attachments: [], ...mcpConfig ? { mcpConfig } : {} }, path => realpathSync.native(path))!;
+      const script = [
+        'cd "$PROFILE/.grok"',
+        "ln -s config.toml mcp_credentials.json 2>/dev/null && echo link-json",
+        "ln -s config.toml mcp_credentials.lock 2>/dev/null && echo link-lock",
+        "mkdir mcp_credentials.json 2>/dev/null && echo dir-json",
+        "mkdir mcp_credentials.lock 2>/dev/null && echo dir-lock",
+        "ln config.toml mcp_credentials.json 2>/dev/null && echo hard-json",
+        "ln config.toml mcp_credentials.lock 2>/dev/null && echo hard-lock",
+        "printf '{}' > mcp_credentials.json && echo create-json",
+        ": > mcp_credentials.lock && echo create-lock",
+        "printf '{\"a\":1}' > mcp_credentials.json && echo rewrite-json",
+        "printf x > .22751.3.tmp && mv .22751.3.tmp mcp_credentials.json && echo replace-json",
+      ].join("; ");
+      const run = spawnSync(SANDBOX_EXEC, [...fenceArgs("grok", paths), "/bin/sh", "-c", script], { env: { PATH: "/usr/bin:/bin", PROFILE: w.profile }, encoding: "utf8" });
+      expect(run.stdout.trim().split("\n"), String(mcpConfig)).toEqual(["create-json", "create-lock", "rewrite-json", "replace-json"]);
+      expect(lstatSync(join(w.profile, ".grok/mcp_credentials.json")).isFile()).toBe(true);
+      expect(lstatSync(join(w.profile, ".grok/mcp_credentials.lock")).isFile()).toBe(true);
+      expect(readFileSync(join(w.profile, ".grok/config.toml"), "utf8"), String(mcpConfig)).toBe("old");
+    }
+  });
   it("keeps Grok's settings read-only under a short dedicated HOME", () => {
     const w = world("grok", "/private/tmp/d-");
     const sibling = join(w.profile, ".cursor");
