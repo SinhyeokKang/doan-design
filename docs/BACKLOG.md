@@ -4,6 +4,18 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Undecided
 
+- Git over HTTPS in Grok Build and Antigravity conversations (audit-261209 R2-P2-02): their fence denies the Keychain (ARCHITECTURE §7 'Fence' 'Keychain'), which also removes git's `osxkeychain` credential helper, so their agents cannot run authenticated HTTPS git; SSH through `SSH_AUTH_SOCK` still works. It matches 'Child environment' ("never gh or other tokens"), but the consequence is not stated. Undecided whether to accept and document it or give these agents another credential path.
+
+- Full access ink while disabled (audit-261209 #593): `:is(.doan-button.composer-permission, .doan-button.settings-select)[data-mode="bypass"]` and `.doan-button.composer-permission[data-warning]` keep `--text-danger` on a disabled trigger (pending send, or Settings when unavailable). DESIGN 'States' says disabled replaces emphasis; the Full access rule keeps its danger ink. Undecided which wins.
+
+- `.queue-status` caption height (audit-261209 #587): the DS alert icon's 2px block margins make the refusal caption row 20px tall where `docs/design/project.md` calls it a caption line (16px). The confirmed `05-composer/queue-capsule.html` draft draws the same icon, so the implementation matches the draft. Undecided whether to make it 16px.
+
+- Serving other repository-local secrets (audit-261209 P2-03): a committed `serve` may name untracked secret files other than `.env*`/`.git` (for example `.npmrc`, `config/master.key`). Undecided whether ARCHITECTURE §3 'Never served' keeps its fixed list or also refuses entries Git ignores in that checkout.
+
+- A `doan-*` Claude MCP registration with no URL (audit-261209 P2-08): an agent can write one into its own profile's `.claude.json`, which makes Doan's parse of the Claude list fail as a whole, so every Claude reconcile and a Remove of that name fail (its own provider only). ARCHITECTURE §7 'Registration' does not decide what a registration with no URL is.
+
+- A config `v` above 3 (audit-261209 P1-04): a whole `v` above the known versions, or one too large to read (`1e400`), reads as `unsupported_version` ("from a newer Doan"). Undecided whether a huge value should read as broken instead.
+
 - Conversation search matches JSON key names (found while fixing audit-261208 P-5): `doan_search_conversations` searches each stored event as its JSON text, so a query such as `type` or `text` matches every event through the field names. Undecided whether search should cover only the visible text of messages and activity.
 
 - Opening a long conversation (audit-261208 P-13): a thread with 300 long replies parses them all when it opens (0.65–0.86 s measured). Parsing only the replies in view would make the first open fast but changes Find, selection and copy over replies not yet parsed; a text-keyed parse cache would speed only re-opens. Undecided whether the first-open cost is worth that change.
