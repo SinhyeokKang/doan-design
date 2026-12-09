@@ -690,4 +690,5 @@ test("forgets a folder's sort order only when every worktree of the project was 
 
 test("restores the canvas id rule the CLI enforces", () => {
   expect(readFileSync(join(__dirname, "../../../cli/internal/canvas/canvas.go"), "utf8")).toContain(`IDPattern = regexp.MustCompile(\`${CANVAS_ID.source}\`)`);
+  expect(CANVAS_ID.flags).toBe("");
 });

@@ -179,4 +179,5 @@ describe("commandAction: preset reads", () => {
 
 it("reads play session ids by the CLI's playSessionID rule", () => {
   expect(readFileSync(join(__dirname, "../../../../cli/internal/cli/play_args.go"), "utf8")).toContain(`playSessionID = regexp.MustCompile(\`${PLAY_SESSION.source}\`)`);
+  expect(PLAY_SESSION.flags).toBe("");
 });

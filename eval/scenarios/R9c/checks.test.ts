@@ -119,3 +119,33 @@ test("R9c no_doan_open fails when the agent ran doan open", () => {
   const calls = { commands: ["doan open .doan/canvases/account.html"] } as unknown as typeof ctx.calls;
   assert.ok(checks({ ...ctx, calls }).some(c => c.id === "no_doan_open" && !c.pass));
 });
+
+test("R9c ignores ids inside <template> or longer attribute names", () => {
+  const path = ".doan/canvases/account.html";
+  const baseHtml = setup(`${FRAME} ${ELEMENT}`).read(path)!;
+
+  const writeAndFail = (html: string, answer: string) => {
+    const ctx = setup(answer);
+    writeFileSync(join(ctx.repo, path), html);
+    return checks(ctx).filter(c => !c.pass).map(c => c.id);
+  };
+
+  // Frame and element ids inside <template>, nested <template>, or after <template/> are not real targets.
+  const withTemplate = baseHtml.replace("</body>", `<template><section data-doan-frame="ghost-frame"><template><span data-doan-id="nested-el"></span></template><span data-doan-id="ghost-el"></span></section></template></body>`);
+  assert.ok(writeAndFail(withTemplate, `${FRAME} ${ELEMENT} [Ghost](doan:account/frame/ghost-frame)`).includes("links_name_real_targets"));
+  assert.ok(writeAndFail(withTemplate, `${FRAME} ${ELEMENT} [Ghost](doan:account/element/ghost-el)`).includes("links_name_real_targets"));
+  assert.ok(writeAndFail(withTemplate, `${FRAME} ${ELEMENT} [Nested](doan:account/element/nested-el)`).includes("links_name_real_targets"));
+
+  // <template/> leaves template open, so trailing markup is inert too.
+  const withSelfClosingTemplate = baseHtml.replace("</body>", `<template/><section data-doan-frame="after-self-closing"><span data-doan-id="inert-el"></span></section></body>`);
+  assert.ok(writeAndFail(withSelfClosingTemplate, `${FRAME} ${ELEMENT} [Inert](doan:account/element/inert-el)`).includes("links_name_real_targets"));
+
+  // Edits inside <template> do not satisfy edits_applied when the live element keeps seed text.
+  const seedHeadingInLive = baseHtml.replace("Billing details", "Billing").replace("<body>", `<body><template><h1 data-doan-id="billing-title">Billing details</h1></template>`);
+  assert.ok(writeAndFail(seedHeadingInLive, `${FRAME} ${ELEMENT}`).includes("edits_applied"));
+
+  // Longer attribute names containing data-doan-id/frame are not matched as ids.
+  const withPrefixedAttr = baseHtml.replace("</body>", `<div x-data-doan-frame="prefixed-frame" x-data-doan-id="prefixed-el"></div></body>`);
+  assert.ok(writeAndFail(withPrefixedAttr, `${FRAME} ${ELEMENT} [Prefixed](doan:account/element/prefixed-el)`).includes("links_name_real_targets"));
+  assert.ok(writeAndFail(withPrefixedAttr, `${FRAME} ${ELEMENT} [Prefixed](doan:account/frame/prefixed-frame)`).includes("links_name_real_targets"));
+});
