@@ -18,7 +18,8 @@ export type ConversationMethod = typeof conversationMethods[number];
 export const CONVERSATION_ERRORS = ["bad_request", "command_mode_stale", "project_not_open", "canvas_not_found", "no_agent", "cli_missing", "cli_install_failed", "credential_override", "no_session", "session_unavailable", "runtime_unsupported", "session_in_use", "busy", "not_logged_in", "process_exited", "rate_limited", "unknown", "not_found", "stale", "not_running", "queue_limit", "account_changed", "workspace_changed", "sign_in_changed"] as const;
 // attachment_missing: missing names attachments moved, deleted or forgotten since added; replaced, those now folders
 // leading elsewhere. resetsAt (ISO): with rate_limited, when the Doan connection's usage limit resets, if known.
-export interface ConversationError { error: string; missing?: string[]; replaced?: string[]; resetsAt?: string }
+// passthrough: a conversation's reported command names, answered even when its skill list could not be read.
+export interface ConversationError { error: string; missing?: string[]; replaced?: string[]; resetsAt?: string; passthrough?: string[] }
 // A send main took while its conversation's usage limit holds: the message waits as a queued item for the limit's reset
 // at `at` (ISO) and goes out shortly after it.
 export interface ScheduledSend { scheduled: { itemId: string; at: string } }
@@ -161,7 +162,14 @@ export function conversationHandler(service: ConversationService, projects: () =
       if (method === "skills") {
         if (typeof raw.root !== "string" || raw.root.length > LIMITS.path || !validProvider(raw.provider) || !home.skills || (raw.conversationId !== undefined && !validId(raw.conversationId))) throw new Error("bad_request");
         if (!projects().some(p => p.path === raw.root)) throw new Error("project_not_open");
-        const listed = await home.skills.skills(raw.root, raw.provider);
+        let listed;
+        // The conversation's reported names do not depend on the folder's list read, so a failed read still answers them.
+        try { listed = await home.skills.skills(raw.root, raw.provider); }
+        catch (error) {
+          if (raw.conversationId === undefined || !(error instanceof Error)) throw error;
+          // A new error: requests that arrive together share the catalog's one rejection.
+          throw Object.assign(new Error(error.message), { passthrough: service.acpPassthrough(raw.conversationId, raw.root, raw.provider) });
+        }
         // Antigravity's fixed commands and Grok's listed ones already come from SkillCatalog; only passthrough names come
         // from the session.
         const extra = raw.conversationId === undefined || raw.provider === "antigravity" || raw.provider === "grok" ? [] : service.acpCommands(raw.conversationId, raw.root, raw.provider);
@@ -305,11 +313,12 @@ export function conversationHandler(service: ConversationService, projects: () =
         return { error: code, missing: error.missing, ...("replaced" in error && Array.isArray(error.replaced) ? { replaced: error.replaced } : {}) };
       }
       if (code === "rate_limited" && error instanceof Error && "resetsAt" in error && typeof error.resetsAt === "string") return { error: code, resetsAt: error.resetsAt };
+      const passthrough = error instanceof Error && "passthrough" in error && Array.isArray(error.passthrough) ? { passthrough: error.passthrough as string[] } : {};
       const answered = code === "outside_root" ? "session_unavailable" : CONVERSATION_ERRORS.some(known => known === code) ? code : "unknown";
       // No composer explains these beyond "Couldn't start", so the log keeps what refused the start; only Doan's code-shaped
       // words are logged, since an SDK or provider message can embed the provider's reply (POSTMORTEM 2026-11-01).
       if (method === "start" && (answered === "unknown" || answered === "bad_request")) console.error(`doan: conversation start refused: ${answered}${code !== answered ? ` (${startCause(error, code)})` : ""}`);
-      return { error: answered };
+      return { error: answered, ...passthrough };
     }
   };
 }

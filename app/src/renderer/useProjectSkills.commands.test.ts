@@ -125,3 +125,15 @@ test("Grok reads the root's skills and commands without a conversation, keeps th
   expect(pending.skills).toEqual(rows);
   expect(pending.passthrough).toEqual([]);
 });
+
+// A failed list read keeps the last skills, and still takes the conversation's passthrough names main answered with it.
+test("Grok keeps its last skills and takes the conversation's passthrough when the list read fails", async () => {
+  const rows = [{ kind: "skill" as const, name: "alpha", description: "Alpha." }];
+  list.mockResolvedValueOnce({ skills: rows });
+  await render("grok");
+  list.mockResolvedValueOnce({ error: "session_unavailable", passthrough: ["goal"] });
+  const failed = await render("grok", "c1");
+  expect(list).toHaveBeenLastCalledWith({ root: "/code/doan", provider: "grok", conversationId: "c1" });
+  expect(failed.skills).toEqual(rows);
+  expect(failed.passthrough).toEqual(["goal"]);
+});

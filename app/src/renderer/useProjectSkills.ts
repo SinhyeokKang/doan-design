@@ -6,7 +6,8 @@ import type { ComposerTurn } from "./composerRules";
 
 const EMPTY: readonly SkillSummary[] = [];
 const NONE: readonly string[] = [];
-interface Listed { skills: readonly SkillSummary[]; passthrough: readonly string[] }
+// skills: none yet when the first read failed but answered the conversation's passthrough.
+interface Listed { skills?: readonly SkillSummary[]; passthrough: readonly string[] }
 // Read again when a turn ends, so a skill the agent made shows at once. A held turn has ended, so running → holding
 // reads and holding → idle does not.
 const ended = (turn: ComposerTurn) => turn === "idle" || turn === "holding";
@@ -33,6 +34,8 @@ export function useProjectSkills(calls: SkillsCalls, root: string | null, provid
         [key]: { skills: reply.skills, passthrough: reply.passthrough ?? NONE },
         ...(prelisted && key !== baseKey ? { [baseKey]: { skills: reply.skills, passthrough: NONE } } : {}),
       }));
+      // A failed read keeps the last skills; the conversation's passthrough names still come with it.
+      else if (reply.passthrough) { const passthrough = reply.passthrough; setLists(current => ({ ...current, [key]: { ...current[key], passthrough } })); }
     }).catch(error => console.error("Could not read project skills", error)).finally(() => {
       pending.current.delete(key);
       if (entry.again) fetch(root, provider, key);

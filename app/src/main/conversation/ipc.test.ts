@@ -238,6 +238,24 @@ it("lists Grok's commands once and keeps the Home answer apart from a conversati
     expect(list).toHaveBeenCalledOnce();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+// A conversation's reported names do not wait on the folder's list read: a failed read still answers them.
+it("answers a Grok conversation's passthrough names when the list read fails", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
+  try {
+    const prepare = vi.fn<Prepare>(async request => ({ ...preparedRun(request, "grok"), configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, installed: "1.0.98" }));
+    const service = new ConversationService(new ConversationStore(dir), prepare, vi.fn(), () => {});
+    vi.spyOn(service, "acpPassthrough").mockReturnValue(["goal"]);
+    const skills = new SkillCatalog((root, provider) => prepare({ root, mode: "new", runtime: provider, text: "", anchors: [] }), vi.fn(async () => { throw new Error("session_unavailable"); }));
+    const handle = conversationHandler(service, () => [{ path: "/repo", kind: "list", canvases: [] }], { skills });
+    const id = "6190301c-24ce-42a9-8a51-ad4fdf91835e";
+    expect(await handle(true, "skills", { root: "/repo", provider: "grok", conversationId: id })).toEqual({ error: "session_unavailable", passthrough: ["goal"] });
+    expect(await handle(true, "skills", { root: "/repo", provider: "grok" })).toEqual({ error: "session_unavailable" });
+    // Requests that share one failed read: Home never takes the conversation's names.
+    const [conversation, homeReply] = await Promise.all([handle(true, "skills", { root: "/repo", provider: "grok", conversationId: id }), handle(true, "skills", { root: "/repo", provider: "grok" })]);
+    expect(conversation).toEqual({ error: "session_unavailable", passthrough: ["goal"] });
+    expect(homeReply).toEqual({ error: "session_unavailable" });
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 it("answers Grok's conversation:skills with the start code when it is signed out, expired or below its minimum", async () => {
   const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
   try {
