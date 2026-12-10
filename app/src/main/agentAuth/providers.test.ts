@@ -112,6 +112,20 @@ describe("provider auth adapters", () => {
       expect(PROVIDER_AUTH.grok.parseStatus({ ...run(0, "You are not authenticated.\n"), profileDir: dir })).toEqual({ status: "expired" });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+  // Grok Build 2.0.15 signed in through cursor.com (macOS probe): `grok models` exits 0 with this line, and its
+  // cursor::session entry holds a user_id but no name, team or email.
+  it("reads Grok Build 2's cursor.com login as connected", () => {
+    const dir = mkdtempSync(join(tmpdir(), "doan-grok-profile-"));
+    try {
+      mkdirSync(join(dir, ".grok"));
+      writeFileSync(join(dir, ".grok/auth.json"), JSON.stringify({ "cursor::session": {
+        key: "k", auth_mode: "oidc", create_time: "2026-12-10T23:18:28.861547Z", user_id: "google-oauth2|user_01", email: null,
+        coding_data_retention_opt_out: false, refresh_token: "r", expires_at: "2026-12-11T23:18:28Z", oidc_issuer: "https://example.invalid" } }));
+      expect(PROVIDER_AUTH.grok.parseStatus({ ...run(0, "You are logged in with cursor.com.\n\nDefault model: grok-4.7\n"), profileDir: dir }))
+        .toEqual({ status: "connected", account: { id: "google-oauth2|user_01", workspace: null } });
+      expect(PROVIDER_AUTH.grok.parseStatus({ ...run(0, "You are logged in with cursor.com. Extra\n"), profileDir: dir })).toEqual({ status: "failed", code: "check_failed" });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
   it("uses only Grok Build's production OIDC record and refuses linked account files", () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-grok-profile-"));
     try {
