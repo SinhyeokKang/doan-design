@@ -8,9 +8,14 @@ import { useActivationFocus } from "./activationFocus";
 import type { CanvasPress } from "./ComposerParts";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { useHeaderNoDrag } from "./headerNoDrag";
+import { updateIconOnly } from "./agentUsageView";
+import { windowPlatform } from "./windowPlatform";
 
 export interface UpdateHeaderButtonViewProps {
   header: UpdateHeaderView | null; disabled: boolean; open: boolean; shown: UpdateNotice | null; descriptionId: string; titleId: string;
+  // Windows only: whether the button folds to its icon (updateIconOnly); a hidden copy of the full button gives the width
+  // the rule measures. Absent on macOS, which draws neither.
+  iconOnly?: boolean | undefined;
   buttonRef(node: HTMLButtonElement | null): void; contentRef(node: HTMLDivElement | null): void;
   onPress(): void; onOpenChange(open: boolean): void; onOpenAutoFocus(event: Event): void; onCloseAutoFocus(event: Event): void;
   onFocusOutside(event: FocusOutsideEvent): void;
@@ -24,11 +29,15 @@ export function UpdateHeaderButtonView(props: UpdateHeaderButtonViewProps) {
   if (header === null) return <span className="update-anchor" />;
   // Only a press that can answer with a popover (a blocked gate) says it has one; a stopped restart's press restarts.
   const popup = header.popover === UPDATE_BLOCKED || shown !== null ? { "aria-haspopup": "dialog" as const, "aria-expanded": open } : {};
-  return <span className="update-anchor"><Popover.Root open={open && shown !== null} onOpenChange={props.onOpenChange}>
+  const icon = header.busy ? <span className="doan-spinner" aria-hidden="true" /> : <CircleFadingArrowUp aria-hidden="true" />;
+  const iconOnly = props.iconOnly === true;
+  // Folded, the label becomes the button's name and its tooltip; the ready line stays its description.
+  return <span className={iconOnly ? "update-anchor icon-only" : "update-anchor"}><Popover.Root open={open && shown !== null} onOpenChange={props.onOpenChange}>
     <Tooltip><TooltipTrigger asChild><Popover.Anchor asChild><button ref={props.buttonRef} type="button" className="doan-button update-indicator" data-ui-variant="subtle" data-ui-size="sm"
-        disabled={disabled || header.busy} {...popup} aria-describedby={descriptionId} onClick={props.onPress}>
-        {header.busy ? <span className="doan-spinner" aria-hidden="true" /> : <CircleFadingArrowUp aria-hidden="true" />}{header.label}</button></Popover.Anchor></TooltipTrigger>
-      <TooltipContent side="bottom">{header.tooltip}</TooltipContent></Tooltip>
+        disabled={disabled || header.busy} {...popup} {...(iconOnly ? { "aria-label": header.label } : {})} aria-describedby={descriptionId} onClick={props.onPress}>
+        {icon}{iconOnly ? null : header.label}</button></Popover.Anchor></TooltipTrigger>
+      <TooltipContent side="bottom">{iconOnly ? header.label : header.tooltip}</TooltipContent></Tooltip>
+    {props.iconOnly !== undefined && <span className="doan-button update-indicator update-ghost" data-ui-variant="subtle" data-ui-size="sm" aria-hidden="true">{icon}{header.label}</span>}
     <span className="sr-only" id={descriptionId}>{header.tooltip}</span>
     {shown !== null && <Popover.Portal><Popover.Content ref={props.contentRef} className="doan-floating doan-popover update-pop" role="dialog" aria-labelledby={titleId} side="bottom" align="end" sideOffset={4} collisionPadding={8}
       onOpenAutoFocus={props.onOpenAutoFocus} onCloseAutoFocus={props.onCloseAutoFocus} onFocusOutside={props.onFocusOutside}>
@@ -57,6 +66,7 @@ export function UpdateHeaderButton({ disabled, canvasPress }: { disabled: boolea
   // that press, so the popover takes focus. One started from the menu or About opens quietly.
   const pressedRestart = useRef(false);
   const descriptionId = useId(), titleId = useId();
+  const [iconOnly, buttonFold] = useIconFold();
   // The menu's popover can come right after a push, before the render that push asked for.
   const latest = useRef<UpdateSnapshot | null>(null);
   const header = snapshot === null ? null : updateView(snapshot, Date.now()).header;
@@ -106,7 +116,8 @@ export function UpdateHeaderButton({ disabled, canvasPress }: { disabled: boolea
     });
   };
   return <UpdateHeaderButtonView header={header} disabled={disabled} open={isOpen} shown={isOpen ? shown : null} descriptionId={descriptionId} titleId={titleId}
-    buttonRef={node => { button.current = node; }}
+    iconOnly={windowPlatform() === "win32" ? iconOnly : undefined}
+    buttonRef={node => { button.current = node; buttonFold(node); }}
     contentRef={node => { content.current = node; }}
     onPress={press}
     onOpenChange={next => { if (!next) setShown(null); }}
@@ -129,4 +140,31 @@ export function UpdateHeaderButton({ disabled, canvasPress }: { disabled: boolea
       const active = document.activeElement;
       if (active === null || active === document.body) handFocus(() => button.current?.focus());
     }} />;
+}
+
+// Windows: measures the header the button sits in, the hidden full button and Agent usage's provider count, and
+// answers updateIconOnly. The header's size, the usage button's and the full button's (a new label) all re-measure.
+function useIconFold(): [boolean, (node: HTMLButtonElement | null) => void] {
+  const [iconOnly, setIconOnly] = useState(false);
+  const observer = useRef<{ disconnect(): void } | null>(null);
+  const attach = useRef((node: HTMLButtonElement | null) => {
+    observer.current?.disconnect(); observer.current = null;
+    const header = node?.closest("header");
+    if (!node || !header || windowPlatform() !== "win32" || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const modes = header.querySelector(".shell-modes"), ghost = header.querySelector(".update-ghost");
+      if (!modes || !ghost) return;
+      const end = header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight);
+      const usage = Number(header.querySelector(".usage")?.getAttribute("data-providers") ?? 0);
+      setIconOnly(updateIconOnly(end - modes.getBoundingClientRect().right, usage, ghost.getBoundingClientRect().width));
+    };
+    const resized = new ResizeObserver(measure);
+    for (const target of [header, header.querySelector(".update-ghost")]) if (target) resized.observe(target);
+    // Agent usage comes and goes and changes its provider count without resizing the header.
+    const changed = new MutationObserver(measure);
+    changed.observe(header, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-providers"] });
+    observer.current = { disconnect: () => { resized.disconnect(); changed.disconnect(); } };
+    measure();
+  }).current;
+  return [iconOnly, attach];
 }

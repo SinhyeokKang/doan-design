@@ -79,3 +79,33 @@ describe("UpdateHeaderButtonView popover words", () => {
     expect(tree.find(element => element.props.role === "dialog")?.props["aria-labelledby"]).toBe("ht");
   });
 });
+
+// Windows (windows-chrome frame 10): folded to its icon, the label is the name and the tooltip; a hidden copy of the full
+// button is drawn only where the fold is measured.
+describe("UpdateHeaderButtonView on Windows", () => {
+  it("full: the shipped button plus a hidden, unfocusable copy to measure", () => {
+    const markup = html(<UpdateHeaderButtonView {...props({ iconOnly: false })} />);
+    expect(markup.startsWith('<span class="update-anchor"><button')).toBe(true);
+    expect(tag(markup)).not.toContain("aria-label");
+    expect(markup).toMatch(/<span class="doan-button update-indicator update-ghost"[^>]*aria-hidden="true"><svg[^>]*>.*<\/svg>Restart to Update<\/span>/);
+  });
+
+  it("icon-only: named and described as before, no label text", () => {
+    const markup = html(<UpdateHeaderButtonView {...props({ iconOnly: true })} />);
+    expect(markup.startsWith('<span class="update-anchor icon-only"><button')).toBe(true);
+    expect(tag(markup)).toContain('aria-label="Restart to Update"');
+    expect(tag(markup)).toContain('aria-describedby="hd"');
+    expect(markup).toMatch(/<button[^>]*update-indicator[^>]*><svg[^>]*>.*?<\/svg><\/button>/);
+  });
+
+  it("icon-only while restarting: the spinner in place of the icon, disabled, named Restarting", () => {
+    const markup = html(<UpdateHeaderButtonView {...props({ iconOnly: true, header: { label: "Restarting", busy: true, tooltip: "Doan 0.1.1 is ready", popover: null, opened: null } })} />);
+    expect(tag(markup)).toContain("disabled");
+    expect(tag(markup)).toContain('aria-label="Restarting"');
+    expect(markup).toMatch(/<button[^>]*update-indicator[^>]*><span class="doan-spinner" aria-hidden="true"><\/span><\/button>/);
+  });
+
+  it("macOS draws no copy and never folds", () => {
+    expect(html(<UpdateHeaderButtonView {...props()} />)).not.toContain("update-ghost");
+  });
+});
