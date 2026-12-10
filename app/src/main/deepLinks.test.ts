@@ -4,11 +4,13 @@ import { linksInArgv, parseOpenLink, openLinkQueue, resolveOpenLink, resolveOpen
 import { groupProjects } from "../renderer/homeCards";
 import type { FolderEntry } from "./view";
 
+// A case without a platform is a macOS one.
+const platformOf = (item: object) => "platform" in item && item.platform === "win32" ? "win32" : "darwin";
 for (const item of cases.build) test(`reads shared link: ${item.name}`, () => {
-  expect(parseOpenLink(item.expected)).toEqual({ root: item.root, canvas: item.path, ...("frame" in item ? { frame: item.frame } : {}) });
+  expect(parseOpenLink(item.expected, platformOf(item))).toEqual({ root: item.root, canvas: item.path, ...("frame" in item ? { frame: item.frame } : {}) });
 });
 for (const item of cases.refuse) test(`refuses shared link: ${item.name}`, () => {
-  expect(parseOpenLink(item.url)).toBeNull();
+  expect(parseOpenLink(item.url, platformOf(item))).toBeNull();
 });
 test("waits for readiness, keeping only the latest startup URL and consuming it once", () => {
   const deliver = vi.fn(), queue = openLinkQueue(deliver);

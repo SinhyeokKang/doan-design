@@ -592,6 +592,7 @@ func TestOpenLinkCasesFollowEncodingRule(t *testing.T) {
 	var cases struct {
 		Build []struct {
 			Name     string  `json:"name"`
+			Platform string  `json:"platform"`
 			Root     string  `json:"root"`
 			Path     string  `json:"path"`
 			Frame    *string `json:"frame"`
@@ -614,7 +615,12 @@ func TestOpenLinkCasesFollowEncodingRule(t *testing.T) {
 	}
 	encode := func(value string) string { return strings.ReplaceAll(url.QueryEscape(value), "+", "%20") }
 	for _, entry := range cases.Build {
-		got := "doan://open?root=" + encode(entry.Root) + "&canvas=" + encode(entry.Path)
+		root := entry.Root
+		if entry.Platform == "win32" {
+			// A Windows root travels with forward slashes.
+			root = strings.ReplaceAll(root, `\`, "/")
+		}
+		got := "doan://open?root=" + encode(root) + "&canvas=" + encode(entry.Path)
 		if entry.Frame != nil {
 			got += "&frame=" + encode(*entry.Frame)
 		}
