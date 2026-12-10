@@ -223,26 +223,3 @@ describe("Release Notes that couldn’t open", () => {
     expect(releaseNotesFailedLine("0.1.0-rc.2")).toBe("Couldn’t open the release notes in your browser. Try again, or find Doan 0.1.0-rc.2 on GitHub Releases.");
   });
 });
-
-// Windows has no Applications folder: the per-user installer replaces Doan, and the setup file is the way back.
-describe("an install failure on Windows", () => {
-  const failed: UpdateState = { kind: "failed", code: "installFailed", stage: "install", version: "0.1.1" };
-  test("names the update and the setup file instead of the Applications folder", () => {
-    const line = "Doan couldn’t install the update. Try again, or download the setup file from GitHub Releases and run it.";
-    const row = updateView(snapshot(failed), NOW, "win32").row;
-    expect(row.error).toBe(line);
-    expect(row.announcement).toBe(`Couldn’t install Doan 0.1.1. ${line}`);
-  });
-
-  test("macOS keeps its line, and is the default", () => {
-    expect(updateView(snapshot(failed), NOW).row.error).toMatch(/Applications folder/);
-    expect(updateView(snapshot(failed), NOW, "darwin").row.error).toBe(updateView(snapshot(failed), NOW).row.error);
-  });
-
-  test("every other line is the same on both", () => {
-    for (const code of ["offline", "feedMissing", "rateLimited", "checksumMismatch", "diskFull", "other"] as const) {
-      const state: UpdateState = { kind: "failed", code, stage: "check" };
-      expect(updateView(snapshot(state), NOW, "win32")).toEqual(updateView(snapshot(state), NOW));
-    }
-  });
-});

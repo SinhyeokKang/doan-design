@@ -1,4 +1,3 @@
-import type { Platform } from "../../platform/labels";
 import type { SettledUpdateState, UpdateErrorCode, UpdateSnapshot, UpdateState } from "./types";
 
 // PRODUCT §5 item 0 'About'. The renderer imports this module, so it may import only types and modules like it: no
@@ -48,8 +47,6 @@ const ERROR_LINES: Record<UpdateErrorCode, string> = {
   installFailed: "Doan couldn’t replace the app in the Applications folder. Try again, or ask an administrator if your account can’t change apps there.",
   other: "Try again. If it keeps happening, use Copy details to report the problem.",
 };
-// The per-user installer replaces Doan on Windows; the setup file is the way to install it by hand.
-const WINDOWS_INSTALL_FAILED = "Doan couldn’t install the update. Try again, or download the setup file from GitHub Releases and run it.";
 const NO_FEED = "This copy doesn’t update. Tester and locally packaged builds don’t check for updates. To get updates, install Doan from GitHub Releases.";
 // Agent setup's About notice already gives the reason for these copies.
 const DOESNT_UPDATE = "This copy doesn’t update.";
@@ -82,7 +79,7 @@ function failureTitle(state: Extract<UpdateState, { kind: "failed" }>): string {
   }
 }
 
-function settledRow(state: SettledUpdateState, snapshot: UpdateSnapshot, now: number, platform: Platform): UpdateRowView {
+function settledRow(state: SettledUpdateState, snapshot: UpdateSnapshot, now: number): UpdateRowView {
   const withVersion = (text: string) => `${snapshot.version} · ${text}`;
   switch (state.kind) {
     case "idle":
@@ -96,7 +93,7 @@ function settledRow(state: SettledUpdateState, snapshot: UpdateSnapshot, now: nu
       };
     case "failed": {
       const title = failureTitle(state);
-      const line = platform === "win32" && state.code === "installFailed" ? WINDOWS_INSTALL_FAILED : ERROR_LINES[state.code];
+      const line = ERROR_LINES[state.code];
       const actions = state.stage === "check" ? [{ ...CHECK, label: "Retry", ariaLabel: "Retry checking for updates" }]
         : state.stage === "download" ? [NOTES, { ...CHECK, label: "Retry", ariaLabel: `Retry downloading Doan ${state.version}` }]
         : [NOTES, RESTART];
@@ -106,16 +103,16 @@ function settledRow(state: SettledUpdateState, snapshot: UpdateSnapshot, now: nu
   }
 }
 
-function row(snapshot: UpdateSnapshot, now: number, platform: Platform): UpdateRowView {
+function row(snapshot: UpdateSnapshot, now: number): UpdateRowView {
   const { state, version } = snapshot;
   const blocked = snapshot.gate.kind === "blocked";
   switch (state.kind) {
     case "idle":
     case "upToDate":
     case "failed":
-      return settledRow(state, snapshot, now, platform);
+      return settledRow(state, snapshot, now);
     case "checking": {
-      const last = settledRow(state.last, snapshot, now, platform);
+      const last = settledRow(state.last, snapshot, now);
       // An automatic check is quiet, so its failure can go back to this row unchanged. A manual one keeps the check
       // button that asked for it (Check for Updates or a Retry), busy; a row that had none shows Check for Updates.
       if (!state.manual) return last;
@@ -159,14 +156,14 @@ function menu(state: UpdateState): UpdateMenuView {
 }
 
 // `now` (ms since the epoch) dates "Last checked". The menu's other conditions (first run, a modal, a page lock)
-// are menuState's. `platform` changes only the install-failure line.
-export function updateView(snapshot: UpdateSnapshot, now: number, platform: Platform = "darwin"): UpdateView {
+// are menuState's.
+export function updateView(snapshot: UpdateSnapshot, now: number): UpdateView {
   if (snapshot.eligibility.kind === "disabled") {
     const text = snapshot.eligibility.reason === "noFeed" ? NO_FEED : DOESNT_UPDATE;
     return { row: { ...EMPTY_ROW, description: `${snapshot.version} · ${text}` }, autoCheck: null, header: null, menu: { label: "Check for Updates…", action: "openAbout", enabled: true } };
   }
   return {
-    row: row(snapshot, now, platform),
+    row: row(snapshot, now),
     autoCheck: { label: AUTO_CHECK_LABEL, description: AUTO_CHECK_DESCRIPTION, checked: snapshot.autoCheck },
     header: header(snapshot),
     menu: menu(snapshot.state),
