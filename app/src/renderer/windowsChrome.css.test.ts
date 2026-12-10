@@ -43,3 +43,7 @@ test("the folded update button is 32 square, centred, with the disabled ink when
   expect(rule('.shell-top .update-anchor.icon-only .update-indicator[data-ui-variant="subtle"]')).toBe("width: var(--size-control-sm); padding: 0; justify-content: center;");
   expect(rule('.shell-top .update-anchor.icon-only .update-indicator[data-ui-variant="subtle"]:disabled')).toBe("color: var(--text-disabled);");
 });
+
+test("Project Settings' add menu takes the folder menu's 16 px icons", () => {
+  expect(rule(".doan-folder-menu .doan-menu-item > svg, .remote-item > svg")).toBe("flex: none; width: var(--size-icon); height: var(--size-icon);");
+});
