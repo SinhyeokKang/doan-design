@@ -82,10 +82,9 @@ const orOperands = node => { node = unwrap(node); return isOr(node) ? [...orOper
 // An `||` chain with this read and ctrlKey as operands takes either platform's primary modifier; shiftKey or altKey
 // beside metaKey (⌘- or ⇧-click to add) is still macOS's primary.
 function eitherPrimary(parents) {
-  let top = parents.length;
-  while (top > 0 && (isOr(parents[top - 1]) || unwrap(parents[top - 1]) !== parents[top - 1])) top--;
-  if (top === parents.length || !isOr(parents[top])) return false;
-  return orOperands(parents[top]).some(node => isMember(node, "ctrlKey"));
+  let chain;
+  for (let k = parents.length - 1; k >= 0 && (isOr(parents[k]) || unwrap(parents[k]) !== parents[k]); k--) if (isOr(parents[k])) chain = parents[k];
+  return chain ? orOperands(chain).some(node => isMember(node, "ctrlKey")) : false;
 }
 
 // A metaKey read is neutral when negated, copied under its own name or written; otherwise it acts as a modifier.
