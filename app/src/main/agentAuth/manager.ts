@@ -17,6 +17,7 @@ import { CODEX_RETIRED_SETTINGS, label, PROVIDER_AUTH, type ProviderAuth } from 
 import { authStatus, checkVerdict, initialAuthState, transition } from "./state";
 import type { AuthStorage, CleanupRecord } from "./storage";
 import { PROVIDERS, type AccountConnection, type AuthEvent, type AuthMetadata, type AuthRejection, type AuthState, type AuthStatusDto, type AuthTransition, type CheckResult, type Provider, type SignInResult, type ToolFacts } from "./types";
+import { spawnOptions } from "../platform";
 
 // exit is the leader alone. gone also waits for the group and its bounded output drain.
 export interface AuthProcess { onOutput(listener: (text: string, stream?: "stderr") => void): void; exit: Promise<number | null>; gone: Promise<void>; stop(): void; write?(text: string): void }
@@ -940,7 +941,7 @@ function replaceAccount(metadata: AuthMetadata, provider: Provider, connection: 
 }
 
 export const spawnAuthProcess: Spawn = (command, args, { cwd, env, input }) => {
-  const child = spawn(command, args, { cwd, env, detached: true, stdio: [input ? "pipe" : "ignore", "pipe", "pipe"] });
+  const child = spawn(command, args, { cwd, env, ...spawnOptions(), stdio: [input ? "pipe" : "ignore", "pipe", "pipe"] });
   // A login that exits first closes the pipe; a late write must not crash main.
   child.stdin?.on("error", () => {});
   let release!: () => void;

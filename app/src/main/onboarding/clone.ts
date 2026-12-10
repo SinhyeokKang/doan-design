@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { drainOutput, OwnedGroup } from "../conversation/process";
 import { launchEnv } from "../launchEnv";
 import { findOnPath } from "./states";
+import { spawnOptions } from "../platform";
 
 // The one git run onboarding makes: the clone the user approved.
 // Remotes are read from .git/config elsewhere; nothing here runs inside a repository that already exists.
@@ -73,7 +74,7 @@ export function locateGit(where: GitLocation): string | null {
 
 // A detached group, like agent sign-ins: cancel stops the clone and anything it started, and `gone` waits for all.
 export const spawnClone: CloneSpawn = (command, args, env) => {
-  const child = spawn(command, args, { env, cwd: env.HOME ?? "/", detached: true, stdio: ["ignore", "ignore", "pipe"] });
+  const child = spawn(command, args, { env, cwd: env.HOME ?? "/", ...spawnOptions(), stdio: ["ignore", "ignore", "pipe"] });
   let text = "";
   child.stderr!.setEncoding("utf8");
   child.stderr!.on("data", (chunk: string) => { text = (text + chunk).slice(-STDERR_LIMIT); });

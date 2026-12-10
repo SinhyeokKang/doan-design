@@ -28,6 +28,7 @@ import { codexMechanism, codexProfileArgs, codexTurnPermission, fenceArgs, fence
 import { claudeTaskFrame, dropOpenTasks, initialTasks, liveTasks, stopOpenTasks, topLevelAlive, type TaskStep } from "./tasks";
 import type { OpenRunner, Prepared, ReadListing, ReadModels, Runner } from "./service";
 import type { EventPayload, FailureCode, SkillSummary } from "./types";
+import { spawnOptions } from "../platform";
 // steerConsumed: the agent read a steered message, called in line with the run's events so the message
 // takes its place in the thread there.
 export interface SteerHooks { steerConsumed?: (messageId: string) => void }
@@ -149,7 +150,7 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
   if (input.fence && mechanism === "codex-profile" && (!input.fence.denied || !input.fence.socket)) throw new Error("unknown");
   const launch = input.fence && mechanism === "fence" ? fencedCommand(input.command, [...input.args ?? [], "app-server"], fenceArgs("codex", input.fence.paths), input.fence.exec)
     : { command: input.command, args: [...input.args ?? [], ...input.fence ? codexProfileArgs(input.fence.paths, input.fence.denied ?? [], dirname(input.fence.socket ?? ""), (input.sources ?? []).map(source => source.path)) : [], "app-server"] };
-  const child = spawn(launch.command, launch.args, { cwd: input.cwd, env: input.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(launch.command, launch.args, { cwd: input.cwd, env: input.env, ...spawnOptions(), stdio: ["pipe", "pipe", "pipe"] });
   // Given once at thread/start: the thread keeps it for the runner's life, across turns and connector reloads.
   const internal = input.control?.();
   let startingTurn = false; const queued: unknown[] = [];
@@ -482,7 +483,7 @@ async function openClaude(input: Prepared & SteerHooks, emit: (event: EventPaylo
     ...claudePermission(input.permissionMode ?? "default"),
     spawnClaudeCodeProcess(options) {
       const launch = fencedCommand(options.command, options.args, input.fence ? fenceArgs("claude", input.fence.paths) : undefined, input.fence?.exec);
-      const child = spawn(launch.command, launch.args, { cwd: options.cwd, env: options.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawn(launch.command, launch.args, { cwd: options.cwd, env: options.env, ...spawnOptions(), stdio: ["pipe", "pipe", "pipe"] });
       if (child.pid) {
         // A background command runs in a process group of its own that only the CLI's SIGTERM handling reaches, and
         // one that ignores SIGTERM outlives the CLI, so a stop also ends the groups the CLI's descendants started.

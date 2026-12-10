@@ -7,6 +7,7 @@ import { PROVIDER_AUTH } from "./providers";
 import { antigravityUsage, claudeUsage, codexUsage, copilotUsage, usageNotSupported } from "./usageParse";
 import type { UsageReading } from "./usageTypes";
 import type { Provider } from "./types";
+import { spawnOptions } from "../platform";
 
 export type UsageProvider = Provider;
 // A provider may take tens of seconds to answer initialize under heavy load (POSTMORTEM 2026-11-01), so the start has
@@ -214,7 +215,7 @@ async function claudeRead(lease: Pick<Lease, "command" | "env" | "profileDir"> &
     spawnClaudeCodeProcess(spawned) {
       const launch = fence ? profileFencedCommand("claude", fence, lease.profileDir, spawned.command, spawned.args) : { command: spawned.command, args: spawned.args };
       if (!launch) throw new ReadFailure("the fence could not be built");
-      const child = spawnChild(launch.command, launch.args, { cwd: spawned.cwd, env: spawned.env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
+      const child = spawnChild(launch.command, launch.args, { cwd: spawned.cwd, env: spawned.env, ...spawnOptions(), stdio: ["pipe", "pipe", "pipe"] });
       let release!: () => void;
       gone = new Promise(resolve => { release = resolve; });
       if (child.pid) group = new OwnedGroup(child.pid, undefined, undefined, release); else release();

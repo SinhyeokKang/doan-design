@@ -20,6 +20,7 @@ import { imageType, MAX_IMAGE_BYTES, pastedTextAttachments } from "../attachment
 import { fenceArgs, fencedCommand } from "../agentAuth/fence";
 import type { Prepared, Runner } from "./service";
 import type { AttachmentRecord, EventPayload, TurnStage } from "./types";
+import { spawnOptions } from "../platform";
 const OPEN_TIMEOUT_MS = 60_000;
 // ACP stop reasons that mean the agent ran the prompt (protocol schema StopReason, minus "cancelled").
 const RAN = new Set(["end_turn", "max_tokens", "max_turn_requests", "refusal"]);
@@ -44,7 +45,7 @@ export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: Even
   // Every mode of a Doan-connection run is fenced: no ACP server sandboxes its own commands.
   const launch = fencedCommand(input.command, [...input.args ?? [], ...acpLaunchArgs(input.runtime, input.permissionMode)], input.fence ? fenceArgs(input.runtime, hooked ? { ...input.fence.paths, authLink: hooked.file } : input.fence.paths) : undefined, input.fence?.exec);
   let child: ChildProcessWithoutNullStreams;
-  try { child = spawn(launch.command, launch.args, { cwd: input.cwd, env: { ...input.env, ...hooked?.env }, detached: true, stdio: ["pipe", "pipe", "pipe"] }); }
+  try { child = spawn(launch.command, launch.args, { cwd: input.cwd, env: { ...input.env, ...hooked?.env }, ...spawnOptions(), stdio: ["pipe", "pipe", "pipe"] }); }
   catch (error) { hooked?.close(); throw error; }
   let dead = false, failure = "", prompting = false, promptSent = false, finished = false;
   // An MCP approval names Doan's control server as Doan, as the Claude and Codex runners do.
