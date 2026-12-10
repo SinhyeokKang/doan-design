@@ -147,7 +147,7 @@
 - **provider CLI 설치 안내**:
   - `.command` + Terminal.app 대신 `.ps1`을 `powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -File <ps1>`로 새 창에서 연다.
   - 문구는 "PowerShell", "Enter", "Ctrl+C"로 바꾼다(`installCommand.ts:51`, `agentAuthView.ts:125,128`). 실패 상태는 "Couldn’t open PowerShell…"이다.
-  - 설치 명령(PoC 3): Claude `irm https://claude.ai/install.ps1 | iex`, Codex `irm https://chatgpt.com/codex/install.ps1 | iex`, Antigravity `irm https://antigravity.google/cli/install.ps1 | iex`, Grok `irm https://x.ai/cli/unified/install.ps1 | iex`, Copilot `winget install GitHub.Copilot`.
+  - 설치 명령(PoC 3): Claude `irm https://claude.ai/install.ps1 | iex`, Codex `irm https://chatgpt.com/codex/install.ps1 | iex`, Antigravity `irm https://antigravity.google/cli/install.ps1 | iex`, Grok `irm https://x.ai/cli/install.ps1 | iex`(stable channel, macOS의 `install.sh`와 같은 줄. PoC PC는 unified 스크립트를 써서 Grok Build 2.0.15가 깔렸다), Copilot `winget install GitHub.Copilot`.
   - 다섯 provider의 공식 설치는 모두 `.exe`다. Claude native 설치(`%USERPROFILE%\.local\bin\claude.exe`)는 사용자 PATH에 들어가지 않으므로 탐색은 native 설치 위치도 본다. 나머지 위치: Codex `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`, agy `%LOCALAPPDATA%\agy\bin`, grok `%USERPROFILE%\.grok\bin`, copilot `WinGet\Packages\GitHub.Copilot_…`. `.cmd` shim 경로는 npm 설치용으로 남기지만 실기 증거는 없다.
 - **로그인 브라우저 가로채기**: `$BROWSER` hook은 `.cmd`로 만든다. hook과 경로의 한글·공백은 `%LOCALAPPDATA%` 같은 변수 참조로 피한다. Claude는 `$BROWSER` hook을 부른다(`.cmd`, `.exe` 둘 다). 넘기는 URL은 출력된 것과 다르지만 온전하다. Codex는 Windows에서 `$BROWSER`를 부르지 않고 `rundll32`로 기본 브라우저를 연다. 그래서 Codex 로그인 링크는 hook으로 받을 수 없다(PoC 4). Antigravity, Grok, Copilot의 로그인 링크는 F에서 확인한다.
 - **창과 메뉴**:
