@@ -19,7 +19,7 @@ export function holdHeaderNoDrag(bar: HTMLElement, owner: object): () => void {
 }
 
 // An unmount while open releases it like a close.
-export function useHeaderNoDrag(open: boolean, button: RefObject<HTMLElement | null>) {
+export function useHeaderNoDrag(open: boolean, button: RefObject<Element | null>) {
   const owner = useRef({}).current;
   useEffect(() => {
     const bar = button.current?.closest("header");
