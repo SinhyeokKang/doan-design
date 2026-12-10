@@ -2,6 +2,8 @@
 
 Thanks for your interest in Doan. This guide explains how decisions are made, how to set up, which branch to use, what to check before a pull request, and how the repository works with coding agents.
 
+**Pull requests are paused for now** and are not accepted until this note is removed. Issues are welcome: report bugs and suggest features through [GitHub Issues](https://github.com/SinhyeokKang/doan-design/issues). The rest of this guide describes how the repository works and applies again when pull requests reopen.
+
 By taking part you agree to follow the [Code of Conduct](https://github.com/SinhyeokKang/doan-design/blob/main/docs/CODE_OF_CONDUCT.md). Report security issues privately as described in [SECURITY.md](https://github.com/SinhyeokKang/doan-design/blob/main/docs/SECURITY.md), not in a public issue.
 
 ## Before you start
