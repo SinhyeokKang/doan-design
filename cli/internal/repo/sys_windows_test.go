@@ -136,3 +136,36 @@ func TestOpenNoFollowRefusesALinkOnWindows(t *testing.T) {
 		t.Fatal("appended through a link")
 	}
 }
+
+// A junction to a locked directory waits for the same lock, as a symlink does with flock on macOS.
+func TestLockDirectoryThroughAJunctionWaitsOnWindows(t *testing.T) {
+	useTempLocks(t)
+	base := t.TempDir()
+	dir := filepath.Join(base, "project")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(base, "alias")
+	junction(t, alias, dir)
+	lock, err := LockDirectory(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := make(chan error, 1)
+	go func() {
+		other, err := LockDirectory(alias)
+		if err == nil {
+			other.Close()
+		}
+		second <- err
+	}()
+	select {
+	case err := <-second:
+		t.Fatalf("the junction took its own lock: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	lock.Close()
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
+}

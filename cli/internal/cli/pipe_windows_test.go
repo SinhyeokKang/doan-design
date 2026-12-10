@@ -158,3 +158,36 @@ func TestControlProxyKeepsThePipeOpenAfterInputEnds(t *testing.T) {
 		t.Fatalf("output %q", output.String())
 	}
 }
+
+// The app keeps a control connection open until the client ends it, and a pipe cannot half-close: after stdin ends the
+// proxy waits only a grace period after the last answer, then exits.
+func TestControlProxyEndsAfterInputEndsWhenTheAppKeepsThePipeOpen(t *testing.T) {
+	name := testPipeName(t)
+	key := strings.Repeat("a", 64)
+	held := make(chan struct{})
+	t.Cleanup(func() { close(held) })
+	servePipe(t, name, 1, func(f *os.File) {
+		r := bufio.NewReader(f)
+		if line, _ := r.ReadString('\n'); line != "{\"key\":\""+key+"\"}\n" {
+			return
+		}
+		f.WriteString("{\"ok\":true}\n")
+		request, _ := r.ReadString('\n')
+		f.WriteString("reply to " + request)
+		<-held
+	})
+	var output, diagnostic strings.Builder
+	done := make(chan int, 1)
+	go func() { done <- controlProxy(strings.NewReader("{\"id\":1}\n"), &output, &diagnostic, name, key) }()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit %d: %s", code, diagnostic.String())
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the proxy never ended after its input did")
+	}
+	if output.String() != "reply to {\"id\":1}\n" {
+		t.Fatalf("output %q", output.String())
+	}
+}
