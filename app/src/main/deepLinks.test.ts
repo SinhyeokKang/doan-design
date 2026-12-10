@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import cases from "../../../schema/fixtures/open-link/cases.json";
-import { parseOpenLink, openLinkQueue, resolveOpenLink, resolveOpenTarget } from "./deepLinks";
+import { linksInArgv, parseOpenLink, openLinkQueue, resolveOpenLink, resolveOpenTarget } from "./deepLinks";
 import { groupProjects } from "../renderer/homeCards";
 import type { FolderEntry } from "./view";
 
@@ -92,4 +92,20 @@ test("a subfolder canvas opens only when the root lists it", () => {
     .toEqual({ kind: "canvas-not-listed", project: "repo" });
   expect(resolveOpenTarget({ root, canvas: ".doan/ds/forms/bo-button.html" }, [{ path: root, kind: "list", canvases: [{ path: canvas }] }]))
     .toEqual({ kind: "canvas-not-listed", project: "repo" });
+});
+
+// Windows: the CLI writes the root as C:/… (work_rules.go canvasLink); stored roots use `\`.
+test("on Windows reads a drive root with slashes and returns it as stored", () => {
+  const link = (root: string) => `doan://open?root=${encodeURIComponent(root)}&canvas=${encodeURIComponent(".doan/canvases/a.html")}`;
+  expect(parseOpenLink(link("C:/Users/한 글/repo"), "win32")).toEqual({ root: "C:\\Users\\한 글\\repo", canvas: ".doan/canvases/a.html" });
+  for (const root of ["C:\\Users\\repo", "/Users/repo", "C:/Users/../repo", "\\\\server\\share", "//server/share", "C:repo"]) expect(parseOpenLink(link(root), "win32")).toBeNull();
+  // The macOS rule is unchanged: a drive root is not one.
+  expect(parseOpenLink(link("C:/Users/repo"), "darwin")).toBeNull();
+  expect(resolveOpenLink(link("C:/Users/repo"), [{ path: "C:\\Users\\repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }], "win32"))
+    .toEqual({ kind: "navigate", root: "C:\\Users\\repo", canvas: ".doan/canvases/a.html" });
+});
+
+test("finds links among a launch's arguments", () => {
+  expect(linksInArgv(["C:\\Doan\\Doan.exe", "--doan-launch=background", "doan://open?root=C:%2Fr&canvas=a.html", "--flag"])).toEqual(["doan://open?root=C:%2Fr&canvas=a.html"]);
+  expect(linksInArgv(["C:\\Doan\\Doan.exe"])).toEqual([]);
 });

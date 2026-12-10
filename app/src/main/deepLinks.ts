@@ -1,13 +1,27 @@
 import { canvasKind } from "../formats/canvasPath";
 import type { OpenFrameResult, OpenRequest, OpenResponse } from "../formats/types";
 import { groupProjects } from "../renderer/homeCards";
+import { PLATFORM, type Platform } from "./platform";
 import type { FolderEntry } from "./view";
 
 export interface OpenLink { root: string; canvas: string; frame?: string }
 export type OpenLinkResult = ({ kind: "navigate" } & OpenLink) | { kind: "malformed" } | { kind: "unregistered-root" } | { kind: "canvas-not-listed"; project: string };
 export const OPEN_LINK_LIMIT = 8192;
 
-export function parseOpenLink(text: string): OpenLink | null {
+// Windows hands a link to a new Doan.exe as an argument, on first launch and to the running app's `second-instance`.
+export function linksInArgv(argv: readonly string[]): string[] {
+  return argv.filter(arg => /^doan:/i.test(arg));
+}
+
+// The root as the CLI writes it: macOS `/…`; Windows `C:/…` (work_rules.go canvasLink), returned with `\` as roots
+// are stored. Neither takes a `\` or a `..` segment.
+function linkRoot(root: string | null, platform: Platform): string | null {
+  if (root === null || root.split("/").includes("..") || /[\u0000-\u001f\u007f\\]/.test(root)) return null;
+  if (platform === "win32") return /^[A-Za-z]:\//.test(root) ? root.replace(/\//g, "\\") : null;
+  return root.startsWith("/") ? root : null;
+}
+
+export function parseOpenLink(text: string, platform: Platform = PLATFORM): OpenLink | null {
   if (text.length > OPEN_LINK_LIMIT || /[\u0000-\u0020\u007f]/.test(text)) return null;
   let url: URL;
   try {
@@ -18,8 +32,8 @@ export function parseOpenLink(text: string): OpenLink | null {
   if (url.protocol !== "doan:" || url.host !== "open" || url.pathname !== "" || url.username || url.password || url.hash) return null;
   const keys = [...url.searchParams.keys()];
   if (keys.join(",") !== "root,canvas" && keys.join(",") !== "root,canvas,frame") return null;
-  const root = url.searchParams.get("root"), canvas = url.searchParams.get("canvas"), frame = url.searchParams.get("frame");
-  if (!root?.startsWith("/") || root.split("/").includes("..") || /[\u0000-\u001f\u007f\\]/.test(root) ||
+  const root = linkRoot(url.searchParams.get("root"), platform), canvas = url.searchParams.get("canvas"), frame = url.searchParams.get("frame");
+  if (root === null ||
       !canvas || canvasKind(canvas) === null || /[\u0000-\u001f\u007f\\]/.test(canvas) ||
       frame === "" || (frame !== null && /[\u0000-\u001f\u007f]/.test(frame))) return null;
   return { root, canvas, ...(frame === null ? {} : { frame }) };
@@ -46,8 +60,8 @@ function projectName(entry: LinkFolder, entries: readonly LinkFolder[]): string 
   return cards.find(card => card.rows.some(row => row.path === entry.path))!.name;
 }
 // A link reaches here only once no root is loading (index.ts readyOpenLinks); one re-read since is refused as unlisted.
-export function resolveOpenLink(text: string, entries: readonly LinkFolder[]): OpenLinkResult {
-  const link = parseOpenLink(text);
+export function resolveOpenLink(text: string, entries: readonly LinkFolder[], platform: Platform = PLATFORM): OpenLinkResult {
+  const link = parseOpenLink(text, platform);
   if (!link) return { kind: "malformed" };
   const target = resolveOpenTarget(link, entries);
   if (target.kind === "listed") return { ...target, kind: "navigate" };
