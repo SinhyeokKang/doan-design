@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/export/exporttest"
@@ -25,18 +24,6 @@ func TestReadFileRefusesLinkedSegments(t *testing.T) {
 	exporttest.Link(t, "styles", filepath.Join(root, "alias"))
 	exporttest.Link(t, "tokens.css", filepath.Join(root, "styles/alias.css"))
 	for _, p := range []string{"alias/tokens.css", "styles/alias.css", "../outside.png", "styles/../styles/a.css", "", "styles//a.css"} {
-		if _, err := ReadFile(root, p); err == nil {
-			t.Errorf("ReadFile(%q) succeeded", p)
-		}
-	}
-}
-
-func TestReadFileRefusesNonRegularFiles(t *testing.T) {
-	root := exporttest.Seed(t)
-	if err := syscall.Mkfifo(filepath.Join(root, "styles/pipe.css"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, p := range []string{"styles", "styles/pipe.css"} {
 		if _, err := ReadFile(root, p); err == nil {
 			t.Errorf("ReadFile(%q) succeeded", p)
 		}

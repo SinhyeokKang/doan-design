@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-
-	"golang.org/x/sys/unix"
 )
 
 // GitHost is how the CLI finds and runs git. Run fills it from the process; tests use fakes.
@@ -24,11 +22,8 @@ type GitHost struct {
 
 func SystemGitHost(environ []string) GitHost {
 	return GitHost{
-		Environ: environ,
-		Executable: func(path string) bool {
-			info, err := os.Stat(path)
-			return err == nil && info.Mode().IsRegular() && unix.Access(path, unix.X_OK) == nil
-		},
+		Environ:    environ,
+		Executable: executable,
 		Realpath: func(path string) (string, bool) {
 			resolved, err := filepath.EvalSymlinks(path)
 			return resolved, err == nil
@@ -130,7 +125,7 @@ type ClaimedGit struct {
 	Path string
 	// WroteExclude marks a storage pair this run wrote itself, which is no sign that another writer adopted the claim.
 	WroteExclude bool
-	dev, ino     uint64
+	info         os.FileInfo
 }
 
 func ClaimGitDir(root string) (ClaimedGit, error) {
@@ -146,10 +141,7 @@ func ClaimGitDir(root string) (ClaimedGit, error) {
 	if err != nil {
 		return ClaimedGit{}, err
 	}
-	claimed := ClaimedGit{Path: path}
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		claimed.dev, claimed.ino = uint64(st.Dev), uint64(st.Ino)
-	}
+	claimed := ClaimedGit{Path: path, info: info}
 	if !claimed.Owns(info) {
 		return ClaimedGit{}, errors.New(".git changed while claiming it")
 	}
@@ -157,11 +149,10 @@ func ClaimGitDir(root string) (ClaimedGit, error) {
 }
 
 func (c ClaimedGit) Owns(info os.FileInfo) bool {
-	if c.Path == "" || info == nil || !info.IsDir() {
+	if c.Path == "" || c.info == nil || info == nil || !info.IsDir() {
 		return false
 	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && uint64(st.Dev) == c.dev && uint64(st.Ino) == c.ino
+	return os.SameFile(c.info, info)
 }
 
 // RollbackGit removes the claimed .git only while it is still the one this run created.

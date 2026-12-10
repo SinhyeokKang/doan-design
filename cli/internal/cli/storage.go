@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
-	"golang.org/x/sys/unix"
 )
 
 const localGuidance = "Doan files stay in this checkout on this Mac; they do not follow other worktrees or devices. Git worktree removal or git clean -x can delete them; use Export to share a canvas. Existing .gitattributes lines remain. If you previously committed .doan/, those files remain tracked. To stop tracking them, run `git rm -r --cached .doan` in this project folder, then commit. The staged deletions enter your next commit; teammates who pull it lose their .doan/ files. Doan does not run this command or commit."
@@ -147,7 +146,7 @@ func writeAttributes(root string) (bool, error) {
 		return false, nil
 	}
 	// A rename would replace a file the team made read-only, which a write in place would refuse.
-	if info != nil && unix.Access(target, unix.W_OK) != nil {
+	if info != nil && !writable(target) {
 		return false, errors.New(".gitattributes is not writable")
 	}
 	original := bytes.Clone(data)

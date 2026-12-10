@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"golang.org/x/sys/unix"
 )
 
 const ExcludeLabel = ".git/info/exclude"
@@ -99,11 +97,10 @@ func readExclude(path string) ([]byte, os.FileInfo, error) {
 	if !info.Mode().IsRegular() || info.Size() > excludeLimit {
 		return nil, nil, errors.New("exclude must be a regular file of at most 1 MiB")
 	}
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
+	file, err := openNoFollow(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	file := os.NewFile(uintptr(fd), path)
 	defer file.Close()
 	opened, err := file.Stat()
 	if err != nil {
@@ -140,14 +137,14 @@ func excludeWritable(path string, info os.FileInfo) bool {
 	if entry, err := os.Lstat(path); err == nil && entry.Mode()&os.ModeSymlink != 0 {
 		return false
 	}
-	if info != nil && (info.Mode().Perm()&0222 == 0 || unix.Access(path, unix.W_OK) != nil) {
+	if info != nil && (info.Mode().Perm()&0222 == 0 || !writable(path)) {
 		return false
 	}
 	parent := filepath.Dir(path)
 	for {
 		st, err := os.Stat(parent)
 		if err == nil {
-			return st.IsDir() && st.Mode().Perm()&0222 != 0 && unix.Access(parent, unix.W_OK|unix.X_OK) == nil
+			return st.IsDir() && st.Mode().Perm()&0222 != 0 && writableDir(parent)
 		}
 		if !os.IsNotExist(err) {
 			return false
@@ -172,7 +169,7 @@ func ReadStorage(root, home string) StorageInfo {
 		return StorageInfo{"unknown", "exclude_unwritable"}
 	}
 	for _, dir := range []string{loc.gitdir, loc.common} {
-		if unix.Access(dir, unix.R_OK|unix.X_OK) != nil {
+		if !readableDir(dir) {
 			return StorageInfo{"unknown", "git_unreadable"}
 		}
 	}

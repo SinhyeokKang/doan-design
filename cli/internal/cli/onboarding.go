@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
@@ -306,7 +305,7 @@ func exchange(ctx Context, request map[string]any, deadline time.Time, fail func
 	conn, e := ctx.Dial(rt.Socket, deadline)
 	if e != nil {
 		// A left-over runtime file points at a removed or unbound socket; a denied one may be a sandbox around a running app.
-		gone := errors.Is(e, syscall.ENOENT) || errors.Is(e, syscall.ECONNREFUSED)
+		gone := appGone(e)
 		return nil, "", fail("app_not_running", "Cannot connect to Doan"), gone
 	}
 	defer conn.Close()

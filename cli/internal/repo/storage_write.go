@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"golang.org/x/sys/unix"
 )
 
 // WriteStorage only edits the marked pair; callers prepare merge attributes before removing it.
@@ -40,18 +38,13 @@ func WriteStorage(root, home, storage string) (bool, error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 			return false, err
 		}
-		flags := unix.O_WRONLY | unix.O_APPEND | unix.O_NOFOLLOW | unix.O_NONBLOCK
-		if info == nil {
-			flags |= unix.O_CREAT | unix.O_EXCL
-		}
-		fd, err := unix.Open(path, flags, 0644)
-		if errors.Is(err, unix.EEXIST) {
+		file, err := openAppendNoFollow(path, info == nil)
+		if errors.Is(err, os.ErrExist) {
 			return WriteStorage(root, home, storage)
 		}
 		if err != nil {
 			return false, err
 		}
-		file := os.NewFile(uintptr(fd), path)
 		opened, err := file.Stat()
 		if err != nil || !opened.Mode().IsRegular() || (info != nil && !os.SameFile(info, opened)) {
 			file.Close()

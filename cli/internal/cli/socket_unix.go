@@ -1,10 +1,14 @@
+//go:build !windows
+
 package cli
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 )
 
 // ownSocket accepts only a socket this user owns, in a directory this user owns and no one else can write: the runtime file can
@@ -27,7 +31,15 @@ func ownSocket(socket string, uid int) error {
 	return nil
 }
 
-func ownedBy(info os.FileInfo, uid int) bool {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && int(stat.Uid) == uid
+// dialApp connects to the app socket after checking that it is this user's.
+func dialApp(socket string, deadline time.Time) (net.Conn, error) {
+	if e := ownSocket(socket, os.Geteuid()); e != nil {
+		return nil, e
+	}
+	return (&net.Dialer{Deadline: deadline}).Dial("unix", socket)
+}
+
+// appGone reports a dial error that means no app is listening: a removed or unbound socket.
+func appGone(e error) bool {
+	return errors.Is(e, syscall.ENOENT) || errors.Is(e, syscall.ECONNREFUSED)
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -19,10 +18,7 @@ func controlProxy(input io.Reader, output, diagnostic io.Writer, socket, key str
 	if !filepath.IsAbs(socket) || formats.ValidateControlRequest(map[string]any{"key": key}) != nil {
 		return fail()
 	}
-	if err := ownSocket(socket, os.Geteuid()); err != nil {
-		return fail()
-	}
-	conn, err := net.DialTimeout("unix", socket, 2*time.Second)
+	conn, err := dialApp(socket, time.Now().Add(2*time.Second))
 	if err != nil {
 		return fail()
 	}

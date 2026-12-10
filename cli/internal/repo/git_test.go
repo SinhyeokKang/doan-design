@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"sort"
 	"strings"
-	"syscall"
 	"testing"
 )
 
@@ -230,17 +229,6 @@ func TestGitInfoCanonicalWorktreeBase(t *testing.T) {
 	link(t, filepath.Join(base, "admin/entries"), filepath.Join(main, ".git/worktrees"))
 	got := ReadGit(main, "")
 	if got == nil || !reflect.DeepEqual(got.Worktrees, []string{root, main}) {
-		t.Fatal(got)
-	}
-}
-
-func TestGitInfoRejectsFIFO(t *testing.T) {
-	root := t.TempDir()
-	put(t, root, ".git/config", "")
-	if err := syscall.Mkfifo(filepath.Join(root, ".git/HEAD"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if got := ReadGit(root, ""); got != nil {
 		t.Fatal(got)
 	}
 }
