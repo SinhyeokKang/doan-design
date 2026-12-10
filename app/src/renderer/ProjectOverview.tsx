@@ -33,7 +33,7 @@ import { copyText } from "./copyText";
 import { appendQuoteToDraft } from "./threadCopy";
 import { contextRing } from "./contextWindow";
 import { useRingUsage } from "./ContextRing";
-import { DockedComposer, type DockedFieldLink, type DockedOutcome, type DockedRequest } from "./DockedComposer";
+import { DockedComposer, useBackgroundStop, type DockedFieldLink, type DockedOutcome, type DockedRequest } from "./DockedComposer";
 import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, existingMode, readOnlyNotice, waitingAsk, type DockedMode } from "./dockedRules";
 import { generationOf, type DockedSupport } from "./dockedSupport";
 import { dockedChoices } from "./dockedChoices";
@@ -201,6 +201,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   const lastTurn = useMemo(() => events ? turnOf(events, live) : null, [events, live]);
   const stage = conversationId ? run.store.stageOf(conversationId) : null, tasks = conversationId ? run.store.tasksOf(conversationId) : null;
   const stopping = summary?.stopping === true;
+  const backgroundStop = useBackgroundStop(conversationId, summary?.background, (id, turnId) => stopBackground({ conversationId: id, turnId }, request => window.doan.interruptConversation(request)).then(failed => { if (failed) props.onNotice?.(failed); return failed === null; }));
   const turn = useMemo(() => events && Array.isArray(items) && tasks ? threadTurn(events, items, live, stage, root, stopping, turnId => commands && provider && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, tasks, sources, presets) : null,
     [events, items, live, stage, root, stopping, commands, provider, tasks, sources, presets]);
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);
@@ -428,14 +429,13 @@ export function ProjectOverview(props: ProjectOverviewProps) {
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} readOnly={readOnly} project={project} visibility={window.doan} homeDirectory={props.homeDirectory}
         liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={turn}
         tasks={run.store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
-        background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => window.doan.interruptConversation(request)).then(failed => { if (failed) props.onNotice?.(failed); return failed === null; })} canvasListed={canvasListed}
+        background={summary?.background ?? null} backgroundStopping={backgroundStop.stopping} canvasListed={canvasListed}
         conversationListed={id => listedGrace.current!.listed(root, props.list, id, run.listReads(root))} conversationTitle={id => listedTitle(props.list, id)}
         onAnswer={(requestId, optionId) => window.doan.answerConversationPermission({ conversationId, requestId, optionId })}
         onAnswerQuestion={(requestId, answer) => window.doan.answerConversationQuestion({ conversationId, requestId, ...answer })}
         questionDraft={requestId => run.store.questionDraft(conversationId, requestId)} onQuestionDraft={(requestId, action) => run.store.editQuestion(conversationId, requestId, action)}
         popoverCollapsed={waiting => run.store.popoverCollapsed(conversationId, waiting)} onCollapse={waiting => run.store.collapsePopover(conversationId, waiting)} onExpand={() => run.store.expandPopover(conversationId)}
         onFocusComposer={focusField}
-        onStop={() => void window.doan.interruptConversation({ conversationId }).catch(console.error)}
         limitResets={liveReset(summary?.limitResetsAt, props.now, localClock())} resendHidden={run.store.resendHidden(conversationId)}
         onEditAndResend={() => { void editRequest.request(conversationId); }}
         onSignIn={() => props.onSettings({ section: "agents", ...(provider !== "cursor" ? { provider } : {}) })}
@@ -481,6 +481,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         // A conversation another sign-in owns leaves for a new one in this project, taking the refused draft along.
         onStartNew={() => { run.setDrafts(drafts => carryDraft(drafts, key, draftKey({ kind: "new", root }))); run.select(root, null); }}
         onStop={() => { if (conversationId) void window.doan.interruptConversation({ conversationId }).catch(console.error); }}
+        background={conversationId && summary?.background ? { turnId: summary.background.turnId, stopping: backgroundStop.stopping } : null} onStopBackground={backgroundStop.press}
         onRemoveQueued={async itemId => {
           if (!conversationId) return false;
           const reply = await window.doan.removeQueuedMessage({ conversationId, itemId }).catch(error => { console.error(error); return { error: "unknown" }; });

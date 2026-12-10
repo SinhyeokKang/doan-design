@@ -43,8 +43,8 @@ beforeAll(async () => {
             return <TooltipProvider>
               <ConversationThread conversationId="legacy" provider="cursor" items={items} project="example"
                 visibility={{ onWindowVisible: () => noop }} now={Date.parse(at)} liveAfter={Number.MAX_SAFE_INTEGER}
-                turn={{ turnId: "t", at, status: { kind: "none" } }} background={{ turnId: "t" }} onStopBackground={preventRun}
-                canvasListed={() => true} onAnswer={preventRun} onStop={preventRun} onEditAndResend={preventRun}
+                turn={{ turnId: "t", at, status: { kind: "none" } }} background={{ turnId: "t" }}
+                canvasListed={() => true} onAnswer={preventRun} onEditAndResend={preventRun}
                 onSignIn={preventRun} onQuote={preventRun} onRetry={noop} onOpenCanvas={noop} onOpenLink={noop}
                 onCopy={async text => { document.body.dataset.copied = text; return true; }} />
               <DockedComposer mode={{ kind: "existing", conversationId: "legacy", provider: "cursor" }}
@@ -67,8 +67,8 @@ beforeAll(async () => {
             return <TooltipProvider>
               <ConversationThread conversationId="terminal" provider="claude" readOnly items={[user, reply, stopped]} project="example"
                 visibility={{ onWindowVisible: () => noop }} now={Date.parse(at)} liveAfter={Number.MAX_SAFE_INTEGER}
-                turn={{ turnId: "t", at, status: { kind: "none" } }} background={{ turnId: "t" }} onStopBackground={preventRun}
-                canvasListed={() => true} onAnswer={preventRun} onStop={preventRun} onEditAndResend={preventRun}
+                turn={{ turnId: "t", at, status: { kind: "none" } }} background={{ turnId: "t" }}
+                canvasListed={() => true} onAnswer={preventRun} onEditAndResend={preventRun}
                 onSignIn={preventRun} onQuote={preventRun} onRetry={noop} onOpenCanvas={noop} onOpenLink={noop}
                 onCopy={async text => { document.body.dataset.copied = text; return true; }} />
               <DockedComposer mode={{ kind: "existing", conversationId: "terminal", provider: "claude", owner: "legacy-external" }}
@@ -88,7 +88,7 @@ beforeAll(async () => {
             return <TooltipProvider>
               <ConversationThread conversationId="terminal" provider="claude" readOnly items={items} project="example"
                 visibility={{ onWindowVisible: () => noop }} now={Date.parse(at)} liveAfter={Number.MAX_SAFE_INTEGER} turn={null}
-                canvasListed={() => true} onAnswer={preventRun} onStop={preventRun} onEditAndResend={preventRun}
+                canvasListed={() => true} onAnswer={preventRun} onEditAndResend={preventRun}
                 onSignIn={preventRun} onRetry={noop} onOpenCanvas={noop} onOpenLink={noop} onCopy={async () => true} />
               <DockedComposer mode={{ kind: "existing", conversationId: "terminal", provider: "claude", owner: "legacy-external" }}
                 project="example" homeDirectory={null} placeholder="Reply" drafts={new Map()} onDrafts={noop}

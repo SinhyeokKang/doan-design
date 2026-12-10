@@ -25,7 +25,7 @@ import {
   AgentPicker, AttachButton, ComposerCard, ComposerChips, ComposerField, ComposerTools, EffortPicker, PermissionPicker, PresetsButton,
   SendButton, SlashPresets, useComposerDrop, usePresetListOutside, type CanvasPress, type ComposerFieldHandle,
 } from "./ComposerParts";
-import { composerAction, composerShape, focusAfter, steerAllPlan, type ComposerAction, type ComposerTurn, type FocusAction } from "./composerRules";
+import { backgroundStopping, composerAction, composerShape, focusAfter, releasedPress, slotStop, steerAllPlan, type BackgroundPress, type ComposerAction, type ComposerTurn, type FocusAction } from "./composerRules";
 import {
   canvasGoneText, composerPlaceholder, dockedAvailability, dockedMessage, dockedPicker, dockedRefusal, draftKey, EMPTY_DRAFT, readOnlyNotice, sameDraft, settleSent, waitReason,
   type DockedDraft, type DockedMode, type DockedRefusal,
@@ -163,6 +163,10 @@ export interface DockedComposerProps {
   onRecoverDraft?(): Promise<DraftRecoveryOutcome>;
   onRestoreRequest?(conversationId: string, begin: () => Promise<boolean>, signal: AbortSignal): Promise<RestoreRequestOutcome>;
   onStop(): void;
+  // Background work the shown conversation's done turn left running, and whether its Stop is under way (useBackgroundStop):
+  // with nothing to send the slot stops it, by that turn's id. Absent or null: none.
+  background?: { turnId: string; stopping: boolean } | null;
+  onStopBackground?(turnId: string): void;
   // Whether main removed it (a row whose Send now is in flight is not).
   onRemoveQueued(id: string): Promise<boolean>;
   // The canvas panel's: Pick from canvas, the field link, and chip locate for a chip clicked in the field.
@@ -290,8 +294,10 @@ export function DockedComposer(props: DockedComposerProps) {
   const own = dockedMessage(draft, matched);
   const message = lead ?? own;
   const placeholder = composerPlaceholder({ readOnly: isSending || locked, preset: draft.preset, empty: draft.segments.length === 0, mode: mode.kind, text: props.placeholder, suggestion: props.suggestion });
-  const action = composerAction(props.turn, own.text, props.queued.length, limited);
+  const background = props.background ?? null;
+  const action = composerAction(props.turn, own.text, props.queued.length, limited, background !== null);
   const queueHint = action === "queue" ? queueButtonHint(limitResetsAt, now, clock) : null;
+  const stopView = action === "stop" ? slotStop(props.turn, background, props.queued.length, limited) : null;
   const scheduleLine = scheduledFor !== null ? queueStatusLine(scheduledFor, now, clock) : null;
   useEffect(() => {
     const waits = [limitResetsAt, scheduledFor].map(at => at === null ? NaN : Date.parse(at) - Date.now()).filter(ms => ms > 0);
@@ -420,7 +426,11 @@ export function DockedComposer(props: DockedComposerProps) {
     });
   };
 
-  const stop = () => { props.onStop(); focus({ kind: "stopped" }); };
+  // The background work's Stop keeps focus on the slot, which shows the stop under way; the turn's Stop sends it to the field.
+  const stop = () => {
+    if (stopView === null || stopView.background === null) { props.onStop(); focus({ kind: "stopped" }); return; }
+    if (!stopView.stopping) props.onStopBackground?.(stopView.background);
+  };
   // Read through a ref so the link the host holds always reaches this render's key.
   const shownKey = useRef(key); shownKey.current = key;
   const currentProps = useRef(props); currentProps.current = props;
@@ -607,10 +617,10 @@ export function DockedComposer(props: DockedComposerProps) {
     if (text) setAnnouncement(current => current === text ? `${text}\u00a0` : text);
   }, [key, props.runMode]);
 
-  // A disabled button holds no focus, so focus on Stop goes to the field when Stop turns into a disabled Send (POSTMORTEM
-  // 2026-10-24). Read as this render begins, before the commit disables it; focus moved elsewhere stays.
+  // A disabled button holds no focus, so focus on Stop goes to the field when Stop turns into a disabled Send or Queue
+  // (POSTMORTEM 2026-10-24). Read as this render begins, before the commit disables it; focus moved elsewhere stays.
   const slotAction = useRef<ComposerAction>(action);
-  const slotNode = slotAction.current === "stop" && action === "send" && !availability.enabled ? root.current?.querySelector(".composer-send") ?? null : null;
+  const slotNode = slotAction.current === "stop" && action !== "stop" && !availability.enabled ? root.current?.querySelector(".composer-send") ?? null : null;
   const stopLeft = slotNode !== null && typeof document !== "undefined" && document.activeElement === slotNode;
   useLayoutEffect(() => {
     slotAction.current = action;
@@ -687,7 +697,7 @@ export function DockedComposer(props: DockedComposerProps) {
         {slashOpen && slashView && <SlashPresets skills={props.skills} view={slashView} query={slash} listId={listId} highlight={highlight} listRef={slashList} onHighlight={setHighlight} onChoose={(id, kind) => chooseRow(id, kind, true)} retry={presetsRetry} onRetry={props.onPresetsRetry} />}
         <span className="grow" />
         <SendButton action={action} enabled={action === "stop" ? !isSending : availability.enabled} sending={isSending} onSend={() => { if (action === "stop") stop(); else void send(); }} hint={action !== "stop" && reason?.tipOnly ? reason.text : undefined}
-          tip={queueHint?.tip} description={queueHint?.description} />
+          label={stopView?.label} stopping={stopView?.stopping} tip={stopView?.tip ?? queueHint?.tip} description={stopView?.description ?? queueHint?.description} />
       </ComposerTools>
       {drop.cover}
     </ComposerCard>
@@ -735,6 +745,28 @@ type QueueButton = "sendNow" | "remove";
 export interface QueueRowsHandle {
   sendAll(): void;
   sendNow(id: string): Promise<void>;
+}
+
+// The host's side of the slot's background Stop: this window's press of the shown conversation's work, held until main
+// answers, and Stopping as the composer and the thread's line show it. stop settles true once main stopped the work;
+// on false the press goes (the host has said so in a toast) and the slot is Stop again.
+export function useBackgroundStop(conversationId: string | null, background: { turnId: string; stopping?: true } | null | undefined, stop: (conversationId: string, turnId: string) => Promise<boolean>): { stopping: boolean; press(turnId: string): void } {
+  const [pressed, setPressed] = useState<BackgroundPress | null>(null);
+  const mainStopping = background?.stopping === true;
+  const [seen, setSeen] = useState({ conversationId, stopping: mainStopping });
+  if (seen.conversationId !== conversationId || seen.stopping !== mainStopping) {
+    setSeen({ conversationId, stopping: mainStopping });
+    const next = releasedPress(pressed, conversationId, background, seen.conversationId === conversationId && seen.stopping);
+    if (next !== pressed) setPressed(next);
+  }
+  const stopping = backgroundStopping(conversationId, background, pressed);
+  const press = (turnId: string) => {
+    if (conversationId === null || stopping) return;
+    const mine = { conversationId, turnId };
+    setPressed(mine);
+    void stop(conversationId, turnId).catch(() => false).then(ok => { if (!ok) setPressed(current => current === mine ? null : current); });
+  };
+  return { stopping, press };
 }
 
 // command: main sends it alone and takes no Send now for it (a provider command is never steered into a turn).

@@ -430,24 +430,22 @@ test("the words and the screen reader's status: the provider only without a tool
   expect(turnAnnouncement({ kind: "waiting" }, p)).toBe("");
 });
 
-// One sentence for any number of tasks; Stop reads Stopping while this window waits for main
-// or another window pressed it.
+// One sentence for any number of tasks; whether it says the work is stopping is the host's (composerRules backgroundStopping).
 describe("backgroundLine", () => {
   test("none without background work, and none once the person's message entered the thread", () => {
-    expect(backgroundLine({ background: undefined, sending: false, stopping: false })).toBeNull();
-    expect(backgroundLine({ background: null, sending: false, stopping: true })).toBeNull();
-    expect(backgroundLine({ background: { turnId: "t1" }, sending: true, stopping: false })).toBeNull();
-    expect(backgroundLine({ background: { turnId: "t1", stopping: true }, sending: true, stopping: true })).toBeNull();
+    expect(backgroundLine({ background: undefined, sending: false })).toBeNull();
+    expect(backgroundLine({ background: null, sending: false })).toBeNull();
+    expect(backgroundLine({ background: { turnId: "t1" }, sending: true })).toBeNull();
+    expect(backgroundLine({ background: { turnId: "t1", stopping: true }, sending: true })).toBeNull();
   });
 
-  test("Stop at rest, and Stopping when this window pressed it or main says the stop is under way", () => {
-    expect(backgroundLine({ background: { turnId: "t1" }, sending: false, stopping: false })).toEqual({ turnId: "t1", stopping: false });
-    expect(backgroundLine({ background: { turnId: "t1" }, sending: false, stopping: true })).toEqual({ turnId: "t1", stopping: true });
-    expect(backgroundLine({ background: { turnId: "t1", stopping: true }, sending: false, stopping: false })).toEqual({ turnId: "t1", stopping: true });
+  test("the done turn's line otherwise, whether or not main is stopping its work", () => {
+    expect(backgroundLine({ background: { turnId: "t1" }, sending: false })).toEqual({ turnId: "t1" });
+    expect(backgroundLine({ background: { turnId: "t1", stopping: true }, sending: false })).toEqual({ turnId: "t1" });
   });
 });
 
-// The line's Stop names the done turn, so a press that arrives after a newer send stops nothing (main's interrupt).
+// The slot's background Stop names the done turn, so a press that arrives after a newer send stops nothing (main's interrupt).
 // Main answers a refusal as a ConversationError; a failure either way is the toast's text.
 test("stopBackground asks main to stop that turn's work and answers the toast's text only on failure", async () => {
   const interrupt = vi.fn(async (_request: { conversationId: string; turnId: string }): Promise<void | { error: string }> => undefined);

@@ -659,19 +659,20 @@ export function PermissionPicker({ view, disabled, onPick, size = "sm" }: { view
 // The Send slot. While a start is pending it keeps its place with a spinner. While a turn runs the docked composer puts
 // Stop or Queue in the same place (composerAction), so the slot never moves.
 const SLOT_LABELS: Record<ComposerAction, string> = { send: "Send", stop: "Stop", queue: "Queue" };
-// `hint`: why Send is off when no line says so. tip and description: the usage limit's reset, in the tooltip and sr-only
-// description; the name stays the slot's label.
-export function SendButton({ enabled, sending, onSend, action = "send", hint, tip, description }: { enabled: boolean; sending: boolean; onSend(): void; action?: ComposerAction; hint?: string | undefined; tip?: string | undefined; description?: string | undefined }) {
-  const label = SLOT_LABELS[action];
+// `hint`: why Send is off when no line says so. tip and description: the usage limit's reset or what a Stop also does,
+// in the tooltip and sr-only description. label: the name, the slot's own word by default. stopping: a Stop under way.
+export function SendButton({ enabled, sending, onSend, action = "send", hint, tip, description, label: named, stopping = false }: { enabled: boolean; sending: boolean; onSend(): void; action?: ComposerAction; hint?: string | undefined; tip?: string | undefined; description?: string | undefined; label?: string | undefined; stopping?: boolean | undefined }) {
+  const label = named ?? SLOT_LABELS[action];
   const hintId = useId();
   const described = hint ?? description;
   // With a reason it can't send, Send stays focusable (aria-disabled) so its tooltip can give the reason; the reason is
-  // also its own description, which the tooltip then leaves alone.
+  // also its own description, which the tooltip then leaves alone. A Stop under way keeps focus the same way.
   const reasoned = !enabled && hint !== undefined;
+  const held = reasoned || stopping;
   return <IconTip label={reasoned ? hint : tip ?? label}><button type="button" className={`composer-send doan-icon-button${action === "stop" ? " composer-stop" : ""}${sending ? " sending" : ""}`} data-ui-variant="accent" aria-label={label} aria-busy={sending || undefined}
-    {...(reasoned ? { "aria-disabled": true, "data-disabled": "" } : { disabled: !enabled })} aria-describedby={described ? hintId : undefined}
-    data-own-description={description && !hint ? "" : undefined} onClick={() => { if (enabled) onSend(); }}>
-    {sending ? <span className="doan-spinner" aria-hidden="true" /> : action === "stop" ? <Square fill="currentColor" stroke="none" aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
+    {...(held ? { "aria-disabled": true, "data-disabled": "" } : { disabled: !enabled })} aria-describedby={described ? hintId : undefined}
+    data-own-description={description && !hint ? "" : undefined} onClick={() => { if (enabled && !stopping) onSend(); }}>
+    {sending || stopping ? <span className="doan-spinner" aria-hidden="true" /> : action === "stop" ? <Square fill="currentColor" stroke="none" aria-hidden="true" /> : <ArrowUp aria-hidden="true" />}
     {described && <span id={hintId} className="sr-only">{described}</span>}</button></IconTip>;
 }
 

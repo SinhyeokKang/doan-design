@@ -190,11 +190,11 @@ export function nextAnnouncement(previous: Announcement | null, phase: { key: st
 }
 
 // sending: a later turn (the person's next message, or a report turn) takes the line's place in the render it enters,
-// before main's list catches up. stopping: this window's Stop; main's own `stopping` covers a press in the other host.
-export function backgroundLine(input: { background: { turnId: string; stopping?: true } | null | undefined; sending: boolean; stopping: boolean }): { turnId: string; stopping: boolean } | null {
+// before main's list catches up.
+export function backgroundLine(input: { background: { turnId: string; stopping?: true } | null | undefined; sending: boolean }): { turnId: string } | null {
   const { background } = input;
   if (!background || input.sending) return null;
-  return { turnId: background.turnId, stopping: input.stopping || background.stopping === true };
+  return { turnId: background.turnId };
 }
 
 export const BACKGROUND_STOP_FAILED = "Couldn’t stop the background work. Try again.";

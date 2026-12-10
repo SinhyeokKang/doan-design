@@ -53,8 +53,6 @@ const ITEMS = [user("u1", "Start the dev server and check the checkout page"), r
 const body = { tagName: "BODY" };
 let active: unknown;
 let composer: ReturnType<typeof vi.fn<() => void>>;
-let stopBackground: ReturnType<typeof vi.fn<(turnId: string) => Promise<boolean>>>;
-let answer: { resolve(ok: boolean): void };
 let tree: ReactElement<Record<string, unknown>>[];
 let props: ConversationThreadProps;
 // What the scroller finds for a selector (a task row's disclosure for the focus test); nothing by default.
@@ -63,14 +61,13 @@ let select: (selector: string) => unknown = () => null;
 beforeEach(() => {
   hooks.slots = []; hooks.layout = []; hooks.mocked = true; select = () => null;
   active = body; composer = vi.fn<() => void>();
-  stopBackground = vi.fn((_turnId: string) => new Promise<boolean>(resolve => { answer = { resolve }; }));
   vi.stubGlobal("document", { get activeElement() { return active; }, body, hasFocus: () => true });
   vi.stubGlobal("CSS", { escape: (value: string) => value });
   props = {
     conversationId: "c1", items: ITEMS, provider: "claude", project: "acme-web", liveAfter: 0, canvasListed: () => true, visibility: { onWindowVisible: () => () => {} }, now: 0,
-    onAnswer: () => {}, onFocusComposer: composer, onStop: vi.fn(), onEditAndResend: () => {}, onSignIn: () => {}, onRetry: () => {},
+    onAnswer: () => {}, onFocusComposer: composer, onEditAndResend: () => {}, onSignIn: () => {}, onRetry: () => {},
     onOpenCanvas: () => {}, onOpenLink: () => {}, onCopy: async () => true,
-    turn: done, background: { turnId: "t1" }, onStopBackground: stopBackground,
+    turn: done, background: { turnId: "t1" },
   };
 });
 afterEach(() => { hooks.mocked = false; vi.unstubAllGlobals(); });
@@ -99,31 +96,29 @@ function draw(patch: Partial<ConversationThreadProps> = {}, commit?: () => void)
   for (const run of hooks.pending) run();
 }
 const line = () => tree.find(element => element.props["data-item"] === "background");
-const stop = () => tree.find(element => element.type === "button" && String(element.props.className).includes("bg-stop"));
+const STOPPING = "Background work is stopping. Claude Code won’t report on it.";
+// The sentence shown, without the running one a stopping line keeps hidden for its height.
+const sentence = () => text(tree.find(element => element.props.className === "bg-shown") ?? tree.find(element => String(element.props.className).startsWith("bg-text")));
+const held = () => tree.find(element => element.props.className === "bg-hold");
 const text = (element: ReactElement<Record<string, unknown>> | undefined): string => element ? all(element.props.children as ReactNode).length === 0 && typeof element.props.children === "string"
   ? element.props.children : [element.props.children].flat().map(child => typeof child === "string" ? child : isValidElement(child) ? text(child as ReactElement<Record<string, unknown>>) : "").join("") : "";
 const status = () => text(tree.find(element => element.props.role === "status"));
-const settle = () => new Promise(resolve => setTimeout(resolve, 0));
-// Focus on the line's Stop, as the thread reads it: inside the scroller, in the item keyed "background".
-const onStop = { item: "background", closest: () => ({ getAttribute: () => "background" }) };
 
-test("the line sits under the done turn's reply, in the indicator's place, with Stop named for the screen reader", () => {
+test("the line sits under the done turn's reply, in the indicator's place, with no button: the composer's slot stops the work", () => {
   draw();
   expect(line()).toBeDefined();
-  expect(text(line())).toContain(SENTENCE);
-  expect(stop()!.props["aria-label"]).toBe("Stop background work");
-  expect(text(stop())).toBe("Stop");
-  expect(stop()!.props["aria-disabled"]).toBeUndefined();
-  // An ordinary Tab stop: a native button with no tabindex of its own.
-  expect(stop()!.props.tabIndex).toBeUndefined();
+  expect(sentence()).toBe(SENTENCE);
+  expect(tree.some(element => element.type === "button" && tree.indexOf(element) > tree.indexOf(line()!))).toBe(false);
   // Not a live region; the thread's status says it once, in the render it appears.
   expect(line()!.props.role).toBeUndefined();
   expect(status()).toBe("Background work is still running.");
   hooks.mocked = false;
   const out = renderToStaticMarkup(<TooltipProvider><ConversationThread {...props} /></TooltipProvider>);
   expect(out.indexOf("The dev server is running")).toBeLessThan(out.indexOf(SENTENCE));
-  expect(out).toContain('<div class="thread-item" data-item="background"><div class="bg-line"><span class="bg-lead">');
-  expect(out).toContain('<button type="button" class="doan-button bg-stop" data-ui-size="xs" data-ui-variant="subtle" aria-label="Stop background work">');
+  expect(out).toContain(`<div class="thread-item" data-item="background"><div class="bg-line"><span class="bg-lead">`);
+  expect(out).toContain(`<span class="bg-text">${SENTENCE}</span></div></div>`);
+  expect(out).not.toContain("bg-stop");
+  expect(out).not.toContain("Stop background work");
   expect(out).not.toContain("ti-reply");
 });
 
@@ -141,81 +136,34 @@ test("no line without background work, for another turn's work, or in the render
   expect(line()).toBeUndefined();
 });
 
-test("Stop asks once for that turn, then shows Stopping with a spinner and cannot be pressed again; the line stays", async () => {
+// The host's backgroundStopping: this window's press or main's own stopping. The item keeps the running sentence's
+// height (the thread follow watches the thread's height), so the running sentence stays laid out, hidden.
+test("while the work stops, the line says so and keeps the running sentence's height; the status is not read again", () => {
   draw();
-  (stop()!.props.onClick as () => void)();
-  expect(stopBackground).toHaveBeenCalledWith("t1");
-  draw();
+  draw({ backgroundStopping: true });
   expect(line()).toBeDefined();
-  expect(text(stop())).toBe("Stopping");
-  expect(stop()!.props["aria-label"]).toBe("Stopping background work");
-  expect(stop()!.props["aria-disabled"]).toBe(true);
-  expect(stop()!.props["data-disabled"]).toBe("");
-  expect(all(stop()!.props.children as ReactNode).some(child => child.props.className === "doan-spinner")).toBe(true);
-  (stop()!.props.onClick as () => void)();
-  expect(stopBackground).toHaveBeenCalledOnce();
-  // The screen reader's status does not change with Stopping, so the line is not announced again.
+  expect(sentence()).toBe(STOPPING);
+  expect(held()!.props["aria-hidden"]).toBe("true");
+  expect(text(held())).toBe(SENTENCE);
   expect(status()).toBe("Background work is still running.");
-  answer.resolve(true);
-  await settle();
-  draw();
-  expect(text(stop())).toBe("Stopping");
+  hooks.mocked = false;
+  const out = renderToStaticMarkup(<TooltipProvider><ConversationThread {...props} /></TooltipProvider>);
+  expect(out).toContain(`<span class="bg-text stopping"><span class="bg-hold" aria-hidden="true">${SENTENCE}</span><span class="bg-shown">${STOPPING}</span></span>`);
+  hooks.mocked = true;
+  // A stop that failed: the running sentence is back.
+  draw({ backgroundStopping: false });
+  expect(sentence()).toBe(SENTENCE);
+  expect(held()).toBeUndefined();
   // Main drops the line once the process group is gone.
-  draw({ background: null });
+  draw({ background: null, backgroundStopping: true });
   expect(line()).toBeUndefined();
 });
 
-test("a Stop that failed comes back pressable; main's own stopping, from the other window's press, shows Stopping", async () => {
+// Nothing in the line takes focus, so its going moves no focus.
+test("when the line goes, focus is left alone", () => {
   draw();
-  (stop()!.props.onClick as () => void)();
-  answer.resolve(false);
-  await settle();
-  draw();
-  expect(text(stop())).toBe("Stop");
-  expect(stop()!.props["aria-disabled"]).toBeUndefined();
-  (stop()!.props.onClick as () => void)();
-  expect(stopBackground).toHaveBeenCalledTimes(2);
-  hooks.slots = []; hooks.layout = [];
-  draw({ background: { turnId: "t1", stopping: true } });
-  expect(text(stop())).toBe("Stopping");
-  (stop()!.props.onClick as () => void)();
-  expect(stopBackground).toHaveBeenCalledTimes(2);
-});
-
-test("when the line goes while Stop holds focus, focus moves to the composer field; focus elsewhere stays", () => {
-  draw();
-  active = onStop;
   draw({ background: null }, () => { active = body; });
-  expect(composer).toHaveBeenCalledOnce();
-  hooks.slots = []; hooks.layout = []; composer.mockClear();
-  draw({ background: { turnId: "t1" } });
-  active = { elsewhere: true };
-  draw({ background: null });
   expect(composer).not.toHaveBeenCalled();
-  // Stopping keeps the button (aria-disabled, not disabled), so focus stays on it.
-  hooks.slots = []; hooks.layout = [];
-  draw({ background: { turnId: "t1" } });
-  active = onStop;
-  draw({ background: { turnId: "t1", stopping: true } });
-  expect(composer).not.toHaveBeenCalled();
-});
-
-// Main answers a Stop at once when another host's Stop is under way; should that Stop fail, main shows the line without
-// `stopping`, so this host's press must not stay stuck on Stopping.
-test("a Stop main answered for the other host's press comes back when main's stopping ends without the work ending", async () => {
-  draw({ background: { turnId: "t1", stopping: true } });
-  draw({ background: { turnId: "t1" } });
-  (stop()!.props.onClick as () => void)();
-  draw({ background: { turnId: "t1", stopping: true } });
-  answer.resolve(true);
-  await settle();
-  draw({ background: { turnId: "t1", stopping: true } });
-  expect(text(stop())).toBe("Stopping");
-  // The other press failed: main's line is back without stopping while the work runs on.
-  draw({ background: { turnId: "t1" } });
-  draw({ background: { turnId: "t1" } });
-  expect(text(stop())).toBe("Stop");
-  expect(stop()!.props["aria-disabled"]).toBeUndefined();
 });
 
 test("the line goes in the first render whose turn is a later one, before that turn's status arrives", () => {
@@ -234,9 +182,8 @@ test("the sentence counts the task indicators under it and is read once as the l
   draw({ tasks: [task("k2", "Run the header tests")], items: [...ITEMS, { kind: "task", key: "Tt1:k1", seq: 9, task: { taskId: "k1", kind: "agent", description: "Explore the settings screens", status: "completed" } }] });
   expect(text(line())).toContain("1 background task is still running. Claude Code reports when it finishes.");
   expect(status()).toBe("Explore the settings screens finished.");
-  (stop()!.props.onClick as () => void)();
-  draw();
-  expect(text(stop())).toBe("Stopping");
+  draw({ backgroundStopping: true });
+  expect(sentence()).toBe("1 background task is stopping. Claude Code won’t report on it.");
   expect(list()).toBeDefined();
 });
 
