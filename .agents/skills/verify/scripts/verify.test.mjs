@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { devNull, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { plan, runSteps, withLock } from "./verify.mjs";
@@ -55,6 +55,27 @@ test("the platform guard and its tests run once, in shard 1 only", () => {
     assert.ok(planned.find(s => s.name === "verify-tests").args.includes(".agents/skills/verify/scripts/platformGuard.test.mjs"));
   }
   for (const flags of [["--shard", "2/3"], ["--shard", "3/3"]]) assert.ok(!plan(flags).some(s => s.name === "platform-guard"));
+});
+
+test("the Windows CLI checks run after go vet, once, in shard 1 only", () => {
+  for (const flags of [[], ["--eval"], ["--shard", "1/3"]]) {
+    const planned = plan(flags);
+    const names = planned.map(s => s.name);
+    assert.equal(names.indexOf("go-vet-windows"), names.indexOf("go-vet") + 1);
+    assert.equal(names.indexOf("go-build-windows"), names.indexOf("go-vet-windows") + 1);
+    const vet = planned.find(s => s.name === "go-vet-windows"), build = planned.find(s => s.name === "go-build-windows");
+    assert.deepEqual([vet.command, vet.args, vet.env], ["go", ["vet", "./..."], { GOOS: "windows", GOARCH: "amd64" }]);
+    assert.deepEqual([build.command, build.args, build.env], ["go", ["build", "-o", devNull, "./cli/cmd/doan"], { GOOS: "windows", GOARCH: "amd64" }]);
+  }
+  for (const flags of [["--shard", "2/3"], ["--shard", "3/3"]]) assert.ok(!plan(flags).some(s => s.name.endsWith("-windows")));
+});
+
+test("a step's env reaches its child on top of the runner's own", async t => {
+  const dir = await workspace(t);
+  process.env.DOAN_VERIFY_TEST_INHERITED = "kept";
+  t.after(() => { delete process.env.DOAN_VERIFY_TEST_INHERITED; });
+  const result = await runSteps([{ ...step("env", 'if (process.env.DOAN_VERIFY_TEST_ADDED !== "added" || process.env.DOAN_VERIFY_TEST_INHERITED !== "kept") process.exit(3)'), env: { DOAN_VERIFY_TEST_ADDED: "added" } }], dir, dir);
+  assert.equal(result.code, 0);
 });
 
 test("a failed child stops later steps even if it prints PASS", async t => {
