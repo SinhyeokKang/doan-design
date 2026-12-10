@@ -81,6 +81,13 @@ describe("parseWindowsPathProbe", () => {
   test("passes on the user's prompt suggestion setting", () => {
     expect(parseWindowsPathProbe(out({ hklm: null, hkcu: null, promptSuggestion: "false" }), "x", env)).toEqual({ ok: true, path: "C:\\Windows\\system32", promptSuggestion: "false" });
   });
+  test("reads the base64 even when PowerShell wraps it over several lines, for a long Path", () => {
+    const long = Array.from({ length: 120 }, (_, i) => `C:\\Users\\홍길동\\도구 ${i}\\bin`).join(";");
+    expect(long.length).toBeGreaterThan(4096);
+    const encoded = encode({ hklm: null, hkcu: { value: long, kind: "String" } });
+    const wrapped = encoded.match(/.{1,120}/g)!.join("\r\n");
+    expect(parseWindowsPathProbe(`DOAN_PROBE_x_BEGIN\r\n${wrapped}\r\nDOAN_PROBE_x_END\r\n`, "x", { Path: "" })).toEqual({ ok: true, path: long });
+  });
   test("fails without its markers, on bad data or with an empty result", () => {
     expect(parseWindowsPathProbe("nothing", "x", env).ok).toBe(false);
     expect(parseWindowsPathProbe("DOAN_PROBE_x_BEGIN\nnot base64 json\nDOAN_PROBE_x_END", "x", env).ok).toBe(false);

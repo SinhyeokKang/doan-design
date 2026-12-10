@@ -177,6 +177,10 @@ describe("windowsPathInside", () => {
     expect(windowsPathInside("C:\\repo", "C:\\repo\\a\\..\\..\\secret")).toBeNull();
     expect(windowsPathInside("C:\\repo", "C:\\repo\\a\\..\\b.html")).toBe("b.html");
   });
+  test("refuses a \\\\?\\ long-path spelling (fails closed)", () => {
+    expect(windowsPathInside("C:\\repo", "\\\\?\\C:\\repo\\a.html")).toBeNull();
+    expect(windowsPathInside("\\\\?\\C:\\repo", "C:\\repo\\a.html")).toBeNull();
+  });
   test("accepts / separators in either path", () => {
     expect(windowsPathInside("C:/repo", "C:/repo/a/b.html")).toBe("a/b.html");
   });

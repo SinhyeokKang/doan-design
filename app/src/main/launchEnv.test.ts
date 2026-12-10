@@ -35,6 +35,16 @@ describe("launchEnv on Windows", () => {
   test("keeps proxy, CA and locale keys as on macOS", () => {
     expect(launchEnv({ ...WINDOWS, ...NETWORK_LOCALE }, "win32")).toEqual({ ...WINDOWS, ...NETWORK_LOCALE, PATH: SYSTEM_PATH });
   });
+  test("keeps the variables every Windows session has, in any letter case", () => {
+    const session = {
+      SystemDrive: "C:", windir: "C:\\Windows", ProgramFiles: "C:\\Program Files", "ProgramFiles(x86)": "C:\\Program Files (x86)", ProgramW6432: "C:\\Program Files",
+      ProgramData: "C:\\ProgramData", CommonProgramFiles: "C:\\Program Files\\Common Files", "CommonProgramFiles(x86)": "C:\\Program Files (x86)\\Common Files",
+      CommonProgramW6432: "C:\\Program Files\\Common Files", ALLUSERSPROFILE: "C:\\ProgramData", PUBLIC: "C:\\Users\\Public", HOMEDRIVE: "C:", HOMEPATH: "\\Users\\홍길동",
+      COMPUTERNAME: "DESK", USERDOMAIN: "DESK", PROCESSOR_ARCHITECTURE: "AMD64", NUMBER_OF_PROCESSORS: "8", OS: "Windows_NT",
+    };
+    expect(launchEnv({ ...WINDOWS, ...session, "programfiles(X86)": "x", ORCA_TERMINAL_HANDLE: "term_1" }, "win32"))
+      .toEqual({ ...WINDOWS, ...session, "programfiles(X86)": "x", PATH: SYSTEM_PATH });
+  });
   test("gives an empty PATH without SystemRoot rather than a guessed folder", () => {
     expect(launchEnv({}, "win32")).toEqual({ PATH: "" });
   });

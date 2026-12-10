@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ariaKeyShortcuts, deleteKey, deviceName, fileManagerName, isSecondaryPress, primaryModifier, shortcutLabel, trashName } from "./labels";
+import { ariaKeyShortcuts, baseName, childPath, deleteKey, deviceName, fileManagerName, isSecondaryPress, primaryModifier, shortcutLabel, trashName } from "./labels";
 
 const key = (overrides: Partial<{ key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }>) =>
   ({ key: "", metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...overrides });
@@ -114,5 +114,35 @@ describe("deleteKey", () => {
   test("other keys are not delete keys", () => {
     expect(deleteKey(key({ key: "a" }), "darwin")).toBeNull();
     expect(deleteKey(key({ key: "Enter", ctrlKey: true }), "win32")).toBeNull();
+  });
+});
+
+describe("baseName", () => {
+  test("macOS: the last /-segment, trailing slashes dropped", () => {
+    expect(baseName("/Users/홍길동/My Project", "darwin")).toBe("My Project");
+    expect(baseName("/Users/ada/repo/", "darwin")).toBe("repo");
+    expect(baseName("/", "darwin")).toBe("/");
+    // A backslash is a legal character in a macOS name.
+    expect(baseName("/Users/ada/a\\b", "darwin")).toBe("a\\b");
+  });
+  test("Windows: either separator, trailing ones dropped, a drive root kept", () => {
+    expect(baseName("C:\\Users\\홍길동\\My Project", "win32")).toBe("My Project");
+    expect(baseName("C:/Users/홍길동/디자인 시안/", "win32")).toBe("디자인 시안");
+    expect(baseName("D:\\repo\\\\", "win32")).toBe("repo");
+    expect(baseName("C:\\", "win32")).toBe("C:\\");
+  });
+  test("a bare name is itself", () => {
+    expect(baseName("repo", "darwin")).toBe("repo");
+    expect(baseName("repo", "win32")).toBe("repo");
+  });
+});
+
+describe("childPath", () => {
+  test("joins with the platform separator without doubling it", () => {
+    expect(childPath("/Users/ada", "My Project", "darwin")).toBe("/Users/ada/My Project");
+    expect(childPath("/Users/ada/", "repo", "darwin")).toBe("/Users/ada/repo");
+    expect(childPath("C:\\Users\\홍길동", "디자인 시안", "win32")).toBe("C:\\Users\\홍길동\\디자인 시안");
+    expect(childPath("C:\\", "repo", "win32")).toBe("C:\\repo");
+    expect(childPath("D:/work/", "repo", "win32")).toBe("D:/work\\repo");
   });
 });
