@@ -9,8 +9,8 @@
     },
     "socket": {
       "type": "string",
-      "pattern": "^/",
-      "$comment": "Absolute POSIX path; the app is macOS-only."
+      "pattern": "^(/|\\\\\\\\\\.\\\\pipe\\\\doan-[0-9a-f]{32}$)",
+      "$comment": "Absolute POSIX path on macOS, or a local named pipe \\\\.\\pipe\\doan-<32 hex> on Windows."
     },
     "token": {
       "type": "string",
