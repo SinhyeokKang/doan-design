@@ -1703,6 +1703,17 @@ describe("Add file or folder on Windows", () => {
     expect(finish).toHaveBeenCalledWith({ status: "cancelled" });
   });
 
+  // As the source menu does: a request that ends blocked takes its menu with it, so no pick is left for it.
+  test("an agent's request that ends blocked closes its menu", async () => {
+    const finish = vi.fn();
+    await open({ control: { id: "share", root: ROOT, expectedState: SHARE, change: { kind: "serve_add" }, begin: vi.fn(async () => true), finish, waiting: vi.fn() } });
+    await flush(); render();
+    expect(menu()!.props.open).toBe(true);
+    render({ control: undefined }); render();
+    expect(finish).toHaveBeenCalledExactlyOnceWith({ status: "blocked", data: { reason: "config_changed_or_closed" } });
+    expect(menu()!.props.open).toBe(false);
+  });
+
   test("an agent's request goes on to the dialog the person picked", async () => {
     const finish = vi.fn();
     await open({ control: { id: "share", root: ROOT, expectedState: SHARE, change: { kind: "serve_add" }, begin: vi.fn(async () => true), finish, waiting: vi.fn() } });

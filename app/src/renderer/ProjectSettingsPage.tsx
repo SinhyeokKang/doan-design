@@ -456,7 +456,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   useEffect(() => {
     const current = controlDispatch.current, request = current.control, active = controlActive.current;
     if (active && !controlWriting.current && (request?.id !== active.id || current.root !== active.root || !current.config || projectConfigState(current.config) !== active.expectedState)) {
-      setChoice(null); setCreating(false); setSourcePick(null); setRemovingSource(null); finishControl({ status: "blocked", data: { reason: "config_changed_or_closed" } }, active);
+      setChoice(null); setCreating(false); setSourcePick(null); setServeMenu(false); servePick.current = null; setRemovingSource(null); finishControl({ status: "blocked", data: { reason: "config_changed_or_closed" } }, active);
     }
     if (!request || handledControl.current === request.id || current.reading || (!current.config && !current.readError)) return;
     handledControl.current = request.id;
