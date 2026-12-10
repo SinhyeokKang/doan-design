@@ -7,6 +7,7 @@ import { mergeProfileMcpConfig } from "../mcpConnectors/antigravityConfig";
 import { validLabel } from "./metadata";
 import type { SettingMerge } from "./storage";
 import type { AccountIdentity, CheckResult, Provider } from "./types";
+import { PLATFORM, type Platform } from "../platform";
 
 export interface StatusRun { code: number | null; stdout: string; stderr: string; profileDir: string }
 export interface ProviderAuth {
@@ -141,7 +142,7 @@ const HOME_STUB = (dir: string) => ({ [`${dir}/skills/doan/SKILL.md`]: stub });
 // Profile files an earlier build wrote and none writes now, removed when the profile is prepared (manager.ts).
 export const CODEX_RETIRED_SETTINGS = ["rules/doan-handoff.rules"] as const;
 const CLI_RUN = { acpAuth: null, acp: null, verifyByRun: false, hookLink: null, loginClears: false, identity: null };
-export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
+const MAC_AUTH: Record<Provider, ProviderAuth> = {
   // A non-default CLAUDE_CONFIG_DIR gets its own Keychain item; .credentials.json would be the plaintext fallback.
   claude: { command: "claude", args: [], env: {}, login: ["auth", "login"], status: ["auth", "status", "--json"], logout: ["auth", "logout"],
     vault: null, plaintext: [".credentials.json"], settings: { ...SKILL_STUB, "settings.json": CLAUDE_PROFILE_ALLOW }, ...CLI_RUN, hookLink: claudeLink, parseStatus: claudeStatus },
@@ -172,3 +173,14 @@ export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
     vault: [".copilot/config.json"], plaintext: [], settings: { ".copilot/settings.json": '{\n  "storeTokenPlaintext": true\n}\n', ...HOME_STUB(".copilot") }, acpAuth: null,
     acp: { args: ["--acp", "--stdio"], authenticate: null, sessions: ".copilot/session-state" }, verifyByRun: true, hookLink: null, loginClears: false, identity: null, parseStatus: copilotStatus },
 };
+// Windows has no Keychain these CLIs use: Claude Code's normal store there is the profile's .credentials.json, and Codex
+// is pinned to its file store (auth.json in CODEX_HOME), so neither file is a fallback to remove.
+export function providerAuthFor(platform: Platform): Record<Provider, ProviderAuth> {
+  if (platform !== "win32") return MAC_AUTH;
+  return {
+    ...MAC_AUTH,
+    claude: { ...MAC_AUTH.claude, plaintext: [] },
+    codex: { ...MAC_AUTH.codex, args: ["-c", 'cli_auth_credentials_store="file"', "-c", 'mcp_oauth_credentials_store="file"'], plaintext: [] },
+  };
+}
+export const PROVIDER_AUTH = providerAuthFor(PLATFORM);

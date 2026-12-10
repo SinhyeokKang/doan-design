@@ -29,6 +29,7 @@ import { claudeTaskFrame, dropOpenTasks, initialTasks, liveTasks, stopOpenTasks,
 import type { OpenRunner, Prepared, ReadListing, ReadModels, Runner } from "./service";
 import type { EventPayload, FailureCode, SkillSummary } from "./types";
 import { spawnOptions } from "../platform";
+import { agentLaunch } from "../agentAuth/windowsAuth";
 // steerConsumed: the agent read a steered message, called in line with the run's events so the message
 // takes its place in the thread there.
 export interface SteerHooks { steerConsumed?: (messageId: string) => void }
@@ -150,7 +151,8 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
   if (input.fence && mechanism === "codex-profile" && (!input.fence.denied || !input.fence.socket)) throw new Error("unknown");
   const launch = input.fence && mechanism === "fence" ? fencedCommand(input.command, [...input.args ?? [], "app-server"], fenceArgs("codex", input.fence.paths), input.fence.exec)
     : { command: input.command, args: [...input.args ?? [], ...input.fence ? codexProfileArgs(input.fence.paths, input.fence.denied ?? [], dirname(input.fence.socket ?? ""), (input.sources ?? []).map(source => source.path)) : [], "app-server"] };
-  const child = spawn(launch.command, launch.args, { cwd: input.cwd, env: input.env, ...spawnOptions(), stdio: ["pipe", "pipe", "pipe"] });
+  const run = agentLaunch(launch.command, launch.args, input.env);
+  const child = spawn(run.command, run.args, { cwd: input.cwd, env: input.env, ...spawnOptions(), ...(run.verbatim ? { windowsVerbatimArguments: true } : {}), stdio: ["pipe", "pipe", "pipe"] });
   // Given once at thread/start: the thread keeps it for the runner's life, across turns and connector reloads.
   const internal = input.control?.();
   let startingTurn = false; const queued: unknown[] = [];

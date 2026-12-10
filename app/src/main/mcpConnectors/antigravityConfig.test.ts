@@ -295,6 +295,17 @@ describe("syncAntigravityMcpProfile & clearAntigravityMcpProfile", () => {
     expect(realpathSync(profileTokenPath())).toBe(realpathSync(appTokens));
   });
 
+  test("on Windows copies the token at each sync instead of linking it, and a later sync brings the new token", () => {
+    writeUserConfig('{"mcpServers":{"figma":{"url":"https://mcp.figma.com/mcp"}}}');
+    const appTokens = writeToken("app", '{"app":1}');
+    syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true, platform: "win32" });
+    expect(lstatSync(profileTokenPath()).isFile()).toBe(true);
+    expect(readFileSync(profileTokenPath(), "utf8")).toBe('{"app":1}');
+    writeFileSync(appTokens, '{"app":2}');
+    syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true, platform: "win32" });
+    expect(readFileSync(profileTokenPath(), "utf8")).toBe('{"app":2}');
+  });
+
   test.each(["inside", "outside"])("sync handles a user config symlink %s userData", location => {
     const config = { mcpServers: { remote: { url: "https://example.test/mcp" } } };
     const target = join(location === "inside" ? userDataDir : root, "dotfiles-mcp.json");

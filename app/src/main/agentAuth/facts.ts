@@ -1,7 +1,8 @@
 import { basename, isAbsolute } from "node:path";
 import { cliFileName } from "../platform";
 import { parseCliVersion, versionStatus } from "../conversation/sessions";
-import { findOnPath, type ShellProbe } from "../onboarding/states";
+import type { ShellProbe } from "../onboarding/states";
+import { locateProviderCli } from "./windowsAuth";
 import { PROVIDER_AUTH } from "./providers";
 import { launchEnv } from "../launchEnv";
 import type { CliRun } from "../folderState";
@@ -24,8 +25,8 @@ export async function toolFacts(provider: Provider, deps: FactsDeps): Promise<To
     const probe = await deps.shell();
     // An unreadable shell is not proof the CLI is missing; a retry may read it.
     if (!probe.ok) return { cli: "found", version: "unknown", tools };
-    const command = findOnPath(probe.path, PROVIDER_AUTH[provider].command, deps.executable);
-    if (!command) return { cli: "missing", version: "unknown", tools };
+    const { command, npmOnly } = locateProviderCli(provider, probe.path, deps.executable, deps.inherited);
+    if (!command) return { cli: "missing", version: "unknown", tools, ...(npmOnly ? { npmOnly } : {}) };
     const run = await deps.run(command, ["--version"], { ...launchEnv(deps.inherited), ...(provider === "antigravity" ? PROVIDER_AUTH.antigravity.env : {}), PATH: probe.path }, 5000);
     if (run.exitCode !== 0 || run.timedOut) return { cli: "found", version: "unknown", tools };
     const installed = parseCliVersion(run.stdout)?.installed;

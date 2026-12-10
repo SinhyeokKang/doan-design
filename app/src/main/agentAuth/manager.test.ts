@@ -87,6 +87,7 @@ let cipher: Cipher;
 function manager(over: Partial<ConstructorParameters<typeof AuthManager>[0]> = {}, useFence = true) {
   const adapters = { claude: keychainProvider(() => keychain), codex: keychainProvider(() => keychain), grok: fileProvider(tokenAccount), antigravity: fileProvider(tokenAccount), copilot: fileProvider(tokenAccount) };
   return new AuthManager({
+    fenceRule: "win32",
     ...(useFence && over.adapters?.antigravity.acpAuth ? { fence: { userData: dirname(root), exec: "/test/sandbox-exec" } } : {}),
     storage, spawn, adapters, appRuntime: "/data/runtime.json", statusTimeoutMs: 1000,
     inherited: { HOME: "/Users/ada", PATH: "/inherited", GH_TOKEN: "gho-external", ANTHROPIC_API_KEY: "sk-external", CODEX_HOME: "/Users/ada/.codex" },
@@ -171,7 +172,7 @@ describe("sign-in", () => {
   });
   it("starts no ACP process without a usable profile fence", async () => {
     for (const fence of [undefined, { userData: join(root, "missing") }]) {
-      const m = manager({ adapters: withAcp(), ...(fence && { fence }) }, false);
+      const m = manager({ adapters: withAcp(), fenceRule: "darwin", ...(fence && { fence }) }, false);
       await m.load();
       expect(await started(await m.signIn("antigravity", 7)).done).toMatchObject({ error: { code: "sign_in_failed" } });
     }
@@ -1253,6 +1254,14 @@ describe("stop before spawn", () => {
 });
 
 describe("check", () => {
+  it("on darwin starts no fenced provider process without a fence, and Windows runs it without one", async () => {
+    const darwin = manager({ fenceRule: "darwin" }); await darwin.load();
+    expect(await started(await darwin.signIn("grok", 7)).done).toMatchObject({ error: { code: "sign_in_failed" } });
+    expect(spawn).not.toHaveBeenCalled();
+    const windows = manager({ fenceRule: "win32" }); await windows.load();
+    await signedInCursor(windows, "u1");
+    expect(spawn).toHaveBeenCalled();
+  });
   it("materializes the vault for the status process and absorbs a runtime refresh", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
@@ -2346,6 +2355,7 @@ describe("MCP connector steps", () => {
     let stopTurn: (() => Promise<void>) | undefined;
     const auth = manager({ mcpLogout: logout, stopRuns: async () => { await stopTurn?.(); } });
     const connectors = (prefs = preferences) => new McpService({
+    fenceRule: "win32",
       auth, preferences: prefs, realHome, userDataDir, antigravityProfileDir: () => profileDir, store: new ConnectorStore(userDataDir),
       readiness: () => ({ ready: false, cause: "not_connected", action: "signIn" }), spawn, spawnPty: spawn, openExternal: async () => {}, publish: () => {},
     });

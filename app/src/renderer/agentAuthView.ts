@@ -2,6 +2,7 @@ import type { AuthReason, AuthSnapshot } from "../main/agentAuth/ipc";
 import type { AuthAttempt, AuthErrorCode, AuthStatusDto, Provider, StoredProvider } from "../main/agentAuth/types";
 import type { InstallResult } from "../main/installCommand";
 import type { SettingsTarget } from "./settingsSections";
+import type { Platform } from "../platform/labels";
 
 // Shared by onboarding, Settings, Home and conversations. States come from agent-auth DTOs only, never re-judged here.
 export const PROVIDER_NAMES: Record<Provider, string> = { claude: "Claude Code", codex: "Codex", grok: "Grok Build", antigravity: "Antigravity", copilot: "GitHub Copilot" };
@@ -37,6 +38,9 @@ function button<C extends string>(command: C, label: string, variant: Button["va
 }
 function alert<C extends string>(body: string, actions: Button<C>[], title?: string): Notice<C> { return { role: "alert", spinner: false, ...(title ? { title } : {}), body, actions }; }
 function progress(title: string, actions: AuthButton[], body?: string): Notice { return { role: "status", spinner: true, title, ...(body ? { body } : {}), actions }; }
+// The window's platform from preload (window.doan.platform); darwin where there is none.
+export function windowPlatform(): Platform { return (globalThis as { doan?: { platform?: unknown } }).doan?.platform === "win32" ? "win32" : "darwin"; }
+
 function disable(view: ProviderView): ProviderView {
   const off = (b: AuthButton): AuthButton => ({ ...b, disabled: true });
   return { ...view, button: view.button && off(view.button), notice: view.notice && { ...view.notice, actions: view.notice.actions.map(off) }, paste: view.paste && { ...view.paste, button: off(view.paste.button) }, signOut: view.signOut && off(view.signOut) };
@@ -57,7 +61,7 @@ function errorNotice(status: AuthStatusDto, ctx: ProviderContext): Notice | null
     case "sign_in_failed":
       return alert((ctx.failures ?? 0) >= 2 ? `Sign-in to ${name} keeps failing. Check your browser and network, or connect another agent.` : "Sign-in didn’t finish. Try again.", [signIn]);
     case "network": return alert(`Couldn’t reach ${name}. Check your connection and try again.`, [connected ? retry : signIn]);
-    case "storage_failed": return alert("Couldn’t save this connection securely. Allow Doan to use your Keychain, then sign in again.", [signIn]);
+    case "storage_failed": return alert(windowPlatform() === "win32" ? "Couldn’t save this connection securely. Sign in again." : "Couldn’t save this connection securely. Allow Doan to use your Keychain, then sign in again.", [signIn]);
     case "check_failed": return alert("Couldn’t check your connections.", [connected ? retry : signIn]);
     default: return null;
   }
@@ -70,7 +74,8 @@ function readinessView(status: AuthStatusDto, ctx: ProviderContext, view: Provid
   if (r.ready) return ctx.settings ? view : { ...view, button: button("signIn", "Connected", "prominent", true, `Connected to ${name}`) };
   switch (r.cause) {
     case "cli_missing": case "version_unsupported": return {
-      ...view, detail: r.cause === "cli_missing" ? "Not installed" : "This version is older than Doan supports.", ...installRowView({ cause: r.cause }, ctx.install ?? null, name),
+      // npmOnly: Windows Claude Code from npm only; Install runs the native installer, which sits beside the npm one.
+      ...view, detail: r.cause === "cli_missing" ? (r.npmOnly ? "Doan needs the native install" : "Not installed") : "This version is older than Doan supports.", ...installRowView({ cause: r.cause }, ctx.install ?? null, name),
     };
     case "version_unknown": return { ...view, notice: alert(`Check that ${name} is installed correctly, then check again.`, [check(provider, "Check again", true)], `Couldn’t read the ${name} version`) };
     case "version_incompatible": return { ...view, notice: alert(`Update ${name} or wait for a Doan update, then check again.`, [check(provider, "Check again", true)], `Doan can’t run this ${name} version`) };
@@ -114,7 +119,8 @@ function readinessView(status: AuthStatusDto, ctx: ProviderContext, view: Provid
 }
 
 // A state left from the other action reads as before the click.
-export function installRowView(readiness: { cause: "cli_missing" | "version_unsupported" }, install: InstallState | null, name: string): Pick<ProviderView, "button" | "helper" | "notice"> {
+export function installRowView(readiness: { cause: "cli_missing" | "version_unsupported" }, install: InstallState | null, name: string, platform: Platform = windowPlatform()): Pick<ProviderView, "button" | "helper" | "notice"> {
+  const windows = platform === "win32", app = windows ? "PowerShell" : "Terminal";
   const action = readiness.cause === "cli_missing" ? "install" : "update";
   const label = action === "install" ? "Install" : "Update";
   const before = `After you ${action} it, Doan checks again when you return.`;
@@ -122,10 +128,10 @@ export function installRowView(readiness: { cause: "cli_missing" | "version_unsu
   const state = install?.action === action ? install : null;
   switch (state?.result) {
     case undefined: return { button: primary, helper: before, notice: null };
-    case "failed": return { button: primary, helper: null, notice: alert(`Couldn’t open Terminal to ${action} ${name}. Open the install page to ${action} it yourself.`, [button("installPage", "Open install page", "prominent", false, `Open the ${name} install page`)]) };
+    case "failed": return { button: primary, helper: null, notice: alert(`Couldn’t open ${app} to ${action} ${name}. Open the install page to ${action} it yourself.`, [button("installPage", "Open install page", "prominent", false, `Open the ${name} install page`)]) };
     case "pageFailed": return { button: primary, helper: null, notice: alert(`Couldn’t open the ${name} install page.`, []) };
     case "terminal": case "page": {
-      const helper = state.result === "terminal" ? `Terminal is open with the ${action} command. Press Return there, then come back to Doan.` : before;
+      const helper = state.result === "terminal" ? `${app} is open with the ${action} command. Press ${windows ? "Enter" : "Return"} there, then come back to Doan.` : before;
       // The return check already ran, so the cause is still there: this check re-reads tool facts and costs nothing.
       return { button: state.checked ? button("check", "Check again", "prominent", false, `Check ${name} again`) : primary, helper, notice: null };
     }

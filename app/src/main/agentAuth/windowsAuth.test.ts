@@ -1,0 +1,75 @@
+import { describe, expect, it } from "vitest";
+import { agentLaunch, isolatedHome, locateProviderCli } from "./windowsAuth";
+import { PROVIDER_AUTH, providerAuthFor } from "./providers";
+import { agyOpen, AGY_SIGN_IN_PREFIX, AUTH_LINK_FILE, AUTH_LINK_MARKER, browserHook } from "./antigravity";
+import { readiness } from "./state";
+import { initialAuthState } from "./state";
+
+const PROFILE = "C:\\Users\\홍 길동";
+const DIR = "C:\\Users\\홍 길동\\AppData\\Roaming\\Doan\\agent-auth\\profiles\\grok";
+
+describe("credentials on Windows", () => {
+  it("keeps Claude's .credentials.json and pins Codex to its file store; macOS keeps the Keychain rules", () => {
+    const windows = providerAuthFor("win32"), mac = providerAuthFor("darwin");
+    expect(windows.claude.plaintext).toEqual([]);
+    expect(windows.codex.args).toEqual(["-c", 'cli_auth_credentials_store="file"', "-c", 'mcp_oauth_credentials_store="file"']);
+    expect(windows.codex.plaintext).toEqual([]);
+    expect(mac.claude.plaintext).toEqual([".credentials.json"]);
+    expect(mac.codex.args).toEqual(["-c", 'cli_auth_credentials_store="keyring"', "-c", 'mcp_oauth_credentials_store="keyring"']);
+    expect(mac.codex.plaintext).toEqual(["auth.json"]);
+    expect(PROVIDER_AUTH).toBe(mac);
+    expect(windows.grok).toBe(mac.grok);
+  });
+  it("gives HOME-isolated providers the dedicated folder as USERPROFILE too, and Copilot its COPILOT_HOME", () => {
+    const env = { HOME: DIR, UserProfile: PROFILE, GIT_CONFIG_GLOBAL: `${PROFILE}\\.gitconfig`, PATH: "C:\\bin" };
+    expect(isolatedHome("grok", env, DIR, "win32")).toEqual({ HOME: DIR, USERPROFILE: DIR, GIT_CONFIG_GLOBAL: `${PROFILE}\\.gitconfig`, PATH: "C:\\bin" });
+    expect(isolatedHome("copilot", env, DIR, "win32")).toMatchObject({ USERPROFILE: DIR, COPILOT_HOME: `${DIR}\\.copilot` });
+    expect(isolatedHome("claude", env, DIR, "win32")).toBe(env);
+    expect(isolatedHome("grok", env, DIR, "darwin")).toBe(env);
+  });
+});
+
+describe("finding Claude Code on Windows", () => {
+  const files = (...paths: string[]) => (path: string) => paths.includes(path);
+  const env = { USERPROFILE: PROFILE };
+  it("uses claude.exe on PATH first, then the native installer's folder it leaves off PATH", () => {
+    expect(locateProviderCli("claude", "C:\\tools;C:\\npm", files("C:\\npm\\claude.exe", `${PROFILE}\\.local\\bin\\claude.exe`), env, "win32")).toEqual({ command: "C:\\npm\\claude.exe" });
+    expect(locateProviderCli("claude", "C:\\tools", files(`${PROFILE}\\.local\\bin\\claude.exe`), env, "win32")).toEqual({ command: `${PROFILE}\\.local\\bin\\claude.exe` });
+  });
+  it("reports an npm claude.cmd alone as npmOnly, and nothing as missing", () => {
+    expect(locateProviderCli("claude", "C:\\npm", files("C:\\npm\\claude.cmd"), env, "win32")).toEqual({ command: null, npmOnly: true });
+    expect(locateProviderCli("claude", "C:\\npm", files(), env, "win32")).toEqual({ command: null });
+  });
+  it("finds the other providers and every macOS CLI on PATH as before", () => {
+    expect(locateProviderCli("codex", "C:\\npm", files("C:\\npm\\codex.cmd"), env, "win32")).toEqual({ command: "C:\\npm\\codex.cmd" });
+    expect(locateProviderCli("claude", "/usr/bin:/opt/bin", files("/opt/bin/claude"), {}, "darwin")).toEqual({ command: "/opt/bin/claude" });
+  });
+  it("keeps cli_missing and its Install action for npmOnly, so the Install button runs the native installer", () => {
+    expect(readiness(initialAuthState("claude", null), { cli: "missing", version: "unknown", tools: "ready", npmOnly: true })).toEqual({ ready: false, cause: "cli_missing", action: "install", npmOnly: true });
+    expect(readiness(initialAuthState("claude", null), { cli: "missing", version: "unknown", tools: "ready" })).toEqual({ ready: false, cause: "cli_missing", action: "install" });
+  });
+});
+
+describe("sign-in hooks on Windows", () => {
+  it("are batch files with no path in them, that copy the link before delayed expansion", () => {
+    for (const hook of [browserHook("win32"), agyOpen("win32")]) {
+      expect(hook.name.endsWith(".cmd")).toBe(true);
+      const lines = hook.script.split("\r\n");
+      expect(lines.slice(0, 3)).toEqual(["@echo off", "setlocal DisableDelayedExpansion", 'set "DOAN_U=%~1"']);
+      expect(lines.indexOf("setlocal EnableDelayedExpansion")).toBeGreaterThan(2);
+      expect(hook.script).not.toMatch(/[\\/]Users|\/usr|[^\x20-\x7e\r\n]/);
+    }
+    expect(browserHook("win32").script).toContain(`>&2 echo(${AUTH_LINK_MARKER}!DOAN_U!`);
+    expect(browserHook("win32").script).toContain(`if defined ${AUTH_LINK_FILE} >>"!${AUTH_LINK_FILE}!" echo(!DOAN_U!`);
+    expect(agyOpen("win32").script).toContain(`if "!DOAN_U:~0,${AGY_SIGN_IN_PREFIX.length}!"=="${AGY_SIGN_IN_PREFIX}" (`);
+    expect(agyOpen("win32").script).toContain('start "" "!DOAN_U!"');
+  });
+  it("stay the sh scripts on macOS", () => {
+    expect(browserHook("darwin").name).toBe("browser-hook");
+    expect(agyOpen("darwin").name).toBe("agy-bin/open");
+  });
+});
+
+it("launches macOS agents as given", () => {
+  expect(agentLaunch("/bin/codex", ["app-server"], {}, "darwin")).toEqual({ command: "/bin/codex", args: ["app-server"], verbatim: false });
+});

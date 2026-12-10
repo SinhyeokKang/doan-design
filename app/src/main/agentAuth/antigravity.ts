@@ -1,6 +1,7 @@
 import { lstatSync, rmSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
+import { PLATFORM, type Platform } from "../platform";
 import { ACP_PROTOCOL_VERSION } from "../conversation/acp";
 import { object } from "../conversation/sessions";
 
@@ -34,6 +35,37 @@ export const AGY_OPEN = { name: "agy-bin/open", script: [
   'exec /usr/bin/open "$@"',
   "",
 ].join("\n") } as const;
+
+// Windows runs the hooks as batch files (no sh). The argument is copied into a variable before delayed expansion is on,
+// so `&`, `%` and `!` in a URL are never parsed as cmd syntax; the files hold no path, so a Korean or spaced
+// userData never reaches the OEM code page cmd reads them in.
+const WINDOWS_LINK = [
+  "@echo off",
+  "setlocal DisableDelayedExpansion",
+  'set "DOAN_U=%~1"',
+];
+export const BROWSER_HOOK_WINDOWS = { name: "browser-hook.cmd", script: [
+  ...WINDOWS_LINK,
+  "setlocal EnableDelayedExpansion",
+  `>&2 echo(${AUTH_LINK_MARKER}!DOAN_U!`,
+  `if defined ${AUTH_LINK_FILE} >>"!${AUTH_LINK_FILE}!" echo(!DOAN_U!`,
+  "exit /b 0",
+  "",
+].join("\r\n") } as const;
+// The open agy finds on PATH: a Google OAuth link is recorded and never opened, anything else goes to the default handler.
+export const AGY_OPEN_WINDOWS = { name: "agy-bin/open.cmd", script: [
+  ...WINDOWS_LINK,
+  "setlocal EnableDelayedExpansion",
+  `if "!DOAN_U:~0,${AGY_SIGN_IN_PREFIX.length}!"=="${AGY_SIGN_IN_PREFIX}" (`,
+  `  if defined ${AUTH_LINK_FILE} >>"!${AUTH_LINK_FILE}!" echo(!DOAN_U!`,
+  "  exit /b 0",
+  ")",
+  'start "" "!DOAN_U!"',
+  "exit /b 0",
+  "",
+].join("\r\n") } as const;
+export const browserHook = (platform: Platform = PLATFORM) => platform === "win32" ? BROWSER_HOOK_WINDOWS : BROWSER_HOOK;
+export const agyOpen = (platform: Platform = PLATFORM) => platform === "win32" ? AGY_OPEN_WINDOWS : AGY_OPEN;
 
 export interface SignInLink { url: string; redirect: URL; state: string }
 // Only a Google OAuth request that returns to the server's own loopback listener is a sign-in link.
