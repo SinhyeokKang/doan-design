@@ -58,7 +58,7 @@ it("a Codex sign-out stops a lease-free pending MCP logout before its own MCP st
   cli.registered.codex.set("doan-notion", { url: "https://mcp.notion.com/mcp", auth: true });
   cli.hanging.add("codex logout doan-notion");
   const stopRuns = vi.fn(async (_provider: Provider) => {});
-  const m = new AuthManager({
+  const m = new AuthManager({ fenceRule: "win32",
     storage: new AuthStorage(join(root, "agent-auth"), fakeCipher()), spawn, inherited: { HOME: "/Users/ada", PATH: "/usr/bin" }, appRuntime: "/data/runtime.json",
     adapters: { claude: codex, codex, grok: codex, antigravity: codex, copilot: codex }, statusTimeoutMs: 60_000,
     locate: async () => ({ command: "/verified/bin/codex", path: "/verified/bin" }), stopRuns,
@@ -67,7 +67,7 @@ it("a Codex sign-out stops a lease-free pending MCP logout before its own MCP st
   });
   await m.load();
   await (await m.signIn("codex", 7) as { done: Promise<unknown> }).done;
-  service = new McpService({
+  service = new McpService({ fenceRule: "win32",
     store, auth: m, preferences: createPreferencesStore(join(userData, "preferences.json")),
     realHome: join(root, "home"), userDataDir: userData, antigravityProfileDir: profile => join(userData, "agent-auth", "profiles", profile),
     readiness: () => ({ ready: true }), spawn: cli.spawn, spawnPty: cli.spawnPty,
@@ -94,7 +94,7 @@ it("a Grok sign-in again and a Grok sign-out each clear Grok's connection histor
   mkdirSync(userData);
   const store = new ConnectorStore(userData);
   const grok: ProviderAuth = { ...codex, command: "grok", args: [] };
-  const m = new AuthManager({
+  const m = new AuthManager({ fenceRule: "win32",
     storage: new AuthStorage(join(root, "agent-auth"), fakeCipher()), spawn, inherited: { HOME: "/Users/ada", PATH: "/usr/bin" }, appRuntime: "/data/runtime.json",
     adapters: { claude: codex, codex, grok, antigravity: codex, copilot: codex }, statusTimeoutMs: 60_000,
     locate: async provider => ({ command: `/verified/bin/${provider}`, path: "/verified/bin" }),
@@ -102,7 +102,7 @@ it("a Grok sign-in again and a Grok sign-out each clear Grok's connection histor
     mcpLogout: (provider, request) => service?.logoutForAuth(provider, request) ?? Promise.resolve({ failed: [] }),
   });
   await m.load();
-  service = new McpService({
+  service = new McpService({ fenceRule: "win32",
     store, auth: m, preferences: createPreferencesStore(join(userData, "preferences.json")),
     realHome: join(root, "home"), userDataDir: userData, antigravityProfileDir: profile => join(userData, "agent-auth", "profiles", profile),
     readiness: () => ({ ready: false, cause: "not_connected", action: "signIn" }), spawn: cli.spawn, spawnPty: cli.spawnPty,

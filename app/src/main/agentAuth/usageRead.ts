@@ -2,6 +2,8 @@ import { spawn as spawnChild } from "node:child_process";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { OwnedGroup } from "../conversation/process";
 import { profileFencedCommand } from "./fence";
+import { fenceMissing } from "./fenceGate";
+import type { Platform } from "../platform";
 import type { AuthProcess, Lease, Spawn } from "./manager";
 import { PROVIDER_AUTH } from "./providers";
 import { antigravityUsage, claudeUsage, codexUsage, copilotUsage, usageNotSupported } from "./usageParse";
@@ -19,9 +21,11 @@ const OUTPUT_LIMIT = 4 * 1024 * 1024;
 export interface UsageReadOptions {
   // A provider process in its own group; resolves gone once the group is gone (manager.ts spawnAuthProcess).
   spawn: Spawn;
-  // The outer fence for the Claude, Copilot and Antigravity reads; without it they run unfenced, which only
-  // tests use.
+  // The outer fence for the Claude, Copilot and Antigravity reads; without it only Windows runs them (fenceGate.ts) and
+  // macOS refuses them.
   fence?: { userData: string; exec?: string };
+  // The platform whose fence rule applies, PLATFORM by default; tests that run providers unfenced on macOS pass win32.
+  fenceRule?: Platform;
   now?: () => number; openMs?: number; readMs?: number;
 }
 // A failure in Doan's own words: never a reply body, a provider message or a credential.
@@ -66,6 +70,7 @@ export async function readUsage(provider: UsageProvider, lease: Pick<Lease, "com
 
 async function antigravityRead(lease: Pick<Lease, "command" | "env" | "profileDir">, options: UsageReadOptions, signal: AbortSignal | undefined): Promise<unknown> {
   const args = ["-p", "/usage", "--output-format", "json"];
+  if (fenceMissing(options.fence, options.fenceRule)) throw new ReadFailure("the fence could not be built");
   const launch = options.fence ? profileFencedCommand("antigravity", options.fence, lease.profileDir, lease.command, args) : { command: lease.command, args };
   if (!launch) throw new ReadFailure("the fence could not be built");
   const child = options.spawn(launch.command, launch.args, { cwd: lease.profileDir, env: lease.env });
@@ -176,6 +181,7 @@ class StdioRpc {
 // fenced: the provider whose outer fence the read runs in when a fence is set.
 interface RpcPlan { args: string[]; cwd: string; framed: boolean; open: [string, unknown]; initialized: boolean; read: [string, unknown]; fenced?: Provider }
 async function rpcRead(lease: Pick<Lease, "command" | "env" | "profileDir">, options: UsageReadOptions, signal: AbortSignal | undefined, plan: RpcPlan): Promise<unknown> {
+  if (plan.fenced && fenceMissing(options.fence, options.fenceRule)) throw new ReadFailure("the fence could not be built");
   const launch = plan.fenced && options.fence ? profileFencedCommand(plan.fenced, options.fence, lease.profileDir, lease.command, plan.args) : { command: lease.command, args: plan.args };
   if (!launch) throw new ReadFailure("the fence could not be built");
   const child = options.spawn(launch.command, launch.args, { cwd: plan.cwd, env: lease.env, input: true });
@@ -201,6 +207,7 @@ async function rpcRead(lease: Pick<Lease, "command" | "env" | "profileDir">, opt
 // replace the login; the CLI still starts agent-writable MCP servers, so the read runs in the outer fence.
 async function claudeRead(lease: Pick<Lease, "command" | "env" | "profileDir"> & { organization?: string }, options: UsageReadOptions, signal: AbortSignal | undefined): Promise<unknown> {
   const fence = options.fence;
+  if (fenceMissing(fence, options.fenceRule)) throw new ReadFailure("the fence could not be built");
   // Checked before the SDK starts anything: a fence that cannot be built starts no process.
   if (fence && !profileFencedCommand("claude", fence, lease.profileDir, lease.command, [])) throw new ReadFailure("the fence could not be built");
   const controller = new AbortController(), stop = stopped(signal);

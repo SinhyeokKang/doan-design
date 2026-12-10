@@ -48,7 +48,7 @@ function harness(provider: Provider, id: string | null = "acct-1", versions?: Ve
   const data = temp(), root = temp(), profile = join(temp(), "profile"); mkdirSync(profile);
   const auth = account(provider, profile, id); version(provider);
   const toolsFailed = vi.fn<(provider: Provider) => void>();
-  const prepare = routePrepare(createAccountPrepare(auth.runtime, "/Applications/doan.app/Contents/Resources/bin/doan", toolsFailed, versions));
+  const prepare = routePrepare(createAccountPrepare(auth.runtime, "/Applications/doan.app/Contents/Resources/bin/doan", toolsFailed, versions, undefined, undefined, "win32"));
   const exits: (() => void)[] = []; const runners: Runner[] = [];
   const open = vi.fn<OpenRunner>(async (input, _emit, exited, registerStop) => {
     registerStop(async () => {}); exits.push(exited);
@@ -176,7 +176,7 @@ it("refuses an executable below the minimum version, an unreadable version and a
   await expect(start(h, "claude")).rejects.toThrow("runtime_unsupported"); expect(h.auth.leases.open).toBe(0);
   mocks.run.mockResolvedValueOnce({ exitCode: 0, timedOut: false, stdout: "Claude Code" });
   await expect(start(h, "claude")).rejects.toThrow("runtime_unsupported"); expect(h.auth.leases.open).toBe(0);
-  const devBuild = createAccountPrepare(h.auth.runtime, "doan");
+  const devBuild = createAccountPrepare(h.auth.runtime, "doan", undefined, undefined, undefined, undefined, "win32");
   await expect(devBuild({ root: h.root, mode: "new", runtime: "claude", text: "x", anchors: [] })).rejects.toThrow("cli_missing");
 });
 

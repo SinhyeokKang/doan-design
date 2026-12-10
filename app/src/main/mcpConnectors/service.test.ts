@@ -50,6 +50,7 @@ function userServer(name: string): string {
 }
 function service(over: Partial<McpServiceOptions> = {}): McpService {
   return new McpService({
+    fenceRule: "win32",
     store, preferences, realHome: realHome(), userDataDir: dir, antigravityProfileDir: agyProfile, spawn: cli.spawn, spawnPty: cli.spawnPty, baseArgs: BASE_ARGS,
     auth: {
       state: provider => states[provider],

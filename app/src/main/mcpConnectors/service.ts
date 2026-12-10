@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import { authTempDir, hookLinks as fileHookLinks, QUIT_WAIT_MS, type AuthProcess, type Lease, type McpLogoutRequest, type Spawn } from "../agentAuth/manager";
 import { AUTH_LINK_FILE } from "../agentAuth/antigravity";
 import { profileFencedCommand } from "../agentAuth/fence";
+import { fenceMissing } from "../agentAuth/fenceGate";
+import type { Platform } from "../platform";
 import { PROVIDER_AUTH } from "../agentAuth/providers";
 import { removePlaintextFile } from "../agentAuth/storage";
 import type { AuthState, Provider, Readiness } from "../agentAuth/types";
@@ -73,8 +75,10 @@ export interface McpServiceOptions {
   limits?: Partial<typeof LIMITS>;
   // The outer fence for every Claude and Grok command: `claude mcp list` and `get` start the stdio servers the profile's
   // .claude.json names, which a fenced agent can write, and every Grok process needs one. Grok's opens its config.toml
-  // to these commands alone. Without it they run unfenced, which only tests use.
+  // to these commands alone. Without it only Windows runs them (fenceGate.ts); macOS refuses them.
   fence?: { userData: string; exec?: string };
+  // The platform whose fence rule applies, PLATFORM by default; tests that run providers unfenced on macOS pass win32.
+  fenceRule?: Platform;
 }
 
 const LIMITS = {
@@ -1046,6 +1050,7 @@ export class McpService implements McpConversationFacts {
     if (owner.stopped) return { code: null, output: "", stdout: "", stderr: "", timedOut: false };
     const spawn = options.pty ? this.options.spawnPty : this.options.spawn;
     const fence = provider === "codex" ? undefined : provider === "grok" ? this.options.fence && { ...this.options.fence, mcpConfig: true } : this.options.fence, env = options.env ?? lease.env;
+    if (provider !== "codex" && fenceMissing(this.options.fence, this.options.fenceRule)) throw new Failure("failed");
     // Only the sign-in's login carries a link file, which its fence reopens to that process alone.
     const authLink = env[AUTH_LINK_FILE];
     const launch = fence ? profileFencedCommand(provider, authLink === undefined ? fence : { ...fence, authLink }, lease.profileDir, lease.command, [...this.baseArgs[provider], ...args]) : { command: lease.command, args: [...this.baseArgs[provider], ...args] };

@@ -32,7 +32,7 @@ function prepare(provider: Provider, w: ReturnType<typeof world>, fence = true, 
     state: () => state, check: vi.fn(), checked: vi.fn(async () => {}), confirm: vi.fn(),
     acquire: vi.fn(async (): Promise<Lease> => ({ command: `/bin/${provider}`, env: { PATH: "/shell/bin" }, profileDir: w.profile, release })),
   };
-  return { release, runtime, run: createAccountPrepare(runtime, "/Applications/doan.app/Contents/Resources/bin/doan", () => {}, undefined, undefined, fence ? { userData: w.userData, socket: () => w.socket } : undefined) };
+  return { release, runtime, run: createAccountPrepare(runtime, "/Applications/doan.app/Contents/Resources/bin/doan", () => {}, undefined, undefined, fence ? { userData: w.userData, socket: () => w.socket } : undefined, "win32") };
 }
 const pasted = (w: ReturnType<typeof world>): AttachmentRecord => ({ name: "pasted.png", size: 1, kind: "image", path: join(w.real, "attachments", "0f4e", "pasted.png") });
 
@@ -101,7 +101,7 @@ it("refuses a fenced version check that sandbox-exec could not start as process_
       const w = world("copilot"), toolsFailed = vi.fn();
       const { runtime, release } = prepare("copilot", w);
       mocks.run.mockResolvedValue({ timedOut: false, stdout: "", stderr: "sandbox-exec: failed", ...failed });
-      const run = createAccountPrepare(runtime, "/Applications/doan.app/Contents/Resources/bin/doan", toolsFailed, undefined, undefined, { userData: w.userData, socket: () => w.socket });
+      const run = createAccountPrepare(runtime, "/Applications/doan.app/Contents/Resources/bin/doan", toolsFailed, undefined, undefined, { userData: w.userData, socket: () => w.socket }, "win32");
       const record = stored ? { conversationId: "c", root: w.project, title: "t", owner: { kind: "doan" as const, provider: "copilot" as const, connectionId: "conn-1", accountId: "acct-1", workspaceId: null, profile: "copilot" },
         session: { runtime: "copilot" as const, origin: "new" as const, sessionId: "s", configDir: w.profile, cwd: w.project } } : undefined;
       await expect(run(stored ? { root: w.project, mode: "send", text: "", anchors: [] } : { root: w.project, mode: "new", runtime: "copilot", text: "", anchors: [] }, record)).rejects.toThrow(/^process_exited$/);
@@ -116,7 +116,7 @@ it("keeps a fenced version check that the CLI itself failed with 65 or 71 as a C
     const w = world("copilot"), toolsFailed = vi.fn();
     const { runtime, release } = prepare("copilot", w);
     mocks.run.mockResolvedValue({ timedOut: false, stdout: "", stderr: "copilot: internal error\n", exitCode });
-    const run = createAccountPrepare(runtime, "/Applications/doan.app/Contents/Resources/bin/doan", toolsFailed, undefined, undefined, { userData: w.userData, socket: () => w.socket });
+    const run = createAccountPrepare(runtime, "/Applications/doan.app/Contents/Resources/bin/doan", toolsFailed, undefined, undefined, { userData: w.userData, socket: () => w.socket }, "win32");
     await expect(run({ root: w.project, mode: "new", runtime: "copilot", text: "", anchors: [] })).rejects.toThrow(/^runtime_unsupported$/);
     expect(toolsFailed).toHaveBeenCalledWith("copilot");
     expect(release).toHaveBeenCalled();
@@ -219,7 +219,7 @@ it("gives a Codex run the app socket's resolved directory and refuses one whose 
 // whose runtime did not start refuses only the runs that need it (the runner refuses a profile server).
 it("leaves the socket directory out when the app has no runtime", async () => {
   const w = world("codex");
-  const ready = await createAccountPrepare(prepare("codex", w).runtime, "/Applications/doan.app/Contents/Resources/bin/doan", () => {}, undefined, undefined, { userData: w.userData, socket: () => undefined })({ root: w.project, mode: "new", runtime: "codex", text: "hi", anchors: [] });
+  const ready = await createAccountPrepare(prepare("codex", w).runtime, "/Applications/doan.app/Contents/Resources/bin/doan", () => {}, undefined, undefined, { userData: w.userData, socket: () => undefined }, "win32")({ root: w.project, mode: "new", runtime: "codex", text: "hi", anchors: [] });
   expect(ready.fence?.paths.profile).toBe(realpathSync.native(w.profile));
   expect(ready.fence && "socket" in ready.fence).toBe(false);
 });

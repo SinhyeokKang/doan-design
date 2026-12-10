@@ -18,7 +18,7 @@ function process() {
 describe("Antigravity usage read", () => {
   it("runs only /usage in the profile and reads stdout drained after exit", async () => {
     const child = process();
-    const pending = readUsage("antigravity", lease, { spawn: child.spawn, now: () => 1000 });
+    const pending = readUsage("antigravity", lease, { fenceRule: "win32", spawn: child.spawn, now: () => 1000 });
     expect(child.spawn).toHaveBeenCalledWith("/bin/agy", ["-p", "/usage", "--output-format", "json"], { cwd: "/profile", env: lease.env });
     child.exited(0);
     child.output("diagnostic", "stderr"); child.output(response.slice(0, 50)); child.output(response.slice(50)); child.drained();
@@ -29,21 +29,21 @@ describe("Antigravity usage read", () => {
   });
   it.each([[0, "not json"], [1, response], [0, "x".repeat(4 * 1024 * 1024 + 1)]])("refuses unreadable or failed output", async (code, text) => {
     const child = process();
-    const pending = readUsage("antigravity", lease, { spawn: child.spawn, now: () => 1000 });
+    const pending = readUsage("antigravity", lease, { fenceRule: "win32", spawn: child.spawn, now: () => 1000 });
     child.output(text); child.exited(code); child.drained();
     expect(await pending).toEqual({ status: "unavailable", reason: "read_failed", readAt: 1000 });
     expect(child.stop).toHaveBeenCalled();
   });
   it("aborts the process before releasing the usage read", async () => {
     const child = process(), controller = new AbortController();
-    const pending = readUsage("antigravity", lease, { spawn: child.spawn }, controller.signal);
+    const pending = readUsage("antigravity", lease, { fenceRule: "win32", spawn: child.spawn }, controller.signal);
     controller.abort();
     expect(await pending).toMatchObject({ status: "unavailable", reason: "read_failed" });
     expect(child.stop).toHaveBeenCalled();
   });
   it("refuses a fence it cannot construct without spawning", async () => {
     const child = process();
-    expect(await readUsage("antigravity", lease, { spawn: child.spawn, fence: { userData: "/does-not-exist" } })).toMatchObject({ reason: "read_failed" });
+    expect(await readUsage("antigravity", lease, { fenceRule: "win32", spawn: child.spawn, fence: { userData: "/does-not-exist" } })).toMatchObject({ reason: "read_failed" });
     expect(child.spawn).not.toHaveBeenCalled();
   });
 });
