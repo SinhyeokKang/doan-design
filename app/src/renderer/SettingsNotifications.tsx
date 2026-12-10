@@ -13,7 +13,7 @@ const EVENTS: readonly { key: EventKey; label: string; description: string }[] =
 ];
 // Where the system keeps Doan's notification permission, and the button that opens it.
 const SYSTEM = windowPlatform() === "win32"
-  ? { page: "Settings › System › Notifications", open: "Open Notification Settings", openFailed: "Couldn’t open Settings. On your PC, go to Settings › System › Notifications › Doan." }
+  ? { page: "Settings › System › Notifications", open: "Open Notification Settings", openFailed: "Couldn’t open Settings. On your PC, go to Settings › System › Notifications." }
   : { page: "System Settings › Notifications", open: "Open System Settings", openFailed: "Couldn’t open System Settings. On your Mac, go to System Settings › Notifications › Doan." };
 const PERMISSION = {
   idle: { role: "note", error: false, text: `If no notification appears, allow Doan in ${SYSTEM.page}.` },

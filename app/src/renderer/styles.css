@@ -525,13 +525,18 @@ body:has(.shell-top) { background: transparent; }
    mid-animation when main's fullscreen event sets the attribute. */
 :root[data-fullscreen] .shell-top .traffic-space { width: 0; }
 :root[data-fullscreen] .shell-top.top { padding-left: 0; }
-/* Windows: the caption buttons overlay the header's right end; env(titlebar-area-*) is the area left of them, absent in
-   fullscreen. The menu button takes the traffic lights' place and stays in fullscreen. */
+/* Windows: the caption buttons overlay the header's right end; env(titlebar-area-*) is the area left of them. The
+   fallbacks keep the calc valid where they are undefined; full screen has no caption buttons, so its inset is 0 by rule.
+   The menu button takes the first traffic light's place (x16) and stays in full screen. */
 :root[data-platform="win32"] { --titlebar-inset: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+:root[data-platform="win32"][data-fullscreen] { --titlebar-inset: 0px; }
 :root[data-platform="win32"] .shell-top.top { padding-right: calc(8px + var(--titlebar-inset)); }
 :root[data-platform="win32"] .ob-chrome { padding-right: var(--titlebar-inset); }
-.menu-space { display: flex; align-items: center; }
-.menu-space .doan-icon-button { width: 32px; height: 32px; border-radius: 10px; }
+.menu-space { display: flex; align-items: center; padding-left: 8px; }
+.pw-top > .menu-space { height: var(--size-chrome); }
+.menu-button.doan-icon-button { width: var(--size-control-sm); height: var(--size-control-sm); border-radius: var(--radius-toolbar-icon); }
+.menu-button.doan-icon-button[aria-expanded="true"] { background: var(--affordance-backdrop-pressed); }
+.ob-chrome > .menu-button { position: absolute; left: var(--space-4); top: var(--space-3); -webkit-app-region: no-drag; }
 :root[data-platform="win32"][data-fullscreen] .shell-top .traffic-space { width: 72px; }
 :root[data-platform="win32"][data-fullscreen] .shell-top.top { padding-left: 8px; }
 .shell-history { display: flex; gap: 4px; }
@@ -1701,6 +1706,8 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-frame-current svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .doan-frame-note { margin: var(--space-1) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--border-standard); white-space: normal; }
 .doan-zoom-menu { width: 184px; }
+/* Windows keys are longer ("Shift+2"): the menu grows to its widest row. */
+:root[data-platform="win32"] .doan-zoom-menu { min-width: 184px; width: max-content; }
 .doan-zoom-key { margin-left: auto; }
 /* From left: 50% it would shrink to the right half, so it takes max-content up to the top column's insets. */
 .doan-canvas-bottom { position: absolute; z-index: 3; bottom: var(--space-5); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); width: max-content; max-width: calc(100% - 2 * var(--space-3)); pointer-events: none; }

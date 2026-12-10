@@ -24,6 +24,8 @@ const mainOnly = new Set([
   "window:visible",
   // The header drops the traffic-light space in fullscreen.
   "window:fullscreen",
+  // Windows: the caption buttons' colour follows the shown screen's surface.
+  "window:chrome-surface",
   // The first-run session the CLI shares; the prototype window has no first run.
   "onboarding:start", "onboarding:status", "onboarding:cancel", "onboarding:inspect", "onboarding:select", "onboarding:clone", "onboarding:complete",
   // Preset reads for the home (the prototype window's composer has its own entry below).

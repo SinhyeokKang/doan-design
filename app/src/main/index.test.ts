@@ -37,6 +37,7 @@ const mocks = await vi.hoisted(async () => {
     showInactive = vi.fn();
     flashFrame = vi.fn();
     setMenuBarVisibility = vi.fn();
+    setTitleBarOverlay = vi.fn();
     static getFocusedWindow = vi.fn((): Window | null => null);
     static fromWebContents = (contents: unknown) => Window.instances.find(window => window.webContents === contents) ?? null;
     constructor(readonly options: BrowserWindowConstructorOptions) {
@@ -981,7 +982,7 @@ describe("on Windows", () => {
   test("lays the menu out the Windows way, without macOS-only roles", () => {
     expect(template().map(menu => menu.label ?? menu.role)).toEqual(["File", "Edit", "View", "Go", "Help"]);
     const labels = (name: string) => (template().find(menu => menu.label === name)?.submenu as MenuItemConstructorOptions[]).map(entry => entry.label ?? entry.role ?? entry.type);
-    expect(labels("File")).toEqual(["New Conversation", "Add Projects…", "separator", "Close Window", "separator", "Settings…", "separator", "Exit"]);
+    expect(labels("File")).toEqual(["New Conversation", "Add Projects…", "separator", "Settings…", "separator", "Close Window", "separator", "Exit"]);
     expect(labels("Help")).toEqual(["About Doan", "Check for Updates…"]);
     expect(JSON.stringify(template())).not.toMatch(/services|hide|unhide|startSpeaking|windowMenu|"about"/);
     item("Exit").click?.({} as never, undefined, {} as never);
@@ -989,8 +990,9 @@ describe("on Windows", () => {
   });
 
   test("the header's menu button opens the application menu at the point it gives", async () => {
-    await invoke("app-menu:popup", window().webContents, null, { x: 8, y: 44 });
-    expect(mocks.menuPopup).toHaveBeenCalledExactlyOnceWith({ window: window(), x: 8, y: 44 });
+    mocks.menuPopup.mockImplementation((options: { callback(): void }) => options.callback());
+    await invoke("app-menu:popup", window().webContents, null, { x: 16, y: 48 });
+    expect(mocks.menuPopup).toHaveBeenCalledExactlyOnceWith({ window: window(), x: 16, y: 48, callback: expect.any(Function) });
     for (const bad of [null, { x: 8 }, { x: -1, y: 4 }, { x: 1, y: Number.NaN }, { x: 1, y: 2, z: 3 }]) await invoke("app-menu:popup", window().webContents, null, bad);
     expect(mocks.menuPopup).toHaveBeenCalledOnce();
   });
@@ -1016,6 +1018,13 @@ describe("on Windows", () => {
   test("the attach dialog picks files only", async () => {
     await invoke("attachments:choose", window().webContents, null);
     expect(mocks.dialog.showOpenDialog).toHaveBeenCalledExactlyOnceWith(window(), { title: "Attach Files", properties: ["openFile", "multiSelections"] });
+  });
+
+  test("the caption buttons take the shown screen's surface", async () => {
+    await invoke("window:chrome-surface", window().webContents, null, "panel");
+    await invoke("window:chrome-surface", window().webContents, null, "app");
+    await invoke("window:chrome-surface", window().webContents, null, "#000");
+    expect(window().setTitleBarOverlay.mock.calls).toEqual([[{ color: "#ffffff", symbolColor: "#0f0f0f", height: 56 }], [{ color: "#f1f1f2", symbolColor: "#0f0f0f", height: 56 }]]);
   });
 
   test("Open Notification Settings opens Windows Settings' Notifications page", async () => {

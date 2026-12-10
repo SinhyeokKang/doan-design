@@ -18,13 +18,14 @@ test("macOS keeps the inset traffic lights over the sidebar material", () => {
 
 test("Windows overlays the caption buttons on the header, opaque, in the page's colours", () => {
   expect(token("--size-chrome")).toBe(`${CHROME_HEIGHT}px`);
-  expect(WINDOWS_CHROME_COLORS).toEqual({ background: token("--bg-app"), symbol: token("--text-standard") });
+  expect(WINDOWS_CHROME_COLORS).toEqual({ background: token("--bg-app"), panel: token("--surface-panel"), symbol: token("--text-standard") });
   expect(windowChrome("win32")).toEqual({
     titleBarStyle: "hidden",
     titleBarOverlay: { color: WINDOWS_CHROME_COLORS.background, symbolColor: WINDOWS_CHROME_COLORS.symbol, height: CHROME_HEIGHT },
     backgroundColor: WINDOWS_CHROME_COLORS.background,
   });
-  expect(MENU_ANCHOR.y).toBe(CHROME_HEIGHT);
+  // 4 below the 32 px menu button at x16, y12.
+  expect(MENU_ANCHOR).toEqual({ x: 16, y: 12 + 32 + 4 });
 });
 
 test("the AppUserModelID is the installer's appId", () => {

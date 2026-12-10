@@ -2,7 +2,7 @@
 // the canvas's main world, so the canvas can fake what it posts and the renderer validates it.
 
 import type { ElementKind } from "../renderer/canvasMessage";
-import { PLATFORM, type Platform } from "./platform";
+import type { Platform } from "../platform/labels";
 
 export interface HeightState {
   sent: number;
@@ -2328,7 +2328,8 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
   else start();
 }
 
-export function canvasScriptSource(platform: Platform = PLATFORM): string {
+// No default from main/platform.ts: the renderer imports this module's lib functions and must not reach node:path.
+export function canvasScriptSource(platform: Platform = "darwin"): string {
   const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, toggleSelection, stepBase, textDragState, textBoundary, nodeKind, nodeLabel, elementTree, findText, findMatches, findRectShown, insetBox };
   return `(${canvasScript.toString()})({${Object.entries(lib).map(([name, fn]) => `${name}: ${fn.toString()}`).join(", ")}}, ${JSON.stringify(platform)}); void 0;`;
 }

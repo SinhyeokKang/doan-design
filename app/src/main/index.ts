@@ -79,7 +79,7 @@ import { createLocalSeen, type LocalSeen } from "./canvasSeen";
 import { compositingEnabled, createGpuLog } from "./gpuLog";
 import { createOpaqueFallback } from "./opaqueFallback";
 import { PLATFORM } from "./platform";
-import { APP_USER_MODEL_ID, MENU_ANCHOR, windowChrome, windowsFrame } from "./windowChrome";
+import { APP_USER_MODEL_ID, MENU_ANCHOR, overlayFor, windowChrome, windowsFrame } from "./windowChrome";
 import { createReadState, parseMarkRead, type ReadState } from "./readState";
 import { copyCanvasPath } from "./canvasCopyPath";
 import { createFingerprints } from "./seenFingerprint";
@@ -419,7 +419,7 @@ if (PLATFORM === "win32") opaqueFallback.trigger();
 const prototype = createPrototypeWindow({
   entries: () => shell?.entries() ?? [],
   vibrancyWindow: window => opaqueFallback.adopt(window),
-  framed: window => { if (PLATFORM === "win32") windowsFrame(window, () => popupAppMenu(window)); },
+  framed: window => { if (PLATFORM === "win32") windowsFrame(window, () => void popupAppMenu(window)); },
   mainWindow: () => win,
   closed: (contents, replaced) => {
     prototypeAttachmentsClosed(`prototype:${contents}`);
@@ -493,7 +493,7 @@ function handle(channel: string, refused: unknown, handler: (event: IpcMainInvok
   });
 }
 
-const canvasScriptText = canvasScriptSource();
+const canvasScriptText = canvasScriptSource(PLATFORM);
 
 // Canvases get the script on every navigation, reloads included: the render
 // frame can be replaced, so the frame is looked up again each time.
@@ -587,16 +587,16 @@ function setMenu(): void {
   const windows = PLATFORM === "win32";
   const updateEntry: MenuItemConstructorOptions = { label: updateItem.label, enabled: updateItem.enabled, click: () => updateMenuClick(updateItem.action) };
   const settingsEntry: MenuItemConstructorOptions = { label: "Settings…", accelerator: "CmdOrCtrl+,", enabled: enabled.settings, click: () => openSettingsPage() };
-  const fileEntries: MenuItemConstructorOptions[] = [
+  const fileCommands: MenuItemConstructorOptions[] = [
     { label: "New Conversation", accelerator: "CmdOrCtrl+N", enabled: enabled.newConversation, click: command("newConversation") },
     { label: "Add Projects…", accelerator: "CmdOrCtrl+O", enabled: enabled.addProject, click: openAddProjects },
     { type: "separator" },
-    // The focused window: from the prototype window it closes only that window. On Windows the main window's close quits.
-    { label: "Close Window", accelerator: "CmdOrCtrl+W", click: (_item, focused) => {
-      if (prototype.ownsWindow(focused)) prototype.close();
-      else if (win && !win.isDestroyed()) win.close();
-    } },
   ];
+  // The focused window: from the prototype window it closes only that window. On Windows the main window's close quits.
+  const closeEntry: MenuItemConstructorOptions = { label: "Close Window", accelerator: "CmdOrCtrl+W", click: (_item, focused) => {
+    if (prototype.ownsWindow(focused)) prototype.close();
+    else if (win && !win.isDestroyed()) win.close();
+  } };
   // Windows keeps its own layout: Settings and Exit in File, About and updates in Help, and none of the macOS-only
   // roles (services, hide, speech, the Window menu).
   Menu.setApplicationMenu(
@@ -612,7 +612,9 @@ function setMenu(): void {
           { type: "separator" }, { role: "quit", label: "Quit Doan" },
         ] } satisfies MenuItemConstructorOptions,
       ]),
-      { label: "File", submenu: windows ? [...fileEntries, { type: "separator" }, settingsEntry, { type: "separator" }, { label: "Exit", click: () => app.quit() }] : fileEntries },
+      { label: "File", submenu: windows
+        ? [...fileCommands, settingsEntry, { type: "separator" }, closeEntry, { type: "separator" }, { label: "Exit", click: () => app.quit() }]
+        : [...fileCommands, closeEntry] },
       // The `editMenu` role's items, spelled out so Undo and Redo reach the composer's chip field.
       {
         label: "Edit",
@@ -834,15 +836,18 @@ function createWindow(buddy: BuddyId): BrowserWindow {
     folderRequests.clear();
   });
   opaqueFallback.adopt(window);
-  if (PLATFORM === "win32") windowsFrame(window, () => popupAppMenu(window));
+  if (PLATFORM === "win32") windowsFrame(window, () => void popupAppMenu(window));
   // A background launch on Windows shows the window behind the app in use and flashes its taskbar button.
   if (hidden && PLATFORM === "win32") { window.showInactive(); window.flashFrame(true); windowShown = true; revealPending = false; syncThumbnailPause(); }
   return window;
 }
 
-// Windows: the header's menu button and F10 open the application menu as a popup under the button.
-function popupAppMenu(window: BrowserWindow, at: { x: number; y: number } = MENU_ANCHOR): void {
-  if (!window.isDestroyed()) Menu.getApplicationMenu()?.popup({ window, x: Math.round(at.x), y: Math.round(at.y) });
+// Windows: the header's menu button and F10 open the application menu as a popup under the button. Settles when the
+// menu closes, so the button keeps its pressed fill while it is open.
+function popupAppMenu(window: BrowserWindow, at: { x: number; y: number } = MENU_ANCHOR): Promise<void> {
+  const menu = Menu.getApplicationMenu();
+  if (window.isDestroyed() || !menu) return Promise.resolve();
+  return new Promise(resolve => menu.popup({ window, x: Math.round(at.x), y: Math.round(at.y), callback: () => resolve() }));
 }
 
 function menuPoint(value: unknown): { x: number; y: number } | null {
@@ -1909,10 +1914,14 @@ async function start(): Promise<void> {
   });
   handle("notifications:test", null, (_event, value: unknown) => value === undefined ? notify.test() : null);
   // Windows: the header's menu button; the point is in the sender window's coordinates.
-  handle("app-menu:popup", null, (event, value: unknown) => {
+  handle("app-menu:popup", null, async (event, value: unknown) => {
     const at = menuPoint(value);
     const window = PLATFORM === "win32" && at ? BrowserWindow.fromWebContents(event.sender) : null;
-    if (window && at) popupAppMenu(window, at);
+    if (window && at) await popupAppMenu(window, at);
+    return null;
+  });
+  handle("window:chrome-surface", null, (_event, value: unknown) => {
+    if (PLATFORM === "win32" && (value === "panel" || value === "app") && win && !win.isDestroyed()) win.setTitleBarOverlay(overlayFor(value));
     return null;
   });
   handle("notifications:open-settings", false, async (_event, value: unknown) => {

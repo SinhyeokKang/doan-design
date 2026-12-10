@@ -30,6 +30,7 @@ import { BuddyFailureNotice, BuddyFlow, focusChecked } from "./BuddyPicker";
 import { preferencesNotice } from "./SettingsNotifications";
 import { DEVICE, parentPath, windowPlatform } from "./windowPlatform";
 import { baseName } from "../platform/labels";
+import { MenuButton } from "./ChromeStart";
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
 
@@ -903,7 +904,7 @@ export function BuddyIntro({ selection, preferences, onClose }: { selection: Bud
   useOverlayKeys(overlay, stacked);
   const next = () => { void selection.commit().then(saved => { if (saved) onClose(); }); };
   return <dialog className="ob-overlay" aria-label="Choose your buddy" ref={node => { overlay.current = node; openOverlay(node, heading.current); }} onCancel={event => event.preventDefault()}>
-    <div className="ob-chrome" />
+    <div className="ob-chrome">{windowPlatform() === "win32" && <MenuButton popupMenu={at => window.doan.popupAppMenu(at)} />}</div>
     <SceneScroll className="ob-buddy-scene">
       <BuddyScene selection={selection} preferences={preferences} heading={node => { heading.current = node; }}
         footer={<div className="ob-footer ob-footer-intro"><button type="button" className="doan-button" data-ui-variant="prominent" data-continue="" onClick={next}>Continue<ArrowRight aria-hidden="true" /></button></div>} />
@@ -970,6 +971,12 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
   useOverlayKeys(overlay, stacked);
 
   const welcome = scene.scene === "welcome";
+  // Windows: the caption buttons sit on the screen's surface, Welcome's panel or the header's app background.
+  useEffect(() => {
+    if (windowPlatform() !== "win32") return;
+    void window.doan.setChromeSurface(welcome ? "panel" : "app");
+    return () => { void window.doan.setChromeSurface("app"); };
+  }, [welcome]);
   const setHeading = (node: HTMLElement | null) => { heading.current = node; };
   const p = project;
   // A modal <dialog> sits above any app dialog already open (such as setup),
@@ -978,6 +985,7 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
     ref={node => { overlay.current = node; openOverlay(node, heading.current); }}
     onCancel={event => event.preventDefault()}>
     <div className="ob-chrome">
+      {windowPlatform() === "win32" && <MenuButton popupMenu={at => window.doan.popupAppMenu(at)} />}
       {!welcome && <SetupSteps scene={scene.scene} canProject={canAdvance(auth)} busy={busy} go={to => {
         // Forward from Buddy waits for its save as Continue does; Agent is left through its session either way.
         if (scene.scene === "buddy") void buddyStep.forward({ type: "step", to });

@@ -516,6 +516,8 @@ const api = {
   openNotificationSettings: (): Promise<boolean> => ipcRenderer.invoke("notifications:open-settings"),
   // Windows: the header's menu button opens the application menu at this window point (its bottom-left).
   popupAppMenu: (at: { x: number; y: number }): Promise<null> => ipcRenderer.invoke("app-menu:popup", at),
+  // Windows: the surface under the caption buttons on the shown screen (first run's Welcome is the panel).
+  setChromeSurface: (surface: "panel" | "app"): Promise<null> => ipcRenderer.invoke("window:chrome-surface", surface),
   // Runs the bundled doan for its version; agent tool facts come from main's cache.
   readAbout: (): Promise<AboutRead | null> => ipcRenderer.invoke("about:read"),
   // Main writes what About last read; resolves after the clipboard write settled.

@@ -5697,5 +5697,5 @@ describe("canvasScript multi-selection", () => {
 test("the script source carries the platform it was built for", () => {
   expect(canvasScriptSource("darwin")).toMatch(/, "darwin"\); void 0;$/);
   expect(canvasScriptSource("win32")).toMatch(/, "win32"\); void 0;$/);
-  expect(canvasScriptSource()).toBe(canvasScriptSource(process.platform === "win32" ? "win32" : "darwin"));
+  expect(canvasScriptSource()).toBe(canvasScriptSource("darwin"));
 });
