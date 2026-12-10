@@ -2320,6 +2320,7 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .pw-more.doan-icon-button[data-badge="unseen"]::after { content: ""; position: absolute; top: var(--space-1); right: var(--space-1); width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); box-shadow: 0 0 0 2px var(--surface-panel); }
 @media (forced-colors: active) { .pw-more.doan-icon-button[data-badge="unseen"]::after { forced-color-adjust: none; background: Highlight; box-shadow: none; } }
 /* Windows' More menu: Show conversation's row keeps the badge More carries (the dot, or the working spinner). */
+.pw-more-menu { -webkit-app-region: no-drag; }
 .pw-more-menu .menu-badge { display: grid; place-items: center; width: var(--size-icon-sm); height: var(--size-icon-sm); margin-left: auto; }
 .pw-more-menu .menu-badge.dot::before { content: ""; width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); }
 .pw-more-menu .menu-badge > .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); }

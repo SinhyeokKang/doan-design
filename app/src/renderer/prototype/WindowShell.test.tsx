@@ -877,6 +877,10 @@ describe("WindowShell on Windows", () => {
       expect(tag(html, "pw-more")).toContain(mark);
     }
   });
+  // Where the menu reaches over the header, the header's drag region would take its presses.
+  test("the More menu is out of the drag region", () => {
+    expect(readFileSync(new URL("../styles.css", import.meta.url), "utf8")).toMatch(/^\.pw-more-menu \{ -webkit-app-region: no-drag; \}/m);
+  });
   test("macOS keeps its shipped header at 360", () => {
     const html = markup({ width: 360 });
     expect(html).toContain('aria-label="Reload prototype"');

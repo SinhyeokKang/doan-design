@@ -43,6 +43,14 @@ test("Windows labels and keys reach the copy, Find and the zoom menu", async () 
   expect([key({ ctrlKey: true }), key({ metaKey: true }), key({})]).toEqual(["select", null, "next"]);
   const { TRUNCATED_NOTE } = await onWindows(() => import("./frameDrawer"));
   expect(TRUNCATED_NOTE).toBe("Showing the first 1,000 frames. Search all with Quick Open (Ctrl+K).");
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { CanvasTools } = await onWindows(() => import("./CanvasTools"));
+  const { TooltipProvider } = await import("./components/ui/tooltip");
+  const tool = { enabled: true, reason: null, onToggle: () => {} };
+  const tools = renderToStaticMarkup(createElement(TooltipProvider, null, createElement(CanvasTools, { tool: "select", picking: false, capturing: false, onTool: () => {}, picker: tool, capture: tool,
+    player: { kind: "play", tooltip: "Play", onPlay: () => {}, open: false, onOpenChange: () => {}, drawer: null }, exporter: { reason: null, onExport: () => {} }, onEscape: () => {} })));
+  expect(tools).toMatch(/aria-label="Pick from canvas" aria-keyshortcuts="Control\+L"/);
 });
 
 test("on Windows an agent's paths are read with either separator, by drive and without case", async () => {

@@ -699,7 +699,7 @@ function FrameMenu({ view, open, onOpenChange, trigger: triggerRef, onTipEscape,
   </Popover.Root>{empty && <span className="sr-only" id={EMPTY_DRAWER_ID}>{EMPTY_DRAWER}</span>}</>;
 }
 
-// Windows' overflow (windows-chrome frame 11): Reload, the viewport choice, Export and Show conversation in one menu, with
+// Windows' overflow: Reload, the viewport choice, Export and Show conversation in one menu, with
 // the buttons' names, states and reasons. While Show conversation is in it, its badge is on More too, and More's name says
 // it; More then takes the conversation button's ref, so focus returns to it when the panel folds.
 export function PrototypeMore({ view, conv, exportReason, onReload, onMode, onExport, onTipEscape }: {
@@ -709,11 +709,16 @@ export function PrototypeMore({ view, conv, exportReason, onReload, onMode, onEx
   const badge = conv.open ? null : conv.button.badge;
   const said = conv.open ? "" : conv.button.name.slice("Show conversation".length);
   const mark = badge === null ? null : badge === "working" ? <span className="menu-badge" aria-hidden="true"><span className="doan-spinner" /></span> : <span className="menu-badge dot" aria-hidden="true" />;
-  return <DropdownMenu.Root>
+  const [open, setOpen] = useState(false);
+  // The header is a drag region: an open menu holds it so a press on its empty part closes the menu. The icon finds the
+  // header because the button's own ref may be the conversation button's.
+  const icon = useRef<SVGSVGElement>(null);
+  useHeaderNoDrag(open, icon);
+  return <DropdownMenu.Root open={open} onOpenChange={setOpen}>
     <Tooltip><TooltipTrigger asChild><DropdownMenu.Trigger asChild>
       <button type="button" className="doan-icon-button pw-more" data-ui-placement="chrome" aria-label={`More${said}`} ref={conv.open ? undefined : conv.buttonRef}
         data-badge={badge === null ? undefined : badge === "permission" ? "true" : badge}>
-        <Ellipsis aria-hidden="true" />
+        <Ellipsis aria-hidden="true" ref={icon} />
         {badge === "working" && <span className="badge-working" aria-hidden="true"><span className="doan-spinner" /></span>}
       </button>
     </DropdownMenu.Trigger></TooltipTrigger><TooltipContent onEscapeKeyDown={onTipEscape}>More</TooltipContent></Tooltip>

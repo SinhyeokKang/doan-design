@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { PrototypeView } from "../../main/prototype/ipc";
 import type { ShellProps } from "./PrototypeWindow";
 
-// The prototype window's frame name menu with hooks as plain state (UpdateHeaderButton.interaction.test.tsx style):
+// The prototype window's frame name and More menus with hooks as plain state (UpdateHeaderButton.interaction.test.tsx style):
 // its tooltip while the name is cut short, and the header drag region while the menu is open.
 const hooks = vi.hoisted(() => ({
   states: [] as unknown[], refs: [] as { current: unknown }[], effects: [] as ({ deps: unknown[] | undefined; cleanup?: () => void } | undefined)[],
@@ -29,7 +29,7 @@ vi.mock("react", async original => {
     useEffect: effect, useLayoutEffect: effect,
   };
 });
-const { WindowShell } = await import("./PrototypeWindow");
+const { WindowShell, PrototypeMore } = await import("./PrototypeWindow");
 const { Tooltip } = await import("../components/ui/tooltip");
 
 type El = ReactElement<Record<string, unknown>>;
@@ -100,5 +100,31 @@ test("the open frame menu holds the header out of the drag region until it close
   expect(bar.style.setProperty).toHaveBeenCalledExactlyOnceWith("-webkit-app-region", "no-drag");
   expect(bar.style.removeProperty).not.toHaveBeenCalled();
   render(false);
+  expect(bar.style.removeProperty).toHaveBeenCalledExactlyOnceWith("-webkit-app-region");
+});
+
+// Windows' More menu sits over the same header: while it is open the header takes presses too.
+test("the open More menu holds the header out of the drag region until it closes", () => {
+  const icon = { closest: (selector: string) => selector === "header" ? bar : null };
+  const conv = { open: false, button: { name: "Show conversation", badge: null }, onToggle: noop } as never;
+  const render = () => {
+    let root: El | undefined;
+    for (let pass = 0; pass < 5; pass++) {
+      hooks.cursor = 0; hooks.refCursor = 0; hooks.effectCursor = 0;
+      root = PrototypeMore({ view, conv, exportReason: null, onReload: noop, onMode: noop, onExport: noop, onTipEscape: noop }) as El;
+      const svg = all(root).find(element => element.props["aria-hidden"] === "true" && element.props.ref !== undefined && typeof element.type !== "string")!;
+      (svg.props.ref as { current: unknown }).current = icon;
+      if (!hooks.pending.length) break;
+      for (const run of hooks.pending.splice(0)) run();
+    }
+    return root!;
+  };
+  const toggle = (open: boolean) => { (render().props.onOpenChange as (open: boolean) => void)(open); render(); };
+  render();
+  expect(bar.style.setProperty).not.toHaveBeenCalled();
+  toggle(true);
+  expect(bar.style.setProperty).toHaveBeenCalledExactlyOnceWith("-webkit-app-region", "no-drag");
+  expect(bar.style.removeProperty).not.toHaveBeenCalled();
+  toggle(false);
   expect(bar.style.removeProperty).toHaveBeenCalledExactlyOnceWith("-webkit-app-region");
 });
