@@ -13,8 +13,12 @@ const kept = (name: string) => LAUNCHD_KEYS.has(name) || NETWORK_LOCALE_KEYS.has
 // launchd's default PATH; a terminal's PATH would otherwise change what the login shell builds on top of it.
 export const LAUNCHD_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
-// What a Windows program needs to start (child_process gives a plain object, not the case-insensitive process.env).
-export const WINDOWS_KEYS = new Set(["SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "USERNAME"]);
+// What a Windows program needs to start, and what every Windows session sets (child_process gives a plain object, not
+// the case-insensitive process.env). None names a terminal, so the reason for the macOS allowlist does not apply to them.
+export const WINDOWS_KEYS = new Set(["SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "USERNAME",
+  "SYSTEMDRIVE", "WINDIR", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PROGRAMDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)",
+  "COMMONPROGRAMW6432", "ALLUSERSPROFILE", "PUBLIC", "HOMEDRIVE", "HOMEPATH", "COMPUTERNAME", "USERDOMAIN", "PROCESSOR_ARCHITECTURE",
+  "NUMBER_OF_PROCESSORS", "OS"]);
 
 export function launchEnv(inherited: Record<string, string | undefined>, platform: Platform = PLATFORM): Record<string, string> {
   const env: Record<string, string> = {};

@@ -92,7 +92,8 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
     let realFile: string;
     try {
       realRoot = await realpath(source?.path ?? folder.root);
-      if (source && realRoot !== source.path) return notFound(res);
+      // Windows: Go and Node may spell the same real folder in another letter case.
+      if (source && (PLATFORM === "win32" ? relInside(source.path ?? "", realRoot) !== "" : realRoot !== source.path)) return notFound(res);
       realFile = await realpath(PLATFORM === "win32" ? win32.join(realRoot, requested) : `${realRoot}/${requested}`);
     } catch {
       return notFound(res);

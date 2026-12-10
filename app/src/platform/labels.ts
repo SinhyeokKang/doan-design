@@ -24,6 +24,20 @@ export function ariaKeyShortcuts(value: string, platform: Platform): string {
   return platform === "win32" ? value.replace(/\bMeta\b/g, "Control") : value;
 }
 
+// Path display for the renderer, which cannot use node:path. Windows reads both separators; a drive root stays whole.
+export function baseName(path: string, platform: Platform): string {
+  const separators = platform === "win32" ? /[\\/]+$/ : /\/+$/;
+  const trimmed = path.replace(separators, "");
+  if (trimmed === "" || (platform === "win32" && /^[A-Za-z]:$/.test(trimmed))) return path;
+  const cut = platform === "win32" ? Math.max(trimmed.lastIndexOf("\\"), trimmed.lastIndexOf("/")) : trimmed.lastIndexOf("/");
+  return trimmed.slice(cut + 1);
+}
+
+export function childPath(dir: string, name: string, platform: Platform): string {
+  const separator = platform === "win32" ? "\\" : "/";
+  return `${dir.replace(platform === "win32" ? /[\\/]+$/ : /\/+$/, "")}${separator}${name}`;
+}
+
 export function deviceName(platform: Platform): string { return platform === "win32" ? "PC" : "Mac"; }
 export function fileManagerName(platform: Platform): string { return platform === "win32" ? "File Explorer" : "Finder"; }
 export function trashName(platform: Platform): string { return platform === "win32" ? "Recycle Bin" : "Trash"; }

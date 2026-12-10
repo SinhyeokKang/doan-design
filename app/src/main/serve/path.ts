@@ -50,10 +50,12 @@ export function inScope(rel: string, scope: readonly string[], platform: Platfor
 
 // Same rule as `repo.Withheld` in the CLI, whatever `.doan/config.json` lists (ARCHITECTURE §3 'Never served').
 // ASCII letter case is ignored because the volume usually ignores it; only A-Z folds, since Go and JS lower-case U+0130 differently.
-// On Windows a segment the filesystem reads as another name is withheld too (fails closed): `.git.`, `.git::$DATA`, `GIT~1`.
+// On Windows a segment the filesystem may read as another name is withheld too (fails closed): an alternate data stream,
+// a trailing dot or space, or an 8.3 short name by shape (`GIT~1`, `ENV~1.LOC`; a legal `logo~2.png` too, a known limit).
+const SHORT_NAME = /^[^.~]{1,6}~\d{1,6}(\.[^.]{1,3})?$/i;
 export function withheld(rel: string, platform: Platform = PLATFORM): boolean {
   return rel.split("/").some((segment) => {
-    if (platform === "win32" && (segment.includes(":") || /[. ]$/.test(segment) || /~\d/.test(segment))) return true;
+    if (platform === "win32" && (segment.includes(":") || /[. ]$/.test(segment) || SHORT_NAME.test(segment))) return true;
     const lower = segment.replace(/[A-Z]/g, (c) => c.toLowerCase());
     return lower === ".git" || lower.startsWith(".env");
   });

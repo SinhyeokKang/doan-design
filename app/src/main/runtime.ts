@@ -16,7 +16,8 @@ import type { FolderState } from "./folderState";
 // Electron-free on purpose, like shell.ts: index.ts supplies the open projects
 // and the selection, and owns the app lifecycle around this.
 
-// The app socket's name on Windows (schema/runtime.v1.schema.json `socket`): 16 random bytes keep it unguessable.
+// The app socket's name on Windows (schema/runtime.v1.schema.json `socket`): random so two app instances never collide.
+// Any user can list pipe names; access is guarded by the CLI's owner check and the token, not the name.
 export function pipeName(random: Uint8Array): string {
   if (random.length !== 16) throw new Error("pipe name needs 16 random bytes");
   return `\\\\.\\pipe\\doan-${Buffer.from(random).toString("hex")}`;

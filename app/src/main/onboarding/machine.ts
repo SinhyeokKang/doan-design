@@ -8,9 +8,12 @@ import { launchEnv } from "../launchEnv";
 import { envPath, PLATFORM, spawnOptions } from "../platform";
 import { windowsLaunch, type WindowsLaunch } from "../windowsPath";
 import { findOnPath, parseShellProbe, parseWindowsPathProbe, type ShellProbe } from "./states";
+import { windowsSignal } from "../conversation/process";
 
 // A login shell answers in well under 100 ms; leave room for cold startup.
 export const SHELL_TIMEOUT_MS = 5000;
+// A PowerShell child took 0.9–2.1 s in the Windows PoC, and a cold start (after boot, under a Defender scan) takes more.
+export const WINDOWS_PROBE_TIMEOUT_MS = 15_000;
 const OUTPUT_LIMIT = 1024 * 1024;
 const OUTPUT_GRACE_MS = 500;
 
@@ -49,7 +52,12 @@ export function runProcess(command: string, args: string[], env: NodeJS.ProcessE
       child.stdout.destroy(); child.stderr.destroy(); child.unref();
       resolveRun({ stdout, stderr, exitCode: null, timedOut: false, ...result });
     };
-    const kill = () => { try { child.kill("SIGKILL"); } catch { /* Settlement cannot depend on kill success. */ } };
+    // Windows: a cmd.exe-wrapped batch file leaves its own children behind a plain kill, so the tree goes, and only before
+    // the exit was seen (its pid may be reused after).
+    const kill = () => {
+      if (PLATFORM === "win32" && child.pid && exited === undefined) { void windowsSignal(envValue(env, "SYSTEMROOT") ?? "C:\\Windows")(child.pid, "SIGKILL"); return; }
+      try { child.kill("SIGKILL"); } catch { /* Settlement cannot depend on kill success. */ }
+    };
     // Set by the exit event: a deadline that falls in the grace below reports that exit, not a timeout.
     let exited: number | null | undefined;
     const timer = setTimeout(() => { if (exited !== undefined) finish({ exitCode: exited }); else { kill(); finish({ timedOut: true }); } }, timeout);
@@ -90,7 +98,7 @@ async function probeWindowsPath(inherited: NodeJS.ProcessEnv): Promise<ShellProb
   if (!root) return { ok: false, reason: "SystemRoot is not set." };
   const nonce = randomUUID().replaceAll("-", "");
   const powershell = win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const result = await runProcess(powershell, ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_PATH_SCRIPT(nonce)], env, SHELL_TIMEOUT_MS);
+  const result = await runProcess(powershell, ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_PATH_SCRIPT(nonce)], env, WINDOWS_PROBE_TIMEOUT_MS);
   if (result.timedOut || result.spawnError || result.exitCode !== 0) return { ok: false, reason: result.spawnError ?? (result.timedOut ? "PowerShell didn’t answer in time." : "Reading Path from the registry failed.") };
   // Expanded against the app's whole environment (`%NVM_HOME%`, `%ProgramFiles%`); its own Path goes last, so a CLI only
   // it knows is still found.

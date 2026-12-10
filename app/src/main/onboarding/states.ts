@@ -27,9 +27,12 @@ export function parseShellProbe(stdout: string, nonce: string): ShellProbe {
 export function parseWindowsPathProbe(stdout: string, nonce: string, env: Record<string, string | undefined>): ShellProbe {
   const lines = stdout.split(/\r?\n/);
   const start = lines.indexOf(`DOAN_PROBE_${nonce}_BEGIN`);
-  if (!nonce || start < 0 || lines[start + 2] !== `DOAN_PROBE_${nonce}_END`) return { ok: false, reason: "Path probe output is incomplete." };
+  const end = start < 0 ? -1 : lines.indexOf(`DOAN_PROBE_${nonce}_END`, start + 1);
+  if (!nonce || start < 0 || end < 0) return { ok: false, reason: "Path probe output is incomplete." };
+  // A console may wrap a long line, so every line between the markers is one base64 value.
+  const encoded = lines.slice(start + 1, end).map(line => line.trim()).join("");
   let value: unknown;
-  try { value = JSON.parse(Buffer.from(lines[start + 1] ?? "", "base64").toString("utf8")); } catch { return { ok: false, reason: "Path probe output is invalid." }; }
+  try { value = JSON.parse(Buffer.from(encoded, "base64").toString("utf8")); } catch { return { ok: false, reason: "Path probe output is invalid." }; }
   const reg = (entry: unknown): RegistryValue | null | undefined => {
     if (entry === null || entry === undefined) return null;
     if (typeof entry !== "object" || typeof Reflect.get(entry, "value") !== "string") return undefined;
