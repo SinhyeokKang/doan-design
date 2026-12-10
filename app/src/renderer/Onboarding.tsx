@@ -28,7 +28,8 @@ import type { BuddySelection } from "./buddySelection";
 import { buddyChoiceOff, buddyFailureText, buddyGate } from "./buddyChoice";
 import { BuddyFailureNotice, BuddyFlow, focusChecked } from "./BuddyPicker";
 import { preferencesNotice } from "./SettingsNotifications";
-import { DEVICE } from "./windowPlatform";
+import { DEVICE, parentPath, windowPlatform } from "./windowPlatform";
+import { baseName } from "../platform/labels";
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
 
@@ -247,7 +248,7 @@ export function sceneMover(agents: Pick<AgentStepSession, "continue" | "back">, 
   };
 }
 
-const nameOf = (path: string) => path.replace(/\/+$/, "").split("/").at(-1) || path;
+const nameOf = (path: string) => baseName(path, windowPlatform()) || path;
 const shown = (path: string, home: string | null) => home ? tilde(path, home) : path;
 
 // The sidebar's thumbnail rule (projectHue, first code point) at the onboarding card size.
@@ -343,7 +344,7 @@ export function projectNotice(error: ProjectError, message: string | undefined, 
     // the default location, not the one that failed.
     case "folder_exists": {
       const name = folder !== null ? nameOf(folder) : "";
-      const where = shown(folder !== null ? folder.replace(/\/+$/, "").split("/").slice(0, -1).join("/") || "/" : "", home);
+      const where = shown(folder !== null ? parentPath(folder, windowPlatform()) : "", home);
       return directory
         ? { body: `A folder named “${name}” already exists in ${where}. Doan didn’t replace it. Choose another name or use the existing folder.`, actions: [action("chooseAnotherName", "Choose another name"), action("useExistingFolder", "Use existing folder")] }
         : { body: `An item named “${name}” already exists in ${where} and isn’t a folder. Doan didn’t replace it. Choose another name.`, actions: [action("chooseAnotherName", "Choose another name")] };

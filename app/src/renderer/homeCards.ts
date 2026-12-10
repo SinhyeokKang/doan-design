@@ -2,7 +2,8 @@ import { Info, RotateCw, type LucideIcon } from "lucide-react";
 import type { FolderEntry, GitInfo } from "../main/view";
 import { frameLabel } from "./canvasTree";
 import type { SelectionView } from "./selection";
-import { FILE_MANAGER } from "./windowPlatform";
+import { FILE_MANAGER, windowPlatform } from "./windowPlatform";
+import { baseName } from "../platform/labels";
 
 export interface HomeCard {
   // The row's own path for a project outside git.
@@ -97,7 +98,7 @@ function selectionLabel(selection: SelectionView): string | undefined {
 }
 
 function basename(path: string): string {
-  return path.split("/").filter(Boolean).at(-1) ?? path;
+  return baseName(path, windowPlatform());
 }
 
 export function worktreeLabel(row: FolderEntry): string {

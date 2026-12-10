@@ -12,6 +12,8 @@ import { continueList, fieldListItems, indentItem, removeMarker, type FieldEdit 
 import { fieldDecorations, type Measure } from "./fieldDecorations";
 import { docFromSegments, FILLER, fieldSchema, fixFillers, posFromUnit, segmentsFromDoc, sliceFromSegments, unitFromPos } from "./fieldDoc";
 import { fieldRuns, fieldSkillRuns, insertSkillText, replaceSlashSkill, sameSkillNames, skillAnnouncements } from "./skillWords";
+import { deleteKey } from "../platform/labels";
+import { OTHER_MODIFIER, PRIMARY, windowPlatform } from "./windowPlatform";
 
 // The composer field on ProseMirror (ARCHITECTURE §7 'Chip field'). The caret never rests inside a list item's depth
 // spaces or marker; edits the field decides itself are transactions built from the segments (`edit`).
@@ -410,7 +412,7 @@ export class ChipField {
     }
     // Whoever takes the key, the press is answered and the deferred run must not act on it too.
     if (this.press && event.key === (this.press.kind === "break" ? "Enter" : "Tab")) this.press = null;
-    if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "z" && this.readOnly()) { event.preventDefault(); return true; }
+    if (event[PRIMARY] && !event[OTHER_MODIFIER] && !event.altKey && event.key.toLowerCase() === "z" && this.readOnly()) { event.preventDefault(); return true; }
     // Past ProseMirror, which would prevent them, to the host's onKey; a key the host leaves alone breaks the line in
     // onBeforeInput. readDom first, so a Shift+Enter that ended a composition finds the syllable read.
     if (event.key === "Enter" && !event.metaKey && !event.ctrlKey && !event.altKey) { this.readDom(); return true; }
@@ -425,13 +427,12 @@ export class ChipField {
 
   private onKey(event: KeyboardEvent): boolean {
     const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
-    if (event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "z") { this.undoRedo(!event.shiftKey); return true; }
+    if (event[PRIMARY] && !event[OTHER_MODIFIER] && !event.altKey && event.key.toLowerCase() === "z") { this.undoRedo(!event.shiftKey); return true; }
     if ((event.key === "ArrowLeft" || event.key === "ArrowRight") && plain) return this.lineStartChip(event.key === "ArrowLeft", event.shiftKey) || this.prefixArrow(event.key === "ArrowLeft", event.shiftKey);
     if (event.key === "ArrowRight" && event.altKey && !event.metaKey && !event.ctrlKey && !event.shiftKey) return this.nextLineStop();
-    const ctrl = event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-    if (event.key === "Backspace" || (ctrl && event.key === "h")) return this.deleteKey(true, event.metaKey ? "line" : event.altKey ? "word" : "char");
-    if (event.key === "Delete" || (ctrl && event.key === "d")) return this.deleteKey(false, event.metaKey ? "line" : event.altKey ? "word" : "char");
-    return false;
+    // macOS: ⌥ a word, ⌘ a line, emacs Ctrl+H/D a char; Windows: Ctrl a word (platform/labels.ts deleteKey).
+    const del = deleteKey(event, windowPlatform());
+    return del !== null && this.deleteKey(del.backward, del.unit);
   }
 
   // Chromium's own step would stop before the filler, which is the same place.

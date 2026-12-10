@@ -1,5 +1,6 @@
 import type { CanvasRect } from "./canvasMessage";
 import { FIT_INSET } from "./viewport";
+import { OTHER_MODIFIER, PRIMARY } from "./windowPlatform";
 
 export const FIND_EMPTY_REASON = "Type text to find.";
 export const FIND_NONE_REASON = "No results.";
@@ -62,8 +63,8 @@ export type FindKey = "next" | "previous" | "select" | "close";
 export function findKey(event: Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey" | "isComposing" | "keyCode">): FindKey | null {
   if (event.isComposing || event.keyCode === 229) return null;
   if (event.key === "Escape") return "close";
-  if (event.key !== "Enter" || event.ctrlKey || event.altKey) return null;
-  if (event.metaKey) return "select";
+  if (event.key !== "Enter" || event[OTHER_MODIFIER] || event.altKey) return null;
+  if (event[PRIMARY]) return "select";
   return event.shiftKey ? "previous" : "next";
 }
 

@@ -2,8 +2,9 @@ import { MAX_FRAMES, type LayoutMessage } from "./canvasMessage";
 import type { CanvasState } from "./CanvasController";
 import { frameLabel } from "./canvasView";
 import { playableFrames } from "../main/prototype/playability";
+import { keyLabel } from "./windowPlatform";
 
-export const TRUNCATED_NOTE = "Showing the first 1,000 frames. Search all with Quick Open (⌘K).";
+export const TRUNCATED_NOTE = `Showing the first 1,000 frames. Search all with Quick Open (${keyLabel("⌘K")}).`;
 
 export interface BoardState {
   layout: Pick<LayoutMessage, "frames" | "truncated"> | null;

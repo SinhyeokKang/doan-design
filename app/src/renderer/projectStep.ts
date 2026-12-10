@@ -10,6 +10,8 @@ import type { WindowOperation } from "../main/onboarding/operations";
 import { leaveLocked } from "./addProjectsNav";
 import { dropFolder } from "./folderDrop";
 import { keptLocal } from "./storageRules";
+import { baseName } from "../platform/labels";
+import { parentPath, windowPlatform } from "./windowPlatform";
 
 // The Add Projects page passes `addPageApi`, whose replies are the same project DTOs over its own main instance.
 type Request<K extends keyof DoanApi> = DoanApi[K] extends (request: infer R) => unknown ? R : never;
@@ -109,8 +111,8 @@ export interface ProjectStepState {
 }
 
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
-const basename = (path: string) => path.replace(/\/+$/, "").split("/").at(-1) ?? path;
-const parent = (path: string) => path.replace(/\/+$/, "").split("/").slice(0, -1).join("/") || "/";
+const basename = (path: string) => baseName(path, windowPlatform());
+const parent = (path: string) => parentPath(path, windowPlatform());
 // The last registered project's parent, else HOME, else the root.
 export function defaultProjectParent(projects: readonly string[], home: string | null): string {
   const last = projects.at(-1);

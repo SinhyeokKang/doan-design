@@ -34,6 +34,8 @@ import { contextAllowed, contextOpens, keyboardMenuAt, type ContextOpenState } f
 import { findHostKey, selectionHistoryAllowed } from "./findRules";
 import { emptySelectionHistory, historyReply, recordPerson, redoStep, undoStep, type SelectionHistory } from "./selectionHistory";
 import type { MenuPoint } from "./contextMenu";
+import { isSecondaryPress } from "../platform/labels";
+import { PRIMARY, PRIMARY_KEY, windowPlatform } from "./windowPlatform";
 
 export const MEASURE_ANSWER_MS = 1000;
 const REMEASURE_MS = 50;
@@ -2072,7 +2074,7 @@ export class CanvasController {
       this.drawMarks();
       return;
     }
-    if (event.key === "Meta") {
+    if (event.key === PRIMARY_KEY) {
       // Every press, not only a change: a release inside a focused canvas never reaches the app.
       if (!event.repeat) this.setMeta(true);
       return;
@@ -2159,7 +2161,7 @@ export class CanvasController {
   private keyup = (event: KeyboardEvent): void => {
     const shortcut = toolShortcut(event, { canvasPage: this.canvasPage });
     if (shortcut !== null) { if (this.shortcut(shortcut, false)) event.preventDefault(); return; }
-    if (event.key === "Meta") { this.setMeta(false); return; }
+    if (event.key === PRIMARY_KEY) { this.setMeta(false); return; }
     if (event.key === "Shift") { this.setShift(false); return; }
     if (event.key !== "Alt") return;
     this.altHeld = false;
@@ -2266,7 +2268,7 @@ export class CanvasController {
     }
     this.altHeld = event.altKey;
     // ⌘ or ⇧ released inside a focused canvas never reaches the app as a keyup; a stale one would be resent to every reload.
-    this.metaHeld = event.metaKey;
+    this.metaHeld = event[PRIMARY];
     this.shiftHeld = event.shiftKey;
     // Over the canvas itself the move arrives as its hover message.
     if (Object.is(event.target, this.viewport) || Object.is(event.target, this.layer)) this.personActive(false);
@@ -2284,7 +2286,7 @@ export class CanvasController {
     this.dropContextWait();
     this.labelGesture = null;
     this.labelDrag = false;
-    this.secondaryPress = (event.button === 2 || (event.button === 0 && event.ctrlKey)) && (Object.is(event.target, this.viewport) || Object.is(event.target, this.board));
+    this.secondaryPress = isSecondaryPress(event, windowPlatform()) && (Object.is(event.target, this.viewport) || Object.is(event.target, this.board));
   };
 
   private clickOnMargin = (event: MouseEvent): void => {
@@ -2292,7 +2294,7 @@ export class CanvasController {
     if (this.labelGesture !== null) { this.labelGesture = null; return; }
     // Both iframes are inert while the old one stays, so a press over the canvas lands here.
     if (this.outgoing !== null) return;
-    if (event.button !== 0 || event.ctrlKey || event.altKey) return;
+    if (event.button !== 0 || isSecondaryPress(event, windowPlatform()) || event.altKey) return;
     // The board margin is outside every frame: picking goes on and the selection stays.
     if (this.state.picking) return;
     this.viewport.focus(CLICK_FOCUS);
@@ -2469,7 +2471,7 @@ export class CanvasController {
     // Only the canvas can tell whether a plain press is on text, so the pan waits for its answer (onTextHit); a press
     // with a modifier pans at once.
     // Hand reaches the canvas by message, which `inert` does not stop, so it asks nothing while the old iframe stays.
-    const asks = handPress && !event.metaKey && !event.altKey && !event.shiftKey && this.frame !== null && !this.loading && this.pickDocument !== null && this.outgoing === null;
+    const asks = handPress && !event[PRIMARY] && !event.altKey && !event.shiftKey && this.frame !== null && !this.loading && this.pickDocument !== null && this.outgoing === null;
     this.drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, mode: asks ? "asking" : "pan", probe: asks ? ++this.textProbe : 0, held: { x: 0, y: 0 } };
     if (asks) this.post({ type: "text-press", epoch: this.textEpoch, ...this.boardPointAt(event.clientX, event.clientY), sx: event.clientX, sy: event.clientY, probe: this.textProbe });
     this.syncLayer();
@@ -3502,7 +3504,7 @@ export class CanvasController {
     const label = this.labelFrames[at];
     const gesture = this.labelGesture;
     this.labelGesture = null;
-    if (label === undefined || !this.labelTakes() || event.button !== 0 || event.ctrlKey || event.altKey || gesture?.dragged === true) return;
+    if (label === undefined || !this.labelTakes() || event.button !== 0 || isSecondaryPress(event, windowPlatform()) || event.altKey || gesture?.dragged === true) return;
     const key = { index: label.index, id: label.frame.id };
     // A reload may drop, rename or replace the frame, so a press on labels kept from before waits for the new layout.
     const held = !this.labelsCurrent();

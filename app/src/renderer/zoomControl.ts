@@ -1,6 +1,7 @@
 import type { ViewCommand } from "../main/index";
 import { renderedBoard, type BoardState } from "./frameDrawer";
 import { MAX_SCALE, MIN_SCALE, type View } from "./viewport";
+import { keyLabel } from "./windowPlatform";
 
 export type ZoomMenuItem =
   // Fit and 100% are the View menu's own commands; Zoom to selection's ⇧2 is the canvas's key, never a menu accelerator,
@@ -19,9 +20,9 @@ export interface ZoomControlView {
 }
 
 const ITEMS: ZoomMenuItem[] = [
-  { id: "fit", label: "Fit", shortcut: "⌘1", command: "fit" },
-  { id: "actualSize", label: "100%", shortcut: "⌘0", command: "actualSize" },
-  { id: "zoomSelection", label: "Zoom to selection", shortcut: "⇧2", command: "zoomSelection" },
+  { id: "fit", label: "Fit", shortcut: keyLabel("⌘1"), command: "fit" },
+  { id: "actualSize", label: "100%", shortcut: keyLabel("⌘0"), command: "actualSize" },
+  { id: "zoomSelection", label: "Zoom to selection", shortcut: keyLabel("⇧2"), command: "zoomSelection" },
   { id: "50", label: "50%", scale: 0.5 },
   { id: "200", label: "200%", scale: 2 },
 ];
@@ -39,8 +40,8 @@ export function zoomControlView(state: BoardState & { scale: number; selected?: 
     enabled: on,
     value: on ? `${percent}%` : "—",
     triggerLabel: on ? `Zoom ${percent}%, zoom options` : "Zoom options",
-    zoomOut: { disabled: !on || state.scale <= MIN_SCALE, tooltip: { label: "Zoom out", key: "⌘−" } },
-    zoomIn: { disabled: !on || state.scale >= MAX_SCALE, tooltip: { label: "Zoom in", key: "⌘=" } },
+    zoomOut: { disabled: !on || state.scale <= MIN_SCALE, tooltip: { label: "Zoom out", key: keyLabel("⌘−") } },
+    zoomIn: { disabled: !on || state.scale >= MAX_SCALE, tooltip: { label: "Zoom in", key: keyLabel("⌘=") } },
     items: ITEMS.map(item => (item.id === "zoomSelection" ? { ...item, disabled: state.selected !== true } : item)),
   };
 }

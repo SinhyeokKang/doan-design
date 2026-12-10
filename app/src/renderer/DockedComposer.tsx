@@ -47,6 +47,7 @@ import { runModeAnnouncement, type PermissionPickerView } from "./permissionPick
 import type { SettingsTarget } from "./settingsSections";
 import { withPlayingFrame, type PlayingFrame, type PlayingFrameChip } from "./prototype/conversation";
 import { useActivationFocus } from "./activationFocus";
+import { keyLabel } from "./windowPlatform";
 
 // The docked composer's host (Overview, canvas panel) owns the conversation, the drafts map, the lists and every call to main; this component
 // decides shape, the Send slot, the reason line and focus.
@@ -911,6 +912,6 @@ function PickButton({ pick }: { pick: DockedPicker }) {
     <button type="button" className="doan-icon-button composer-pick" data-ui-size="xs" aria-label="Pick from canvas" aria-pressed={pick.pressed}
       aria-disabled={unavailable || undefined} onClick={() => { if (!unavailable) pick.onToggle(); }}><Crosshair aria-hidden="true" /></button>
   </TooltipTrigger>{unavailable && pick.reason ? <TooltipContent>{pick.reason}</TooltipContent>
-    : <TooltipContent className="has-key">Pick from canvas<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">⌘L</span></TooltipContent>}</Tooltip>;
+    : <TooltipContent className="has-key">Pick from canvas<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">{keyLabel("⌘L")}</span></TooltipContent>}</Tooltip>;
 }
 
