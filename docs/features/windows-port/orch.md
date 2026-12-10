@@ -38,6 +38,17 @@
 - **통합 HEAD `go test` 일시 red** — A fix round(`5e0b7c732`, `05f814a3d`) 통합 뒤 `TestWithheld`가 B의 fixture(`web/~1` withheld 기대)와 A의 모양 기반 8.3 규칙이 어긋나 실패한다. B fix round가 fixture를 고치면 풀린다(B 브리프에 포함). 그 전에는 이 HEAD에서 새 worker를 띄우지 않는다.
 - **플랫폼 guard(G6) 추가** — 사용자 결정(lead 경유). 플랫폼 계층 밖의 플랫폼 전용 코드를 gate에서 막는다. C·D·E가 통합된 뒤에야 허용 목록이 정해지므로, 그 뒤 별도 worker(G6 배치)가 만든다. 기존 G6(문서 삭제)은 G7이 된다.
 - **A fix round 2 통합**(`400ab7051`). A 리뷰 round 3 진행.
+- **Windows chrome draft 확정**(사용자, lead 경유) — `.doan/canvases/00-upcoming/windows-chrome.html`(canvas id `windows-chrome`, frame 11개, develop `565055d32`, `eb974185b`로 merge). D2(창·overlay·메뉴), D1·D3(표기와 문구), prototype window의 원본이다. D는 이 draft로 `/design-sync`를 한다(04 frame은 확대본이라 비교하지 않는다). 마지막 문서 정리 때 `01-shell/`로 옮긴다.
+- **draft와 함께 정한 사용자 결정 8개**:
+  1. 960–약 1169 px에서 업데이트가 있으면 Update 버튼을 32×32 아이콘(tooltip·이름 "Restart to Update")으로 접는다. 접힌 usage + 전체 버튼이 tab capsule 앞에 8 px 미만을 남길 때 접는다. 아이콘을 먼저 접힌 usage 폭으로 정하고, usage는 기존 `usageFolds` 규칙으로 접는다. 재시작 중에는 기존 14 px spinner, disabled, tooltip "Restarting"이다. disabled 색은 기존 `--text-disabled`다.
+  2. prototype window 최소 폭 360은 그대로 둔다. 오른쪽 묶음이 창 버튼 앞 16 px에서 끝나고 Reload 뒤 12 px 이상을 둘 수 없으면(약 498 px) Reload와 오른쪽 묶음 전체를 More overflow 메뉴로 옮긴다. `fit.ts`도 같은 폭을 쓴다. 대화 badge(working·waiting·unread)는 More 버튼으로 옮기고, 메뉴 항목에도 남긴다.
+  3. Windows에서만 usage ring이 1238 px에서 +3으로 접히는 것은 그대로 둔다(기존 규칙).
+  4. Settings…는 File 메뉴에 둔다.
+  5. ≡ 메뉴 버튼은 전체 화면, prototype window, 첫 실행에서도 x16에 둔다(기존 `.traffic-space`에서 `aria-hidden`을 뺀다).
+  6. 창 버튼 overlay 색은 지금 화면의 surface를 따른다(Welcome은 `--surface-panel`). 화면이 바뀔 때 `setTitleBarOverlay`로 바꾼다.
+  7. Zoom 메뉴는 min-width 184px, width max-content다("Shift+2"가 잘리지 않는다).
+  8. "Close Window Ctrl+W" 표기는 그대로 두고, Windows 메인 창에서는 Quit과 같다.
+- **문구 목록은 draft frame 09가 전체다** — design.md '문구' 목록보다 넓다(`CanvasTrashDialog.tsx:23–24`, `canvasRowMessages.ts:15–16`, `ControlBatchDialog.tsx:9,11`, `ProjectSettingsPage.tsx:518`, Trash·Finder·this Mac·your Mac grep의 약 19곳 등). D3는 frame 09를 기준으로 한다.
 
 ## 배치
 
