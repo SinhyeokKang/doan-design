@@ -2013,7 +2013,7 @@ async function start(): Promise<void> {
     const [run, setup] = await Promise.all([runDesignSkill(command), agentSetup, authIpc?.read()]);
     const ipc = authIpc;
     const tools = ipc ? PROVIDERS.flatMap(provider => { const facts = ipc.toolFacts(provider); return facts ? [aboutTool(provider, facts)] : []; }) : null;
-    lastAbout = { version: app.getVersion(), cli: aboutCli(command, run), tools, setup: { home: setup.home, items: setup.items } };
+    lastAbout = { version: app.getVersion(), cli: aboutCli(command, run), tools, setup: { home: setup.home, items: setup.items, ...("pathAdded" in setup ? { pathAdded: setup.pathAdded } : {}) } };
     return lastAbout;
   };
   handle("about:read", null, (_event, value: unknown) => value === undefined ? readAbout() : null);
