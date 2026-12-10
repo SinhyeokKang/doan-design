@@ -136,7 +136,7 @@
   - **제거 때 정리**: NSIS 제거 단계(`customUnInstall`)에서 사용자 PATH 항목과 Doan이 만든 skill junction을 지운다. NSIS 제거 훅은 업데이트 때도 돌기 때문에, 업데이트(`${isUpdated}`)일 때는 건너뛴다. 지울 대상은 Doan이 만든 것으로 판정된 항목뿐이다. 판정은 setup 계획의 함수와 같은 규칙을 쓴다.
   - skill은 directory junction으로 링크한다. junction은 관리자 권한이 필요 없다. `agentSetup/swap.ts:26,40`의 `symlinkSync`는 Windows에서 type `'junction'`을 넘긴다. 넘기지 않으면 권한이 필요한 디렉터리 symlink가 된다. junction은 관리자 권한 없이 한글·공백 경로에서도 만들어진다. type 없는 `symlinkSync`는 EPERM이다. junction의 `lstat().isSymbolicLink()`는 true, `isDirectory()`는 false, `readlinkSync`는 대상을 그대로(끝 `\` 없이) 돌려준다. `renameSync`는 링크를 유지하고 `unlinkSync`는 링크만 지운다(PoC 2).
   - Codex rules와 Claude settings 병합은 macOS와 같다. 경로만 `%USERPROFILE%` 기준이다.
-  - "Applications에서 열었을 때만 setup" 조건은 Windows에서 "설치 폴더(`%LOCALAPPDATA%\Programs\Doan`)에서 실행됨"으로 바꾼다. 이 판단은 업데이트 자격과 같은 함수를 쓴다.
+  - "Applications에서 열었을 때만 setup" 조건은 Windows에서 "설치 폴더(`%LOCALAPPDATA%\Programs\doan-app`)에서 실행됨"으로 바꾼다. 이 판단은 업데이트 자격과 같은 함수를 쓴다.
   - setup 실패 문구(`agentSetup/notice.ts`)는 Windows용 사유 두 개를 새로 둔다:
     - 설치 위치에서 실행되지 않음: "Install Doan with the setup file, then open it from the Start menu."
     - 사용자 PATH 쓰기 실패: PowerShell 한 줄 명령을 `command`로 준다.
@@ -195,7 +195,7 @@
 
 - `app/package.json` `build`:
   - `win`(nsis, x64, `app/resources/icon.ico`)과 `nsis` 블록을 추가한다. `app/build/`는 gitignore 대상이라 `.ico`는 `app/resources/`에 둔다.
-  - `oneClick: true`, `perMachine: false`로 둔다. per-user 설치 경로는 `%LOCALAPPDATA%\Programs\Doan`이다. `oneClick: false`는 설치 모드 선택 페이지를 보여준다.
+  - `oneClick: true`, `perMachine: false`로 둔다. per-user 설치 경로는 `%LOCALAPPDATA%\Programs\doan-app`이다. electron-builder는 oneClick per-user 설치 폴더 이름을 package `name`으로 정한다. `oneClick: false`는 설치 모드 선택 페이지를 보여준다.
   - 플랫폼별 `extraResources`: darwin `doan`은 `mac.extraResources`로 옮기고, `doan.exe`는 `win.extraResources`에 넣는다.
   - `npmRebuild: false`(PoC 1). node-gyp는 win32 cross-compile을 못 한다. node-pty는 npm tarball의 win32-x64 prebuild를 그대로 쓴다.
 - `app/scripts/package.mjs`에 Windows 대상을 추가한다. `GOOS=windows GOARCH=amd64`로 `doan.exe`를 만들고 `electron-builder --win nsis --x64`를 돌린다. 명령 이름은 배치 E가 정한다.
