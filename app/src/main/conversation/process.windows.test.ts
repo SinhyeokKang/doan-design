@@ -1,5 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { listProcesses, OwnedGroup, taskkillArgs, windowsSignal } from "./process";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { isOwnedProcess, listProcesses, OwnedGroup, ownProtocolProcess, taskkillArgs, windowsSignal } from "./process";
 afterEach(() => vi.useRealTimers());
 
 // Windows has no signals and no process groups: a stop asks the process itself to end (stdin or the SDK, by the caller),
@@ -61,4 +64,42 @@ it("windowsSignal runs taskkill only for SIGKILL and settles on its exit, whatev
 
 it("Windows has no process table to read", async () => {
   expect(await listProcesses("win32")).toEqual([]);
+});
+
+function fakeChild(pid: number) {
+  const order: string[] = [];
+  const stdin = Object.assign(new PassThrough(), { writable: true });
+  stdin.end = ((..._args: unknown[]) => { order.push("stdin.end"); stdin.writable = false; return stdin; }) as typeof stdin.end;
+  const child = Object.assign(new EventEmitter(), { pid, stdin, stdout: new PassThrough(), stderr: new PassThrough() }) as unknown as ChildProcessWithoutNullStreams;
+  return { child, order };
+}
+
+// Every group.stop() caller (Stop, quit, failures), not only the transport's end, asks the process to end first.
+it("Windows: a protocol process's stop closes its input first, and ends the tree only after the deadline", async () => {
+  vi.useFakeTimers();
+  const { child, order } = fakeChild(4242);
+  const treeKill = vi.fn((pid: number, signal: NodeJS.Signals) => { order.push(`${signal} ${pid}`); return signal === "SIGKILL" ? Promise.resolve() : undefined; });
+  const { group } = ownProtocolProcess(child, () => {}, () => {}, () => {}, undefined, "win32", treeKill);
+  void group!.stop();
+  expect(order).toEqual(["stdin.end"]);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(order).toEqual(["stdin.end", "SIGKILL 4242"]);
+});
+
+it("Windows: a protocol process that ends on its closed input gets no tree kill", async () => {
+  vi.useFakeTimers();
+  const { child, order } = fakeChild(4243);
+  const treeKill = vi.fn(() => Promise.resolve());
+  const { group } = ownProtocolProcess(child, () => {}, () => {}, () => {}, undefined, "win32", treeKill);
+  const stopped = group!.stop(); child.emit("exit", 0);
+  await vi.advanceTimersByTimeAsync(600); await stopped;
+  expect(order).toEqual(["stdin.end"]); expect(treeKill).not.toHaveBeenCalled();
+});
+
+// A Claude registry record whose pid is Doan's own running child needs no creation-time query.
+it("knows the pids of groups it owns until their leader exits", () => {
+  const group = new OwnedGroup(5150, vi.fn(), () => true, vi.fn(), undefined, "win32");
+  expect(isOwnedProcess(5150)).toBe(true);
+  group.childExited();
+  expect(isOwnedProcess(5150)).toBe(false);
 });
