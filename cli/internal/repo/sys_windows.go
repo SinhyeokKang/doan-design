@@ -76,23 +76,42 @@ func openAppendNoFollow(path string, create bool) (*os.File, error) {
 	return os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
 }
 
-// openLockedDirectory takes an exclusive LockFileEx lock on the directory handle itself, so no lock file is created.
-func openLockedDirectory(path string) (*os.File, error) {
-	lock, err := os.Open(path)
+// lockRoot holds the lock files that stand in for directory locks; tests point it at a temporary folder.
+var lockRoot = func() (string, error) {
+	cache, err := os.UserCacheDir()
+	return filepath.Join(cache, "doan", "locks"), err
+}
+
+// openLockedDirectory locks a per-user lock file named for the directory, since LockFileEx refuses a directory handle.
+// The file lives outside the project so it never shows in Git, a canvas listing or doan check. It returns the
+// directory as it was before the wait, for LockDirectory's identity check.
+func openLockedDirectory(path string) (*os.File, os.FileInfo, error) {
+	opened, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	info, err := lock.Stat()
-	if err == nil && !info.IsDir() {
-		err = &os.PathError{Op: "lock", Path: path, Err: errors.New("not a directory")}
+	if !opened.IsDir() {
+		return nil, nil, &os.PathError{Op: "lock", Path: path, Err: errors.New("not a directory")}
 	}
-	if err == nil {
-		var overlapped windows.Overlapped
-		err = windows.LockFileEx(windows.Handle(lock.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &overlapped)
-	}
+	dir, err := canonical(path)
 	if err != nil {
+		return nil, nil, err
+	}
+	root, err := lockRoot()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := os.MkdirAll(root, 0o700); err != nil {
+		return nil, nil, err
+	}
+	lock, err := os.OpenFile(filepath.Join(root, windowsLockName(dir)), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, nil, err
+	}
+	var overlapped windows.Overlapped
+	if err := windows.LockFileEx(windows.Handle(lock.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &overlapped); err != nil {
 		lock.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	return lock, nil
+	return lock, opened, nil
 }

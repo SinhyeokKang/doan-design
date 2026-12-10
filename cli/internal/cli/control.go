@@ -45,6 +45,7 @@ func controlProxy(input io.Reader, output, diagnostic io.Writer, socket, key str
 			_ = conn.Close()
 			return
 		}
+		// A Windows pipe has no half-close: it stays open until the app's answer is copied out below.
 		if unix, ok := conn.(*net.UnixConn); ok {
 			if err := unix.CloseWrite(); err != nil {
 				_ = conn.Close()

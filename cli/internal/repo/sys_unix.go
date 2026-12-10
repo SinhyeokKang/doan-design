@@ -51,10 +51,11 @@ func openAppendNoFollow(path string, create bool) (*os.File, error) {
 	return os.NewFile(uintptr(fd), path), nil
 }
 
-func openLockedDirectory(path string) (*os.File, error) {
+// openLockedDirectory returns the locked handle and the directory it locked.
+func openLockedDirectory(path string) (*os.File, os.FileInfo, error) {
 	lock, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY, 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for {
 		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
@@ -64,7 +65,12 @@ func openLockedDirectory(path string) (*os.File, error) {
 	}
 	if err != nil {
 		lock.Close()
-		return nil, err
+		return nil, nil, err
 	}
-	return lock, nil
+	opened, err := lock.Stat()
+	if err != nil {
+		lock.Close()
+		return nil, nil, err
+	}
+	return lock, opened, nil
 }
