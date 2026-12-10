@@ -75,7 +75,7 @@ function readinessView(status: AuthStatusDto, ctx: ProviderContext, view: Provid
   switch (r.cause) {
     case "cli_missing": case "version_unsupported": return {
       // npmOnly: Windows Claude Code from npm only; Install runs the native installer, which sits beside the npm one.
-      ...view, detail: r.cause === "cli_missing" ? (r.npmOnly ? "Doan needs the native install" : "Not installed") : "This version is older than Doan supports.", ...installRowView({ cause: r.cause }, ctx.install ?? null, name),
+      ...view, detail: r.cause === "cli_missing" ? (r.npmOnly ? "Installed with npm, which Doan can’t run" : "Not installed") : "This version is older than Doan supports.", ...installRowView({ cause: r.cause }, ctx.install ?? null, name),
     };
     case "version_unknown": return { ...view, notice: alert(`Check that ${name} is installed correctly, then check again.`, [check(provider, "Check again", true)], `Couldn’t read the ${name} version`) };
     case "version_incompatible": return { ...view, notice: alert(`Update ${name} or wait for a Doan update, then check again.`, [check(provider, "Check again", true)], `Doan can’t run this ${name} version`) };

@@ -16,7 +16,7 @@ test("reads the window's platform from preload, darwin without it", () => {
 
 test("an npm-only Claude Code reads as needing the native install, with the same Install button", () => {
   const view = providerView(authStatus(initialAuthState("claude", null), { ...FACTS, cli: "missing", npmOnly: true }, 1));
-  expect(view.detail).toBe("Doan needs the native install");
+  expect(view.detail).toBe("Installed with npm, which Doan can’t run");
   expect(view.button).toMatchObject({ command: "install", label: "Install" });
   expect(providerView(authStatus(initialAuthState("claude", null), { ...FACTS, cli: "missing" }, 1)).detail).toBe("Not installed");
 });
