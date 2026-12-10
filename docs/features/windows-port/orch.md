@@ -52,6 +52,10 @@
 - **B5b·B6·B fix round 1 통합**(`720dae516`) — 통합 HEAD의 `go test`, `go vet`, `GOOS=windows go vet`, typecheck, lint가 통과한다(`TestWithheld` 해결). B fix round 2(B5b·B6 리뷰 🟡 3) 진행.
 - **Antigravity MCP token은 Windows에서 hard link를 먼저 쓴다** — conductor's call. C 리뷰가 사용자 결정으로 올렸지만, macOS symlink처럼 에이전트의 갱신이 사용자 파일에 닿게 하는 것이라 design의 의도를 되살리는 구현 판단이다. hard link가 안 되면 복사로 물러서고, 회전하는 refresh token 위험을 한계로 적는다.
 - **C fix round 1** 진행(🟡 6: PATH 쓰기와 broadcast 분리, 빈 읽기로 PATH를 지우지 않기, Antigravity hard link, `$BROWSER` 8.3 경로, "native install" 문구, darwin fence 거부 테스트 보강).
+- **로컬 `package:win`에는 update feed를 넣지 않는다** — conductor's call. E 리뷰가 사용자 결정으로 올렸지만 ARCHITECTURE §9가 이미 "release 빌드만 `app-update.yml`을 가진다"로 정해 두었다. release.yml의 Windows job만 feed를 넣는다. F1의 로컬 feed 업데이트 확인은 설치본에 `app-update.yml`을 직접 써서 한다.
+- **Windows 설치 실패 문구는 만들지 않는다** — conductor's call. NsisUpdater는 `installFailed`를 내지 않아 그 문구가 보일 수 없다.
+- **X는 Quit과 같고 새 확인 창은 없다** — 지금 Quit에는 대화 중 확인이 없다(D 보고). F 체크리스트의 "확인 창이 뜬다" 줄을 고친다.
+- **`/control-eval` 대상** — D3가 `controlTools.ts` 설명 4개를 바꿨다. `doan_app_action`, `doan_inspect_trash`, `doan_trash_canvases`, `doan_reveal_export`를 쓰는 시나리오를 마지막 통합 전에 돌린다.
 
 ## 배치
 
