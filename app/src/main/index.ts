@@ -48,7 +48,7 @@ import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants as fsConstants, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
-import { dirname, isAbsolute, join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_SELECTIONS, type PrototypeRequest, type PrototypeResponse, type Selection } from "../formats/types";
 import { validateSelection } from "../formats/validate";
@@ -1519,7 +1519,7 @@ async function start(): Promise<void> {
   let control: AppControl | undefined;
   // Credentials are issued only after the services are wired; a failed control socket leaves the ordinary app available.
   if (runtime) try {
-    controlTransport = await startControlTransport(join(dirname(runtime.socket), "control.sock"), controlAuthority, (server, caller) => {
+    controlTransport = await startControlTransport(runtime.controlSocket, controlAuthority, (server, caller) => {
       if (!control) throw new Error("not_ready"); control.register(server, caller);
     });
   } catch (error) { console.error("doan: app control unavailable", error); }

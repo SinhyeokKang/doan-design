@@ -112,7 +112,7 @@ const mocks = await vi.hoisted(async () => {
     runConfig: vi.fn(),
     runDesignSkill: vi.fn(),
     runExport: vi.fn(),
-    runtime: { socket: "/tmp/doan-x/app.sock", token: "t", file: "/tmp/doan-index-test/runtime.json", disposeSync: vi.fn() },
+    runtime: { socket: "/tmp/doan-x/app.sock", controlSocket: "/tmp/doan-x/control.sock", token: "t", file: "/tmp/doan-index-test/runtime.json", disposeSync: vi.fn() },
     startRuntime: vi.fn(),
     sessionOn: vi.fn(),
     clearCache: vi.fn(async () => {}),
