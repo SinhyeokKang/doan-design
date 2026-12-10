@@ -9,15 +9,23 @@
 
 - 배치 나누기 — 컨덕터 판단: tasks 1·2·3은 같은 파일(`composerRules.ts`, `DockedComposer.tsx`, 호스트, CSS)을 잇달아 고치므로 한 워커가 순서대로 맡는다. 병렬로 나눌 만한 겹치지 않는 묶음이 없다.
 - 문서 승격(tasks 4) — 컨덕터 판단: orchestrate §4·§5가 PRODUCT·ARCHITECTURE 승격, 드래프트 이동, feature 문서 삭제를 컨덕터 몫으로 둔다. BACKLOG 항목도 같은 정리 커밋 묶음에 넣는다.
+- A 리뷰(🔴0 🟡2 ⚪4) 처리 — 컨덕터 판단:
+  - 🟡1(limited에서 Stopping 슬롯이 비활성 Queue가 될 때 포커스 유실): 고친다. 2026-10-24 포커스 함정의 변형이다.
+  - 🟡2(limited일 때 대기 메시지 툴팁이 틀린 약속을 한다): limited이면 대기 메시지 문구를 붙이지 않고 이름 그대로 둔다. spec 5가 문구를 "그 프로세스가 못 받는 대기 메시지"로 한정하므로 확정 문구의 적용 범위를 지키는 일이고, 새 문구가 필요 없다.
+  - 한계 4의 main 테스트: 더한다. tasks §2가 요구하고 main 코드는 바뀌지 않는다. main은 테스트 파일과 주석만 허용한다.
+  - ⚪1(대화를 바꾼 사이 다른 창의 멈춤이 실패하면 Stopping이 남는 경쟁): 고치지 않고 design.md '한계'에 남긴다. 두 창 동시 누름 + 대화 전환 + 멈춤 실패가 겹쳐야 하는 드문 경우다.
+  - ⚪2(활성화 재시도 테스트): 더한다.
+  - ⚪3(main 주석의 "the line's Stop"): 주석만 고친다.
+  - ⚪4(spec의 "프리셋은 세지 않는다" 구절): 구현이 기존 규칙과 같다. PRODUCT 승격 때 그 구절을 옮기지 않는다.
 - 단축키 레이블 — 컨덕터 판단: 이 기능은 새 단축키 레이블을 만들지 않는다(spec 비목표). windows-port가 맡은 OS별 문자열은 건드리지 않는다.
 
 ## 배치
 
 | 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
-| A | tasks 1(슬롯 규칙), 2(쓰레드 → 컴포저) | `app/src/renderer/` 중 composerRules·taskView·turnStatus·ComposerParts·DockedComposer·ConversationThread·AnswerPopover·CanvasConversationPanel·ProjectOverview와 그 테스트, 관련 CSS | 없음 | Claude Opus medium (포커스·Stopping 상태·여러 창 경합 판단이 많다) | tasks의 vitest 대상, `npm --prefix app run lint`, `npm --prefix app run typecheck` | 대기 |
-| A-리뷰 | A diff `/code-review` | 읽기만 | A | Claude Opus medium (상태 경합 검토) | 리포트 | 대기 |
-| B | tasks 3(`/runtime-test`, `/design-sync`) | A와 같은 워크트리·파일(디자인 수치 보정), `docs/design/conversation.md` | A 리뷰 🔴 0 | Claude Opus medium (실제 앱 측정과 보정 판단), A 워커의 후속 Task | 스크린샷·probe 보고, design-sync 보고 | 대기 |
+| A | tasks 1(슬롯 규칙), 2(쓰레드 → 컴포저) | `app/src/renderer/` 중 composerRules·taskView·turnStatus·ComposerParts·DockedComposer·ConversationThread·AnswerPopover·CanvasConversationPanel·ProjectOverview와 그 테스트, 관련 CSS | 없음 | Claude Opus medium (포커스·Stopping 상태·여러 창 경합 판단이 많다) | tasks의 vitest 대상, `npm --prefix app run lint`, `npm --prefix app run typecheck` | 완료 `a2a8a0ab4`·`7b0b8b684`, 수정 라운드 1 진행 |
+| A-리뷰 | A diff `/code-review` | 읽기만 | A | Claude Opus medium (상태 경합 검토) | 리포트 | 완료 (🔴0 🟡2 ⚪4) |
+| B | tasks 3(`/runtime-test`, `/design-sync`) | A와 같은 워크트리·파일(디자인 수치 보정), `docs/design/conversation.md` | A 리뷰 🔴 0 | Claude Opus medium (실제 앱 측정과 보정 판단), A 워커의 후속 Task | 스크린샷·probe 보고, design-sync 보고 | 수정 라운드 뒤 같은 Task로 진행 |
 | D | tasks 4(문서 승격, BACKLOG, 드래프트 이동, feature 삭제) | `docs/`, `.doan/canvases/` | B | 컨덕터 | grep 확인, `doan ls`, `doan check`, `/verify` | 대기 |
 
 ## 겹침과 순서
