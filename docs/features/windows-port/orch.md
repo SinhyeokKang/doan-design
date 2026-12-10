@@ -64,8 +64,9 @@
 - **Windows Project Settings의 추가 버튼**(사용자 결정, lead 경유) — Windows에서도 기존 "Add file or folder" 버튼 이름을 그대로 두고(draft `dd3dc5026`), 그 버튼이 "File…"과 "Folder…" 항목이 있는 작은 메뉴를 열고, 각 항목이 맞는 대화상자를 연다. macOS는 지금의 합친 대화상자 그대로다. draft에 버튼과 열린 메뉴 tile을 그린다(앱의 공용 menu primitive, 문구는 `clarify` preset).
 - **draft frame 05 문구를 결정에 맞춤** — "Quit의 대화 중 확인을 거친다"를 "확인 없이 Quit과 같다"로 고쳤다(`doan check` 통과).
 - A·B·C·D·E 워커와 리뷰어 worktree를 모두 정리했다(증거는 `.scratch/windows-port-evidence/`).
-- **플랫폼 분기 최소화**(사용자 상시 지시, lead 경유) — OS가 강제하는 곳(경로, process, socket, 자격 증명, 대화상자, 창 chrome, 패키징)만 분기하고, 나머지는 두 플랫폼이 한 구현과 한 문구를 쓴다. 남는 분기는 플랫폼 계층의 함수 하나 뒤에 둔다(G6 guard가 강제). D/C/E가 더한 문구·동작 분기 목록과 중립안을 lead에 question 메일로 보내 사용자 결정을 받는다.
+- **플랫폼 분기 최소화**(사용자 상시 지시, lead 경유) — OS가 강제하는 곳(경로, process, socket, 자격 증명, 대화상자, 창 chrome, 패키징)만 분기하고, 나머지는 두 플랫폼이 한 구현과 한 문구를 쓴다. 남는 분기는 플랫폼 계층의 함수 하나 뒤에 둔다(G6 guard가 강제). 이미 만든 문구와 동작(this PC, File Explorer, Recycle Bin, Keychain·Settings·Terminal 문구, 메뉴, 표기)은 그대로 두고 다시 보지 않는다(사용자 정정). 규칙은 아직 만들지 않은 코드에만 적용한다.
 - **draft는 lead가 develop에서 그린다** — 새 상태·tile·frame이 필요하면 lead에게 메일로 요청하고, 받으면 `origin/develop`을 merge한다.
+- **D round 2 통합**(`82dce26bc`) — `index.ts` 연결(C1 fence, E2 updater·설치 자격), 리뷰 🟡 수정, `doan-app` fixture. D round 2 리뷰(`ctx_b1b72cac9503`)와 D의 Project Settings 메뉴 Task(`ctx_0e30c69b8f90`) 진행.
 
 ## 배치
 
