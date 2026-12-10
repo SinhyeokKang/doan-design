@@ -29,6 +29,7 @@
   - Settings…는 File 메뉴에 둔다. ≡ 버튼은 전체 화면, prototype window, 첫 실행에서도 x16에 둔다(`.traffic-space`의 `aria-hidden`을 뺀다).
   - 창 버튼 overlay 색은 지금 화면의 surface를 따른다(Welcome은 `--surface-panel`).
   - Zoom 메뉴는 min-width 184px, width max-content다. "Close Window Ctrl+W"는 Windows 메인 창에서 Quit과 같다.
+  - Project Settings의 추가 버튼은 Windows에서 "Add…" 하나이고, 누르면 "File…"과 "Folder…" 메뉴를 연다. 각 항목이 맞는 대화상자를 연다. macOS는 합친 대화상자 그대로다.
   - `env(titlebar-area-*)`에는 fallback을 둔다. 없으면 macOS에서 calc가 무효가 되어 header 여백이 사라진다. 전체 화면 여백 0은 `:root[data-fullscreen]` 규칙으로 둔다.
 
 ## 원칙
