@@ -48,7 +48,7 @@
             "config": {
               "$comment": "Absolute path of the config file that caused the failure; absent when the failure is not about a config file.",
               "type": "string",
-              "pattern": "^/"
+              "pattern": "^(/|[A-Za-z]:\\\\)"
             },
             "storageReason": {
               "$comment": "Only on ls's repo_not_found for an existing directory that belongs to no Git repository (a .git at or above HOME does not count): Keep out of Git there needs a new repository, created only with --git-init. Absent on every other failure.",
@@ -62,7 +62,7 @@
             },
             "worktreeRoot": {
               "type": "string",
-              "pattern": "^/"
+              "pattern": "^(/|[A-Za-z]:\\\\)"
             }
           },
           "required": [
@@ -101,7 +101,7 @@
         "properties": {
           "path": {
             "type": "string",
-            "pattern": "^/"
+            "pattern": "^(/|[A-Za-z]:\\\\)"
           },
           "code": {
             "enum": [
