@@ -302,6 +302,41 @@ describe("the slot's Stop of background work a done turn left running", () => {
     for (const effect of hooks.effects) effect();
     expect(focus).toHaveBeenCalledOnce();
   });
+
+  // At the usage limit the idle slot is Queue, disabled on an empty field: a button that drops focus all the same.
+  test("at the usage limit, focus on the slot moves to the field when the slot becomes a disabled Queue", () => {
+    const { props, render } = setup({ background: work(true), onStopBackground: vi.fn(), limitResetsAt: new Date(Date.now() + 3_600_000).toISOString() });
+    render();
+    const slot = { tagName: "BUTTON" }, focus = fieldFocus();
+    hooks.refs[4]!.current = { querySelector: (selector: string) => selector === ".composer-send" ? slot : null };
+    vi.stubGlobal("document", { activeElement: slot, hasFocus: () => true });
+    props.background = null;
+    const tree = render();
+    expect(button(tree, "Queue").disabled).toBe(true);
+    for (const effect of hooks.effects) effect();
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  // The work can end with the window in the background; activation then focuses the field again (POSTMORTEM 2026-11-17).
+  test("with the window in the background, the field takes focus again on activation", async () => {
+    for (const limited of [false, true]) {
+      hooks.states = []; hooks.refs = [];
+      const { props, render } = setup({ background: work(true), onStopBackground: vi.fn(), ...limited ? { limitResetsAt: new Date(Date.now() + 3_600_000).toISOString() } : {} });
+      render();
+      const slot = { tagName: "BUTTON" }, focus = fieldFocus();
+      hooks.refs[4]!.current = { querySelector: (selector: string) => selector === ".composer-send" ? slot : null };
+      const win = new EventTarget();
+      vi.stubGlobal("window", win);
+      vi.stubGlobal("document", { activeElement: slot, hasFocus: () => false, querySelectorAll: () => [] });
+      props.background = null;
+      render();
+      for (const effect of hooks.effects) effect();
+      expect(focus, `limited=${limited}`).toHaveBeenCalledTimes(1);
+      win.dispatchEvent(new Event("focus"));
+      await flush();
+      expect(focus, `limited=${limited}`).toHaveBeenCalledTimes(3);
+    }
+  });
 });
 
 // a queued message's files are drawn in the thread once Send now moves it there.

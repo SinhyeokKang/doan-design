@@ -132,6 +132,11 @@ describe("background work left running", () => {
     const two = render({ ...background(), queued: [{ id: "q1", text: "Also the caption" }, { id: "q2", text: "And the footer" }] });
     expect(two).toContain("Sends the queued messages once the background work stops.");
   });
+  test("at the usage limit, queued messages add no description", () => {
+    const html = render({ ...background(), queued: [{ id: "q1", text: "Also the caption" }], limitResetsAt: new Date(Date.now() + 3_600_000).toISOString() });
+    expect(html).toContain('aria-label="Stop background work"');
+    expect(html).not.toContain("once the background work stops");
+  });
   test("stopping: a spinner, named so, focusable but not pressable", () => {
     const html = render(background(true));
     const slot = /<button type="button" class="composer-send doan-icon-button composer-stop" data-ui-variant="accent" aria-label="Stopping background work"[^>]*>(.*?)<\/button>/.exec(html);

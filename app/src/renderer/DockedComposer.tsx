@@ -297,7 +297,7 @@ export function DockedComposer(props: DockedComposerProps) {
   const background = props.background ?? null;
   const action = composerAction(props.turn, own.text, props.queued.length, limited, background !== null);
   const queueHint = action === "queue" ? queueButtonHint(limitResetsAt, now, clock) : null;
-  const stopView = action === "stop" ? slotStop(props.turn, background, props.queued.length) : null;
+  const stopView = action === "stop" ? slotStop(props.turn, background, props.queued.length, limited) : null;
   const scheduleLine = scheduledFor !== null ? queueStatusLine(scheduledFor, now, clock) : null;
   useEffect(() => {
     const waits = [limitResetsAt, scheduledFor].map(at => at === null ? NaN : Date.parse(at) - Date.now()).filter(ms => ms > 0);
@@ -617,10 +617,10 @@ export function DockedComposer(props: DockedComposerProps) {
     if (text) setAnnouncement(current => current === text ? `${text}\u00a0` : text);
   }, [key, props.runMode]);
 
-  // A disabled button holds no focus, so focus on Stop goes to the field when Stop turns into a disabled Send (POSTMORTEM
-  // 2026-10-24). Read as this render begins, before the commit disables it; focus moved elsewhere stays.
+  // A disabled button holds no focus, so focus on Stop goes to the field when Stop turns into a disabled Send or Queue
+  // (POSTMORTEM 2026-10-24). Read as this render begins, before the commit disables it; focus moved elsewhere stays.
   const slotAction = useRef<ComposerAction>(action);
-  const slotNode = slotAction.current === "stop" && action === "send" && !availability.enabled ? root.current?.querySelector(".composer-send") ?? null : null;
+  const slotNode = slotAction.current === "stop" && action !== "stop" && !availability.enabled ? root.current?.querySelector(".composer-send") ?? null : null;
   const stopLeft = slotNode !== null && typeof document !== "undefined" && document.activeElement === slotNode;
   useLayoutEffect(() => {
     slotAction.current = action;

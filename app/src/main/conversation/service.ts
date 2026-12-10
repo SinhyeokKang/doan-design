@@ -335,7 +335,7 @@ export class ConversationService {
   private taskSets = new Map<string, TasksSignal>();
   private tasksRev = 0;
   // A send going into a conversation's open Claude process, until accepted or refused: its live entry stays the done turn's
-  // (and its background line) until then. stopped: the line's Stop came meanwhile.
+  // (and its background line) until then. stopped: the composer slot's background Stop came meanwhile.
   private reusing = new Map<string, { cancelled: boolean; stopped: boolean; provider?: Provider }>();
   // Queued rows (itemId → conversation) that wait for the conversation's open Claude process to end: it could not take
   // them (queueBehind, flush). No flush puts them into that process; the rows behind them wait too.
@@ -1229,7 +1229,7 @@ export class ConversationService {
       // A send on its way into this process waits in the queue instead, and goes once the process is gone.
       const reusing = this.reusing.get(id); if (reusing) reusing.stopped = true;
       await current.runner?.stop();
-      // Still there once the stop's own wait is over: the line's Stop comes back with its failure.
+      // Still there once the stop's own wait is over: the slot's background Stop comes back with its failure.
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- the runner can clear this while the stop awaits
       if (this.live.get(id) === current && current.background && !current.exited) { current.background = background; this.changedOf(id); throw new Error("busy"); }
       return;
@@ -2492,7 +2492,7 @@ export class ConversationService {
     this.queueAfterEnd(id);
   }
   // Send now on a row waiting for a new process: the open process cannot take it, so Doan stops its background work (and
-  // a report turn running) as the line's Stop does, and the queue goes once the process is gone.
+  // a report turn running) as the slot's background Stop does, and the queue goes once the process is gone.
   private async sendFresh(id: string): Promise<void> {
     const live = this.live.get(id);
     if (!live?.runner || live.exited || live.closed) { this.flushDeferred(id); return; }

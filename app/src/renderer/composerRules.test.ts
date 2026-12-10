@@ -145,6 +145,11 @@ describe("slotStop", () => {
       tip: "Stop background work — then sends the queued message", description: "Sends the queued message once the background work stops." });
     expect(slotStop("idle", work(), 3)).toMatchObject({ tip: "Stop background work — then sends the queued messages", description: "Sends the queued messages once the background work stops." });
   });
+  // At the usage limit the queued rows wait for its reset whether or not the work stops, so the slot promises nothing.
+  test("at the usage limit, queued messages add nothing: the slot keeps its plain name", () => {
+    expect(slotStop("idle", work(), 2, true)).toEqual({ background: "t1", stopping: false, label: "Stop background work", tip: "Stop background work" });
+    expect(slotStop("holding", work(), 1, true)).toEqual({ background: "t1", stopping: false, label: "Stop background work", tip: "Stop background work" });
+  });
   test("stopping: named so, with no description", () => {
     expect(slotStop("idle", work(true), 0)).toEqual({ background: "t1", stopping: true, label: "Stopping background work", tip: "Stopping background work" });
     expect(slotStop("holding", work(true), 2)).toEqual({ background: "t1", stopping: true, label: "Stopping background work", tip: "Stopping background work" });

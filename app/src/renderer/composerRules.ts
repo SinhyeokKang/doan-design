@@ -36,13 +36,14 @@ export function composerAction(turn: ComposerTurn, request: string, queueRows: n
 
 // What the slot's Stop stops and says. background: the done turn whose work it stops, null for the turn's Stop (a turn
 // running or waiting takes the slot even while its earlier work runs on). queued: the person's rows waiting, which the
-// work's process can't take and which go to a new process once it has gone.
+// work's process can't take and which go to a new process once it has gone. limited: they wait for the usage limit's
+// reset instead, stopped or not, so the slot says nothing of them.
 export interface SlotStop { background: string | null; stopping: boolean; label: string; tip: string; description?: string }
-export function slotStop(turn: ComposerTurn, background: { turnId: string; stopping: boolean } | null, queued: number): SlotStop {
+export function slotStop(turn: ComposerTurn, background: { turnId: string; stopping: boolean } | null, queued: number, limited = false): SlotStop {
   if (!background || turn === "running" || turn === "waiting") return { background: null, stopping: false, label: "Stop", tip: "Stop" };
   if (background.stopping) return { background: background.turnId, stopping: true, label: "Stopping background work", tip: "Stopping background work" };
   const label = "Stop background work";
-  if (queued === 0) return { background: background.turnId, stopping: false, label, tip: label };
+  if (queued === 0 || limited) return { background: background.turnId, stopping: false, label, tip: label };
   const messages = queued === 1 ? "the queued message" : "the queued messages";
   return { background: background.turnId, stopping: false, label, tip: `${label} — then sends ${messages}`, description: `Sends ${messages} once the background work stops.` };
 }
