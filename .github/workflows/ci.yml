@@ -71,7 +71,10 @@ jobs:
   # The full suites lean on chmod, symlinks, /tmp and sh, so this runs only the
   # tests written for Windows: the Go tests in *_windows_test.go files and the
   # app's Windows path functions. GitHub's Windows runners run elevated.
+  # Skipped when release.yml calls this workflow as its gate (github.workflow
+  # is the caller's name there), so it never holds a release back.
   windows:
+    if: github.workflow == 'CI'
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
