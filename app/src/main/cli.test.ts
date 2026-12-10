@@ -51,8 +51,8 @@ describe("cliCommand", () => {
   });
   test("a packaged app uses the bundled doan, doan.exe on Windows", () => {
     expect(cliCommand({}, true, "/Applications/Doan.app/Contents/Resources/", "darwin")).toBe("/Applications/Doan.app/Contents/Resources/bin/doan");
-    expect(cliCommand({}, true, "C:\\Users\\홍길동\\AppData\\Local\\Programs\\Doan\\resources", "win32"))
-      .toBe("C:\\Users\\홍길동\\AppData\\Local\\Programs\\Doan\\resources\\bin\\doan.exe");
+    expect(cliCommand({}, true, "C:\\Users\\홍길동\\AppData\\Local\\Programs\\doan-app\\resources", "win32"))
+      .toBe("C:\\Users\\홍길동\\AppData\\Local\\Programs\\doan-app\\resources\\bin\\doan.exe");
   });
 });
 

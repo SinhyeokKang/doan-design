@@ -13,9 +13,9 @@ describe("mergeWindowsPath", () => {
   });
   test("expands REG_EXPAND_SZ values from the environment, ignoring the variable's letter case", () => {
     const hklm = { value: "%SystemRoot%\\system32;%systemroot%", expand: true };
-    const hkcu = { value: "%USERPROFILE%\\.local\\bin;%LOCALAPPDATA%\\Programs\\Doan\\resources\\bin", expand: true };
+    const hkcu = { value: "%USERPROFILE%\\.local\\bin;%LOCALAPPDATA%\\Programs\\doan-app\\resources\\bin", expand: true };
     expect(mergeWindowsPath(ENV, hkcu, hklm))
-      .toBe(`C:\\Windows\\system32;C:\\Windows;${HOME}\\.local\\bin;${HOME}\\AppData\\Local\\Programs\\Doan\\resources\\bin`);
+      .toBe(`C:\\Windows\\system32;C:\\Windows;${HOME}\\.local\\bin;${HOME}\\AppData\\Local\\Programs\\doan-app\\resources\\bin`);
   });
   test("leaves a REG_SZ value and an unknown variable as written", () => {
     expect(mergeWindowsPath(ENV, { value: "%NOPE%\\bin;%USERPROFILE%\\x", expand: false }, null)).toBe("%NOPE%\\bin;%USERPROFILE%\\x");

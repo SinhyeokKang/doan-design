@@ -5,8 +5,8 @@ import { swapLink, type SwapFs } from "./swap";
 import { aboutNotice } from "./notice";
 import { ensureUserPath, runAgentSetup, setupEligibility } from "./runner";
 
-const INSTALL = "C:\\Users\\홍 길동\\AppData\\Local\\Programs\\Doan";
-const BIN = "C:\\Users\\홍 길동\\AppData\\Local\\Programs\\Doan\\resources\\bin";
+const INSTALL = "C:\\Users\\홍 길동\\AppData\\Local\\Programs\\doan-app";
+const BIN = "C:\\Users\\홍 길동\\AppData\\Local\\Programs\\doan-app\\resources\\bin";
 const PROFILE = "C:\\Users\\홍 길동";
 
 describe("addToUserPath", () => {
@@ -116,13 +116,13 @@ describe("user Path writes", () => {
     expect(script.indexOf("'n1:written:'")).toBeLessThan(script.indexOf("try {"));
   });
   it("gives About a one-line PowerShell command that appends the same entry as an expandable value", () => {
-    const command = userPathCommand("C:\\Users\\O'Brien\\AppData\\Local\\Programs\\Doan\\resources\\bin");
+    const command = userPathCommand("C:\\Users\\O'Brien\\AppData\\Local\\Programs\\doan-app\\resources\\bin");
     expect(command).not.toContain("\n");
-    expect(command).toContain("'C:\\Users\\O''Brien\\AppData\\Local\\Programs\\Doan\\resources\\bin'");
+    expect(command).toContain("'C:\\Users\\O''Brien\\AppData\\Local\\Programs\\doan-app\\resources\\bin'");
     expect(command).toContain("'DoNotExpandEnvironmentNames'");
     expect(command).toContain("'ExpandString'");
     // Added only when no entry already matches without case and trailing backslash.
-    expect(command).toContain("if (-not (($p -split ';') | Where-Object { $_.TrimEnd('\\') -ieq 'C:\\Users\\O''Brien\\AppData\\Local\\Programs\\Doan\\resources\\bin' }))");
+    expect(command).toContain("if (-not (($p -split ';') | Where-Object { $_.TrimEnd('\\') -ieq 'C:\\Users\\O''Brien\\AppData\\Local\\Programs\\doan-app\\resources\\bin' }))");
   });
 });
 
