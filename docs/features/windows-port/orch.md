@@ -23,6 +23,15 @@
 - **pipe DACL은 바꾸지 않는다** — conductor's call. Node 기본 DACL은 다른 사용자에게 읽기만 준다. 쓰기 없이는 요청을 못 보내고 응답은 요청한 연결에만 가므로 token 규칙이 그대로 지켜진다. 한계로 적는다.
 - **출력 인코딩** — conductor's call. Doan이 직접 돌리는 Windows 도구의 출력만 Doan이 decode한다(`reg.exe`는 CP949, PowerShell은 UTF-8 지정). provider가 보고하는 명령 출력은 그대로 보여주고, 실기에서 깨지면 BACKLOG에 적는다.
 - **D2와 D4 deep link는 PoC 없이 진행한다** — conductor's call. 남은 확인(`titleBarOverlay`, 메뉴 popup, NSIS `doan://` 등록, 대화상자)은 앱이 있어야 볼 수 있다. design대로 만들고 F에서 확인한다.
+- **A 리뷰의 결정 항목 4개** — 모두 conductor's call(제품 판단이 아니라 구현 판단이다).
+  - CLI가 띄우는 Windows 앱의 환경은 고정 목록 대신 사용자 기본 환경 블록(`CreateEnvironmentBlock`, 현재 process token)을 쓴다. 탐색기에서 띄운 것과 같아지고, macOS LaunchServices 실행과 같은 뜻이다.
+  - `doan-render`는 만들 때 owner-only 보호 DACL을 건다. 공유 `TEMP`의 상속 ACL을 끊는 가장 단순한 방법이다.
+  - `ERROR_PIPE_BUSY`는 `WaitNamedPipe` 대기 뒤에도 실패할 때만 다룬다. busy는 "앱 없음"이 아니다(A4a에 포함).
+  - onboarding 줄은 경로에 공백이 있으면 8.3 short path로 공백을 없앤다. short name이 꺼진 볼륨에서만 `& '…'` 형식으로 물러서고, Git Bash 한계는 그때만 남는다. Windows Claude Code의 Bash 도구가 Git Bash라 한계를 줄인다.
+- **B 리뷰의 결정 항목 2개** — conductor's call(구현 판단이고 ARCHITECTURE §3 불변식을 지키는 쪽이다).
+  - Windows never-served 8.3 규칙은 모양 기반으로 좁힌다(`icon~2x.png` 같은 정상 파일은 serve한다). Go `repo.Withheld`도 Windows에서 같은 `windows` fixture 목록을 읽어 server와 `doan check`/export가 갈리지 않게 한다(A 몫).
+  - Windows 자식 환경 allowlist에 OS 세션 시스템 변수(`SystemDrive`, `windir`, `ProgramFiles*`, `ProgramData`, `CommonProgramFiles*`, `ALLUSERSPROFILE`, `PUBLIC`, `HOMEDRIVE`, `HOMEPATH`, `COMPUTERNAME`, `USERDOMAIN`, `PROCESSOR_ARCHITECTURE`, `NUMBER_OF_PROCESSORS`, `OS`)를 더한다. allowlist가 막으려는 것은 터미널이 더한 키이고, 이 값들은 OS 세션이 준다.
+- **A·B 1차 통합을 fix round 전에 한다** — conductor's call. 두 리뷰 모두 🔴 0이다. D와 E가 B의 공용 모듈 위에서 일찍 시작하도록 1차 commit을 먼저 통합하고, fix round와 deferred 항목(A4a, B5b, B6)은 끝나는 대로 위에 얹는다.
 
 ## 배치
 
