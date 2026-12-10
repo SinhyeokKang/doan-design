@@ -49,6 +49,9 @@
   7. Zoom 메뉴는 min-width 184px, width max-content다("Shift+2"가 잘리지 않는다).
   8. "Close Window Ctrl+W" 표기는 그대로 두고, Windows 메인 창에서는 Quit과 같다.
 - **문구 목록은 draft frame 09가 전체다** — design.md '문구' 목록보다 넓다(`CanvasTrashDialog.tsx:23–24`, `canvasRowMessages.ts:15–16`, `ControlBatchDialog.tsx:9,11`, `ProjectSettingsPage.tsx:518`, Trash·Finder·this Mac·your Mac grep의 약 19곳 등). D3는 frame 09를 기준으로 한다.
+- **B5b·B6·B fix round 1 통합**(`720dae516`) — 통합 HEAD의 `go test`, `go vet`, `GOOS=windows go vet`, typecheck, lint가 통과한다(`TestWithheld` 해결). B fix round 2(B5b·B6 리뷰 🟡 3) 진행.
+- **Antigravity MCP token은 Windows에서 hard link를 먼저 쓴다** — conductor's call. C 리뷰가 사용자 결정으로 올렸지만, macOS symlink처럼 에이전트의 갱신이 사용자 파일에 닿게 하는 것이라 design의 의도를 되살리는 구현 판단이다. hard link가 안 되면 복사로 물러서고, 회전하는 refresh token 위험을 한계로 적는다.
+- **C fix round 1** 진행(🟡 6: PATH 쓰기와 broadcast 분리, 빈 읽기로 PATH를 지우지 않기, Antigravity hard link, `$BROWSER` 8.3 경로, "native install" 문구, darwin fence 거부 테스트 보강).
 
 ## 배치
 
