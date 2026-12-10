@@ -17,6 +17,12 @@
 - **D2와 D4 deep link 부분은 P2를 기다린다**, D1·D3·D4의 나머지는 2단계에서 바로 한다.
 - **gate 명령** — conductor's call. `GOOS=windows GOARCH=amd64 go build ./cli/cmd/doan`과 `GOOS=windows go vet ./...`는 spec 완료 조건 2로 사용자가 정한 검사이고 G3에서 AGENTS 'Commands'에 등록한다. 그 전에도 배치 gate로 쓴다. Windows 패키징 명령은 E가 정하고 G3에서 등록한다.
 - **codex-mode-switch와의 겹침** — lead 지시. `fix/codex-mode-switch`가 develop에 merge되면 `origin/develop`을 `feat/windows-port`에 merge(rebase 없음)한 뒤 B5 spawn 지점과 C fence 연결을 통합한다.
+- **사용자 결정 경로** — lead 지시(사용자 요청). 사용자 결정은 이 세션에서 묻지 않고 lead에게 `--type question` 메일로 보낸다. lead가 사용자에게 묻고 답을 돌려준다.
+- **origin/develop merge** — `fix/codex-mode-switch`(#603, `bdb234403`)가 merge되어 `22bba23ae`로 `feat/windows-port`에 merge했다. B5 spawn 지점과 C는 이 위에서 통합한다.
+- **PoC 2–5 결과 반영** — lead가 보낸 결과를 design.md에 반영했다(보고: main checkout `.scratch/windows-port/win-poc-results-report.md`). 설계가 바뀐 것: 디렉터리 lock은 lock 파일, 사용자 PATH는 레지스트리 값 직접 쓰기(ExpandString 유지), Codex 로그인은 `$BROWSER`를 부르지 않음, Claude native 설치 위치 탐색.
+- **pipe DACL은 바꾸지 않는다** — conductor's call. Node 기본 DACL은 다른 사용자에게 읽기만 준다. 쓰기 없이는 요청을 못 보내고 응답은 요청한 연결에만 가므로 token 규칙이 그대로 지켜진다. 한계로 적는다.
+- **출력 인코딩** — conductor's call. Doan이 직접 돌리는 Windows 도구의 출력만 Doan이 decode한다(`reg.exe`는 CP949, PowerShell은 UTF-8 지정). provider가 보고하는 명령 출력은 그대로 보여주고, 실기에서 깨지면 BACKLOG에 적는다.
+- **D2와 D4 deep link는 PoC 없이 진행한다** — conductor's call. 남은 확인(`titleBarOverlay`, 메뉴 popup, NSIS `doan://` 등록, 대화상자)은 앱이 있어야 볼 수 있다. design대로 만들고 F에서 확인한다.
 
 ## 배치
 
