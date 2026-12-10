@@ -12,10 +12,7 @@ import (
 
 // Windows cannot lock a directory handle: the lock is a per-user lock file, so a second writer waits for the first.
 func TestLockDirectoryHoldsAnExclusiveLockOnWindows(t *testing.T) {
-	locks := t.TempDir()
-	saved := lockRoot
-	lockRoot = func() (string, error) { return locks, nil }
-	t.Cleanup(func() { lockRoot = saved })
+	useTempLocks(t)
 	dir := filepath.Join(t.TempDir(), "홍길동 project")
 	if err := os.Mkdir(dir, 0755); err != nil {
 		t.Fatal(err)
@@ -53,10 +50,7 @@ func TestLockDirectoryHoldsAnExclusiveLockOnWindows(t *testing.T) {
 }
 
 func TestLockDirectoryRefusesADirectoryReplacedWhileWaiting(t *testing.T) {
-	locks := t.TempDir()
-	saved := lockRoot
-	lockRoot = func() (string, error) { return locks, nil }
-	t.Cleanup(func() { lockRoot = saved })
+	useTempLocks(t)
 	dir := filepath.Join(t.TempDir(), "project")
 	if err := os.Mkdir(dir, 0755); err != nil {
 		t.Fatal(err)

@@ -18,7 +18,9 @@ func TestCheckAndLsReadCRLFFilesAsTheirLFCopies(t *testing.T) {
 			"<body>\n  <div data-doan-frame=\"main\" data-doan-title=\"Main\">\n    <p>One</p>\n  </div>\n" +
 			"  <div data-doan-frame=\"main\" data-doan-title=\"Again\"></div>\n  <img src=\"../assets/gone.png\">\n</body>\n</html>\n",
 		".doan/canvases/b.html": "<head>\n<meta name=\"doan:canvas\" content=\"beta\">\n<meta name=\"doan:width\" content=\"800\">\n</head>\n" +
-			"<body>\n<div data-doan-frame=\"home\" data-doan-title=\"Home\">\n</div>\n</body>\n",
+			"<style>\n.w {\n  box-shadow:\n    0 1px 2px var(--shadow),\n    0 0 0 1px #abcdef;\n}\n</style>\n" +
+			"<body>\n<div data-doan-frame=\"home\" data-doan-title=\"Home\nscreen\">\n</div>\n" +
+			"<div data-doan-frame=\"home\" data-doan-title=\"Two\nlines\"></div>\n</body>\n",
 		".doan/ds/tokens.html": "<head>\n<meta name=\"doan:canvas\" content=\"tokens\">\n<meta name=\"doan:width\" content=\"800\">\n" +
 			"<style>\n:root {\n  --brand: red;\n}\n</style>\n</head>\n<body>\n<div data-doan-frame=\"colors\" data-doan-title=\"Colors\"></div>\n</body>\n",
 	}

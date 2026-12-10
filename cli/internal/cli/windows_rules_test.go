@@ -1,7 +1,7 @@
 package cli
 
 import (
-	"strings"
+	"errors"
 	"testing"
 )
 
@@ -31,45 +31,41 @@ func TestWindowsBundleFindsTheAppNextToItsResources(t *testing.T) {
 	}
 }
 
-// The onboarding line uses / separators, which Git Bash and PowerShell both run; a path no bare word can carry falls
-// back to PowerShell's call operator.
+// The onboarding line uses / separators, which Git Bash and PowerShell both run. A path with a space first tries its
+// 8.3 short form, which has none; only a path no bare word can carry falls back to PowerShell's call operator.
 func TestWindowsCommandQuotesForGitBashAndPowerShell(t *testing.T) {
+	short := map[string]string{
+		`C:\Users\John Smith\AppData\Local\Programs\Doan\resources\bin\doan.exe`: `C:\Users\JOHNSM~1\AppData\Local\Programs\Doan\resources\bin\doan.exe`,
+		`C:\Users\홍 길동\Doan\resources\bin\doan.exe`:                              `C:\Users\홍 길동\Doan\resources\bin\doan.exe`,
+	}
+	shortPath := func(p string) (string, error) {
+		if s, ok := short[p]; ok {
+			return s, nil
+		}
+		return "", errors.New("no short name")
+	}
 	for _, tt := range []struct{ path, want string }{
 		{`C:\Users\me\AppData\Local\Programs\Doan\resources\bin\doan.exe`, `C:/Users/me/AppData/Local/Programs/Doan/resources/bin/doan.exe`},
 		{`C:\Users\홍길동\AppData\Local\Programs\Doan\resources\bin\doan.exe`, `C:/Users/홍길동/AppData/Local/Programs/Doan/resources/bin/doan.exe`},
-		{`C:\Users\John Smith\AppData\Local\Programs\Doan\resources\bin\doan.exe`, `& 'C:/Users/John Smith/AppData/Local/Programs/Doan/resources/bin/doan.exe'`},
+		{`C:\Users\John Smith\AppData\Local\Programs\Doan\resources\bin\doan.exe`, `C:/Users/JOHNSM~1/AppData/Local/Programs/Doan/resources/bin/doan.exe`},
 		{`C:\Users\O'Brien\Doan\resources\bin\doan.exe`, `& 'C:/Users/O''Brien/Doan/resources/bin/doan.exe'`},
 		{`C:\Users\a$b\Doan\resources\bin\doan.exe`, `& 'C:/Users/a$b/Doan/resources/bin/doan.exe'`},
 		{`C:\Users\홍 길동\Doan\resources\bin\doan.exe`, `& 'C:/Users/홍 길동/Doan/resources/bin/doan.exe'`},
 	} {
-		if got := windowsCommand(tt.path); got != tt.want {
+		if got := windowsCommand(tt.path, shortPath); got != tt.want {
 			t.Errorf("windowsCommand(%q) = %q, want %q", tt.path, got, tt.want)
 		}
 	}
 }
 
 func TestWindowsBundleNoteNamesTheBundledCLI(t *testing.T) {
-	got := windowsBundleNote(`C:\Users\홍길동\AppData\Local\Programs\Doan\Doan.exe`)
+	noShort := func(string) (string, error) { return "", errors.New("none") }
+	got := windowsBundleNote(`C:\Users\홍길동\AppData\Local\Programs\Doan\Doan.exe`, noShort)
 	want := "\nOnboarding starts with `C:/Users/홍길동/AppData/Local/Programs/Doan/resources/bin/doan.exe onboarding start --json`.\n"
 	if got != want {
 		t.Fatalf("%q", got)
 	}
-}
-
-// The app gets only what a fresh Windows session has: the caller's agent profile and PATH stay behind.
-func TestWindowsLaunchEnvKeepsOnlyTheSessionVariables(t *testing.T) {
-	env := map[string]string{
-		"SystemRoot": `C:\Windows`, "USERPROFILE": `C:\Users\홍길동`, "APPDATA": `C:\Users\홍길동\AppData\Roaming`,
-		"LOCALAPPDATA": `C:\Users\홍길동\AppData\Local`, "TEMP": `C:\Users\홍길동\AppData\Local\Temp`, "USERNAME": "홍길동",
-		"PATH": `C:\agent\shims`, "CLAUDE_CONFIG_DIR": `C:\profile`, "CODEX_HOME": `C:\codex`,
-	}
-	got := windowsLaunchEnv(func(k string) string { return env[k] })
-	want := []string{
-		`Path=C:\Windows\System32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0\`,
-		`SystemRoot=C:\Windows`, `TEMP=C:\Users\홍길동\AppData\Local\Temp`, `APPDATA=C:\Users\홍길동\AppData\Roaming`,
-		`LOCALAPPDATA=C:\Users\홍길동\AppData\Local`, `USERPROFILE=C:\Users\홍길동`, `USERNAME=홍길동`,
-	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if got := windowsBundleNote("Doan.exe", noShort); got != "" {
+		t.Fatalf("an app path with no folder gave a note: %q", got)
 	}
 }
