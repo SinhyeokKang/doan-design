@@ -1,0 +1,16 @@
+{
+  "v": 1,
+  "ok": false,
+  "error": {
+    "code": "repo_not_found",
+    "message": "No .doan/config.json found",
+    "nextSteps": [],
+    "below": [
+      {
+        "path": "\\\\?\\C:\\proj",
+        "code": "invalid_config"
+      }
+    ],
+    "worktreeRoot": "C:\\Users\\ox501\\repo"
+  }
+}

@@ -25,7 +25,7 @@ describe("addPageRequest", () => {
     expect(addPageRequest("inspect", { ...ids, url: URL, destination: "C:\\Users\\ox501/studio" })).toMatchObject({ op: "project_inspect", destination: "C:\\Users\\ox501/studio" });
     expect(addPageRequest("select", { ...ids, inspectionId: "i-1", path: folder })).toMatchObject({ op: "project_select", path: folder });
     expect(addPageRequest("clone", { ...ids, inspectionId: "i-1", destination: folder })).toMatchObject({ op: "project_clone", destination: folder });
-    for (const path of ["\\\\srv\\share\\proj", "\\\\?\\C:\\proj", "C:proj", "C:/Users/ox501/proj"]) expect(addPageRequest("inspect", { ...ids, path }), path).toBeNull();
+    for (const path of ["//srv/share/proj", "/\\srv\\share\\proj", "\\\\srv\\share\\proj", "\\\\?\\C:\\proj", "C:proj", "C:/Users/ox501/proj"]) expect(addPageRequest("inspect", { ...ids, path }), path).toBeNull();
   });
 
   test("select, clone and cancel", () => {

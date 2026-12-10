@@ -1,0 +1,8 @@
+{
+  "v": 13,
+  "token": "secret",
+  "op": "render-start",
+  "root": "C:proj",
+  "path": ".doan/ds/tokens.html",
+  "element": "chip"
+}

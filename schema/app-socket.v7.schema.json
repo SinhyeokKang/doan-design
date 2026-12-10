@@ -9,7 +9,7 @@
     },
     "absolutePath": {
       "type": "string",
-      "pattern": "^(/|[A-Za-z]:\\\\)",
+      "pattern": "^(/([^/\\\\]|$)|[A-Za-z]:\\\\)",
       "$comment": "Absolute path: POSIX, or a Windows drive path with backslashes (no UNC or device path)."
     },
     "request": {

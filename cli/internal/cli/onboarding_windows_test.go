@@ -32,7 +32,7 @@ func TestOnboardingRequestTakesWindowsDrivePaths(t *testing.T) {
 }
 
 func TestOnboardingRequestRefusesWindowsPathsTheAppCannotUse(t *testing.T) {
-	for _, path := range []string{`\\srv\share\app`, `C:app`, `doan-f\app`} {
+	for _, path := range []string{`\\srv\share\app`, `//srv/share/app`, `\\?\C:\app`, `C:app`, `doan-f\app`} {
 		f := Flags{Session: "s1", Request: "r1", Path: path, Given: map[string]bool{"session": true, "request": true, "path": true}}
 		if _, failure := onboardingRequest("project inspect", onboardingCommands["project inspect"], f); failure == nil {
 			t.Fatalf("%s was accepted", path)

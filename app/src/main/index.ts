@@ -1482,12 +1482,12 @@ async function start(): Promise<void> {
     locks,
   });
   onboarding = onboardingService;
-  // A malformed request logs only its channel: its values may name the person's paths.
   const sessionRefused = { v: 2, ok: false, error: { code: "bad_request", message: "Doan could not handle this request." } };
   const sessionOps = { start: "start", status: "status", cancel: "cancel", inspect: "project_inspect", select: "project_select", clone: "project_clone", complete: "complete" } as const;
   for (const [name, op] of Object.entries(sessionOps) as [keyof typeof sessionOps, (typeof sessionOps)[keyof typeof sessionOps]][]) {
     handle(ONBOARDING_CHANNELS[name], sessionRefused, (event, value: unknown) => {
       const request = rendererRequest(op, value);
+      // A malformed request logs only its channel: its values may name the person's paths.
       if (request === null) console.error(`doan: ${ONBOARDING_CHANNELS[name]} request refused as malformed`);
       return fromWindow(event) && request !== null ? onboardingService.answerWindow(request) : sessionRefused;
     });
