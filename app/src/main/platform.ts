@@ -67,3 +67,6 @@ export function withPath<T extends Record<string, string | undefined>>(env: T, v
 
 // macOS runs agents in the Seatbelt fence; Windows has none (a recorded limit), the only place a run may go unfenced.
 export function runsFenced(platform: Platform = PLATFORM): boolean { return platform === "darwin"; }
+
+// The edit menu's Look Up opens macOS's dictionary panel (showDefinitionForSelection); Windows has none.
+export function hasLookUp(platform: Platform = PLATFORM): boolean { return platform === "darwin"; }
