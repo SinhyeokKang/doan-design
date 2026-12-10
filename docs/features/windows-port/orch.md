@@ -1,0 +1,43 @@
+# windows-port — orch
+
+- **계획 원본**: [spec.md](./spec.md), [design.md](./design.md), [tasks.md](./tasks.md)
+- **시작 hash**: `859db5a0d` (origin/develop)
+- **통합 branch**: `feat/windows-port` (worktree `/Users/sinhyeok/orca/workspaces/doan-design/windows-port`)
+- **lead**: Orca terminal `term_4f85f947-f48d-4c2d-89f2-8973fd272f89` (develop checkout)
+
+## 결정 기록
+
+사용자 결정은 design.md '결정 (사용자 확인)'에 있다. 여기서는 그 밖에 conductor가 정한 것만 적는다.
+
+- **P2–P5는 lead 소유다** — lead의 지시. P2 스크립트 작성, 사용자 실행, 결과 반영은 lead가 하고 결과를 메일로 보낸다. 결과가 오기 전에는 P2 의존 항목을 deferred로 남긴다.
+- **A4를 둘로 나눈다** — conductor's call. tasks.md 머리말은 A4 전체를 P2 의존으로 묶었지만, design PoC 2가 확인하는 것은 pipe dial·deadline, pipe DACL, `IsAbs(\\.\pipe\…)`뿐이다. 그래서 A4a(pipe dial·adapter, pipe 소유자 SID, control proxy EOF)만 P2를 기다리고, A4b(errno 판정, render 출력 폴더 소유자 확인, 자식 환경, deep link root, `GetConsoleMode`, 앱 실행, git 탐색, `ToSlash`)는 1단계에서 한다. A4b의 Windows errno 목록에 pipe 오류가 들어가므로 A4a와 같은 파일을 건드리면 A4b가 먼저 넣는다.
+- **A2의 `LockFileEx`** — conductor's call. 디렉터리 handle lock을 design대로 넣고, 실패하면 lock 파일로 바꾸는 판단은 P2 결과로 확정한다(deferred 확인 항목).
+- **B5를 둘로 나눈다** — conductor's call. spawn 옵션 모으기(`windowsHide`, `detached`)는 P2와 무관해 1단계에서 한다. Windows 종료(`taskkill /T`)와 생성 시각 identity는 P2(생성 시각 읽는 방법)를 기다린다.
+- **B6은 P2를 기다린다** — tasks.md 머리말 그대로(Node pipe 기본 DACL 확인).
+- **D2와 D4 deep link 부분은 P2를 기다린다**, D1·D3·D4의 나머지는 2단계에서 바로 한다.
+- **gate 명령** — conductor's call. `GOOS=windows GOARCH=amd64 go build ./cli/cmd/doan`과 `GOOS=windows go vet ./...`는 spec 완료 조건 2로 사용자가 정한 검사이고 G3에서 AGENTS 'Commands'에 등록한다. 그 전에도 배치 gate로 쓴다. Windows 패키징 명령은 E가 정하고 G3에서 등록한다.
+- **codex-mode-switch와의 겹침** — lead 지시. `fix/codex-mode-switch`가 develop에 merge되면 `origin/develop`을 `feat/windows-port`에 merge(rebase 없음)한 뒤 B5 spawn 지점과 C fence 연결을 통합한다.
+
+## 배치
+
+| 배치 | 항목 | 파일 소유 | 선행 | 모델·effort (이유) | 검증 gate | 상태 |
+|---|---|---|---|---|---|---|
+| A | A1, A2, A3, A4b, A5 / 나중: A4a | `cli/`, `schema/runtime*`, `schema/fixtures/runtime/` | 없음 / A4a는 P2 | Opus medium (pipe·SID·lock은 보안·동시성 판단이 크다) | `go test ./...`, `go vet ./...`, `GOOS=windows GOARCH=amd64 go build ./cli/cmd/doan`, `GOOS=windows go vet ./...`, `npm --prefix app test`, `/verify` | 대기 |
+| B | B1, B2, B3, B4, B5a / 나중: B5b, B6 | `app/src/main/platform.ts`(신규), 공용 표기 모듈(신규), `windowsPath.ts`(신규), preload 플랫폼 값, `serve/`, `schema/fixtures/serve-withheld/`, `conversation/{sessions,io,store,drafts,transport,acp,handoff,process}.ts`, `agentAuth/{environment,facts}.ts`, `launchEnv`, `onboarding/{machine,states}.ts`, `cli.ts`, `configBridge.ts`, `canvasExport.ts`, `source.ts`, `storage.ts`, `canvasTrash.ts`, `watch.ts`, `agentSetup/swap.ts`(경로만), spawn 지점의 옵션 한 줄, `runtime.ts`, `controlTransport.ts`, `index.ts:1522` 한 줄 | 없음 / B5b·B6은 P2 | Opus medium (경로 포함 검사와 process 종료는 틀리면 serve 범위와 대화가 깨진다) | `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint`, `go test ./...`(B3), `/verify` | 대기 |
+| C | C1–C6 | `agentAuth/`(B 몫 제외), `conversation/prepare.ts`, `agentSetup/`(B의 swap 경로 제외), `installCommand.ts`, `mcpConnectors/`, `agentAuthView.ts` | A·B 통합, P2–P5 | Opus medium (자격 증명·fence·PATH 쓰기는 보안 판단) | `npm --prefix app test`, `typecheck`, `lint`, `/verify` | 대기 |
+| D | D1, D3, D4(deep link 제외) / 나중: D2, D4 deep link | `index.ts`, `prototypeWindow.ts`, `dockIcon.ts`, `settings.ts`, `renderer/`, `main/canvasScript.ts`, `prototypeScript.ts`, `controlTools.ts`, `deepLinks.ts` | A·B 통합 / D2·deep link는 P2, D4 연결은 C1·E2 export | Opus medium (fail-closed fence 연결과 `index.ts` 연결이 들어간다) | `npm --prefix app test`, `typecheck`, `lint`, `build`, `/verify`, 바뀐 `controlTools.ts` 시나리오의 `/control-eval` | 대기 |
+| E | P1b, E1–E5 | `app/package.json` build, `app/scripts/`, `app/resources/icon.ico`, `app/src/main/update/`, `.github/workflows/{release,ci}.yml` | A·B 통합 | Opus medium (NSIS 제거 훅이 사용자 PATH와 junction을 지운다) | `npm --prefix app test`, `typecheck`, Windows 패키징 명령, `npm --prefix app run package`, `/verify` | 대기 |
+| P2–P5 | Windows PoC 스크립트, 사용자 실행, 결과 반영 | `.scratch/windows-port/win-poc/`(main checkout), design.md 반영 | 없음 | lead 소유 | 사용자 로그 | lead 진행 |
+| F | F1, F2, F3 | `.scratch/windows-port/checklist.md`(main checkout) | A–E 통합 | conductor | 체크리스트 결과, macOS `/runtime-test` | 대기 |
+| G | G1–G4, G6 / G5는 첫 Windows 릴리스 뒤 `/publish` | `docs/`, AGENTS.md, skills, `verify.mjs` | F | conductor | `/verify`, 링크 확인 | 대기 |
+
+리뷰 worker는 배치마다 diff 난이도로 고른다. 보안·process·pipe가 든 diff는 Opus medium, 나머지는 Sonnet high다.
+
+## 겹침과 순서
+
+- 1단계: A와 B를 병렬로 돌린다. 둘은 파일이 겹치지 않는다(A는 `cli/`·`schema/runtime*`, B는 `app/`·`schema/fixtures/serve-withheld/`).
+- 2단계: A·B 통합 뒤 D와 E를 바로 돌리고, C는 P2–P5 결과가 오면 돌린다. C·D·E의 파일 소유는 tasks.md 머리말대로다.
+  - `index.ts`는 D만 고친다. C1(fence 생략)과 E2(updater)는 함수를 export만 하고 D4가 연결한다. D4의 연결은 C1·E2 통합 뒤 새 Task로 보낸다.
+  - `isInstalledLocation`과 공용 표기 모듈은 B만 만든다. `update/eligibility.ts`는 E만, `agentAuthView.ts`는 C만 고친다.
+- `agentSetup/swap.ts`: B2는 경로 가정(16행)만, C5는 junction type을 고친다. B 통합 뒤 C가 돌므로 겹치지 않는다.
+- 3단계: F(실기) → G(문서).
