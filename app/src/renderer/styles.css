@@ -1439,8 +1439,10 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .conversation-thread .bg-line { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; column-gap: var(--space-2); row-gap: var(--space-2); min-width: 0; color: var(--text-metadata); font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); }
 .conversation-thread .bg-line .bg-icon { width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-metadata); margin-block: calc((var(--type-label-line-height) - var(--size-icon-sm)) / 2); }
 .conversation-thread .bg-line .bg-text { min-width: 0; overflow-wrap: anywhere; }
-.conversation-thread .bg-line .bg-stop { grid-column: 2; justify-self: start; color: var(--text-standard); }
-.conversation-thread .bg-line .bg-stop[data-disabled] { color: var(--text-disabled); }
+/* Both sentences share one cell, so a stopping line keeps the running sentence's height at any width. */
+.conversation-thread .bg-line .bg-text.stopping { display: grid; }
+.conversation-thread .bg-line .bg-text.stopping > span { grid-area: 1 / 1; }
+.conversation-thread .bg-line .bg-hold { visibility: hidden; }
 
 /* Task indicators (running subagents and background commands) and ended task rows. Every line keeps one height: facts
    drop by the thread column's width (current tool, then type), each with its own separator, and the description cuts.

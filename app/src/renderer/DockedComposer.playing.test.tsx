@@ -91,3 +91,12 @@ test("an empty field offers Stop while a turn runs, and Send (not Queue) on an e
   const typed = html({ turn: "running" }, { segments: [{ kind: "text", text: "Also the back link" }] });
   expect(typed).toContain('aria-label="Queue"');
 });
+
+// POSTMORTEM 2026-11-14: the pinned chip is not something to send, so background work left running still gets Stop.
+test("an empty field with background work left running offers Stop background work, and text makes it Send", () => {
+  const background = { turnId: "t1", stopping: false };
+  const empty = html({ background, onStopBackground: () => {} });
+  expect(empty).toMatch(/class="composer-send doan-icon-button composer-stop" data-ui-variant="accent" aria-label="Stop background work"/);
+  const typed = html({ background, onStopBackground: () => {} }, { segments: [{ kind: "text", text: "Also the back link" }] });
+  expect(typed).toMatch(/class="composer-send doan-icon-button" data-ui-variant="accent" aria-label="Send"/);
+});

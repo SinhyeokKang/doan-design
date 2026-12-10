@@ -336,6 +336,36 @@ function slowPrepare(h: ReturnType<typeof harness>): () => void {
 const settle = async () => { for (let i = 0; i < 5; i++) await tick(); };
 const failure = (e: unknown) => e instanceof Error ? { message: e.message, first: (e as { first?: boolean }).first } : e;
 
+// The composer slot's background Stop pressed in another window while this window's send goes into the open process
+// (reusing.stopped): the send is refused as deferred, queued as ipc does, and goes once the process is gone.
+describe("a background Stop that arrives while a send goes into the open process", () => {
+  it("defers the send, stops the work, and sends the message in a new process once the old one has gone", async () => {
+    const h = harness(); const id = await h.start(); const [turn] = h.turns(id);
+    h.runs[0]!.emit({ type: "turn.done" }); h.runs[0]!.input.backgroundChanged!(true, turn);
+    const runner = opened(h);
+    // The process goes only once the send has passed its checks, so only the stop's mark keeps it out of the process.
+    let exit!: () => void;
+    vi.mocked(runner.stop).mockImplementation(() => new Promise<void>(resolve => { exit = () => { h.runs[0]!.exited(); resolve(); }; }));
+    const release = slowPrepare(h);
+    const sending = h.service.send(id, "meanwhile", []).then(() => "sent", failure);
+    await tick();
+    const stopping = h.service.interrupt(id, turn!);
+    expect(runner.stop).toHaveBeenCalledOnce();
+    expect(h.summary(id).background).toEqual({ turnId: turn, stopping: true });
+    release();
+    const outcome = await sending;
+    expect(outcome).toMatchObject({ message: "deferred" });
+    exit(); await stopping;
+    // ipc.ts takes a deferred send into the queue as a row that waits for a new process.
+    h.service.queueBehind(id, { text: "meanwhile", anchors: [] }, {}, { fresh: true, first: (outcome as { first?: boolean }).first === true });
+    await settle();
+    expect(runner.send).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(h.texts(id)).toEqual(["hello", "meanwhile"]));
+    expect(h.open).toHaveBeenCalledTimes(2);
+    expect(h.rows(id)).toEqual([]);
+  });
+});
+
 describe("a report turn always takes the open process first", () => {
   it("is taken while a compatible queue going out is prepared, and the queue goes into the process after it", async () => {
     const h = harness(); const id = await h.start();

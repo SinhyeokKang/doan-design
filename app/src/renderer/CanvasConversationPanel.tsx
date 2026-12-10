@@ -35,7 +35,7 @@ import { copyText } from "./copyText";
 import { appendQuoteToDraft } from "./threadCopy";
 import { contextRing } from "./contextWindow";
 import { useRingUsage } from "./ContextRing";
-import { DockedComposer, type DockedFieldLink, type DockedOutcome, type DockedPicker, type DockedRequest } from "./DockedComposer";
+import { DockedComposer, useBackgroundStop, type DockedFieldLink, type DockedOutcome, type DockedPicker, type DockedRequest } from "./DockedComposer";
 import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, existingMode, readOnlyNotice, waitingAsk, type DockedMode, type DockedRefusal } from "./dockedRules";
 import { generationOf, type DockedSupport } from "./dockedSupport";
 import { dockedChoices } from "./dockedChoices";
@@ -308,6 +308,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
   const lastTurn = useMemo(() => events ? turnOf(events, live) : null, [events, live]);
   const stage = conversationId ? store.stageOf(conversationId) : null, tasks = conversationId ? store.tasksOf(conversationId) : null;
   const stopping = summary?.stopping === true;
+  const backgroundStop = useBackgroundStop(conversationId, summary?.background, (id, turnId) => stopBackground({ conversationId: id, turnId }, request => calls.interruptConversation(request)).then(failed => { if (failed) props.onNotice(failed); return failed === null; }));
   const turn = useMemo(() => events && Array.isArray(items) && tasks ? threadTurn(events, items, live, stage, root, stopping, turnId => commands && provider && provider !== "cursor" ? commandTurnLabel(provider, commands, turnId) : null, tasks, sources, presets) : null,
     [events, items, live, stage, root, stopping, commands, provider, tasks, sources, presets]);
   const commandRuns = !!lastTurn && !lastTurn.ended && !!commands?.turns.has(lastTurn.turnId);
@@ -511,13 +512,12 @@ export function CanvasConversation(props: CanvasConversationProps) {
       {conversationId && provider ? <ConversationThread ref={handle} conversationId={conversationId} items={items} provider={provider} readOnly={readOnly} project={project} visibility={calls}
         liveAfter={thread?.liveAfter ?? Number.MAX_SAFE_INTEGER} turn={turn}
         tasks={store.tasksOf(conversationId)} card={card} onCardAction={cardAction} onCardDismiss={dismissCard}
-        background={summary?.background ?? null} onStopBackground={turnId => stopBackground({ conversationId, turnId }, request => calls.interruptConversation(request)).then(failed => { if (failed) props.onNotice(failed); return failed === null; })} canvasListed={canvas => props.entry.kind === "list" && props.entry.canvases.some(row => sameCanvas(canvas, row))}
+        background={summary?.background ?? null} backgroundStopping={backgroundStop.stopping} canvasListed={canvas => props.entry.kind === "list" && props.entry.canvases.some(row => sameCanvas(canvas, row))}
         onAnswer={(requestId, optionId) => calls.answerConversationPermission({ conversationId, requestId, optionId })}
         onAnswerQuestion={(requestId, answer) => calls.answerConversationQuestion({ conversationId, requestId, ...answer })}
         questionDraft={requestId => store.questionDraft(conversationId, requestId)} onQuestionDraft={(requestId, action) => store.editQuestion(conversationId, requestId, action)}
         popoverCollapsed={waiting => store.popoverCollapsed(conversationId, waiting)} onCollapse={waiting => store.collapsePopover(conversationId, waiting)} onExpand={() => store.expandPopover(conversationId)}
         onFocusComposer={focusField}
-        onStop={() => void calls.interruptConversation({ conversationId }).catch(console.error)}
         onEditAndResend={() => { void editRequest.request(conversationId); }}
         onSignIn={() => props.onSettings({ section: "agents", ...(provider !== "cursor" ? { provider } : {}) })}
         limitResets={liveReset(summary?.limitResetsAt, props.now, localClock())} resendHidden={store.resendHidden(conversationId)}
@@ -567,6 +567,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         onSendQueuedNow={itemId => conversationId ? store.sendQueuedNow(conversationId, itemId) : Promise.resolve({ error: "not_running" })}
         onSend={send} onQueue={queue}
         onStop={() => { if (conversationId) void calls.interruptConversation({ conversationId }).catch(console.error); }}
+        background={conversationId && summary?.background ? { turnId: summary.background.turnId, stopping: backgroundStop.stopping } : null} onStopBackground={backgroundStop.press}
         onRemoveQueued={async itemId => {
           if (!conversationId) return false;
           const reply = await calls.removeQueuedMessage({ conversationId, itemId }).catch(error => { console.error(error); return { error: "unknown" }; });

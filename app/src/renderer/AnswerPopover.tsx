@@ -1,6 +1,6 @@
 import { Fragment, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { imeEcho, imeEnded, imeKey } from "./imeEcho";
-import { ChevronDown, ChevronUp, CircleStop } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import type { StoredProvider } from "../main/agentAuth/types";
 import { QUESTION_LIMITS, type Question } from "../main/conversation/question";
 import { storedProviderName } from "./agentAuthView";
@@ -35,7 +35,6 @@ export interface AnswerPopoverProps {
   onBack(): void;
   onSend(): void;
   onSkip(): void;
-  onStop(): void;
   onCollapse(): void;
   onExpand(): void;
   // Esc collapsed it; focus goes on from there.
@@ -124,7 +123,6 @@ function permissionBody(item: Extract<AskItem, { kind: "permission" }>, props: A
       {item.options.map((option, i) => <button key={option.id} type="button" className="doan-button" data-ui-size="sm" data-ui-variant={option.kind === "allow" ? "prominent" : "subtle"}
         data-request={item.requestId} data-entry={i === 0 ? "" : undefined} aria-disabled={pressed !== null || undefined} aria-busy={pressed === option.id || undefined}
         onClick={() => { if (pressed === null) props.onAnswer(option.id); }}>{pressed === option.id && <span className="doan-spinner" aria-hidden="true" />}{option.label}</button>)}
-      <button type="button" className="doan-button" data-ui-size="sm" onClick={props.onStop}><CircleStop aria-hidden="true" />Stop</button>
     </div>
     {props.failed && failure("Couldn’t send your answer. Choose again.")}
   </>;
@@ -188,7 +186,6 @@ function questionStep(item: Extract<AskItem, { kind: "question" }>, props: Answe
     <div className="ap-actions">
       <span className="ap-group">
         <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="subtle" aria-disabled={locked || undefined} onClick={() => { if (!locked) props.onSkip(); }}>{total > 1 ? "Skip all" : "Skip"}</button>
-        {!item.reply && <button type="button" className="doan-button" data-ui-size="sm" onClick={props.onStop}><CircleStop aria-hidden="true" />Stop</button>}
       </span>
       <span className="ap-group end">
         {step > 0 && <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="subtle" aria-disabled={locked || undefined} onClick={() => { if (!locked) props.onBack(); }}>Back</button>}

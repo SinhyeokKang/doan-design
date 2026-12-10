@@ -21,7 +21,7 @@ const noop = () => {};
 test("the caret stays on a code block's last line while that line fades, so the block does not grow a line", () => {
   const out = renderToStaticMarkup(<TooltipProvider><ConversationThread items={[{ kind: "agent", key: "m1", messageId: "m1", text: TEXT, streaming: true }]}
     conversationId="c1" provider="claude" project="p" liveAfter={0} canvasListed={() => true} visibility={{ onWindowVisible: () => () => {} }} now={0}
-    onAnswer={noop} onStop={noop} onEditAndResend={noop} onSignIn={noop} onRetry={noop} onOpenCanvas={noop} onOpenHandoff={noop} onOpenLink={noop} onCopy={async () => true} /></TooltipProvider>);
+    onAnswer={noop} onEditAndResend={noop} onSignIn={noop} onRetry={noop} onOpenCanvas={noop} onOpenHandoff={noop} onOpenLink={noop} onCopy={async () => true} /></TooltipProvider>);
   const code = /<pre[^>]*>[\s\S]*?<\/pre>/.exec(out)![0];
   expect(code).toContain('<span class="reveal-run"');
   expect(code).toMatch(/const b = 2;(<\/span>)?<span class="caret"[^>]*><\/span>\n<\/code>/);

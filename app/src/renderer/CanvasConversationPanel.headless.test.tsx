@@ -447,7 +447,7 @@ test("a recorded pasted text reaches the mounted sent bubble with its lines, too
   const items = threadItems([{ v: 1, conversationId: "c", seq: 1, turnId: "t", at: "2026-11-24T00:00:00Z", type: "user.message", text: "Go", anchors: [], attachments: [record] }], ROOT, false);
   const props: import("./ConversationThread").ConversationThreadProps = {
     conversationId: "c", items, provider: "claude", project: "acme", visibility: fakeCalls(), liveAfter: 1, now: 0,
-    canvasListed: () => true, onAnswer: vi.fn(), onStop: vi.fn(), onEditAndResend: vi.fn(), onSignIn: vi.fn(), onRetry: vi.fn(), onOpenCanvas: vi.fn(), onOpenLink: vi.fn(), onCopy: vi.fn(async () => true),
+    canvasListed: () => true, onAnswer: vi.fn(), onEditAndResend: vi.fn(), onSignIn: vi.fn(), onRetry: vi.fn(), onOpenCanvas: vi.fn(), onOpenLink: vi.fn(), onCopy: vi.fn(async () => true),
   };
   type Element = { type: unknown; props: Record<string, unknown> & { children?: ReactNode } };
   const all = (node: ReactNode): Element[] => {

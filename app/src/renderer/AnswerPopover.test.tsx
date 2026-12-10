@@ -25,7 +25,7 @@ const permission: PermissionItem = { kind: "permission", key: "pr1", seq: 5, req
 const noop = () => {};
 const popoverProps = (patch: Partial<AnswerPopoverProps> = {}): AnswerPopoverProps => ({
   item: asked([layout]), provider: "claude", count: 1, base: "b", collapsed: false, announce: 0, draft: EMPTY_QUESTION_DRAFT, pressed: null, failed: false,
-  onAnswer: noop, onDraft: noop, onNext: noop, onBack: noop, onSend: noop, onSkip: noop, onStop: noop, onCollapse: noop, onExpand: noop, onEscape: noop, ...patch,
+  onAnswer: noop, onDraft: noop, onNext: noop, onBack: noop, onSend: noop, onSkip: noop, onCollapse: noop, onExpand: noop, onEscape: noop, ...patch,
 });
 // React puts an image preload link before the markup; the popover's own markup is what follows it.
 const html = (patch: Partial<AnswerPopoverProps> = {}) => renderToStaticMarkup(<TooltipProvider><AnswerPopover {...popoverProps(patch)} /></TooltipProvider>).replace(/^<link[^>]*>/, "");
@@ -166,11 +166,11 @@ describe("keys", () => {
 });
 
 describe("a question", () => {
-  test("one question: its sentence under the head, its options in a group named by header and question, Send · Skip · Stop", () => {
+  test("one question: its sentence under the head, its options in a group named by header and question, Send · Skip; no Stop (the composer's slot stops the turn)", () => {
     const out = html();
     expect(out).toContain('<div class="ap-body doan-scroll" id="b-ap-body"><div class="ap-question" role="radiogroup" aria-label="Layout: Which layout should the settings header use?"><div class="ap-q"><span class="ap-q-text">Which layout should the settings header use?</span></div>');
     expect(out).toContain('<div class="q-opts doan-settings-group q-group">');
-    expect(out).toMatch(/<div class="ap-actions"><span class="ap-group"><button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="subtle">Skip<\/button><button type="button" class="doan-button" data-ui-size="sm"><svg[^>]*>.*?<\/svg>Stop<\/button><\/span><span class="ap-group end"><button type="button" class="doan-button q-send" data-ui-size="sm" data-ui-variant="prominent" aria-disabled="true"[^>]*>Send<\/button><\/span><\/div>/);
+    expect(out).toMatch(/<div class="ap-actions"><span class="ap-group"><button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="subtle">Skip<\/button><\/span><span class="ap-group end"><button type="button" class="doan-button q-send" data-ui-size="sm" data-ui-variant="prominent" aria-disabled="true"[^>]*>Send<\/button><\/span><\/div>/);
   });
 
   test("options are Settings rows named by their label line and described by their description; Other closes a list that allows it", () => {
@@ -209,26 +209,25 @@ describe("a question", () => {
     expect(html({ item: asked([{ ...layout, secret: true }]), draft })).toContain('type="password" placeholder="Type your answer" aria-label="Other answer"');
   });
 
-  // Antigravity's question comes after its turn ended: nothing is left to stop.
   test("a question answered by the next message offers Send and Skip without Stop", () => {
     const elements = tree({ item: asked([bare], { reply: true }) });
     expect(button(elements, "Stop")).toBeUndefined();
     expect(button(elements, "Skip")).toBeDefined();
   });
 
-  test("Send off says why in its tooltip; Send, Skip and Stop act only as they may", () => {
-    const onSend = vi.fn(), onSkip = vi.fn(), onStop = vi.fn();
-    const off = tree({ onSend, onSkip, onStop });
+  test("Send off says why in its tooltip; Send and Skip act only as they may", () => {
+    const onSend = vi.fn(), onSkip = vi.fn();
+    const off = tree({ onSend, onSkip });
     expect(off.some(el => typeof el.type !== "string" && textOf(el.props.children as ReactNode) === "Choose or type an answer first.")).toBe(true);
     expect(off.some(el => textOf(el.props.children as ReactNode) === "Answer each question first.")).toBe(false);
     click(button(off, "Send"));
     expect(onSend).not.toHaveBeenCalled();
-    const ready = tree({ onSend, onSkip, onStop, draft: draftOf({ type: "choose", question: layout, option: 0 }) });
+    const ready = tree({ onSend, onSkip, draft: draftOf({ type: "choose", question: layout, option: 0 }) });
     expect(button(ready, "Send").props["aria-disabled"]).toBeUndefined();
     click(button(ready, "Send"));
     click(button(ready, "Skip"));
-    click(button(ready, "Stop"));
-    expect([onSend.mock.calls.length, onSkip.mock.calls.length, onStop.mock.calls.length]).toEqual([1, 1, 1]);
+    expect(button(ready, "Stop")).toBeUndefined();
+    expect([onSend.mock.calls.length, onSkip.mock.calls.length]).toEqual([1, 1]);
   });
 
   // The tooltip wraps the button in every state, so the button stays the same element when it turns on or off; only its
@@ -267,18 +266,17 @@ describe("a question", () => {
     expect(focus).toHaveBeenCalledTimes(1);
   });
 
-  test("sending: Send is busy with a spinner, the choices and Skip are read-only, Stop stays live", () => {
-    const onSend = vi.fn(), onSkip = vi.fn(), onStop = vi.fn();
+  test("sending: Send is busy with a spinner, the choices and Skip are read-only", () => {
+    const onSend = vi.fn(), onSkip = vi.fn();
     const draft = questionDraft(draftOf({ type: "choose", question: layout, option: 1 }), { type: "sending", how: "answer" });
     const out = html({ draft });
     expect(out).toMatch(/^<div class="ap is-locked"/);
     expect(out).toContain('<button type="button" class="doan-button q-send" data-ui-size="sm" data-ui-variant="prominent" aria-disabled="true" aria-busy="true" data-state="closed" data-slot="tooltip-trigger"><span class="doan-spinner" aria-hidden="true"></span>Send</button>');
     expect(out).toContain('<button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="subtle" aria-disabled="true">Skip</button>');
-    const els = tree({ draft, onSend, onSkip, onStop });
+    const els = tree({ draft, onSend, onSkip });
     click(button(els, "Send"));
     click(button(els, "Skip"));
-    click(button(els, "Stop"));
-    expect([onSend.mock.calls.length, onSkip.mock.calls.length, onStop.mock.calls.length]).toEqual([0, 0, 1]);
+    expect([onSend.mock.calls.length, onSkip.mock.calls.length]).toEqual([0, 0]);
     expect(inputs(els).every(el => el.props["aria-disabled"] === true)).toBe(true);
   });
 
@@ -307,7 +305,7 @@ describe("several questions", () => {
     expect(html({ item: asked(three) })).toContain('aria-label="Question 1 of 3, Layout: Which layout should the settings header use?"');
   });
 
-  test("Skip all and Stop on every step; Back from the second; Next before the last step and Send on it, in the same place", () => {
+  test("Skip all on every step, without Stop; Back from the second; Next before the last step and Send on it, in the same place", () => {
     const end = (draft: QuestionDraft) => tree({ item: asked(three), draft }).find(el => el.props.className === "ap-group end")!;
     const labels = (draft: QuestionDraft) => all(end(draft).props.children as ReactNode).filter(el => el.type === "button").map(el => textOf(el.props.children as ReactNode));
     expect(labels(EMPTY_QUESTION_DRAFT)).toEqual(["Next"]);
@@ -316,7 +314,7 @@ describe("several questions", () => {
     // The primary sits in the same child slot whether Back shows or not.
     const slot = (draft: QuestionDraft) => (end(draft).props.children as unknown[]).findIndex(child => isValidElement(child) && typeof child.type !== "string");
     expect(slot(EMPTY_QUESTION_DRAFT)).toBe(slot(step(2, ...first)));
-    for (const draft of [EMPTY_QUESTION_DRAFT, step(2, ...first)]) expect(html({ item: asked(three), draft })).toContain('data-ui-variant="subtle">Skip all</button>');
+    for (const draft of [EMPTY_QUESTION_DRAFT, step(2, ...first)]) expect(html({ item: asked(three), draft })).toContain('<span class="ap-group"><button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="subtle">Skip all</button></span>');
   });
 
   test("Next is on only when the question in view has an answer; one choice of several is enough; Other with spaces is not", () => {
@@ -401,22 +399,21 @@ describe("a permission request", () => {
     const out = html({ item: permission });
     expect(out).toMatch(/^<div class="ap" id="b-ap" role="region" aria-labelledby="b-ap-title" data-item="pr1">/);
     expect(out).toContain('<div class="ap-body doan-scroll" id="b-ap-body"><div class="strip-text selectable"><span class="ask-command">npm --prefix app run build</span><span class="ask-reason">Build the app to check the header compiles.</span><span class="ask-saves">Always allow: Claude can run npm commands in this project without asking again.</span></div></div>');
-    expect(out).toMatch(/<div class="ap-actions perm"><button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="prominent" data-request="r1" data-entry="">Allow<\/button><button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="subtle" data-request="r1">Always allow<\/button><button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="subtle" data-request="r1">Deny<\/button><button type="button" class="doan-button" data-ui-size="sm"><svg[^>]*>.*?<\/svg>Stop<\/button><\/div>/);
+    expect(out).toMatch(/<div class="ap-actions perm"><button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="prominent" data-request="r1" data-entry="">Allow<\/button><button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="subtle" data-request="r1">Always allow<\/button><button type="button" class="doan-button" data-ui-size="sm" data-ui-variant="subtle" data-request="r1">Deny<\/button><\/div>/);
   });
 
-  test("a press answers once: the pressed button spins, the others lock, Stop stays live", () => {
-    const onAnswer = vi.fn(), onStop = vi.fn();
+  test("a press answers once: the pressed button spins, the others lock", () => {
+    const onAnswer = vi.fn();
     click(button(tree({ item: permission, onAnswer }), "Always allow"));
     expect(onAnswer).toHaveBeenCalledExactlyOnceWith("always");
     const out = html({ item: permission, pressed: "allow" });
     expect(out).toMatch(/^<div class="ap is-locked"/);
     expect(out).toContain('data-ui-variant="prominent" data-request="r1" data-entry="" aria-disabled="true" aria-busy="true"><span class="doan-spinner" aria-hidden="true"></span>Allow</button>');
     expect(out).toContain('data-ui-variant="subtle" data-request="r1" aria-disabled="true">Deny</button>');
-    const els = tree({ item: permission, pressed: "allow", onAnswer, onStop });
+    const els = tree({ item: permission, pressed: "allow", onAnswer });
     click(button(els, "Deny"));
-    click(button(els, "Stop"));
+    expect(button(els, "Stop")).toBeUndefined();
     expect(onAnswer).toHaveBeenCalledOnce();
-    expect(onStop).toHaveBeenCalledOnce();
   });
 
   test("a refused answer asks to choose again under the buttons", () => {
