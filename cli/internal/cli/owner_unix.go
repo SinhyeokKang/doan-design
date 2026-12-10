@@ -22,3 +22,5 @@ func privateToUser(_ string, info os.FileInfo) bool {
 }
 
 func writable(path string) bool { return unix.Access(path, unix.W_OK) == nil }
+
+func mkdirPrivate(path string) error { return os.Mkdir(path, 0o700) }

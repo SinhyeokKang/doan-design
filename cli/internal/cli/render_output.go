@@ -129,7 +129,7 @@ func withRenderDir(base string, write func(string) *Error) *Error {
 	if e := validateRenderBase(base); e != nil {
 		return internal(e)
 	}
-	if e := os.Mkdir(base, 0700); e != nil && !os.IsExist(e) {
+	if e := mkdirPrivate(base); e != nil && !os.IsExist(e) {
 		return renderOutputError(e)
 	}
 	if e := validateRenderBase(base); e != nil {

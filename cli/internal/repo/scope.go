@@ -3,6 +3,7 @@ package repo
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -112,8 +113,20 @@ func defaultServeDirs(root string) ([]string, error) {
 
 // Withheld reports whether any segment is .git or starts with .env, ignoring ASCII case as the volume usually does: never
 // served, whatever .doan/config.json lists (ARCHITECTURE §3 'Never served').
-func Withheld(p string) bool {
+func Withheld(p string) bool { return withheldOn(p, windowsNames) }
+
+// windowsShortName is the shape of an 8.3 short name (GIT~1, ENV~1.LOC); icon~2x.png is not one.
+var windowsShortName = regexp.MustCompile(`(?i)^[^.~]{1,6}~\d{1,6}(\.[^.]{1,3})?$`)
+
+// withheldOn is Withheld for one platform. On Windows a segment the file system reads as another name is withheld
+// too, failing closed: an alternate data stream (':'), a trailing dot or space, or an 8.3 short name.
+func withheldOn(p string, windows bool) bool {
 	for _, segment := range strings.Split(p, "/") {
+		// "." and ".." can reach here from cleaned config paths; they are no other name.
+		if windows && segment != "." && segment != ".." && (strings.Contains(segment, ":") || strings.HasSuffix(segment, ".") || strings.HasSuffix(segment, " ") ||
+			windowsShortName.MatchString(segment)) {
+			return true
+		}
 		segment = asciiLower(segment)
 		if segment == ".git" || strings.HasPrefix(segment, ".env") {
 			return true

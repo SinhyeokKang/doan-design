@@ -21,6 +21,8 @@ func TestWithheldOnWindowsNames(t *testing.T) {
 		{".git/config", true, true},
 		{".env.local", true, true},
 		{".gitignore", false, false},
+		{".", false, false},
+		{"../web/a.css", false, false},
 	} {
 		if got := withheldOn(tt.path, true); got != tt.windows {
 			t.Errorf("withheldOn(%q, windows) = %v, want %v", tt.path, got, tt.windows)

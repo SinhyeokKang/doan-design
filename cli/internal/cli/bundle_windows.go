@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,16 +36,37 @@ func ownBundle(executable func() (string, error)) (string, bool) {
 	return app, true
 }
 
-func onboardingNote(bundle string) string { return windowsBundleNote(bundle) }
+func onboardingNote(bundle string) string { return windowsBundleNote(bundle, shortPathName) }
 
-// launchBundle starts Doan.exe directly, detached from this console so closing the terminal leaves the app running.
+func shortPathName(path string) (string, error) {
+	long, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return "", err
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetShortPathName(long, &buf[0], uint32(len(buf)))
+	if err != nil {
+		return "", err
+	}
+	if n == 0 || int(n) >= len(buf) {
+		return "", errors.New("no short path")
+	}
+	return windows.UTF16ToString(buf[:n]), nil
+}
+
+// launchBundle starts Doan.exe directly, detached from this console so closing the terminal leaves the app running. It
+// gets the user's default environment, as from File Explorer, so the shell's agent profile and PATH stay behind.
 func launchBundle(app string, background bool) error {
 	args := []string{}
 	if background {
 		args = append(args, backgroundLaunchFlag)
 	}
 	cmd := exec.Command(app, args...)
-	cmd.Env = windowsLaunchEnv(os.Getenv)
+	env, err := windows.GetCurrentProcessToken().Environ(false)
+	if err != nil {
+		return err
+	}
+	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NEW_PROCESS_GROUP | windows.DETACHED_PROCESS}
 	if err := cmd.Start(); err != nil {
 		return err

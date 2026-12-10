@@ -42,12 +42,9 @@ func waitPipe(name *uint16, d time.Duration) error {
 	return nil
 }
 
-// ownPipe is the Windows form of "this user's socket" (ARCHITECTURE §4): the pipe's owner SID is this process's user.
+// ownPipe is the Windows form of "this user's socket" (ARCHITECTURE §4): the pipe's owner SID is this process's user
+// or default owner.
 func ownPipe(h windows.Handle) error {
-	user, err := windows.GetCurrentProcessToken().GetTokenUser()
-	if err != nil {
-		return err
-	}
 	sd, err := windows.GetSecurityInfo(h, windows.SE_KERNEL_OBJECT, windows.OWNER_SECURITY_INFORMATION)
 	if err != nil {
 		return err
@@ -56,7 +53,7 @@ func ownPipe(h windows.Handle) error {
 	if err != nil {
 		return err
 	}
-	if owner == nil || !owner.Equals(user.User.Sid) {
+	if !ownedByThisUser(owner) {
 		return errors.New("the app pipe does not belong to this user")
 	}
 	return nil

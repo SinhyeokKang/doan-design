@@ -142,6 +142,7 @@ func ClaimGitDir(root string) (ClaimedGit, error) {
 		return ClaimedGit{}, err
 	}
 	claimed := ClaimedGit{Path: path, info: info}
+	// On Windows this also pins the file id now: SameFile loads it lazily, by path, on first use.
 	if !claimed.Owns(info) {
 		return ClaimedGit{}, errors.New(".git changed while claiming it")
 	}

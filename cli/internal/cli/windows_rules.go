@@ -3,8 +3,6 @@ package cli
 import (
 	"regexp"
 	"strings"
-
-	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
 )
 
 // Windows layout rules stay plain string functions so macOS tests pin them.
@@ -21,36 +19,30 @@ func windowsBundle(exe string) (string, bool) {
 	return strings.Join(append(parts[:n-3:n-3], "Doan.exe"), `\`), true
 }
 
-// windowsBare is a path both Git Bash and PowerShell run as a bare command word.
-var windowsBare = regexp.MustCompile(`^[A-Za-z]:(/[\p{L}\p{N}_.-]+)+$`)
+// windowsBare is a path both Git Bash and PowerShell run as a bare command word; `~` is literal inside a word for both.
+var windowsBare = regexp.MustCompile(`^[A-Za-z]:(/[\p{L}\p{N}_.~-]+)+$`)
 
-// windowsCommand writes a Windows path with / separators for Git Bash and PowerShell. No quoting runs in both, so a
-// path that needs it takes PowerShell's call operator; Git Bash cannot paste that line.
-func windowsCommand(path string) string {
+// windowsCommand writes a Windows path with / separators for Git Bash and PowerShell. A path that needs quoting tries
+// its 8.3 short form, which has no spaces; when that still needs quoting, no form runs in both shells, so it takes
+// PowerShell's call operator and Git Bash cannot paste that line.
+func windowsCommand(path string, shortPath func(string) (string, error)) string {
 	slashed := strings.ReplaceAll(path, `\`, "/")
 	if windowsBare.MatchString(slashed) {
 		return slashed
 	}
+	if short, err := shortPath(path); err == nil {
+		if s := strings.ReplaceAll(short, `\`, "/"); windowsBare.MatchString(s) {
+			return s
+		}
+	}
 	return "& '" + strings.ReplaceAll(slashed, "'", "''") + "'"
 }
 
-// windowsBundleNote names the CLI inside the installed app at app (Doan.exe).
-func windowsBundleNote(app string) string {
-	install := app[:strings.LastIndexAny(app, `\/`)]
-	return "\nOnboarding starts with `" + windowsCommand(install+`\resources\bin\doan.exe`) + " onboarding start --json`.\n"
-}
-
-// windowsLaunchEnv is launchEnv for Windows: the session variables and a fixed system Path, so the caller's agent profile
-// (CLAUDE_CONFIG_DIR, CODEX_HOME) and its PATH never reach the app.
-func windowsLaunchEnv(getenv func(string) string) []string {
-	env := []string{}
-	if root := getenv("SystemRoot"); root != "" {
-		env = append(env, "Path="+root+`\System32;`+root+`;`+root+`\System32\Wbem;`+root+`\System32\WindowsPowerShell\v1.0\`)
+// windowsBundleNote names the CLI inside the installed app at app (Doan.exe), or nothing for a path with no folder.
+func windowsBundleNote(app string, shortPath func(string) (string, error)) string {
+	cut := strings.LastIndexAny(app, `\/`)
+	if cut < 0 {
+		return ""
 	}
-	for _, key := range repo.WindowsSessionEnv {
-		if v := getenv(key); v != "" {
-			env = append(env, key+"="+v)
-		}
-	}
-	return env
+	return "\nOnboarding starts with `" + windowsCommand(app[:cut]+`\resources\bin\doan.exe`, shortPath) + " onboarding start --json`.\n"
 }
