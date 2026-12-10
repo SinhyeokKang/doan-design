@@ -57,6 +57,9 @@ describe("findOnPath on Windows", () => {
     expect(findOnPath(";relative;C:tools;\\\\server\\share;\\rooted;D:\\My Tools", "git", (c) => { checked.push(c); return false; }, "win32", ".EXE")).toBeNull();
     expect(checked).toEqual(["D:\\My Tools\\git.exe"]);
   });
+  test("reads a quoted Path entry, as Windows does", () => {
+    expect(findOnPath("\"C:\\Program Files\\Git\\cmd\"", "git", c => c === "C:\\Program Files\\Git\\cmd\\git.exe", "win32", ".EXE")).toBe("C:\\Program Files\\Git\\cmd\\git.exe");
+  });
   test("refuses a name with either separator", () => {
     expect(findOnPath("C:\\bin", "..\\git", () => true, "win32", undefined)).toBeNull();
     expect(findOnPath("C:\\bin", "a/git", () => true, "win32", undefined)).toBeNull();

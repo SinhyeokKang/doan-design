@@ -45,7 +45,7 @@ export function parseWindowsPathProbe(stdout: string, nonce: string, env: Record
 }
 
 function pathEntries(path: string, platform: Platform): string[] {
-  if (platform === "win32") return path.split(";").filter((entry) => /^[A-Za-z]:[\\/]/.test(entry) && !entry.includes("\0"));
+  if (platform === "win32") return path.split(";").map(entry => entry.trim().replace(/^"(.*)"$/, "$1")).filter((entry) => /^[A-Za-z]:[\\/]/.test(entry) && !entry.includes("\0"));
   return path.split(":").filter((entry) => posix.isAbsolute(entry) && !entry.includes("\0"));
 }
 

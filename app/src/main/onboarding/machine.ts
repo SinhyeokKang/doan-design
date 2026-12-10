@@ -30,7 +30,8 @@ export function launchFor(command: string, args: readonly string[], env: NodeJS.
   return windowsLaunch(command, args, {
     read: path => { try { return readFileSync(path, "utf8"); } catch { return null; } },
     exists: runnable,
-    node: findOnPath(envPath(env) ?? "", "node", runnable, "win32", envValue(env, "PATHEXT")),
+    // Only node.exe: a node.cmd would need cmd.exe again.
+    node: findOnPath(envPath(env) ?? "", "node", runnable, "win32", ".EXE"),
     comspec: envValue(env, "COMSPEC") ?? win32.join(root, "System32", "cmd.exe"),
   });
 }
@@ -91,8 +92,9 @@ async function probeWindowsPath(inherited: NodeJS.ProcessEnv): Promise<ShellProb
   const powershell = win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   const result = await runProcess(powershell, ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_PATH_SCRIPT(nonce)], env, SHELL_TIMEOUT_MS);
   if (result.timedOut || result.spawnError || result.exitCode !== 0) return { ok: false, reason: result.spawnError ?? (result.timedOut ? "PowerShell didn’t answer in time." : "Reading Path from the registry failed.") };
-  // The app's own Path goes last, so a CLI only its environment knows is still found.
-  return parseWindowsPathProbe(result.stdout, nonce, { ...env, PATH: envValue(inherited, "PATH") ?? "" });
+  // Expanded against the app's whole environment (`%NVM_HOME%`, `%ProgramFiles%`); its own Path goes last, so a CLI only
+  // it knows is still found.
+  return parseWindowsPathProbe(result.stdout, nonce, inherited);
 }
 
 export async function probeShell(inherited: NodeJS.ProcessEnv, fallback?: () => string): Promise<ShellProbe> {
