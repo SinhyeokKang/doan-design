@@ -62,6 +62,8 @@ test("on Windows an agent's paths are read with either separator, by drive and w
   expect(rootRelative("src\\..\\b.ts", "C:\\repo")).toBe("b.ts");
   expect(rootRelative("D:\\other\\x.ts", "C:\\repo")).toBe("D:\\other\\x.ts");
   expect(activityPath("C:\\web\\src\\a.ts", "C:\\repo", [{ name: "web", path: "C:\\web" }])).toBe("sources/web/src/a.ts");
+  expect(activityPath("D:\\other\\x.ts", "C:\\repo", [{ name: "web", path: "C:\\web" }, { path: "C:\\src" }])).toBe("D:\\other\\x.ts");
+  expect(activityPath("C:\\src\\lib\\b.ts", "C:\\repo", [{ path: "C:\\src" }])).toBe("source/lib/b.ts");
 });
 
 test("on Windows project names come from either separator", async () => {

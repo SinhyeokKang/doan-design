@@ -157,7 +157,7 @@ export function activityPath(path: string, root: string, sources: ReadonlyArray<
   for (const source of sources) {
     if (!source.path) continue;
     const rel = rootRelative(absolute, source.path);
-    if (rel !== "." && !rel.startsWith("/") && (!best || source.path.length > best.length)) best = { ...(source.name === undefined ? {} : { name: source.name }), length: source.path.length, rel };
+    if (rel !== "." && !absolutePath(rel) && (!best || source.path.length > best.length)) best = { ...(source.name === undefined ? {} : { name: source.name }), length: source.path.length, rel };
   }
   if (best) return `${best.name === undefined ? "source" : `sources/${best.name}`}/${best.rel}`;
   return rootRelative(path, root);

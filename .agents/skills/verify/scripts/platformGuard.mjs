@@ -28,7 +28,7 @@ export const ALLOWLIST = [
   { file: "app/src/main/conversation/providerCommands.ts", kind: "startsWith-slash", count: 1, reason: "a slash command word, not a path" },
   { file: "app/src/main/seenFingerprint.ts", kind: "startsWith-slash", count: 1, reason: "a root-relative URL in a canvas document, not a file path" },
   { file: "app/src/main/shell.ts", kind: "startsWith-slash", count: 1, reason: "a `doan config` serve path is `/`-separated and repo-relative on every platform; a leading `/` is refused" },
-  { file: "app/src/renderer/threadItems.ts", kind: "startsWith-slash", count: 2, reason: "absolutePath's macOS branch beside its drive-letter form, and rootRelative's outside answer (its macOS form)" },
+  { file: "app/src/renderer/threadItems.ts", kind: "startsWith-slash", count: 1, reason: "absolutePath's macOS branch beside its drive-letter form" },
   { file: "app/src/main/source.ts", kind: "startsWith-slash", count: 1, reason: "absoluteSpelling's macOS branch beside its drive-letter form; the renderer imports this module, so main/platform's isAbsolutePath is out of reach" },
   { file: "app/src/main/agentAuth/fence.ts", kind: "startsWith-slash", count: 1, reason: "the Seatbelt fence is macOS-only" },
   { file: "app/src/main/conversation/prepare.ts", kind: "startsWith-slash", count: 1, reason: "the app socket path handed to the Codex fence, which runs only on macOS (fenceMissing)" },
