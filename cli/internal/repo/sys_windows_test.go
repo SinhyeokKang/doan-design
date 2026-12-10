@@ -3,33 +3,86 @@
 package repo
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
-
-	"golang.org/x/sys/windows"
+	"time"
 )
 
+// Windows cannot lock a directory handle: the lock is a per-user lock file, so a second writer waits for the first.
 func TestLockDirectoryHoldsAnExclusiveLockOnWindows(t *testing.T) {
-	dir := t.TempDir()
+	locks := t.TempDir()
+	saved := lockRoot
+	lockRoot = func() (string, error) { return locks, nil }
+	t.Cleanup(func() { lockRoot = saved })
+	dir := filepath.Join(t.TempDir(), "홍길동 project")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
 	lock, err := LockDirectory(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := os.Open(dir)
+	second := make(chan error, 1)
+	go func() {
+		other, err := LockDirectory(strings.ToLower(dir[:1]) + dir[1:])
+		if err == nil {
+			other.Close()
+		}
+		second <- err
+	}()
+	select {
+	case err := <-second:
+		t.Fatalf("a second lock while held: %v", err)
+	case <-time.After(300 * time.Millisecond):
+	}
+	lock.Close()
+	select {
+	case err := <-second:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the second lock never came after release")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("the locked directory gained entries: %v %v", entries, err)
+	}
+}
+
+func TestLockDirectoryRefusesADirectoryReplacedWhileWaiting(t *testing.T) {
+	locks := t.TempDir()
+	saved := lockRoot
+	lockRoot = func() (string, error) { return locks, nil }
+	t.Cleanup(func() { lockRoot = saved })
+	dir := filepath.Join(t.TempDir(), "project")
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := LockDirectory(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer other.Close()
-	var overlapped windows.Overlapped
-	err = windows.LockFileEx(windows.Handle(other.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped)
-	if !errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
-		t.Fatalf("a second lock while held: %v, want ERROR_LOCK_VIOLATION", err)
+	second := make(chan error, 1)
+	go func() {
+		other, err := LockDirectory(dir)
+		if err == nil {
+			other.Close()
+		}
+		second <- err
+	}()
+	time.Sleep(200 * time.Millisecond)
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0755); err != nil {
+		t.Fatal(err)
 	}
 	lock.Close()
-	if err := windows.LockFileEx(windows.Handle(other.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped); err != nil {
-		t.Fatalf("lock after release: %v", err)
+	if err := <-second; err == nil {
+		t.Fatal("a writer kept a lock on a directory replaced while it waited")
 	}
 }
 

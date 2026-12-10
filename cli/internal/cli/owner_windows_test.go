@@ -28,18 +28,12 @@ func TestOwnedByUserOnWindows(t *testing.T) {
 }
 
 func TestAppGoneOnWindows(t *testing.T) {
-	for _, e := range []error{windows.ERROR_FILE_NOT_FOUND, windows.ERROR_PIPE_BUSY} {
-		if !appGone(&os.PathError{Op: "open", Path: `\\.\pipe\doan-x`, Err: e}) {
-			t.Errorf("%v does not count as no app", e)
+	if !appGone(&os.PathError{Op: "open", Path: `\\.\pipe\doan-x`, Err: windows.ERROR_FILE_NOT_FOUND}) {
+		t.Error("a missing pipe does not count as no app")
+	}
+	for _, e := range []error{windows.ERROR_PIPE_BUSY, windows.ERROR_SEM_TIMEOUT, windows.ERROR_ACCESS_DENIED, errors.New("other")} {
+		if appGone(&pipeBusyError{err: e}) || appGone(e) {
+			t.Errorf("%v counts as no app", e)
 		}
-	}
-	if appGone(windows.ERROR_ACCESS_DENIED) || appGone(errors.New("other")) {
-		t.Error("a denied pipe counts as no app")
-	}
-}
-
-func TestDialAppIsNotSupportedYetOnWindows(t *testing.T) {
-	if _, err := dialApp(`\\.\pipe\doan-0123456789abcdef0123456789abcdef`, time.Now().Add(time.Second)); !errors.Is(err, errPipeUnsupported) {
-		t.Fatalf("dial = %v", err)
 	}
 }
