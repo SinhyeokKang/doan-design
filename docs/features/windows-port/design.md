@@ -45,7 +45,7 @@
   - Windows 대응:
     - 실행·쓰기 가능 검사는 `os.Stat`과 확장자로 한다.
     - `O_NOFOLLOW`는 `Lstat`으로 reparse point를 거부한 뒤 연다. 경쟁 조건은 한계로 둔다.
-    - `Flock`은 `x/sys/windows`의 `LockFileEx`로 바꾼다. 디렉터리 handle에 lock을 걸 수 없으면 lock 파일로 바꾼다(PoC 2).
+    - `Flock`은 Windows에서 lock 파일에 `x/sys/windows`의 `LockFileEx`를 건다. 디렉터리 handle의 `LockFileEx`는 모든 변형이 `ERROR_INVALID_PARAMETER`(87)로 실패했다(PoC 2).
 - **`ClaimedGit.Owns`**(`repo/gitinit.go:150,163`): dev/ino 비교를 `os.SameFile`로 바꾼다. 두 플랫폼에서 같이 동작하므로 분기하지 않는다. 이렇게 하지 않으면 Windows에서 `git init`(PRODUCT §3 Out of scope 6의 예외)이 항상 실패한다.
 - **runtime.json 위치**: `os.UserConfigDir()`/`doan/runtime.json`. macOS에서는 지금과 같은 경로이고, Windows에서는 `%APPDATA%\doan`이 된다. `DOAN_RUNTIME` override는 그대로 둔다.
 - **앱 연결**(ARCHITECTURE §4 Connection contract 유지):
@@ -112,7 +112,7 @@
 - **process group**:
   - Windows 종료는 정상 종료를 먼저 요청한다(stdin 닫기나 SDK interrupt). 시한이 지나면 `taskkill /PID <pid> /T /F`로 끝낸다. macOS의 SIGTERM 후 저장 동작(`process.ts:5`)을 Windows에서도 지키기 위해서다.
   - 소유 그룹이 끝났는지는 루트 pid 종료와 `taskkill` 결과로 판단한다.
-  - process identity(`io.ts:44`)는 Windows에서 프로세스 생성 시각으로 한다. pid만 쓰면 재사용된 pid의 트리를 끝낼 수 있다. 생성 시각은 native 모듈 없이 읽는 방법을 P2에서 확인한다.
+  - process identity(`io.ts:44`)는 Windows에서 프로세스 생성 시각으로 한다. pid만 쓰면 재사용된 pid의 트리를 끝낼 수 있다. 생성 시각은 PowerShell `Get-CimInstance Win32_Process`(`-NoProfile`, progress 끔)로 읽는다. 한 번에 0.9–2.1초가 걸려서 spawn마다 읽지 않는다. 트리를 끝내기 전에 소유를 증명해야 할 때만 pid를 모아 한 번에 읽는다(PoC 2, `wmic`은 없다).
   - postmortem 2026-10(send right after turn.done refused as busy)에 따라, 끝나지 않은 후손 때문에 send가 막히지 않게 한다.
 - **앱 socket**:
   - Windows에서는 named pipe 두 개(`\\.\pipe\doan-<32 hex>`, control용 하나 더)를 쓴다.
@@ -123,9 +123,9 @@
     - NSIS per-user 설치는 업데이트해도 같은 경로에 덮어쓰므로 shim이 필요 없다.
     - `doan.exe`는 cmd, PowerShell, Git Bash가 모두 찾는다.
     - PATH는 expand하지 않은 원래 값을 읽고 `REG_EXPAND_SZ`를 유지한다. `setx`는 1024자에서 잘리므로 쓰지 않는다.
-    - 레지스트리 읽기·쓰기와 `WM_SETTINGCHANGE` 알림을 native 모듈 없이 하는 방법(PowerShell `[Environment]::SetEnvironmentVariable(…, 'User')` 등)과 한글 경로 왕복은 P2에서 확인한다. `reg.exe` 출력은 OEM 코드페이지라 한글이 깨질 수 있다.
+    - `[Environment]::SetEnvironmentVariable(…, 'User')`는 `REG_EXPAND_SZ`를 `REG_SZ`로 바꾸므로 쓰지 않는다. 레지스트리 값을 직접 쓰고 종류(ExpandString)를 유지한다. `reg.exe` 출력은 CP949로 decode하고, PowerShell 자식은 출력 인코딩을 UTF-8로 지정한다. `WM_SETTINGCHANGE`는 PowerShell `Add-Type`의 `SendMessageTimeout`으로 알린다. Explorer에서 띄운 프로세스가 새 항목을 봤다(PoC 2).
   - **제거 때 정리**: NSIS 제거 단계(`customUnInstall`)에서 사용자 PATH 항목과 Doan이 만든 skill junction을 지운다. NSIS 제거 훅은 업데이트 때도 돌기 때문에, 업데이트(`${isUpdated}`)일 때는 건너뛴다. 지울 대상은 Doan이 만든 것으로 판정된 항목뿐이다. 판정은 setup 계획의 함수와 같은 규칙을 쓴다.
-  - skill은 directory junction으로 링크한다. junction은 관리자 권한이 필요 없다. `agentSetup/swap.ts:26,40`의 `symlinkSync`는 Windows에서 type `'junction'`을 넘긴다. 넘기지 않으면 권한이 필요한 디렉터리 symlink가 된다. 기존 대상 판정(`classifyTarget`)이 Node `lstat`/`readlink`로 junction을 받아들이는지는 PoC 2에서 확인한다.
+  - skill은 directory junction으로 링크한다. junction은 관리자 권한이 필요 없다. `agentSetup/swap.ts:26,40`의 `symlinkSync`는 Windows에서 type `'junction'`을 넘긴다. 넘기지 않으면 권한이 필요한 디렉터리 symlink가 된다. junction은 관리자 권한 없이 한글·공백 경로에서도 만들어진다. type 없는 `symlinkSync`는 EPERM이다. junction의 `lstat().isSymbolicLink()`는 true, `isDirectory()`는 false, `readlinkSync`는 대상을 그대로(끝 `\` 없이) 돌려준다. `renameSync`는 링크를 유지하고 `unlinkSync`는 링크만 지운다(PoC 2).
   - Codex rules와 Claude settings 병합은 macOS와 같다. 경로만 `%USERPROFILE%` 기준이다.
   - "Applications에서 열었을 때만 setup" 조건은 Windows에서 "설치 폴더(`%LOCALAPPDATA%\Programs\Doan`)에서 실행됨"으로 바꾼다. 이 판단은 업데이트 자격과 같은 함수를 쓴다.
   - setup 실패 문구(`agentSetup/notice.ts`)는 Windows용 사유 두 개를 새로 둔다:
@@ -137,8 +137,9 @@
 - **provider CLI 설치 안내**:
   - `.command` + Terminal.app 대신 `.ps1`을 `powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -File <ps1>`로 새 창에서 연다.
   - 문구는 "PowerShell", "Enter", "Ctrl+C"로 바꾼다(`installCommand.ts:51`, `agentAuthView.ts:125,128`). 실패 상태는 "Couldn’t open PowerShell…"이다.
-  - 설치 명령 문자열은 PoC 3에서 확인한 뒤 고정한다.
-- **로그인 브라우저 가로채기**: `$BROWSER` hook은 `.cmd`로 만든다. hook과 경로의 한글·공백은 `%LOCALAPPDATA%` 같은 변수 참조로 피한다. Antigravity `open` shim은 PoC 4 결과를 따른다.
+  - 설치 명령(PoC 3): Claude `irm https://claude.ai/install.ps1 | iex`, Codex `irm https://chatgpt.com/codex/install.ps1 | iex`, Antigravity `irm https://antigravity.google/cli/install.ps1 | iex`, Grok `irm https://x.ai/cli/unified/install.ps1 | iex`, Copilot `winget install GitHub.Copilot`.
+  - 다섯 provider의 공식 설치는 모두 `.exe`다. Claude native 설치(`%USERPROFILE%\.local\bin\claude.exe`)는 사용자 PATH에 들어가지 않으므로 탐색은 native 설치 위치도 본다. 나머지 위치: Codex `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`, agy `%LOCALAPPDATA%\agy\bin`, grok `%USERPROFILE%\.grok\bin`, copilot `WinGet\Packages\GitHub.Copilot_…`. `.cmd` shim 경로는 npm 설치용으로 남기지만 실기 증거는 없다.
+- **로그인 브라우저 가로채기**: `$BROWSER` hook은 `.cmd`로 만든다. hook과 경로의 한글·공백은 `%LOCALAPPDATA%` 같은 변수 참조로 피한다. Claude는 `$BROWSER` hook을 부른다(`.cmd`, `.exe` 둘 다). 넘기는 URL은 출력된 것과 다르지만 온전하다. Codex는 Windows에서 `$BROWSER`를 부르지 않고 `rundll32`로 기본 브라우저를 연다. 그래서 Codex 로그인 링크는 hook으로 받을 수 없다(PoC 4). Antigravity, Grok, Copilot의 로그인 링크는 F에서 확인한다.
 - **창과 메뉴**:
   - `titleBarStyle: "hidden"` + `titleBarOverlay`로 overlay 높이를 header(`--size-chrome`)에 맞춘다. 테마가 바뀌면 `setTitleBarOverlay`로 색을 바꾼다.
   - header, prototype window header, 첫 실행 `.ob-chrome`에는 오른쪽 여백을 둔다. 여백은 `calc(100vw - env(titlebar-area-x) - env(titlebar-area-width))`다. `env(titlebar-area-width)`는 창 버튼을 뺀 영역의 폭이다. 전체 화면에서는 여백이 없다.
@@ -251,7 +252,15 @@
 4. **(Windows PC)** 로그인 링크를 여는 방법을 provider별로 가짜 브라우저(`.cmd` hook)로 먼저 확인한다(postmortem 2026-10 login).
 5. **(Windows PC)** Codex Windows sandbox가 Full access가 아닌 모드에서 Doan의 turn 권한(`sandboxPolicy`)으로 도는지.
 
-PoC 2–5 스크립트와 안내는 `.scratch/windows-port/win-poc/`에 만들어 사용자에게 넘긴다.
+PoC 2–5 스크립트와 안내는 `.scratch/windows-port/win-poc/`에 있다. 결과 보고는 main checkout의 `.scratch/windows-port/win-poc-results-report.md`에 있다(Windows 11 Home, ko-KR CP949, 관리자 아님, 개발자 모드 꺼짐).
+
+### PoC 2–5 결과 (위 본문에 반영하지 않은 것)
+
+- **pipe**: Go overlapped `CreateFile` → `os.NewFile` → `net.Conn`으로 한 줄 JSON 왕복이 되고, `SetDeadline`이 `os.ErrDeadlineExceeded`를 낸다. pipe가 없으면 `ERROR_FILE_NOT_FOUND`이고 `errors.Is(os.ErrNotExist)`가 true다. Node 서버는 동시에 연 32개 중 4개만 바로 받았다. client는 `ERROR_PIPE_BUSY`이면 `WaitNamedPipe`로 다시 시도해야 하고, 그 시한이 지나면 `ERROR_SEM_TIMEOUT`(121)이다. `filepath.IsAbs(\\.\pipe\…)`는 true다. `GetSecurityInfo`의 소유자는 현재 사용자 SID와 같다.
+- **Node pipe 기본 DACL**: `D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;<user>)(A;;FR;;;WD)(A;;FR;;;AN)`. 다른 사용자는 읽기만 할 수 있다. 쓰기 없이는 요청을 보낼 수 없고, 서버는 요청을 보낸 연결에만 응답한다. 이것은 한계로 적고 DACL은 바꾸지 않는다(orch.md 결정 기록).
+- **Codex sandbox**(PoC 5): MXC 테스트에서 작업 폴더 안 쓰기는 되고 밖은 막힌다. `codex sandbox windows`는 하위 명령이 아니다.
+- **출력 인코딩**: Windows 도구의 stderr는 CP949로 온다. Doan이 직접 돌리는 Windows 도구(`reg.exe`, PowerShell, `taskkill`, git 오류 등)의 출력은 Doan이 decode한다. provider가 보고하는 명령 출력은 provider가 보낸 그대로 보여준다(orch.md 결정 기록).
+- **남은 확인(F)**: `titleBarOverlay`와 메뉴 popup, NSIS `doan://` 등록, `openFile`+`openDirectory` 대화상자, SmartScreen·Defender, Antigravity·Grok·Copilot 로그인 링크, Windows sandbox 안의 실제 Codex turn.
 
 ## postmortem에서 가져온 함정
 
