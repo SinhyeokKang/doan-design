@@ -84,6 +84,8 @@
 - **F-PRV-2 Claude 수정**(`aa46e0ddd`, Windows hook의 CRLF). Grok은 Grok Build 2.x 문제로 보여 지원 범위를 lead에 question으로 보냈다(사용자 결정 대기).
 - **F-DS-6 수정**(main page reload 때 caption 색을 header surface로 되돌림). 새 실행에서도 생기는지는 재실행에서 확인한다. **F-RUN-1 받아들임** — conductor's call. Home이 Welcome 전에 잠깐 보이는 것은 develop에도 있던 플랫폼 무관 동작(onboarding:start가 auth 읽기를 최대 1.5초 기다림)이고, Windows는 PATH probe 때문에 약 1초로 길어진다. BACKLOG에 적는다.
 - **Grok Build 2.x는 별도 PR**(사용자 결정, lead 경유) — develop 기준 `fix/grok-build-2x`가 먼저 지원하고(macOS 포함), 이 브랜치는 그 뒤 `origin/develop`을 merge해서 받는다. 이 브랜치에서는 2.x 지원을 더 만들지 않는다. 이미 들어간 `aa46e0ddd`(2.x 계정 읽기)는 그 PR이 cherry-pick할 수 있다. F-PRV Grok 항목은 그 merge 전까지 보류다.
+- **F2 재빌드 r2**(`9f66ae7ba`) — F-RUN-3(경로 schema가 `C:\` 드라이브 경로를 받음, UNC·장치·드라이브 상대 경로는 거부), Claude 로그인(CRLF), F-DS-6, Grok 설치를 stable 스크립트로. 설치 파일은 main checkout `.scratch/windows-port/f1-r2/`. F-RUN-3부터 다시 돌린다.
+- **커밋 금지 시간** — 사용자 지시(lead 경유): 2026-12-11 10:00–19:00 KST에는 커밋·cherry-pick·push·PR 갱신을 하지 않는다. 작업은 계속하고 바뀐 것은 worktree에 둔다.
 
 ## 배치
 
