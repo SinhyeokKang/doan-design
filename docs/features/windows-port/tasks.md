@@ -228,5 +228,11 @@ P2–P5 결과가 나온 뒤 시작한다.
    - — commit: `docs(BACKLOG):`
 5. [ ] README에 Windows 다운로드 링크, SmartScreen 안내, 새 터미널 안내를 넣는다. 첫 Windows 릴리스로 자산이 올라간 뒤 `/publish`로 main에 반영한다.
    - 검증: `releases/latest/download/Doan-windows-x64-setup.exe` 링크가 받아진다.
-6. [ ] `docs/features/windows-port/`를 삭제한다.
+6. [ ] 플랫폼 전용 코드가 플랫폼 계층 밖으로 다시 새지 않게 막는 guard를 둔다(사용자 결정).
+   - app: 플랫폼 계층(`app/src/main/platform.ts`, 공용 표기 모듈, `windowsPath.ts`와 그 테스트)과 명시적 허용 목록(Seatbelt fence처럼 macOS 전용인 모듈) 밖에서 다음을 쓰면 gate가 실패한다: `process.platform`, 절대경로 판정으로 쓰는 `startsWith("/")`, `path.posix`/`posix.` import, primary modifier로 쓰는 `metaKey`, 단축키 기호 ⌘ ⌥ ⇧ 문자.
+   - Go: build constraint가 없는 파일의 `golang.org/x/sys/unix`, unix 전용 `syscall.` 식별자. `GOOS=windows go vet ./...`가 잡는 빌드 오류는 제외하고, vet이 못 보는 것만 검사한다.
+   - 방식: oxlint 규칙(`app/.oxlintrc.json`의 no-restricted-syntax/no-restricted-imports)으로 표현할 수 있으면 그것을 쓰고, 아니면 `/verify`가 돌리는 검사 script와 그 테스트를 둔다.
+   - 검증: 심어 둔 위반을 guard가 보고하는 테스트가 있다. 통합 HEAD에서 통과한다. 허용 목록은 ARCHITECTURE §7의 플랫폼 계층 규칙 옆에 적는다(G2).
+   - — commit
+7. [ ] `docs/features/windows-port/`를 삭제한다.
    - 검증: `/verify`.
