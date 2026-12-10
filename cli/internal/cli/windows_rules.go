@@ -3,6 +3,8 @@ package cli
 import (
 	"regexp"
 	"strings"
+
+	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
 )
 
 // Windows layout rules stay plain string functions so macOS tests pin them.
@@ -38,9 +40,6 @@ func windowsBundleNote(app string) string {
 	return "\nOnboarding starts with `" + windowsCommand(install+`\resources\bin\doan.exe`) + " onboarding start --json`.\n"
 }
 
-// windowsSessionEnv is what a Windows program needs to start at all; the app's child environments use the same list.
-var windowsSessionEnv = []string{"SystemRoot", "ComSpec", "PATHEXT", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "USERNAME"}
-
 // windowsLaunchEnv is launchEnv for Windows: the session variables and a fixed system Path, so the caller's agent profile
 // (CLAUDE_CONFIG_DIR, CODEX_HOME) and its PATH never reach the app.
 func windowsLaunchEnv(getenv func(string) string) []string {
@@ -48,7 +47,7 @@ func windowsLaunchEnv(getenv func(string) string) []string {
 	if root := getenv("SystemRoot"); root != "" {
 		env = append(env, "Path="+root+`\System32;`+root+`;`+root+`\System32\Wbem;`+root+`\System32\WindowsPowerShell\v1.0\`)
 	}
-	for _, key := range windowsSessionEnv {
+	for _, key := range repo.WindowsSessionEnv {
 		if v := getenv(key); v != "" {
 			env = append(env, key+"="+v)
 		}

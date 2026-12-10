@@ -141,8 +141,10 @@ func formatTerminalRoots(reply map[string]any, jsonOutput bool) {
 				row := item.(map[string]any)
 				path := row["path"].(string)
 				label, err := filepath.Rel(tree, path)
-				if err != nil || label == ".." || strings.HasPrefix(label, "../") {
+				if err != nil || label == ".." || strings.HasPrefix(label, ".."+string(filepath.Separator)) {
 					label = path
+				} else {
+					label = filepath.ToSlash(label)
 				}
 				if row["registered"] == true {
 					if op["kind"] == "project_inspect" {

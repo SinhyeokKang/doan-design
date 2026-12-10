@@ -246,9 +246,7 @@ func (e *GitInitError) Unwrap() error { return e.Err }
 // InitGit makes root a Git repository: claim .git exclusively, run git init in it, and check ReadGit reads it.
 // The caller rolls the returned claim back when a later step fails.
 func InitGit(root, home string, host GitHost) (ClaimedGit, error) {
-	path, _ := lookupEnv(host.Environ, "PATH")
-	developerDir, _ := lookupEnv(host.Environ, "DEVELOPER_DIR")
-	git := LocateGit(path, ActiveDeveloperDir(developerDir, host.Readlink), host.Executable, host.Realpath)
+	git := locateGit(host)
 	if git == "" {
 		return ClaimedGit{}, &GitInitError{Code: "git_missing"}
 	}
@@ -256,7 +254,7 @@ func InitGit(root, home string, host GitHost) (ClaimedGit, error) {
 	if err != nil {
 		return ClaimedGit{}, &GitInitError{Code: "git_init_failed", Err: err}
 	}
-	failed := host.Run(git, root, GitInitArgs(), GitEnv(host.Environ))
+	failed := host.Run(git, root, GitInitArgs(), gitEnv(host.Environ))
 	if failed == nil && (ReadGit(root, home) == nil || ReadStorage(root, home).Reason == "not_git") {
 		failed = errors.New("git init left no readable repository")
 	}

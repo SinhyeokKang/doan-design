@@ -226,7 +226,7 @@ func initGit(ctx Context, root string) (repo.ClaimedGit, *Error) {
 	case errors.Is(err, repo.ErrGitExists):
 		return repo.ClaimedGit{}, &Error{Code: "git_init_failed", Message: "Could not create a Git repository here, so nothing was set up", NextSteps: []string{"A .git appeared in this folder meanwhile; run `doan ls` again and retry"}}
 	case failure.Code == "git_missing":
-		return repo.ClaimedGit{}, &Error{Code: "git_missing", Message: "Git is not installed, so Doan cannot create a repository here", NextSteps: []string{"Ask the user to install the Command Line Tools (`xcode-select --install`), then retry; or choose Include in Git (--storage repo)"}}
+		return repo.ClaimedGit{}, &Error{Code: "git_missing", Message: "Git is not installed, so Doan cannot create a repository here", NextSteps: []string{"Ask the user to " + installGit + ", then retry; or choose Include in Git (--storage repo)"}}
 	case failure.Code == "cleanup_failed":
 		return repo.ClaimedGit{}, gitCleanupFailure(failure.Path)
 	}
