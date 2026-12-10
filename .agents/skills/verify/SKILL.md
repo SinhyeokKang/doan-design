@@ -16,7 +16,7 @@ node .agents/skills/verify/scripts/verify.mjs
 node .agents/skills/verify/scripts/verify.mjs --eval
 ```
 
-- Default: runner and runtime-support regression tests, the buddy golden checks (`doanyGolden.mjs --check`, `dockedBuddyGolden.mjs --check`), the exported inspector drift check (`viewerInspect.mjs --check`), `go test ./...`, `go vet ./...`, app typecheck and app lint (each covering `eval/` too), app tests, and app build, sequentially.
+- Default: runner and runtime-support regression tests, the buddy golden checks (`doanyGolden.mjs --check`, `dockedBuddyGolden.mjs --check`), the exported inspector drift check (`viewerInspect.mjs --check`), `go test ./...`, `go vet ./...`, the platform guard (`platformGuard.mjs`: platform-specific code outside the platform layer, with its allowlist in the script), app typecheck and app lint (each covering `eval/` too), app tests, and app build, sequentially.
 - CI runs the same command without `--eval` on pull requests to develop and main and on pushes to main (none on develop pushes, ARCHITECTURE §9 'CI gate'), as three `--shard <i>/3` jobs of `.github/workflows/ci.yml`: `--shard` passes Vitest's shard to app tests and runs every other step only in shard 1. The `gate` job passes only when every shard passes. Run locally without `--shard`.
 - No full e2e gate and no `--runtime` flag. App changes use a short affected-behavior check under [/runtime-test](../runtime-test/SKILL.md), separately from this static/unit/build runner. Do not add screen-specific e2e scripts during feature work. Reuse unaffected runtime evidence; report the scope actually checked.
 - Add `--eval` when `eval/` changed or runner validation is requested. It runs the runner unit tests, `node eval/run.ts --self-test` and `node eval/control/run.ts --self-test` with fake agents; it never calls real models.
@@ -49,10 +49,10 @@ Cancellation sends a termination signal to the active process group and returns 
 
 In Korean, list failures, skipped checks and unverified scope first. Then give the recorded HEAD/worktree state, command/flags, step results, log directory, and runtime screenshot paths when applicable. Report a failure without silently fixing or relaxing a test. In a parent workflow, return the failure to that workflow's gate handling.
 
-Runner regression tests alone:
+Runner and platform guard regression tests alone:
 
 ```bash
-node --test .agents/skills/verify/scripts/verify.test.mjs
+node --test .agents/skills/verify/scripts/verify.test.mjs .agents/skills/verify/scripts/platformGuard.test.mjs
 ```
 
 Adapted from `~/code/malmoi/scripts/gate.ts` and `gate-plan.ts` (inspected 2026-10-25); doan applies the shared sequential command, preserved logs and failure propagation to its AGENTS commands.

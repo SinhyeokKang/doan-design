@@ -48,6 +48,15 @@ test("the buddy goldens are checked against their drafts, once, in shard 1 only"
   for (const flags of [["--shard", "2/3"], ["--shard", "3/3"]]) assert.ok(!plan(flags).some(s => s.name.endsWith("golden")));
 });
 
+test("the platform guard and its tests run once, in shard 1 only", () => {
+  for (const flags of [[], ["--eval"], ["--shard", "1/3"]]) {
+    const planned = plan(flags);
+    assert.deepEqual(planned.filter(s => s.name === "platform-guard").map(s => s.args), [[".agents/skills/verify/scripts/platformGuard.mjs"]]);
+    assert.ok(planned.find(s => s.name === "verify-tests").args.includes(".agents/skills/verify/scripts/platformGuard.test.mjs"));
+  }
+  for (const flags of [["--shard", "2/3"], ["--shard", "3/3"]]) assert.ok(!plan(flags).some(s => s.name === "platform-guard"));
+});
+
 test("a failed child stops later steps even if it prints PASS", async t => {
   const dir = await workspace(t);
   const result = await runSteps([

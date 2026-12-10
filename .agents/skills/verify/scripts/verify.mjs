@@ -20,7 +20,7 @@ export function plan(flags) {
   // CI runs one job per shard; the non-sharded steps belong to shard 1 so each runs exactly once.
   if (shard && shard.index > 1) return [appTest];
   return [
-    node("verify-tests", ["--test", ".agents/skills/verify/scripts/verify.test.mjs"]),
+    node("verify-tests", ["--test", ".agents/skills/verify/scripts/verify.test.mjs", ".agents/skills/verify/scripts/platformGuard.test.mjs"]),
     node("runtime-support", ["--test", "app/runtime/*.test.ts"]),
     // The buddy goldens are generated from their drafts; a draft changed without regenerating fails here.
     node("buddy-golden", ["app/scripts/doanyGolden.mjs", "--check"]),
@@ -28,6 +28,8 @@ export function plan(flags) {
     node("viewer-inspect", ["app/scripts/viewerInspect.mjs", "--check"]),
     { name: "go-test", command: "go", args: ["test", "./..."] },
     { name: "go-vet", command: "go", args: ["vet", "./..."] },
+    // Platform-specific code outside the platform layer (ARCHITECTURE §7) fails here.
+    node("platform-guard", [".agents/skills/verify/scripts/platformGuard.mjs"]),
     npm("typecheck", ["run", "typecheck"]),
     npm("lint", ["run", "lint"]),
     appTest,
