@@ -44,8 +44,13 @@ export function expandedFacts(task: EndedTask, provider: StoredProvider): { labe
 }
 export const reportText = (task: { kind: TaskKind; description: string; status: TaskStatus }) => `${taskName(task)} ${ENDED_WORD[task.status]}`;
 
-// count: the task indicators under the line; 0 when only work inside a subagent is left.
-export function backgroundText(count: number, provider: string): string {
+// count: the task indicators under the line; 0 when only work inside a subagent is left. stopping: the slot's Stop is
+// under way, and no report turn follows a stop.
+export function backgroundText(count: number, provider: string, stopping = false): string {
+  if (stopping) {
+    if (count === 0) return `Background work is stopping. ${provider} won’t report on it.`;
+    return count === 1 ? `1 background task is stopping. ${provider} won’t report on it.` : `${count} background tasks are stopping. ${provider} won’t report on them.`;
+  }
   if (count === 0) return `Background work is still running. ${provider} reports when it finishes.`;
   return count === 1 ? `1 background task is still running. ${provider} reports when it finishes.` : `${count} background tasks are still running. ${provider} reports when they finish.`;
 }

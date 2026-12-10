@@ -193,5 +193,10 @@ describe("task facts", () => {
     expect(backgroundText(1, "Claude Code")).toBe("1 background task is still running. Claude Code reports when it finishes.");
     expect(backgroundText(2, "Claude Code")).toBe("2 background tasks are still running. Claude Code reports when they finish.");
     expect(backgroundText(0, "Claude Code")).toBe("Background work is still running. Claude Code reports when it finishes.");
+    // While stopping: same subject and count, and no report turn follows.
+    expect(backgroundText(1, "Claude Code", true)).toBe("1 background task is stopping. Claude Code won’t report on it.");
+    expect(backgroundText(2, "Claude Code", true)).toBe("2 background tasks are stopping. Claude Code won’t report on them.");
+    expect(backgroundText(0, "Claude Code", true)).toBe("Background work is stopping. Claude Code won’t report on it.");
+    expect(backgroundText(2, "Claude Code", false)).toBe(backgroundText(2, "Claude Code"));
   });
 });

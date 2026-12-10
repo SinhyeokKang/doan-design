@@ -87,11 +87,12 @@ test("while the turn runs, Send's place is Stop on an empty field and Queue with
 
 // The agent reads a queued or sent-now message only after the answer (PRODUCT §5 item 1 'Send now').
 const WAITING = { turn: "waiting", sendNow: true, onSendQueuedNow: async () => {}, queued: [{ id: "q1", text: "Also the caption" }] } as const;
-test.each([["question", "Answer the question first"], ["permission", "Answer the permission request first"]] as const)("while a %s waits, Queue and every row's Send now are unavailable with the reason as tooltip and description", (asks, reason) => {
+test.each([["question", "Answer the question first"], ["permission", "Answer the permission request first"]] as const)("while a %s waits, the slot is Stop with text in the field, and every row's Send now is unavailable with the reason as tooltip and description", (asks, reason) => {
   const html = render({ ...WAITING, asks }, { text: "Use the shorter label" });
-  // Queue stays focusable so its tooltip gives the reason, which is also its description.
-  const queue = /<button type="button" class="composer-send doan-icon-button" data-ui-variant="accent" aria-label="Queue" aria-disabled="true" data-disabled="" aria-describedby="([^"]+)"[^>]*>.*?<span id="\1" class="sr-only">([^<]+)<\/span><\/button>/.exec(html);
-  expect(queue?.[2]).toBe(reason);
+  // Nothing can be sent or queued now, so the slot stops the turn; the answer popover has no Stop of its own.
+  expect(html).toMatch(/class="composer-send doan-icon-button composer-stop" data-ui-variant="accent" aria-label="Stop"/);
+  expect(html).not.toMatch(/aria-label="Stop"[^>]*(disabled|aria-disabled)/);
+  expect(html).not.toContain('aria-label="Queue"');
   const send = /<button type="button"[^>]*class="doan-button queue-send"[^>]*>Send now<\/button>/.exec(html)?.[0] ?? "";
   expect(send).toContain('aria-disabled="true"');
   expect(send).toContain('data-disabled=""');

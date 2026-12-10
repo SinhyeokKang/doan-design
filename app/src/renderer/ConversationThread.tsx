@@ -23,7 +23,7 @@ import { canvasCardMeta, canvasCardText, fileName, middleCut, newCanvasesText, t
 import { reportsEveryEdit, turnChanges, type TurnChanges } from "./turnChanges";
 import { sameCanvas } from "./canvasConversationRows";
 import { canvasStem } from "./canvasTree";
-import { focusAfter, type FocusAction } from "./composerRules";
+import { backgroundStopping, focusAfter, type FocusAction } from "./composerRules";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { isCut, NameTip } from "./NameTip";
 import { CommandCardNotice, GroupIcon } from "./ComposerParts";
@@ -1404,11 +1404,11 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   }
   // The line belongs to its done turn while that is the thread's last: the person's next message (a Send now in flight
   // too) or a turn still running takes the place in the render it enters.
-  const line = !legacy && Array.isArray(items) ? backgroundLine({
+  const shownLine = !legacy && Array.isArray(items) ? backgroundLine({
     background: props.background,
     sending: turn?.turnId !== props.background?.turnId || turn?.status.kind !== "none" || items.some(item => item.kind === "user" && item.sending === true),
-    stopping: stoppingTurn !== null && stoppingTurn === props.background?.turnId,
   }) : null;
+  const line = shownLine && { ...shownLine, stopping: backgroundStopping(props.conversationId, props.background, stoppingTurn === null ? null : { conversationId: props.conversationId, turnId: stoppingTurn }) };
   const tasks = props.tasks ?? NO_TASKS;
   // The status region's last committed announcement; each render compares against it, so a render React repeats before
   // committing decides the same (the render's result is kept in `announcing` until its commit).

@@ -371,8 +371,8 @@ test("a live blocking reason and its action show over an old error notice, and t
   expect(tree.some(item => item.children === "Open Agents settings")).toBe(true);
   props.auth = AUTH; props.turn = "waiting";
   tree = render();
-  // The wait's reason is Queue's tooltip and description, not a line the field names.
-  expect(tree.some(item => item.children === "Answer the permission request first")).toBe(true);
+  // While the request waits the slot is Stop, and the field names no reason line.
+  expect(button(tree, "Stop")).toBeDefined();
   expect(field(tree)["aria-describedby"]).toBeUndefined();
 });
 
@@ -1386,12 +1386,13 @@ test("a queued or sent pasted text carries its lines and excerpt and renders a q
 });
 
 // The agent reads a queued or sent-now message only after the answer, so nothing goes out while a request waits.
-test.each(["Enter", "Control+Enter", "Queue", "Send now"])("while a question waits, %s sends, queues and steers nothing, and the text stays", async how => {
+// Neither key presses the slot's Stop, which a request's wait makes of it whatever the field holds.
+test.each(["Enter", "Control+Enter", "Send now"])("while a question waits, %s sends, queues, steers and stops nothing, and the text stays", async how => {
   const { render, props, send, queue, store } = shortcutSetup({ turn: "waiting", asks: "question" }, "Reply");
   const tree = render();
+  expect(tree.some(item => item["aria-label"] === "Queue")).toBe(false);
   if (how === "Enter") (field(tree).onKeyDown as (event: unknown) => void)(enter());
   else if (how === "Control+Enter") pressControl(tree);
-  else if (how === "Queue") (button(tree, "Queue").onClick as () => void)();
   else for (const row of tree.filter(item => item.children === "Send now")) (row.onClick as () => void)();
   await flush();
   expect(send).not.toHaveBeenCalled(); expect(queue).not.toHaveBeenCalled();
