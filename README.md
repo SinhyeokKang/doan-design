@@ -248,4 +248,4 @@ Doan comes from building [malmoi](https://github.com/SinhyeokKang/malmoi) and [B
 
 ## License
 
-Apache-2.0 ([LICENSE](./LICENSE)).
+Copyright 2026 Sinhyeok Kang. Licensed under the Apache License 2.0 ([LICENSE](./LICENSE)); see [NOTICE](./NOTICE) for the attribution a redistribution must keep and for the Doan name and logo, which the license does not grant as trademarks.
