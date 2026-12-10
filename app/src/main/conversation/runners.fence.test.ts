@@ -135,7 +135,11 @@ readline.createInterface({input:process.stdin}).on('line', line => {
  const r = JSON.parse(line);
  if(r.method==='initialize') send({id:r.id,result:{userAgent:'fake'}});
  if(r.method==='thread/start' && !r.params.ephemeral) send({id:r.id,result:{thread:{id:'session'},approvalPolicy:'untrusted',sandbox:{type:'readOnly'}}});
- if(r.method==='thread/resume') send({id:r.id,result:{thread:{id:r.params.threadId},approvalPolicy:'untrusted',sandbox:{type:'readOnly'}}});
+ // As Codex 0.173.0: a thread saved under one of Doan's permission profiles cannot load on a server without them
+ // unless the resume selects its permissions.
+ const profiles = process.argv.includes('default_permissions="doan"');
+ if(r.method==='thread/resume' && !profiles && r.params.sandbox===undefined && r.params.permissions===undefined) send({id:r.id,error:{code:-32600,message:'failed to load configuration: Could not load saved permission profile \\'doan-workspace\\''}});
+ else if(r.method==='thread/resume') send({id:r.id,result:{thread:{id:r.params.threadId},approvalPolicy:'untrusted',sandbox:{type:'readOnly'}}});
  if(r.method==='thread/start' && r.params.ephemeral) send({id:r.id,result:{thread:{id:'probe'},approvalPolicy:'untrusted',sandbox:{type:'readOnly'}}});
  if(r.method==='config/read') send({id:r.id,result:{config:{}}});
  if(r.method==='turn/start') { const id = 'native-' + (++turn); send({id:r.id,result:{turn:{id}}}); send({method:'turn/completed',params:{threadId:'session',turn:{id,status:'completed'}}}); }
@@ -143,6 +147,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
 `, { mode: 0o700 });
   return command;
 }
+const seenRequests = (root: string, method: string) => readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as { method?: string; params?: Record<string, unknown> }).filter(r => r.method === method).map(r => r.params!);
 const turnStarts = (root: string) => readFileSync(join(root, "seen"), "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as { method?: string; params?: Record<string, unknown> }).filter(r => r.method === "turn/start").map(r => r.params!);
 it("runs a fenced Codex server outside Full access on Doan's permission profiles, selected per turn without a sandboxPolicy", async () => {
   const root = temp(), exec = fakeExec(root), command = fakeCodex(root);
@@ -183,6 +188,23 @@ it("runs a Full access Codex server inside sandbox-exec with dangerFullAccess tu
     expect(turnStarts(root)[0]).toMatchObject({ approvalPolicy: "never", sandboxPolicy: { type: "dangerFullAccess" } });
     expect("permissions" in turnStarts(root)[0]!).toBe(false);
   } finally { await runner.close(); }
+}, 20000);
+// A thread run on a profile server saved Doan's profile; the Full access server has none, so it opens the thread in
+// dangerFullAccess, the sandbox its turns state anyway. A profile server resumes as before, with no sandbox.
+it("reopens a Codex thread across the move into and out of Full access", async () => {
+  const root = temp(), exec = fakeExec(root), command = fakeCodex(root);
+  const fence = { paths: { ...paths("codex"), attachments: ["/u/attachments"] }, exec };
+  const events: EventPayload[] = [];
+  const full = await openRunner({ command, runtime: "codex", owner: CODEX_OWNER, cwd: root, configDir: root, env: process.env, sessionId: "thread-1", permissionMode: "bypass", fence }, e => events.push(e), () => {}, () => {});
+  try {
+    expect(full.mechanism).toBe("fence");
+    await full.send("x", "t0", undefined, { permissionMode: "bypass" });
+    await vi.waitFor(() => expect(events).toContainEqual({ type: "turn.done" }));
+  } finally { await full.close(); }
+  expect(seenRequests(root, "thread/resume")).toEqual([{ threadId: "thread-1", excludeTurns: true, sandbox: "danger-full-access" }]);
+  const profile = await openRunner({ command, runtime: "codex", owner: CODEX_OWNER, cwd: root, configDir: root, env: process.env, sessionId: "thread-1", permissionMode: "acceptEdits", fence: { ...fence, denied: [], socket: "/tmp/doan-sock/app.sock" } }, () => {}, () => {}, () => {});
+  try { expect(profile.mechanism).toBe("codex-profile"); } finally { await profile.close(); }
+  expect(seenRequests(root, "thread/resume")[1]).toEqual({ threadId: "thread-1", excludeTurns: true });
 }, 20000);
 it("starts an unfenced Codex server (a terminal session's) as before", async () => {
   const root = temp(), exec = fakeExec(root), command = fakeCodex(root);
