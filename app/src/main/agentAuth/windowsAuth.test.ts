@@ -76,14 +76,18 @@ it("launches macOS agents as given", () => {
 
 describe("the $BROWSER value on Windows", () => {
   const LONG = "C:\\Users\\홍 길동\\AppData\\Roaming\\Doan\\agent-auth\\browser-hook.cmd";
-  it("is the hook's 8.3 short path when the long one has a space or a non-ASCII character", () => {
-    expect(browserHookValue(LONG, "win32", () => "C:\\Users\\C9B0~1\\AppData\\Roaming\\Doan\\AGENT-~1\\BROWSE~1.CMD\r\n")).toBe("C:\\Users\\C9B0~1\\AppData\\Roaming\\Doan\\AGENT-~1\\BROWSE~1.CMD");
+  it("is the hook's 8.3 short path when the long one has a space or a non-ASCII character, looked up once", async () => {
+    const run = vi.fn(async () => "C:\\Users\\C9B0~1\\AppData\\Roaming\\Doan\\AGENT-~1\\BROWSE~1.CMD\r\n");
+    expect(await browserHookValue(LONG, "win32", run)).toBe("C:\\Users\\C9B0~1\\AppData\\Roaming\\Doan\\AGENT-~1\\BROWSE~1.CMD");
+    expect(await browserHookValue(LONG, "win32", run)).toBe("C:\\Users\\C9B0~1\\AppData\\Roaming\\Doan\\AGENT-~1\\BROWSE~1.CMD");
+    expect(run).toHaveBeenCalledTimes(1);
   });
-  it("keeps the long path when no short name exists, and asks nothing for a plain path or on macOS", () => {
-    expect(browserHookValue("C:\\Users\\a b\\x\\browser-hook.cmd", "win32", () => "C:\\Users\\a b\\x\\browser-hook.cmd")).toBe("C:\\Users\\a b\\x\\browser-hook.cmd");
-    const run = vi.fn(() => "");
-    expect(browserHookValue("C:\\Users\\ada\\browser-hook.cmd", "win32", run)).toBe("C:\\Users\\ada\\browser-hook.cmd");
-    expect(browserHookValue("/Users/a b/browser-hook", "darwin", run)).toBe("/Users/a b/browser-hook");
+  it("keeps the long path when no short name exists or the lookup fails, and asks nothing for a plain path or on macOS", async () => {
+    expect(await browserHookValue("C:\\Users\\a b\\x\\browser-hook.cmd", "win32", async () => "C:\\Users\\a b\\x\\browser-hook.cmd")).toBe("C:\\Users\\a b\\x\\browser-hook.cmd");
+    expect(await browserHookValue("C:\\Users\\c d\\x\\browser-hook.cmd", "win32", async () => { throw new Error("cmd"); })).toBe("C:\\Users\\c d\\x\\browser-hook.cmd");
+    const run = vi.fn(async () => "");
+    expect(await browserHookValue("C:\\Users\\ada\\browser-hook.cmd", "win32", run)).toBe("C:\\Users\\ada\\browser-hook.cmd");
+    expect(await browserHookValue("/Users/a b/browser-hook", "darwin", run)).toBe("/Users/a b/browser-hook");
     expect(run).not.toHaveBeenCalled();
   });
   it("takes only a drive path of printable ASCII with the hook's extension as the answer", () => {

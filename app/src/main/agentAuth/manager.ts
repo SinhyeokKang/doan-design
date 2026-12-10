@@ -748,15 +748,15 @@ export class AuthManager {
     // Grok starts the servers its HOME's .claude.json names, and never writes the file itself; one a turn wrote before
     // the fence closed it goes.
     if (provider === "grok") this.options.storage.removePlanted(provider, GROK_HOME_CLAUDE_JSON, profile);
-    return { command: located.command, env: this.childEnv(provider, located.path, profileDir, added), profileDir, ...(located.promptSuggestion === undefined ? {} : { promptSuggestion: located.promptSuggestion }) };
+    return { command: located.command, env: await this.childEnv(provider, located.path, profileDir, added), profileDir, ...(located.promptSuggestion === undefined ? {} : { promptSuggestion: located.promptSuggestion }) };
   }
-  private childEnv(provider: Provider, path: string, profileDir: string, added: Record<string, string>): Record<string, string> {
+  private async childEnv(provider: Provider, path: string, profileDir: string, added: Record<string, string>): Promise<Record<string, string>> {
     let extra = { ...this.adapters[provider].env, ...added };
     if (this.adapters[provider].hookLink) {
       // The path list separator also separates browsers in $BROWSER, so a hook path containing one cannot be used.
       const hook = this.ownedScript(browserHook(this.platform));
       if (hook.includes(this.delimiter)) throw new Error("browser_hook_unusable");
-      extra = { ...extra, BROWSER: browserHookValue(hook, this.platform) };
+      extra = { ...extra, BROWSER: await browserHookValue(hook, this.platform) };
     }
     const env = providerEnv({ provider, inherited: this.options.inherited, path, profileDir, appRuntime: this.options.appRuntime, extra }, this.platform);
     if (!env.ok) throw new Error(env.code);
@@ -769,7 +769,7 @@ export class AuthManager {
     if (this.closed) throw new Error("busy");
     const located = await this.options.locate(provider);
     if (!located) throw new Error("cli_missing");
-    return { command: located.command, env: this.childEnv(provider, located.path, profileDir, {}) };
+    return { command: located.command, env: await this.childEnv(provider, located.path, profileDir, {}) };
   }
 
   // Resolves only after the process group is gone, so no result outruns its process.

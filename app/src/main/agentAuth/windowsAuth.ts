@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { win32 } from "node:path";
 import { isAbsolutePath, PLATFORM, type Platform } from "../platform";
 import { findOnPath } from "../onboarding/states";
@@ -47,19 +47,19 @@ export function shortPathAnswer(stdout: string, long: string): string | null {
   const line = stdout.trim();
   return /^[A-Za-z]:\\[\x21-\x7e]*$/.test(line) && line.toLowerCase().endsWith(win32.extname(long).toLowerCase()) ? line : null;
 }
-export type ShortPathRun = (path: string) => string;
-// cmd's `%~s` modifier asks GetShortPathName; only a path cmd cannot misread is asked.
-const cmdShortPath: ShortPathRun = path => {
+export type ShortPathRun = (path: string) => Promise<string>;
+// cmd's `%~s` modifier asks GetShortPathName; only a path cmd cannot misread is asked. Asynchronous, so a slow cmd.exe
+// never holds main's thread; a failure answers "" (the long path is kept).
+const cmdShortPath: ShortPathRun = path => new Promise(resolve => {
   const root = Object.entries(process.env).find(([key]) => key.toUpperCase() === "SYSTEMROOT")?.[1] ?? "C:\\Windows";
-  const run = spawnSync(win32.join(root, "System32", "cmd.exe"), ["/d", "/s", "/c", `"for %I in ("${path}") do @echo %~sI"`], { windowsHide: true, windowsVerbatimArguments: true, timeout: 5000, encoding: "latin1" });
-  return run.status === 0 ? run.stdout : "";
-};
-const shortPaths = new Map<string, string>();
-export function browserHookValue(path: string, platform: Platform = PLATFORM, run: ShortPathRun = cmdShortPath): string {
-  if (platform !== "win32" || /^[\x21-\x7e]*$/.test(path) || /["%^&|<>]/.test(path)) return path;
-  const known = shortPaths.get(path);
-  if (known) return known;
-  const short = shortPathAnswer(run(path), path) ?? path;
-  shortPaths.set(path, short);
-  return short;
+  execFile(win32.join(root, "System32", "cmd.exe"), ["/d", "/s", "/c", `"for %I in ("${path}") do @echo %~sI"`], { windowsHide: true, windowsVerbatimArguments: true, timeout: 5000, encoding: "latin1" },
+    (error, stdout) => resolve(error ? "" : stdout));
+});
+// One lookup per path for the app's life: the hook's path does not change while Doan runs.
+const shortPaths = new Map<string, Promise<string>>();
+export function browserHookValue(path: string, platform: Platform = PLATFORM, run: ShortPathRun = cmdShortPath): Promise<string> {
+  if (platform !== "win32" || /^[\x21-\x7e]*$/.test(path) || /["%^&|<>]/.test(path)) return Promise.resolve(path);
+  let known = shortPaths.get(path);
+  if (!known) { known = run(path).then(stdout => shortPathAnswer(stdout, path) ?? path, () => path); shortPaths.set(path, known); }
+  return known;
 }
