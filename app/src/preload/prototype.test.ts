@@ -67,6 +67,18 @@ test("every request goes to its prototype channel with the payload main parses",
   expect(new Set(mocks.invoke.mock.calls.map(call => call[0]))).toEqual(new Set(PROTOTYPE_WINDOW_REQUESTS));
 });
 
+test("gives the renderer the platform it runs on, darwin unless Windows", async () => {
+  expect(api.platform).toBe(process.platform === "win32" ? "win32" : "darwin");
+  const platform = Object.getOwnPropertyDescriptor(process, "platform");
+  try {
+    for (const [value, expected] of [["win32", "win32"], ["darwin", "darwin"], ["linux", "darwin"]] as const) {
+      Object.defineProperty(process, "platform", { value });
+      vi.resetModules(); mocks.expose.mockClear(); await import("./prototype");
+      expect(mocks.expose.mock.calls[0]?.[1].platform).toBe(expected);
+    }
+  } finally { if (platform) Object.defineProperty(process, "platform", platform); }
+});
+
 test("reads the clock's hour cycle main passed to the window, 12-hour by default, as the main preload does", async () => {
   expect(api.clockHour12).toBe(true);
   const argv = process.argv;
