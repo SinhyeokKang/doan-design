@@ -6,3 +6,5 @@ package repo
 const windowsNames = false
 
 var platformMissing []error
+
+var platformNotDir []error

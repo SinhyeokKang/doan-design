@@ -208,7 +208,7 @@ func localAdoption(c ClaimedGit) (bool, error) {
 	data, _, err := readExclude(path)
 	if err != nil {
 		info, statErr := os.Lstat(path)
-		if errors.Is(statErr, syscall.ENOTDIR) || (statErr == nil && info.IsDir()) {
+		if notDirectory(statErr) || (statErr == nil && info.IsDir()) {
 			return false, nil
 		}
 		return true, nil
@@ -226,6 +226,16 @@ func localAdoption(c ClaimedGit) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// notDirectory reports a path that runs through a file; Windows answers it with its own codes (platformNotDir).
+func notDirectory(err error) bool {
+	for _, code := range append([]error{syscall.ENOTDIR}, platformNotDir...) {
+		if errors.Is(err, code) {
+			return true
+		}
+	}
+	return false
 }
 
 // GitInitError codes: git_missing and git_init_failed write nothing (a failed init is rolled back); cleanup_failed
