@@ -43,7 +43,8 @@ vi.mock("electron-updater", async () => {
       if (stable === undefined) throw new HttpError(404);
       return JSON.stringify({ tag_name: `v${stable}` });
     }
-    // The release workflow publishes latest-mac.yml and latest.yml in every release, a release candidate's included.
+    // The release workflow publishes latest-mac.yml (macOS) and latest.yml (Windows) in every release, a release
+    // candidate's included.
     const yml = new RegExp(`^${BASE}/download/v([^/]+)/latest(-mac)?\\.yml$`).exec(path)?.[1];
     if (yml === undefined || !electron.releases.includes(yml) || electron.missing.includes(yml)) throw new HttpError(404);
     const file = path.endsWith("-mac.yml") ? `Doan-${yml}-arm64-mac.zip` : "Doan-windows-x64-setup.exe";
@@ -580,7 +581,7 @@ describe("Electron wiring", () => {
 // electron-updater only follows a prerelease copy's own channel ("rc" takes only rc tags), so the wiring also asks
 // for the newest stable release and takes whichever is newer. A stable copy never asks for a prerelease. macOS and
 // Windows share the judgment; each reads its own feed file.
-describe.each([["macOS", electronUpdater], ["Windows", windowsUpdater]] as const)("which release the feed offers on %s", (_, wiring) => {
+describe.each([["macOS", electronUpdater, "latest-mac.yml"], ["Windows", windowsUpdater, "latest.yml"]] as const)("which release the feed offers on %s", (_, wiring, feedFile) => {
   beforeEach(() => { vi.useRealTimers(); electron.requests = []; electron.offline = false; electron.missing = []; });
 
   async function offered(version: string, releases: string[]) {
@@ -597,6 +598,11 @@ describe.each([["macOS", electronUpdater], ["Windows", windowsUpdater]] as const
 
   test("a release candidate takes the stable release it led to", async () => {
     expect(await offered("0.1.0-rc.2", ["0.1.0", "0.1.0-rc.2", "0.1.0-rc.1"])).toMatchObject({ version: "0.1.0", tag: "v0.1.0" });
+  });
+
+  test(`a stable copy reads its platform's ${feedFile}`, async () => {
+    await offered("0.1.0", ["0.1.1", "0.1.0"]);
+    expect(electron.requests.filter(path => path.endsWith(".yml"))).toEqual([`/SinhyeokKang/doan-design/releases/download/v0.1.1/${feedFile}`]);
   });
 
   test("a release candidate takes the next release candidate", async () => {
