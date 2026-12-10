@@ -66,7 +66,9 @@ func mkdirPrivate(path string) error {
 	if err != nil {
 		return err
 	}
-	sd, err := windows.SecurityDescriptorFromString("D:P(A;OICI;FA;;;" + user.User.Sid.String() + ")")
+	// The owner is set too: an elevated run would otherwise give it to Administrators, which a later plain run refuses.
+	sid := user.User.Sid.String()
+	sd, err := windows.SecurityDescriptorFromString("O:" + sid + "D:P(A;OICI;FA;;;" + sid + ")")
 	if err != nil {
 		return err
 	}

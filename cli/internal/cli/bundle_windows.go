@@ -62,7 +62,7 @@ func launchBundle(app string, background bool) error {
 		args = append(args, backgroundLaunchFlag)
 	}
 	cmd := exec.Command(app, args...)
-	env, err := windows.GetCurrentProcessToken().Environ(false)
+	env, err := userEnvironment()
 	if err != nil {
 		return err
 	}
@@ -72,4 +72,15 @@ func launchBundle(app string, background bool) error {
 		return err
 	}
 	return cmd.Process.Release()
+}
+
+// userEnvironment is the user's default environment block. CreateEnvironmentBlock needs a real token with
+// TOKEN_QUERY and TOKEN_DUPLICATE; the current-process pseudo token does not carry them.
+func userEnvironment() ([]string, error) {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY|windows.TOKEN_DUPLICATE, &token); err != nil {
+		return nil, err
+	}
+	defer token.Close()
+	return token.Environ(false)
 }

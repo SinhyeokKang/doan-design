@@ -120,6 +120,7 @@ var windowsShortName = regexp.MustCompile(`(?i)^[^.~]{1,6}~\d{1,6}(\.[^.]{1,3})?
 
 // withheldOn is Withheld for one platform. On Windows a segment the file system reads as another name is withheld
 // too, failing closed: an alternate data stream (':'), a trailing dot or space, or an 8.3 short name.
+// p is a repo-relative path only: an absolute Windows path would be withheld by its drive's ':'.
 func withheldOn(p string, windows bool) bool {
 	for _, segment := range strings.Split(p, "/") {
 		// "." and ".." can reach here from cleaned config paths; they are no other name.
