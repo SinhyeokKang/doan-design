@@ -61,3 +61,6 @@ export function withPath<T extends Record<string, string | undefined>>(env: T, v
   out.PATH = value;
   return out as T & { PATH: string };
 }
+
+// macOS runs agents in the Seatbelt fence; Windows has none (a recorded limit), the only place a run may go unfenced.
+export function runsFenced(platform: Platform = PLATFORM): boolean { return platform === "darwin"; }
