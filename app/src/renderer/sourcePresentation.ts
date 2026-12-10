@@ -4,6 +4,7 @@ import type { PermissionModeId } from "../main/conversation/permissionMode";
 import type { SourceRepository } from "../main/onboarding/repository";
 import { sourcePrefix, type ProjectSource } from "../main/source";
 import { displayPath } from "./projectDisplay";
+import { DEVICE } from "./windowPlatform";
 
 // A configured source before the listing has its state (a write's config arrives first).
 export type SourceRow = ConfiguredSource & Partial<ProjectSource>;
@@ -18,7 +19,7 @@ const title = (source: { name?: string; remote: string }) => source.name ?? repo
 export function sourceRowView(source: SourceRow, home: string | null): { name: string; line: string; problem: boolean } {
   const repo = repoName(source.remote), path = source.path ? displayPath(source.path, home) : "";
   const name = source.name ?? repo.slice(repo.lastIndexOf("/") + 1);
-  const state = source.state === "not_mapped" ? "Not linked on this Mac."
+  const state = source.state === "not_mapped" ? `Not linked on this ${DEVICE}.`
     : source.state === "missing" ? `Folder not found at ${path}.`
     : source.state === "mismatch" ? `${path} is a different repository.` : null;
   const line = state ? `${repo} · ${state}` : path ? `${repo} · ${path}` : repo;

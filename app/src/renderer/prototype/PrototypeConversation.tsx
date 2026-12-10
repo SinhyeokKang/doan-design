@@ -14,6 +14,7 @@ import { LIST_FAILED_TEXT, listRetryItem } from "../ListRetryButton";
 import type { PrototypeConversationCalls, PrototypeConversationRun } from "./conversationRun";
 import { NameTip } from "../NameTip";
 import { useThumbnailHub } from "../thumbnails";
+import { DEVICE } from "../windowPlatform";
 
 // The prototype panel's thread chips, Sign in and Open buttons belong to the main window: they go to main as a reveal, which brings the main window
 // forward to act there; this window waits for nothing back.
@@ -31,7 +32,7 @@ export function PrototypeConversationPanel({ run, calls, now, onNotice = () => {
   const project = named.split("/").filter(Boolean).at(-1) ?? named;
   const settings = run.settings();
   const blocked = target.lost === "gone" ? canvasUnlistedText(project) : target.lost === "duplicate" ? DUPLICATE_CANVAS_TEXT
-    : target.lost === "source" ? `A source repository of ${project} isn’t available on this Mac. Fix it in Project Settings in the main window.` : null;
+    : target.lost === "source" ? `A source repository of ${project} isn’t available on this ${DEVICE}. Fix it in Project Settings in the main window.` : null;
   const reveal = (request: RevealPayload) => { void calls.reveal(request).catch(console.error); };
   // A chip names the conversation it was sent in; in the new conversation state there is none for main to check.
   const shownId = () => { const shown = run.run.view(); return shown?.kind === "conversation" ? shown.conversationId : null; };

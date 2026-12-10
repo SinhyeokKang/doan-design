@@ -7,16 +7,18 @@ import { SettingsNotifications } from "./SettingsNotifications";
 import { SettingsGeneral, type BuddyControlRequest } from "./SettingsGeneral";
 import type { BuddySelection } from "./buddySelection";
 import { SETTINGS_SECTIONS, type settingsArrival, type SettingsSection } from "./settingsSections";
+import { DEVICE, windowPlatform } from "./windowPlatform";
 
 // What App asks the page to focus on arrival; seq makes a repeated arrival (⌘, again) distinct.
 export interface SettingsArrival { focus: ReturnType<typeof settingsArrival>["focus"]; seq: number }
 
+const OS = windowPlatform() === "win32" ? "Windows" : "macOS";
 const LEADS: Record<SettingsSection, string> = {
-  general: "Choices that apply across Doan on this Mac.",
+  general: `Choices that apply across Doan on this ${DEVICE}.`,
   agents: "Doan signs in to each agent with its own connection, separate from your terminal. One account per agent. Agents you run in a terminal use Doan without any setup.",
   mcp: "MCP servers that Claude Code, Codex and Grok Build can use in Doan conversations, connected separately from your terminal. Claude Code also uses the servers connected to your claude.ai account. Antigravity can optionally reuse the MCP servers configured in your Antigravity app. GitHub Copilot can’t use MCP servers yet.",
-  notifications: "macOS notifications for when an agent needs you while you work in another app.",
-  about: "Versions on this Mac, for checking an update or reporting a problem.",
+  notifications: `${OS} notifications for when an agent needs you while you work in another app.`,
+  about: `Versions on this ${DEVICE}, for checking an update or reporting a problem.`,
 };
 
 // Home's white panel scrolls a 48rem column of the category's title, lead and sections. App owns navigation, the lock and the

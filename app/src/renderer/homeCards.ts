@@ -2,6 +2,7 @@ import { Info, RotateCw, type LucideIcon } from "lucide-react";
 import type { FolderEntry, GitInfo } from "../main/view";
 import { frameLabel } from "./canvasTree";
 import type { SelectionView } from "./selection";
+import { FILE_MANAGER } from "./windowPlatform";
 
 export interface HomeCard {
   // The row's own path for a project outside git.
@@ -45,7 +46,7 @@ export function groupRoots(all: readonly FolderEntry[], paths: readonly string[]
 
 export type RowAction = "setUp" | "locate" | "remove" | "showInFinder" | "retry" | "details" | "projectSettings";
 // No trailing ellipsis, since each acts or opens its own surface at once.
-export const ROW_ACTION_LABELS: Record<RowAction, string> = { setUp: "Set up", locate: "Locate", remove: "Remove from Doan", showInFinder: "Show in Finder", retry: "Retry", details: "Details", projectSettings: "Project Settings" };
+export const ROW_ACTION_LABELS: Record<RowAction, string> = { setUp: "Set up", locate: "Locate", remove: "Remove from Doan", showInFinder: `Show in ${FILE_MANAGER}`, retry: "Retry", details: "Details", projectSettings: "Project Settings" };
 // Set Up and Locate have none.
 export const ROW_ACTION_ICONS: Partial<Record<RowAction, LucideIcon>> = { retry: RotateCw, details: Info };
 

@@ -116,6 +116,25 @@ function registered(host: Partial<ControlHost> = {}, mode: NonNullable<ControlCa
 const call = (handler: Handler, args: Record<string, unknown>) => handler(args, { mcpReq: { signal: new AbortController().signal } });
 
 describe("registered app control tools", () => {
+  // The system's names in four descriptions: macOS keeps the text the control-eval scenarios were measured on.
+  it("names the trash, the file manager and the system by platform", () => {
+    const descriptions = (platform: "darwin" | "win32") => {
+      const tools = new Map<string, string>();
+      const server = { registerTool: (name: string, config: { description: string }) => { tools.set(name, config.description); } } as unknown as McpServer;
+      new AppControl({ entries: () => [] } as unknown as ControlHost).register(server, () => caller("default"), platform);
+      return tools;
+    };
+    const mac = descriptions("darwin"), windows = descriptions("win32");
+    expect(mac.get("doan_app_action")).toContain("open macOS notification settings,");
+    expect(mac.get("doan_inspect_trash")).toContain("for a later confirmed Trash request.");
+    expect(mac.get("doan_trash_canvases")).toMatch(/moving it to the macOS Trash\.$/);
+    expect(mac.get("doan_reveal_export")).toBe("Show in Finder only the output recorded by this conversation's completed export operation.");
+    expect(windows.get("doan_app_action")).toContain("open Windows notification settings,");
+    expect(windows.get("doan_inspect_trash")).toContain("for a later confirmed Recycle Bin request.");
+    expect(windows.get("doan_trash_canvases")).toMatch(/moving it to the Windows Recycle Bin\.$/);
+    expect(windows.get("doan_reveal_export")).toBe("Show in File Explorer only the output recorded by this conversation's completed export operation.");
+    for (const [name, text] of mac) if (!["doan_app_action", "doan_inspect_trash", "doan_trash_canvases", "doan_reveal_export"].includes(name)) expect(windows.get(name)).toBe(text);
+  });
   it("registers exactly the remaining tools", () => {
     expect([...registered().tools.keys()].sort()).toEqual(TOOLS);
   });

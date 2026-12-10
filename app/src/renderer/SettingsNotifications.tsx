@@ -3,6 +3,7 @@ import type { NotificationPreferences, PreferencesPatch, PreferencesSnapshot, Pr
 import { AlertIcon } from "./AlertIcon";
 import { retryButton, useRetry } from "./ListRetryButton";
 import { announcedAgain } from "./listRetry";
+import { windowPlatform } from "./windowPlatform";
 
 type EventKey = "approval" | "finished" | "failed";
 const EVENTS: readonly { key: EventKey; label: string; description: string }[] = [
@@ -10,10 +11,14 @@ const EVENTS: readonly { key: EventKey; label: string; description: string }[] =
   { key: "finished", label: "Finished", description: "An agent finished its turn." },
   { key: "failed", label: "Couldn’t finish", description: "An agent stopped because of an error. Stops you make aren’t announced." },
 ];
+// Where the system keeps Doan's notification permission, and the button that opens it.
+const SYSTEM = windowPlatform() === "win32"
+  ? { page: "Settings › System › Notifications", open: "Open Notification Settings", openFailed: "Couldn’t open Settings. On your PC, go to Settings › System › Notifications › Doan." }
+  : { page: "System Settings › Notifications", open: "Open System Settings", openFailed: "Couldn’t open System Settings. On your Mac, go to System Settings › Notifications › Doan." };
 const PERMISSION = {
-  idle: { role: "note", error: false, text: "If no notification appears, allow Doan in System Settings › Notifications." },
-  sent: { role: "status", error: false, text: "Test notification sent. If you didn’t see it, allow Doan in System Settings › Notifications." },
-  failed: { role: "alert", error: true, text: "Doan isn’t allowed to show notifications. Allow it in System Settings › Notifications." },
+  idle: { role: "note", error: false, text: `If no notification appears, allow Doan in ${SYSTEM.page}.` },
+  sent: { role: "status", error: false, text: `Test notification sent. If you didn’t see it, allow Doan in ${SYSTEM.page}.` },
+  failed: { role: "alert", error: true, text: `Doan isn’t allowed to show notifications. Allow it in ${SYSTEM.page}.` },
 } as const;
 const SAVE_FAILED = "Couldn’t save your notification choices. Your last saved choices still apply.";
 
@@ -80,10 +85,10 @@ export function SettingsNotifications({ preferences, save }: { preferences: Pref
               <button type="button" className="doan-button" data-ui-variant="panel" data-ui-size="sm" onClick={sendTest}>Send test notification</button>
               <button type="button" className="doan-button" data-ui-variant="panel" data-ui-size="sm" aria-busy={opening.running || undefined} aria-disabled={opening.running || undefined}
                 aria-describedby={linkFailed ? "settings-notifications-open-error" : undefined} onClick={() => opening.run(() => window.doan.openNotificationSettings())}>
-                {opening.running && <span className="doan-spinner" aria-hidden="true" />}Open System Settings ↗</button>
+                {opening.running && <span className="doan-spinner" aria-hidden="true" />}{SYSTEM.open} ↗</button>
             </div>
             {linkFailed && <p className="settings-msg error selectable basis-full" role="alert" id="settings-notifications-open-error"><AlertIcon />
-              <span>{announcedAgain("Couldn’t open System Settings. On your Mac, go to System Settings › Notifications › Doan.", opening.failures - 1)}</span></p>}
+              <span>{announcedAgain(SYSTEM.openFailed, opening.failures - 1)}</span></p>}
           </div>
         </div>}
       </div>

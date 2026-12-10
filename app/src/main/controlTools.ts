@@ -31,6 +31,8 @@ import type { CanvasTrash } from "./canvasTrash";
 import type { PrototypeController } from "./prototype/controller";
 import type { UpdateSnapshot, InstallGate } from "./update/types";
 import { BUDDY_IDS } from "../renderer/buddies";
+import { fileManagerName, trashName } from "../platform/labels";
+import { PLATFORM, type Platform } from "./platform";
 
 // doan_get_context's view: the shown screen, with the canvas page's canvas even when nothing is selected.
 export function contextView(menu: { screen: string; overview?: boolean }, shown: { root: string; path: string } | null, selections: readonly Selection[]) {
@@ -221,7 +223,9 @@ export class AppControl {
   }
 
   // Registers separate discoverable reads and mutations; no arbitrary IPC channel is exposed to an agent.
-  register(server: McpServer, authorize: () => Readonly<ControlCaller>): void {
+  register(server: McpServer, authorize: () => Readonly<ControlCaller>, platform: Platform = PLATFORM): void {
+    // The system's names in tool descriptions; the macOS text is the descriptions as they always were.
+    const system = platform === "win32" ? "Windows" : "macOS", trash = trashName(platform), fileManager = fileManagerName(platform);
     // Shares authorization and sanitized replies; workflows retain conservative external-world and mutation hints.
     // canvasForm: the call's refusals, its caller's included, are canvasRefused results.
     const tool = <S extends z.ZodRawShape>(name: string, description: string, shape: S, output: z.ZodType, readOnly: boolean,
@@ -324,7 +328,7 @@ export class AppControl {
         const notifications = args.notifications ? Object.fromEntries(Object.entries(args.notifications).filter(([, value]) => value !== undefined)) : undefined;
         return this.host.operations.request(caller, { kind: "preferences", patch: { ...(notifications ? { notifications } : {}), ...(args.autoCheckUpdates !== undefined ? { updates: { autoCheck: args.autoCheckUpdates } } : {}), ...(frameLabels !== undefined ? { canvas: { frameLabels } } : {}) } });
       });
-    tool("doan_app_action", "Only when the person asks. Copy fixed version/setup details, send a test notification, open macOS notification settings, fixed provider installation help, or the current update's release notes. No arbitrary URL or command is accepted.",
+    tool("doan_app_action", `Only when the person asks. Copy fixed version/setup details, send a test notification, open ${system} notification settings, fixed provider installation help, or the current update's release notes. No arbitrary URL or command is accepted.`,
       { action: z.enum(["copy_details", "test_notification", "notification_settings", "install", "install_page", "release_notes"]), provider: provider.optional() }, operationOutput, false, (args, caller) => {
         if ((args.action === "install" || args.action === "install_page") && !args.provider) throw new Error("bad_request");
         return this.host.operations.request(caller, { kind: "app_action", action: args.action, ...(args.provider ? { provider: args.provider } : {}) });
@@ -580,12 +584,12 @@ export class AppControl {
           readToken: this.reads.capture(caller.conversationId, { kind: "canvas", root: args.root, id: row.id, path: row.path, fingerprint: row.fingerprint }),
         } : {}) })) };
       });
-    tool("doan_inspect_trash", "Inspect fixed canvas paths (relative to the project or absolute) for a later confirmed Trash request. The returned state binds file identity and bytes; busy or unsafe files are refused.",
+    tool("doan_inspect_trash", `Inspect fixed canvas paths (relative to the project or absolute) for a later confirmed ${trash} request. The returned state binds file identity and bytes; busy or unsafe files are refused.`,
       { root, paths: z.array(z.string().min(1).max(4096)).min(1).max(100) }, z.object({ items: z.array(z.unknown()) }), true, async args => {
         this.project(args.root);
         return { items: await Promise.all(args.paths.map(given => canvasPath(args.root, given)).map(async path => ({ path, ...await this.host.trash.inspect({ root: args.root, path }) }))) };
       });
-    tool("doan_trash_canvases", "Request one human confirmation for inspected canvas files (paths relative to the project or absolute). Each file is checked again immediately before moving it to the macOS Trash.",
+    tool("doan_trash_canvases", `Request one human confirmation for inspected canvas files (paths relative to the project or absolute). Each file is checked again immediately before moving it to the ${system} ${trash}.`,
       { root, targets: z.array(z.object({ path: z.string().min(1).max(4096), expectedState: z.string().regex(/^[a-f0-9]{64}$/) }).strict()).min(1).max(100) }, operationOutput, false, (args, caller) => {
         const entry = this.project(args.root), fixed = args.targets.map(target => ({ path: canvasPath(args.root, target.path), expectedState: target.expectedState }));
         if (entry.kind !== "list" || new Set(fixed.map(target => target.path)).size !== fixed.length) throw new Error("state_changed");
@@ -633,7 +637,7 @@ export class AppControl {
         if ((args.frame && args.element) || (args.format === "prototype" && !args.frame) || (args.format === "webp" && !args.frame && !args.element)) throw new Error("bad_request");
         return this.host.operations.request(caller, { kind: "export", root: args.root, path, format: args.format, ...(args.frame ? { frame: args.frame } : {}), ...(args.element ? { element: args.element } : {}) });
       });
-    tool("doan_reveal_export", "Show in Finder only the output recorded by this conversation's completed export operation.",
+    tool("doan_reveal_export", `Show in ${fileManager} only the output recorded by this conversation's completed export operation.`,
       { operationId: z.string().uuid() }, z.object({ status: z.literal("completed") }), false, (args, caller) => {
         const receipt = this.host.operations.get(caller, args.operationId), data = receipt.data;
         if (receipt.status !== "completed" || typeof data !== "object" || data === null || !("kind" in data) || data.kind !== "exported" || !("reveal" in data) || typeof data.reveal !== "string") throw new Error("not_found");

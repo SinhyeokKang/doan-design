@@ -26,6 +26,7 @@ import {
 import { projectHue, projectInitial } from "./shellNavigation";
 import { StorageDescription } from "./StorageChoice";
 import { STORAGE_LABELS, storageSectionView, storedNote, switchNote, type StorageChoice, type SwitchNote } from "./storageRules";
+import { DEVICE, FILE_MANAGER, windowPlatform } from "./windowPlatform";
 
 type Config = Extract<ConfigReply, { kind: "config" }>;
 type PickedPath = Extract<ConfigChoice, { kind: "selected" }>;
@@ -50,7 +51,7 @@ const SWITCH_NOTES: Record<SwitchNote, ReactNode> = {
   createdRepository: <>Created a Git repository here. Doan’s lines stay in <code>.gitattributes</code>.</>,
 };
 const STORED_NOTES = { commit: <> · Stored in <code>.doan/config.json</code> in this worktree. Commit it so your team gets these settings.</>,
-  thisMac: <> · Stored in <code>.doan/config.json</code> in this worktree, on this Mac only.</>, plain: <> · Stored in <code>.doan/config.json</code> in this worktree.</> };
+  thisMac: <> · Stored in <code>.doan/config.json</code> in this worktree, on this {DEVICE} only.</>, plain: <> · Stored in <code>.doan/config.json</code> in this worktree.</> };
 const UNTRACK_COMMAND = "git rm -r --cached .doan";
 type Recovery = Extract<RowAction, "setUp" | "locate" | "retry">;
 
@@ -515,7 +516,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
             {entry && <p className="settings-lead selectable">{displayPath(entry.path, homeDirectory)}{page?.storedNote && STORED_NOTES[storedNote(config?.storage)]}</p>}
           </div>
           <div className="settings-header-actions">
-            {page?.showInFinder && <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" onClick={() => void window.doan.revealProject(root).catch(console.error)}>Show in Finder</button>}
+            {page?.showInFinder && <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" onClick={() => void window.doan.revealProject(root).catch(console.error)}>Show in {FILE_MANAGER}</button>}
           </div>
         </header>
         {page?.body === "reading" && <p className="settings-loading project-settings-loading" role="status"><span className="doan-spinner" aria-hidden="true" />Reading settings</p>}
@@ -538,7 +539,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
             <section>
               <div className="settings-section-header"><div className="settings-header-copy">
                 <h2 className="settings-section-title">Source repositories</h2>
-                <p className="settings-section-description">Canvases can use token CSS and assets from these repositories. Each Mac links its own copy.</p>
+                <p className="settings-section-description">Canvases can use token CSS and assets from these repositories. Each {DEVICE} links its own copy.</p>
               </div>
               {sourceRows.length > 0 && <div className="settings-header-actions">{status("source")}{sourceAddControl}</div>}</div>
               <div className="doan-settings-group" data-layout="rows">
@@ -589,7 +590,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
                 <div className="doan-preference-row">
                   <div className="doan-preference-row-content" />
                   <div className="doan-preference-row-trailing">{status("serve")}
-                    <button ref={addButton} type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={disabled} onClick={() => void choose("serve")}>Add file or folder</button></div>
+                    <button ref={addButton} type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={disabled} onClick={() => void choose("serve")}>{windowPlatform() === "win32" ? "Add file" : "Add file or folder"}</button></div>
                 </div>
                 {message("serve")}
               </div>

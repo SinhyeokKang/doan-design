@@ -40,6 +40,7 @@ import { refocusOnActivation } from "./activationFocus";
 import { useProjectDrag } from "./useProjectDrag";
 import { canvasArrow, canvasDisclosure, canvasRowMark, conversationArrow, conversationRowKey, deleteFocus, listPlace, viewedCanvasConversations, type SidebarConversation } from "./sidebarConversations";
 import { ariaPosition, keptOrder, pinnedRows, rowOffsets, sameLayout, visibleRange, type VirtualRow } from "./sidebarVirtual";
+import { FILE_MANAGER, TRASH } from "./windowPlatform";
 
 interface Props {
   // What the header's sidebar button points at with aria-controls.
@@ -261,7 +262,7 @@ function canvasRowMenu(args: RowMenu): ReactElement {
       }, true)}
       {item("Copy path", Copy, null, `${args.reasonId}-copy`, current => menu.copyPath(root, current))}
       {item("Export…", Download, exportReason, `${args.reasonId}-export`, current => menu.exportCanvas(root, current))}
-      {item("Move to Trash", Trash2, trashReason, `${args.reasonId}-trash`, current => menu.trash(root, current, args.rowNode()?.querySelector<HTMLElement>(".shell-more") ?? null))}
+      {item(`Move to ${TRASH}`, Trash2, trashReason, `${args.reasonId}-trash`, current => menu.trash(root, current, args.rowNode()?.querySelector<HTMLElement>(".shell-more") ?? null))}
     </> });
 }
 // A group head's or folder row's menu: Sort by, the order in effect checked, inherited or not. Like the canvas row's
@@ -894,7 +895,7 @@ export function ShellSidebar(props: Props) {
                 <DropdownMenu.Separator className="doan-menu-sep" />
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.overview(menuEntry.path))}><LayoutGrid />Overview</DropdownMenu.Item>
                 {props.markRead && projectMenu && markReadItem(props.markRead, menuEntry.path, readState(menuEntry, props.markRead.saving(menuEntry.path)), `${descriptionPrefix}-${index}-read`)}
-                <DropdownMenu.Item className="doan-menu-item" onSelect={() => run(() => void props.action("showInFinder", menuEntry.path))}><FolderOpen />Show in Finder</DropdownMenu.Item>
+                <DropdownMenu.Item className="doan-menu-item" onSelect={() => run(() => void props.action("showInFinder", menuEntry.path))}><FolderOpen />Show in {FILE_MANAGER}</DropdownMenu.Item>
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.projectSettings(menuEntry.path))}><Settings />Project Settings</DropdownMenu.Item>
                 <DropdownMenu.Separator className="doan-menu-sep" />
                 {([["Move Up", ArrowUp, index === 0, index - 1], ["Move Down", ArrowDown, index === cards.length - 1, index + 2]] as const).map(([label, Icon, end, slot]) =>
