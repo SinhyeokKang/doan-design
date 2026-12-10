@@ -102,6 +102,16 @@ describe("editMenuItems", () => {
     expect(editMenuItems(input({ mainFrame: false, editable: false }), { frameFields: true })).toEqual([]);
     expect(shape(editMenuItems(input({ editable: false, selection: "a" }), { frameFields: true }))).toEqual(["Look Up “a”", "-", "copy"]);
   });
+
+  // Look Up opens macOS's dictionary panel; Windows has none, so the item is left out there.
+  test("Look Up is offered on macOS and left out on Windows", () => {
+    const misspelled = input({ selection: "wrold", misspelled: "wrold", suggestions: ["world"] });
+    expect(shape(editMenuItems(misspelled, { platform: "darwin" }))).toEqual(["suggest:world", "-", "Look Up “wrold”", "-", "cut", "copy", "paste", "-", "selectAll"]);
+    expect(shape(editMenuItems(misspelled, { platform: "win32" }))).toEqual(["suggest:world", "-", "cut", "copy", "paste", "-", "selectAll"]);
+    expect(shape(editMenuItems(input({ editable: false, selection: "thread text" }), { platform: "darwin" }))).toEqual(["Look Up “thread text”", "-", "copy"]);
+    expect(shape(editMenuItems(input({ editable: false, selection: "thread text" }), { platform: "win32" }))).toEqual(["copy"]);
+    expect(shape(editMenuItems(input({ mainFrame: false, selection: "a" }), { frameFields: true, platform: "win32" }))).toEqual(["cut", "copy", "paste", "-", "selectAll"]);
+  });
 });
 
 describe("lookUpLabel", () => {
@@ -286,6 +296,11 @@ describe("editMenuTemplate", () => {
     expect(target.showDefinitionForSelection).toHaveBeenCalledOnce();
     expect(target.copy).toHaveBeenCalledOnce();
     expect(target.executeJavaScript).not.toHaveBeenCalled();
+  });
+
+  test("on Windows the template has no Look Up item", () => {
+    const labels = editMenuTemplate(SPELLING, contents(), { platform: "win32" }).flatMap(entry => "label" in entry ? [entry.label] : []);
+    expect(labels).toEqual(["the", "Cut", "Copy", "Paste", "Select All"]);
   });
 });
 
