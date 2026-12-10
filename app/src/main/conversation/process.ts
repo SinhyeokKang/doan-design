@@ -52,6 +52,10 @@ export function windowsSignal(systemRoot: string, exec: Exec = execTaskkill): (p
 const defaultSignal = (platform: Platform): ((pid: number, signal: NodeJS.Signals) => Promise<void> | void) =>
   platform === "win32" ? windowsSignal(process.env.SystemRoot ?? "C:\\Windows") : (pid, signal) => { process.kill(-pid, signal); };
 
+// Leaders of live groups: on Windows Node holds their process handles, so these pids are provably Doan's own children.
+const ownedLeaders = new Set<number>();
+export function isOwnedProcess(pid: number): boolean { return ownedLeaders.has(pid); }
+
 export class OwnedGroup {
   // exited: the owned group is gone, which alone releases it. done: so are the descendants' groups a stop or kill found.
   private exited = false;
@@ -72,8 +76,8 @@ export class OwnedGroup {
   // the exit; before that Node holds the process handle, so a tree kill reaches no other process.
   constructor(readonly pid: number, private signal: (pid: number, signal: NodeJS.Signals) => Promise<void> | void = defaultSignal(PLATFORM),
     private alive = (pid: number) => { try { process.kill(-pid, 0); return true; } catch (error) { if (object(error) && error.code === "ESRCH") return false; throw error; } }, private released = () => {},
-    private processes?: () => Promise<ProcessRow[]>, private platform: Platform = PLATFORM) {}
-  childExited(): void { this.leaderExited = true; this.observe(); if (!this.done) this.monitor(); }
+    private processes?: () => Promise<ProcessRow[]>, private platform: Platform = PLATFORM) { ownedLeaders.add(pid); }
+  childExited(): void { this.leaderExited = true; ownedLeaders.delete(this.pid); this.observe(); if (!this.done) this.monitor(); }
   stop(): Promise<void> {
     if (this.stopping) return this.stopping;
     if (this.done) return Promise.resolve();
@@ -144,17 +148,22 @@ export function drainOutput(...pipes: Readable[]): () => Promise<void> {
 
 // Losing either direction of the protocol stops descendants immediately. The service's exited() can fail
 // an accepted turn and release its lease, so it follows both the final protocol events and actual group exit.
-export function ownProtocolProcess(child: ChildProcessWithoutNullStreams, clearDeadlines: () => void, endTransport: () => void, exited: () => void, processes?: () => Promise<ProcessRow[]>, platform: Platform = PLATFORM) {
+export function ownProtocolProcess(child: ChildProcessWithoutNullStreams, clearDeadlines: () => void, endTransport: () => void, exited: () => void, processes?: () => Promise<ProcessRow[]>, platform: Platform = PLATFORM,
+  treeKill: (pid: number, signal: NodeJS.Signals) => Promise<void> | void = defaultSignal("win32")) {
   const drain = drainOutput(child.stdout, child.stderr);
   let release!: () => void;
   const gone = new Promise<void>(resolve => { release = resolve; });
-  const group = child.pid ? new OwnedGroup(child.pid, undefined, undefined, release, processes, platform) : undefined;
+  // Windows: every stop (Stop, quit, a failure, the transport's end) asks the leader to end by closing its input, where
+  // macOS sends SIGTERM; the stop's deadline then ends the tree.
+  const signal = platform === "win32" ? (pid: number, sig: NodeJS.Signals) => {
+    if (sig !== "SIGTERM") return treeKill(pid, sig);
+    if (pid === child.pid && child.stdin.writable) child.stdin.end();
+  } : undefined;
+  const group = child.pid ? new OwnedGroup(child.pid, signal, undefined, release, processes, platform) : undefined;
   let ending = false;
   const end = () => {
     if (ending) return;
     ending = true; clearDeadlines();
-    // Windows has no SIGTERM: closing input is the request to end and save; the stop's deadline then ends the tree.
-    if (platform === "win32" && child.stdin.writable) child.stdin.end();
     if (group) void group.stop(); else release();
     void drain().then(() => { endTransport(); return gone; }).then(exited);
   };

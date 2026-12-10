@@ -1,6 +1,7 @@
 import { constants, closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync, readdirSync, statSync, type Stats } from "node:fs";
 import { join, dirname, win32 } from "node:path";
 import { PLATFORM, type Platform } from "../platform";
+import { isOwnedProcess } from "./process";
 import { execFile } from "node:child_process";
 import { absolutePath, CODEX_ROLLOUT_FLOOR, mergeOccupancy, object, registryIdentity, registryRecordVerdict, type RegistryVerdict, storedVersionAtLeast } from "./sessions";
 
@@ -74,17 +75,23 @@ function runWindowsStarts(): Promise<string> {
 // listed record names had started by then.
 export function windowsStartInspector(run: () => Promise<string> = runWindowsStarts): (pid: number) => Promise<string | null> {
   let table: Promise<Map<number, string>> | undefined;
-  return async pid => (await (table ??= run().then(parseProcessStarts))).get(pid) ?? null;
+  // A failure stays "unknown" (the resume is refused), so the log says why.
+  return async pid => (await (table ??= run().then(parseProcessStarts, (error: unknown) => {
+    console.error("doan: could not read process creation times for the Claude session check", error); throw error;
+  }))).get(pid) ?? null;
 }
 
 // macOS compares ps's lstart text as written; Windows compares times, since the record's spelling is Claude Code's.
 export function sameProcessStart(actual: string, recorded: string, platform: Platform = PLATFORM): boolean {
   if (platform !== "win32") return actual.replace(/\s+/g, " ").trim() === recorded.replace(/\s+/g, " ").trim();
+  // A reused pid's process was created after the record was written; the CLI may record a time after its own creation.
   const a = Date.parse(actual), b = Date.parse(recorded);
-  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) < 1000;
+  return Number.isFinite(a) && Number.isFinite(b) && a <= b + 1000;
 }
 
-export async function claudeOccupancy(config: string, sessionId: string, inspect = PLATFORM === "win32" ? windowsStartInspector() : processStart): Promise<"free" | "occupied" | "unknown"> {
+// owned: a pid that is Doan's own running child (Windows only) is live without the creation-time query.
+export async function claudeOccupancy(config: string, sessionId: string, inspect = PLATFORM === "win32" ? windowsStartInspector() : processStart,
+  owned: (pid: number) => boolean = PLATFORM === "win32" ? isOwnedProcess : () => false): Promise<"free" | "occupied" | "unknown"> {
   let directory: string, listed: Stats, names: string[];
   try {
     directory = join(canonicalDirectory(config), "sessions");
@@ -93,10 +100,10 @@ export async function claudeOccupancy(config: string, sessionId: string, inspect
     names = readdirSync(directory); if (names.length > 4096) return "unknown";
   } catch { return "unknown"; }
   const verdicts: RegistryVerdict[] = [];
-  for (const name of names) verdicts.push(await claudeRecordVerdict(directory, listed, name, sessionId, inspect));
+  for (const name of names) verdicts.push(await claudeRecordVerdict(directory, listed, name, sessionId, inspect, owned));
   return mergeOccupancy(verdicts);
 }
-async function claudeRecordVerdict(directory: string, listed: Stats, name: string, sessionId: string, inspect: typeof processStart): Promise<RegistryVerdict> {
+async function claudeRecordVerdict(directory: string, listed: Stats, name: string, sessionId: string, inspect: typeof processStart, owned: (pid: number) => boolean): Promise<RegistryVerdict> {
   // Claude Code keeps a per-process <pid>.<sha256>.key beside each record; it is not a registry record and is never read.
   if (/^[1-9][0-9]*\.[0-9a-f]{64}\.key$/.test(name)) return "skip";
   // An unknown name may be a new record format that holds the target, so it is not skipped.
@@ -116,6 +123,7 @@ async function claudeRecordVerdict(directory: string, listed: Stats, name: strin
     const raw: unknown = JSON.parse(text);
     const identity = registryIdentity(name, raw); if (!identity) return "unknown";
     if (!identity.host) return registryRecordVerdict(raw, sessionId, "foreign");
+    if (owned(identity.pid)) return registryRecordVerdict(raw, sessionId, "live");
     const actual = await inspect(identity.pid);
     // Without procStart a reused pid cannot be told apart: a live one is judged by its sessionId, which only refuses the
     // resume of the session it names.
