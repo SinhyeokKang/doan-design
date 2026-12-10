@@ -142,7 +142,7 @@ readline.createInterface({input:process.stdin}).on('line', line => {
  else if(r.method==='thread/resume') send({id:r.id,result:{thread:{id:r.params.threadId},approvalPolicy:'untrusted',sandbox:{type:'readOnly'}}});
  if(r.method==='thread/start' && r.params.ephemeral) send({id:r.id,result:{thread:{id:'probe'},approvalPolicy:'untrusted',sandbox:{type:'readOnly'}}});
  if(r.method==='config/read') send({id:r.id,result:{config:{}}});
- if(r.method==='turn/start') { const id = 'native-' + (++turn); send({id:r.id,result:{turn:{id}}}); send({method:'turn/completed',params:{threadId:'session',turn:{id,status:'completed'}}}); }
+ if(r.method==='turn/start') { const id = 'native-' + (++turn); send({id:r.id,result:{turn:{id}}}); send({method:'turn/completed',params:{threadId:r.params.threadId,turn:{id,status:'completed'}}}); }
 });
 `, { mode: 0o700 });
   return command;
