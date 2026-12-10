@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { updateEligibility } from "./eligibility";
+import { updateEligibility, windowsInstallEligibility } from "./eligibility";
 
 // Updates run only in a signed release build that carries its feed file and sits where agent setup would run
 // (installEligibility). The automatic-check switch is not an input: a manual check still works with it off.
@@ -23,5 +23,34 @@ describe("updateEligibility", () => {
   // reason, and the Version row says it itself.
   test("a build without the feed file in Applications is noFeed", () => {
     expect(updateEligibility({ isPackaged: true, hasFeedConfig: false, install: "eligible" })).toEqual({ kind: "disabled", reason: "noFeed" });
+  });
+});
+
+// Windows has no Applications folder: a copy updates, as agent setup runs, only where the per-user NSIS installer puts
+// it (isInstalledLocation), so an unpacked or copied Doan.exe never replaces itself.
+describe("windowsInstallEligibility", () => {
+  const localAppData = "C:\\Users\\홍 길동\\AppData\\Local";
+  test("the installed Doan.exe is eligible, whatever the case of its path", () => {
+    expect(windowsInstallEligibility({ exePath: `${localAppData}\\Programs\\Doan\\Doan.exe`, localAppData, isPackaged: true })).toBe("eligible");
+    expect(windowsInstallEligibility({ exePath: "c:\\users\\홍 길동\\appdata\\local\\programs\\doan\\doan.exe", localAppData, isPackaged: true })).toBe("eligible");
+  });
+
+  test("a development run is dev, even from the install folder", () => {
+    expect(windowsInstallEligibility({ exePath: `${localAppData}\\Programs\\Doan\\Doan.exe`, localAppData, isPackaged: false })).toBe("dev");
+  });
+
+  test("a copy anywhere else, or with no LOCALAPPDATA, is outside the install folder", () => {
+    for (const exePath of [
+      "C:\\Users\\홍 길동\\Downloads\\win-unpacked\\Doan.exe",
+      `${localAppData}\\Programs\\Doan\\nested\\Doan.exe`,
+      `${localAppData}\\Programs\\Doan2\\Doan.exe`,
+      "D:\\Doan\\Doan.exe",
+    ]) expect(windowsInstallEligibility({ exePath, localAppData, isPackaged: true }), exePath).toBe("outside-applications");
+    expect(windowsInstallEligibility({ exePath: `${localAppData}\\Programs\\Doan\\Doan.exe`, localAppData: undefined, isPackaged: true })).toBe("outside-applications");
+  });
+
+  test("its answer feeds updateEligibility as agent setup's does", () => {
+    const install = windowsInstallEligibility({ exePath: "D:\\Doan\\Doan.exe", localAppData, isPackaged: true });
+    expect(updateEligibility({ isPackaged: true, hasFeedConfig: true, install })).toEqual({ kind: "disabled", reason: "outside-applications" });
   });
 });
