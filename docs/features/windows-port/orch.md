@@ -55,10 +55,15 @@
 - **로컬 `package:win`에는 update feed를 넣지 않는다** — conductor's call. E 리뷰가 사용자 결정으로 올렸지만 ARCHITECTURE §9가 이미 "release 빌드만 `app-update.yml`을 가진다"로 정해 두었다. release.yml의 Windows job만 feed를 넣는다. F1의 로컬 feed 업데이트 확인은 설치본에 `app-update.yml`을 직접 써서 한다.
 - **Windows 설치 실패 문구는 만들지 않는다** — conductor's call. NsisUpdater는 `installFailed`를 내지 않아 그 문구가 보일 수 없다.
 - **X는 Quit과 같고 새 확인 창은 없다** — 지금 Quit에는 대화 중 확인이 없다(D 보고). F 체크리스트의 "확인 창이 뜬다" 줄을 고친다.
-- **`/control-eval` 대상** — D3가 `controlTools.ts` 설명 4개를 바꿨다. `doan_app_action`, `doan_inspect_trash`, `doan_trash_canvases`, `doan_reveal_export`를 쓰는 시나리오를 마지막 통합 전에 돌린다.
+- **`/control-eval` 대상 없음** — D3가 `controlTools.ts` 설명 4개를 Windows에서만 바꿨다. 그 도구를 쓰는 시나리오는 `eval/control/scenarios/`에 없고, macOS 설명은 바이트까지 같다(D 리뷰가 확인). 돌릴 시나리오가 없다.
 - **설치 폴더는 `%LOCALAPPDATA%\Programs\doan-app`이다** — conductor's call. E 리뷰 round 2가 찾았다: electron-builder 26은 oneClick per-user 설치 폴더 이름을 package `name`(`doan-app`)으로 정한다. package 이름을 바꾸거나 기본값을 우회하지 않고 `isInstalledLocation`을 이 폴더에 맞춘다(E fix round 2). design.md의 경로도 고쳤다.
 - **C 통합**(`a459d8e1d`), **E 1차·fix round 1 통합**(`2d5435402`). C fix round 2, E fix round 2 진행.
 - **중단 시점 상태(사용량 한도)** — A·B·C·E 모두 통합(`runner.ts` 주석 포함). 통합 HEAD `/verify`는 app-test에서 `playSession.pixels` 한 개만 실패(부하 35–53). D follow-up(`a2d07ee4d..9b499b137`, verify PASS)은 아직 통합 전이다: mirror commit `a2d07ee4d`는 빼고, `cli/internal/export/viewer/viewerApp.js` 재생성과 `output_test.go` export digest 재고정이 필요하다(handoff-D). 남은 순서: D 통합 → D 리뷰 → D4 연결 Task(C1·B6·E2) → G6 guard → F → G.
+- **D 통합**(`d80bc5183`, mirror commit `a2d07ee4d` 제외). 통합 HEAD 전체 `/verify`(부하 4)는 `agentSetup/windows.test.ts` 하나만 실패한다: fixture가 옛 설치 폴더 `Programs\Doan`을 쓴다. D round 2 worker가 고친다.
+- **D 리뷰**(🔴 0, 🟡 6) 수정과 `index.ts` 연결(C1 `outerFence`/`conversationFence`, E2 `windowsUpdater`/`windowsInstallEligibility`; B6은 이미 연결됨)은 새 worker(`ctx_999a281d9f21`, 최신 통합본 기준)가 한다.
+- **Windows Project Settings의 폴더 추가** — 사용자 결정 대기(lead에 question 메일). 권장: Windows에서만 Add file / Add folder 버튼 두 개.
+- **draft frame 05 문구를 결정에 맞춤** — "Quit의 대화 중 확인을 거친다"를 "확인 없이 Quit과 같다"로 고쳤다(`doan check` 통과).
+- A·B·C·D·E 워커와 리뷰어 worktree를 모두 정리했다(증거는 `.scratch/windows-port-evidence/`).
 
 ## 배치
 
