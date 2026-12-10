@@ -160,6 +160,15 @@ describe("connect", () => {
     });
   });
 
+  it.each(["claude", "grok"] as const)("on darwin a %s Connect without a fence runs no command and fails", async provider => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const s = service({ fenceRule: "darwin" });
+    s.connect(provider, "doan-notion");
+    await s.idle();
+    expect(cli.commands(provider)).toEqual([]);
+    expect(row(s, provider, "doan-notion")?.failure).toBe("failed");
+  });
+
   it("Claude registers the preset, signs in through a pty with the link file and opens the hook's link once", async () => {
     const s = service();
     expect(s.connect("claude", "doan-notion")).toEqual({ ok: true });

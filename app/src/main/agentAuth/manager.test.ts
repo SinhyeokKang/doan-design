@@ -1254,6 +1254,11 @@ describe("stop before spawn", () => {
 });
 
 describe("check", () => {
+  it.each(["grok", "copilot"] as const)("on darwin starts no %s process without a fence", async provider => {
+    const darwin = manager({ fenceRule: "darwin" }); await darwin.load();
+    expect(await started(await darwin.signIn(provider, 7)).done).toMatchObject({ error: { code: "sign_in_failed" } });
+    expect(spawn).not.toHaveBeenCalled();
+  });
   it("on darwin starts no fenced provider process without a fence, and Windows runs it without one", async () => {
     const darwin = manager({ fenceRule: "darwin" }); await darwin.load();
     expect(await started(await darwin.signIn("grok", 7)).done).toMatchObject({ error: { code: "sign_in_failed" } });
@@ -2270,6 +2275,18 @@ describe("MCP connector steps", () => {
     keychain = { status: "disconnected" };
     await finish("status", 0);
     expect(await out.done).toMatchObject({ phase: "disconnected" });
+  });
+  it("on darwin runs no Claude MCP logout command without a fence, and still runs Claude's own logout", async () => {
+    const failures: unknown[] = [];
+    const m = manager({ fenceRule: "darwin", mcpLogout: async (_provider, request) => { await request.run(["mcp", "list"]).catch((error: unknown) => failures.push(error)); return { failed: [] }; } }); await m.load();
+    await signedInClaude(m, "a1");
+    const out = started(await m.signOut("claude"));
+    await finish("logout", 0);
+    keychain = { status: "disconnected" };
+    await finish("status", 0);
+    await out.done;
+    expect(failures).toHaveLength(1);
+    expect(spawn.mock.calls.some(call => call[1].includes("mcp"))).toBe(false);
   });
   // Every Copilot process imports its profile's package cache and every Cursor process runs Node with a compile cache in
   // its profile, both writable by a fenced turn, so their sign-in and check run in the outer fence.
