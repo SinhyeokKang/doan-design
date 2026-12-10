@@ -322,7 +322,8 @@ function replaceSymlinkAtomic(target: string, linkPath: string, authRoot: string
 }
 
 function replaceHardLinkAtomic(target: string, linkPath: string, authRoot: string): void {
-  const existing = lstatSync(linkPath, { throwIfNoEntry: false }), wanted = statSync(target);
+  // bigint: a Windows file ID is 64-bit, past Number's exact range.
+  const existing = lstatSync(linkPath, { bigint: true, throwIfNoEntry: false }), wanted = statSync(target, { bigint: true });
   if (existing?.isFile() && existing.dev === wanted.dev && existing.ino === wanted.ino) return;
   mkdirSync(dirname(linkPath), { recursive: true, mode: 0o700 });
   const temp = join(authRoot, `.mcp-tokens-${randomUUID()}.tmp`);
@@ -387,8 +388,9 @@ export function syncAntigravityMcpProfile(options: SyncAntigravityMcpProfileOpti
   const target = appReal ?? cliReal;
 
   if (target === null) removePlaintextFile(tokensPath, authRoot);
-  // A Windows file symlink needs administrator rights or Developer Mode. A hard link keeps the symlink's behaviour (agy's
-  // token refreshes reach the user's file); only where it cannot be made (another volume) is the token copied each turn.
+  // A Windows file symlink needs administrator rights or Developer Mode. A hard link behaves as the macOS symlink: agy's
+  // in-place writes reach the user's file, and a save by rename replaces the link, whose refreshed token the next turn
+  // start drops. Only where no hard link can be made (another volume) is the token copied each turn.
   else if ((options.platform ?? PLATFORM) === "win32") {
     try { replaceHardLinkAtomic(target, tokensPath, authRoot); }
     catch { writeProfileFileAtomic(tokensPath, authRoot, readRegularFileNoFollowSync(target, MAX_CONFIG_BYTES).toString("utf8")); }

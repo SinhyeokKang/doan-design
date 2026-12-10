@@ -295,7 +295,7 @@ describe("syncAntigravityMcpProfile & clearAntigravityMcpProfile", () => {
     expect(realpathSync(profileTokenPath())).toBe(realpathSync(appTokens));
   });
 
-  test("on Windows hard-links the token, so agy's refreshes reach the user's file as the macOS link does", () => {
+  test("on Windows hard-links the token, so in-place writes reach the user's file as with the macOS link", () => {
     writeUserConfig('{"mcpServers":{"figma":{"url":"https://mcp.figma.com/mcp"}}}');
     const appTokens = writeToken("app", '{"app":1}');
     syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true, platform: "win32" });
@@ -305,6 +305,14 @@ describe("syncAntigravityMcpProfile & clearAntigravityMcpProfile", () => {
     expect(readFileSync(appTokens, "utf8")).toBe('{"refreshed":true}');
     syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true, platform: "win32" });
     expect(statSync(profileTokenPath()).ino).toBe(statSync(appTokens).ino);
+  });
+
+  test("on Windows replaces a folder at the token path with the hard link", () => {
+    writeUserConfig('{"mcpServers":{"figma":{"url":"https://mcp.figma.com/mcp"}}}');
+    const appTokens = writeToken("app", '{"app":1}');
+    mkdirSync(join(profileTokenPath(), "inner"), { recursive: true });
+    syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true, platform: "win32" });
+    expect(statSync(profileTokenPath(), { bigint: true }).ino).toBe(statSync(appTokens, { bigint: true }).ino);
   });
 
   test.each(["inside", "outside"])("sync handles a user config symlink %s userData", location => {
