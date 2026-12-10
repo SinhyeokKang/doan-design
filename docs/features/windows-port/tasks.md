@@ -1,6 +1,6 @@
 # windows-port — tasks
 
-`/orchestrate`로 나눠 돌린다.
+`/orchestrate`로 나눠 돌린다. 일정은 2–3일이고, 일정보다 완성도를 우선한다.
 
 - **순서**:
   - 1단계: 기반 배치 A(CLI)와 B(앱 플랫폼 계층)를 병렬로 돌린다. 둘은 파일이 겹치지 않는다.
@@ -9,6 +9,10 @@
 - **파일 소유**:
   - `app/src/main/index.ts`는 D만 고친다. C와 E는 연결할 함수를 export하고, D가 연결한다.
   - `platform.ts`와 공용 표기 모듈은 B가 만든다. C, D, E는 거기에 함수를 더하지 않고, 필요하면 각자의 모듈에 둔다.
+  - `isInstalledLocation`은 B가 만든다. C(setup)와 E(업데이트)는 import만 한다.
+  - `update/eligibility.ts`는 E만 고친다.
+  - `agentAuthView.ts`는 C만 고친다. D3의 문구 교체는 이 파일을 건드리지 않는다.
+- **P2 의존**: A4, B5, B6, C 전체, D2, D4의 deep link 부분은 P2–P5 결과를 반영한 뒤 확정한다. 그 전에는 순수 함수와 macOS 무변경 부분만 진행한다.
 - **공통 조건**: 각 배치는 macOS `/verify`를 통과해야 한다.
 - **명령 표기**: AGENTS 'Commands'에 아직 없는 명령은 "(명령 미정 — G3에서 등록)"으로 표시한다.
 
@@ -18,7 +22,7 @@
 - [ ] **P1b** (이 Mac): darwin·arm64 prebuild를 빼는 필터와 ASAR integrity fuse가 exe 리소스에 들어가는지 확인한다.
   - 검증: `win-unpacked`에 `prebuilds/win32-x64`만 남는다. fuse 읽기 도구(`@electron/fuses read`)가 integrity on을 보고한다. (명령 미정 — PoC 스크립트)
 - [ ] **P2–P5 스크립트** (이 Mac에서 만들고 Windows PC에서 돌린다): design.md PoC 2–5를 `.scratch/windows-port/win-poc/`에 PowerShell/Node 스크립트로 만든다. 안내 문서를 함께 둔다.
-  - 검증: 사용자가 돌린 결과(로그)를 받아 design.md에 반영하고, 어긋난 배치 brief를 고친다. P2–P5가 끝나야 C를 시작한다. A, B, D, E는 P2–P5와 함께 진행할 수 있다.
+  - 검증: 사용자가 돌린 결과(로그)를 받아 design.md에 반영하고, 어긋난 배치 brief를 고친다.
 
 ## 배치 A — Go CLI (`cli/`, `schema/runtime*`, `schema/fixtures/runtime/`)
 
@@ -31,8 +35,8 @@
 3. [ ] `/tdd`로 `runtimePath`(`os.UserConfigDir`), `windowsBundle`, onboarding 줄 quoting(공백·한글 경로 fixture)을 만든다.
    - 검증: `go test ./...`.
    - — commit: `test:` → `feat:`
-4. [ ] overlapped pipe dial과 `net.Conn` adapter(busy 대기, deadline, half-close 대체), Windows 앱 실행, git 탐색, `filepath.ToSlash` 점검을 넣는다.
-   - 검증: `go test ./...`, `GOOS=windows go vet ./...`. 실제 연결은 P2와 F에서 확인한다.
+4. [ ] overlapped pipe dial과 `net.Conn` adapter(busy 대기, deadline), pipe 소유자 SID 확인, control proxy의 EOF 처리, Windows errno 판정(`onboarding.go:309`), render 출력 폴더 검사(`render_output.go:93,118`), 자식 환경 변수(`gitinit.go:97`, `onboarding.go:530`), deep link root 형식(`work_rules.go:192`), `GetConsoleMode` terminal 판정, Windows 앱 실행, git 탐색, `filepath.ToSlash` 점검을 넣는다. Windows에서만 도는 `_windows_test.go`를 함께 쓴다.
+   - 검증: `go test ./...`, `GOOS=windows go vet ./...`. `_windows_test.go`는 E5의 Windows CI job에서 돈다. 실제 앱 연결은 F에서 확인한다.
    - — commit
 5. [ ] CRLF로 저장된 canvas와 `config.json` fixture로 `doan check`와 `doan ls` 결과가 LF와 같은지 테스트한다.
    - 검증: `go test ./...`. 다르면 고치고 같은 commit에 넣는다.
@@ -43,27 +47,30 @@
 1. [ ] `/tdd`로 순수 함수를 만든다(design '`/tdd` 대상'의 공용 표기 모듈, `platform.ts`, `windowsPath.ts`, `pipeName`). 공백·한글·드라이브 문자·대소문자 fixture를 넣는다.
    - 검증: `npm --prefix app test`.
    - — commit: `test:` → `feat:`
-2. [ ] Windows serve 경로 비교와 `serve-withheld` Windows 케이스를 더한다. macOS 합법 이름 fixture와 짝을 짓는다.
+2. [ ] POSIX 절대경로 가정을 정리한다(design 'POSIX 절대경로 가정 정리' 목록과 grep 결과). 대상은 대화 저장소, profile 경로, 내보내기, 에이전트 보고 경로, 나머지 목록이다.
+   - 검증: `npm --prefix app test`, `npm --prefix app run typecheck`. grep에 남은 줄이 macOS 전용이거나 URL·rel 경로임을 PR 본문에 목록으로 적는다.
+   - — commit
+3. [ ] Windows serve 경로 비교와 `serve-withheld` Windows 케이스를 더한다. macOS 합법 이름 fixture와 짝을 짓는다.
    - 검증: `npm --prefix app test`, `go test ./...`(fixture를 공유한다).
    - — commit
-3. [ ] 실행 파일 탐색과 자식 환경, PATH 구분자 6곳, CLI 위치·판정(`cli.ts`, `prepare.ts:146`)을 바꾼다. 범위는 `launchEnv`, `onboarding/machine.ts`, `states.ts`, `agentAuth/facts.ts`, `cli.ts`, `configBridge.ts`다.
+4. [ ] 실행 파일 탐색과 자식 환경(Windows 필수 변수, `Path` 키 정규화), PATH 구분자 6곳, CLI 위치·판정(`cli.ts`, `prepare.ts:146`)을 바꾼다. 범위는 `launchEnv`, `onboarding/machine.ts`, `states.ts`, `agentAuth/facts.ts`, `agentAuth/environment.ts`, `cli.ts`, `configBridge.ts`다.
    - 검증: `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint`.
    - — commit
-4. [ ] spawn 옵션을 한곳으로 모으고(`windowsHide`, `detached`), process 종료와 소유 판단에 `taskkill /T` 경로를 넣는다(`conversation/process.ts`, `io.ts`, `sessions.ts`, spawn 지점들).
-   - 검증: 3과 같다. turn.done 직후 send가 busy로 거부되지 않는다는 기존 테스트가 통과해야 한다.
+5. [ ] spawn 옵션을 한곳으로 모은다(`windowsHide`, `detached`). process 종료는 정상 종료를 먼저 요청하고, 시한이 지나면 `taskkill /T`로 끝낸다. 소유 판단은 생성 시각으로 한다(`conversation/process.ts`, `io.ts`, `sessions.ts`, spawn 지점들).
+   - 검증: 4와 같다. turn.done 직후 send가 busy로 거부되지 않는다는 기존 테스트가 통과해야 한다.
    - — commit
-5. [ ] 앱 socket과 control socket을 Windows에서 named pipe로 연다(`runtime.ts`, `controlTransport.ts`). `index.ts:1522`의 경로 계산은 `runtime.ts`가 돌려주는 값을 쓰게 해서 `index.ts` 변경을 한 줄로 줄인다. 이 한 줄은 B가 고치고 D가 이어받는다.
-   - 검증: 3과 같다.
+6. [ ] 앱 socket과 control socket을 Windows에서 named pipe로 연다(`runtime.ts`, `controlTransport.ts`). `index.ts:1522`의 경로 계산은 `runtime.ts`가 돌려주는 값을 쓰게 해서 `index.ts` 변경을 한 줄로 줄인다. 이 한 줄은 B가 고치고 D가 이어받는다.
+   - 검증: 4와 같다.
    - — commit
 
-## 배치 C — provider, 자격 증명, 에이전트 setup (`agentAuth/`, `conversation/prepare.ts`, `agentSetup/`, `installCommand.ts`, `mcpConnectors/`, `update/eligibility.ts`)
+## 배치 C — provider, 자격 증명, 에이전트 setup (`agentAuth/`, `conversation/prepare.ts`, `agentSetup/`, `installCommand.ts`, `mcpConnectors/`)
 
 P2–P5 결과가 나온 뒤 시작한다.
 
 1. [ ] Windows에서 fence를 만들지 않는다(`prepare.ts`, `manager.ts`, `usageRead.ts`, `mcpConnectors/service.ts`). 판단은 `platform.ts` 한 곳에서 하고, `index.ts` 연결은 D에 넘긴다.
    - 검증: `npm --prefix app test`. "darwin이면 `FenceSetup`이 있고 fence가 만들어진다"는 테스트를 새로 둔다.
    - — commit
-2. [ ] Claude `.credentials.json`과 Codex `file` 저장소, `USERPROFILE`과 `COPILOT_HOME` 격리, Keychain 안내 문구를 바꾼다. Antigravity MCP token은 복사한다.
+2. [ ] Claude `.credentials.json`과 Codex `file` 저장소, `USERPROFILE`과 `COPILOT_HOME` 격리, Keychain 안내 문구를 바꾼다. Antigravity MCP token은 복사한다. Claude는 native `claude.exe`를 찾고, npm `claude.cmd`만 있으면 "native 설치 필요" 상태와 Install 버튼을 보인다(기존 설치를 지우라는 문구는 없다).
    - 검증: `npm --prefix app test`, `npm --prefix app run typecheck`. macOS 저장소 규칙 테스트는 그대로 통과해야 한다.
    - — commit
 3. [ ] 로그인 `$BROWSER` hook을 `.cmd`로 만들고(한글·공백 경로 fixture), 경로 검사를 `path.delimiter` 기준으로 바꾼다. agy `open` shim은 P4 결과를 따른다.
@@ -72,7 +79,7 @@ P2–P5 결과가 나온 뒤 시작한다.
 4. [ ] provider CLI 설치 안내를 `.ps1` + `powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -File`로 바꾸고 문구도 고친다.
    - 검증: `npm --prefix app test`, `npm --prefix app run lint`.
    - — commit
-5. [ ] `/tdd`로 에이전트 setup Windows 계획을 만든다(`windowsSetupPlan`, `addToUserPath`, 설치 위치 판단). runner에 연결하고 실패 사유 두 개와 문구를 넣는다.
+5. [ ] `/tdd`로 에이전트 setup Windows 계획을 만든다(`windowsSetupPlan`, `addToUserPath`, `removeFromUserPath`, Doan이 만든 junction 판정). 설치 위치 판단은 B의 `isInstalledLocation`을 쓴다. `swap.ts`의 symlink는 Windows에서 `'junction'` type으로 만든다. runner에 연결하고 실패 사유 두 개와 문구를 넣는다.
    - 검증: `npm --prefix app test`.
    - — commit: `test:` → `feat:`
 6. [ ] node-pty helper 처리를 macOS 전용으로 바꾼다.
@@ -81,32 +88,35 @@ P2–P5 결과가 나온 뒤 시작한다.
 
 ## 배치 D — 창, 메뉴, 키, 문구, `index.ts` 연결 (`index.ts`, `prototypeWindow.ts`, `dockIcon.ts`, `settings.ts`, `renderer/`, `main/canvasScript.ts`, `prototypeScript.ts`, `controlTools.ts`)
 
-1. [ ] renderer와 canvas script의 `metaKey`, Ctrl-click secondary press, 단어 삭제 키, ⌘⌥⇧ 표기를 B의 공용 함수로 바꾼다(design '키 입력과 표기' 목록과 grep 결과).
+1. [ ] renderer와 canvas script의 `metaKey`, Ctrl-click secondary press, 단어 삭제 키, ⌘⌥⇧ 표기를 B의 공용 함수로 바꾼다(design '키 입력과 표기' 목록과 grep 결과). 프로젝트 이름 표시의 `split("/")`도 플랫폼 basename으로 바꾼다.
    - 검증: `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run lint`. macOS 표기는 바뀌지 않았음을 기존 테스트가 지킨다.
    - — commit
 2. [ ] 창 옵션(`titleBarOverlay`, header 오른쪽 여백, 불투명 배경), 메뉴 버튼과 F10 popup, Windows 메뉴 구성, X = Quit, `flashFrame`, AppUserModelId, `ms-settings:notifications`, 24시간제를 바꾼다.
    - 검증: 1과 같다. 그리고 macOS `/runtime-test`로 창, 메뉴, 닫기 동작이 바뀌지 않았는지 확인한다.
    - — commit
-3. [ ] "this PC", File Explorer, Recycle Bin, 알림 설정, Applications 문구, `controlTools.ts` 설명을 바꾼다. `clarify` preset을 읽고 쓴다. 첨부 대화상자의 Windows 옵션도 넣는다.
+3. [ ] "this PC", File Explorer, Recycle Bin, 알림 설정, Applications 문구, `controlTools.ts` 설명을 바꾼다(`agentAuthView.ts`는 C 몫). `clarify` preset을 읽고 쓴다. 첨부 대화상자와 "Add File or Folder"(`index.ts:2033`)의 Windows 옵션도 넣는다.
    - 검증: `npm --prefix app test`, `npm --prefix app run lint`. `controlTools.ts`를 바꿨으면 해당 `/control-eval` 시나리오를 돌린다.
    - — commit
-4. [ ] deep link argv와 `second-instance`를 넣는다. C1(fence 생략), B5(pipe), E2(updater)를 `index.ts`에 연결한다.
-   - 검증: `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run build`.
+4. [ ] deep link argv와 `second-instance`, Windows root 형식(`deepLinks.ts`)을 넣는다. C1(fence 생략), B6(pipe), E2(updater)를 `index.ts`에 연결한다. darwin에서 fence 주입이 빠지면 실행이 거부되는 fail-closed 검사를 실행 지점에 둔다.
+   - 검증: `npm --prefix app test`, `npm --prefix app run typecheck`, `npm --prefix app run build`. "darwin에서 `index.ts`가 fence를 주입하고, 주입이 없으면 실행이 거부된다"는 테스트가 있다.
    - — commit
 
 ## 배치 E — 패키징, 업데이트, 릴리스 (`app/package.json` build, `app/scripts/`, `app/resources/icon.ico`, `app/src/main/update/`, `.github/workflows/release.yml`)
 
-1. [ ] `/tdd`로 `windowsUpdateAsset`, 공용 prerelease 판단, Windows 업데이트 자격을 만든다. 자격 판단은 C5의 설치 위치 함수를 쓰고, 그 함수가 아직 없으면 B의 `platform.ts`에 있는 것을 쓴다.
+1. [ ] `/tdd`로 `windowsUpdateAsset`, 공용 prerelease 판단, Windows 업데이트 자격을 만든다. 자격 판단은 B의 `isInstalledLocation`을 쓴다.
    - 검증: `npm --prefix app test`.
    - — commit: `test:` → `feat:`
 2. [ ] `NsisUpdater` 경로를 넣는다(자체 이벤트, `quitAndInstall(true, true)`). 연결 함수는 export만 하고 D가 연결한다.
    - 검증: `npm --prefix app test`, `npm --prefix app run typecheck`.
    - — commit
-3. [ ] `.ico`, `win`/`nsis` 블록, 플랫폼별 `extraResources`, `npmRebuild: false`, P1b 필터를 넣고 `package.mjs`에 Windows 대상을 더한다.
+3. [ ] `.ico`, `win`/`nsis` 블록, 플랫폼별 `extraResources`, `npmRebuild: false`, P1b 필터를 넣고 `package.mjs`에 Windows 대상을 더한다. NSIS `customUnInstall`에서 사용자 PATH 항목과 Doan이 만든 junction을 지운다. 업데이트(`${isUpdated}`)일 때는 건너뛴다. 판정 규칙은 C5와 같다.
    - 검증: Windows 패키징 명령(명령 미정 — G3에서 등록)이 `app/dist/`에 NSIS, `.blockmap`, `latest.yml`을 만든다. `win-unpacked/resources/bin/`에는 `doan.exe`만 있다. `npm --prefix app run package`는 그대로 `Doan.app`을 만든다.
    - — commit
 4. [ ] `release.yml`에 Windows cross-build와 자산 업로드를 넣고, `releaseChecks.mjs`에 `latest.yml` sha512 확인을 더한다.
    - 검증: `npm --prefix app test`(releaseChecks 테스트는 vitest다). 워크플로 자체는 첫 Windows 릴리스 때 확인하고, 그전까지는 미검증이다.
+   - — commit
+5. [ ] gate가 아닌 `windows-latest` CI job을 `ci.yml`에 더한다. 이 job은 `GOOS=windows`에서 Windows 전용 Go 테스트(`_windows_test.go`)와 Windows 경로 함수 vitest만 돌린다. `gate`의 needs에는 넣지 않는다.
+   - 검증: PR에서 job이 통과한다(`gh pr checks <n>`). `gate`의 결과는 바뀌지 않는다.
    - — commit
 
 ## F — 통합 빌드와 Windows 실기 확인 (develop, A–E merge 뒤)
@@ -144,7 +154,8 @@ P2–P5 결과가 나온 뒤 시작한다.
      - 사용자 PATH에 `resources\bin`이 들어간다.
      - skill junction이 에이전트 홈에 생긴다.
      - Claude settings와 Codex rules가 들어간다.
-   - **provider(Claude Code, Codex, Antigravity)**:
+   - **Claude 설치 형태**: npm `claude.cmd`만 있을 때 "native 설치 필요"와 Install 버튼이 보인다. 그 버튼으로 native 설치를 마치면 대화가 된다. 기존 npm 설치를 지우라는 문구는 없다.
+   - **provider(Claude Code, Codex, Grok Build, Antigravity, GitHub Copilot)**:
      - 미설치일 때 PowerShell 설치 창이 열린다.
      - 로그인이 된다.
      - 한 turn 대화가 된다.
@@ -161,8 +172,11 @@ P2–P5 결과가 나온 뒤 시작한다.
    - **업데이트(로컬 feed)**:
      - N을 설치하고 `app-update.yml`을 로컬 generic 서버로 바꾸면 N+1을 받고, 재시작하면 조용히 설치된다.
      - userData, 프로젝트, 로그인이 남는다.
-     - 터미널에서 `doan`이 실행 중일 때 업데이트하면 어떻게 되는지 기록한다.
-   - **정리**: 사용자 PATH 항목, skill junction, provider 로그인, 테스트 프로젝트를 지우는 절차를 따른다. 남은 것이 없음을 확인한다.
+     - 터미널에서 `doan`이 실행 중일 때 업데이트하면 그 `doan.exe`가 강제로 끝나고, 설치는 성공한다.
+   - **긴 경로**: 260자를 넘는 깊은 경로의 프로젝트에서 canvas가 열리는지 기록한다.
+   - **CLI 대화형**: Windows 콘솔에서 `doan init`이 질문을 던진다.
+   - **제거**: 업데이트 뒤 사용자 PATH와 junction이 남아 있다. 제거하면 둘 다 지워진다.
+   - **정리**: provider 로그인과 테스트 프로젝트를 지우는 절차를 따른다. 남은 것이 없음을 확인한다.
    - 검증: 항목마다 통과, 실패, 미확인을 기록한다. 실패는 `/deliver`로 고친다.
 3. [ ] macOS `/runtime-test`를 돌린다: 첫 실행, 창·메뉴·닫기(창을 숨기는 동작 유지), 대화 한 turn(fence 적용), 에이전트 setup, 업데이트 자격.
    - 검증: 항목마다 기대 결과(변화 없음)와 스크린샷 경로를 둔다. real-state는 pass여야 한다.
@@ -209,7 +223,7 @@ P2–P5 결과가 나온 뒤 시작한다.
    - 검증: `node .agents/skills/verify/scripts/verify.mjs`가 새 검사를 포함해 통과한다. `node --test .agents/skills/verify/scripts/verify.test.mjs`도 통과한다.
 4. [ ] BACKLOG를 고친다.
    - 205행 "supporting them is itself undecided"를 지운다. 40행 macOS x64/universal은 남긴다.
-   - 더할 것: Windows fence(후속 feature), Grok·Copilot Windows 실기 미확인, 서명, 제거 뒤 정리, long path, Windows CI.
+   - 더할 것: Windows fence(후속 feature), 서명, long path(체크리스트 결과), 기존 테스트 전체의 Windows CI, 실기에서 미확인으로 남은 항목.
    - 검증: 링크 확인.
    - — commit: `docs(BACKLOG):`
 5. [ ] README에 Windows 다운로드 링크, SmartScreen 안내, 새 터미널 안내를 넣는다. 첫 Windows 릴리스로 자산이 올라간 뒤 `/publish`로 main에 반영한다.

@@ -16,7 +16,7 @@
 
 1. 이 Mac에서 Windows 패키징 명령(이름은 배치 E가 정하고 G에서 AGENTS 'Commands'에 올린다)이 미서명 NSIS 설치 파일, `.blockmap`, `latest.yml`을 만든다. 설치 파일에는 `doan.exe`가 들어 있고 darwin `doan`은 들어 있지 않다.
 2. `GOOS=windows GOARCH=amd64 go build ./cli/cmd/doan`과 `GOOS=windows go vet ./...`가 통과하고, `/verify`가 이 검사를 포함한다. macOS의 `go test ./...`와 `/verify`도 그대로 통과한다.
-3. Windows PC에서 `.scratch/windows-port/checklist.md`의 모든 항목이 통과한다. 항목마다 동작, 기대 결과, 실패 판정이 적혀 있다. 필수 provider는 Claude Code, Codex, Antigravity다. Grok Build와 GitHub Copilot은 코드는 넣되 실기 확인은 다음 단계로 넘긴다. 체크리스트는 tasks.md F2에 있다.
+3. Windows PC에서 `.scratch/windows-port/checklist.md`의 모든 항목이 통과한다. 항목마다 동작, 기대 결과, 실패 판정이 적혀 있다. 다섯 provider 모두 설치, 로그인, 한 turn까지 확인한다. 체크리스트는 tasks.md F2에 있다. 일정은 2–3일이고, 일정보다 완성도를 우선한다.
 4. macOS 동작은 바뀌지 않는다. 기존 테스트와 `/verify`가 통과하고, darwin에서는 fence가 만들어진다는 테스트가 있으며, 바뀐 macOS 경로는 `/runtime-test`로 확인한다.
 5. 정식 릴리스(`/release`)가 macOS 자산과 함께 Windows 자산(`Doan-windows-x64-setup.exe`, `.blockmap`, `latest.yml`)을 올린다. 이것은 첫 Windows 릴리스 때 확인하고, 그전까지는 미검증으로 둔다.
 
@@ -24,7 +24,7 @@
 
 - **Windows용 격리(fence)**: Windows에서는 fence 없이 모든 provider를 돌린다. 그래서 에이전트가 userData를 읽을 수 있다. 여기에는 vault(다른 provider의 로그인, DPAPI는 같은 사용자 프로세스면 풀 수 있다), `runtime.json`의 전체 token, Copilot의 GitHub token이 포함된다. 이 한계는 PRODUCT와 ARCHITECTURE에 적고, Windows 격리는 이후 feature로 미룬다.
 - **코드 서명**: Authenticode 서명과 Azure Trusted Signing은 하지 않는다. 미서명이라 SmartScreen 경고가 뜬다. 업데이트 파일도 서명 검증 없이 sha512만 확인한다. 두 한계를 PRODUCT에 적고, SmartScreen 경고를 넘기는 방법을 README에 적는다.
-- **Windows CI gate**: 테스트는 macOS에서만 돈다. 테스트 파일 약 100개가 chmod, symlink, `/tmp`, sh에 기대고 있어 Windows runner로 옮기는 일은 범위 밖이다. Windows 컴파일 검사(`GOOS=windows go vet`)만 `/verify`에 넣는다.
+- **Windows CI gate**: 기존 테스트 전체를 Windows에서 돌리는 일은 범위 밖이다. 테스트 파일 약 100개가 chmod, symlink, `/tmp`, sh에 기대고 있다. 대신 두 가지를 둔다. 하나는 `/verify`의 Windows 컴파일 검사(`GOOS=windows go vet`)다. 다른 하나는 gate가 아닌 `windows-latest` CI job이다. 이 job은 Windows 전용 Go 테스트(pipe dial, lock, `SameFile`, 소유자 확인)와 Windows 경로 함수 테스트만 돌린다.
 - **Windows arm64, Linux, 32-bit**는 하지 않는다.
 - **Windows UI**: macOS 레이아웃을 그대로 쓴다. 바꾸는 것은 아래뿐이다.
   - 창 버튼을 header 오른쪽 위에 겹치고, 그만큼 header 여백을 준다.
@@ -36,5 +36,4 @@
   - 알림 설정은 Windows 설정을 연다. dock bounce 대신 작업 표시줄을 깜빡인다.
 
   tray, Windows 전용 레이아웃, jump list는 하지 않는다.
-- **제거(uninstall) 뒤 정리**: 사용자 PATH 항목과 에이전트 홈의 skill junction은 제거 뒤에도 남는다. 이것은 한계로 적는다.
 - **Windows용 tester build 워크플로**(`/tester-build`)는 macOS 그대로 둔다. Windows 테스트용 설치 파일은 이 Mac에서 직접 만든다.

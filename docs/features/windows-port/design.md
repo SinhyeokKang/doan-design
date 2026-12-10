@@ -8,7 +8,10 @@
   - 빌드는 이 Mac에서 cross-build로 끝까지 한다(PoC 1 통과). 실기 검증은 사용자의 Windows PC에서 한다.
 - **대화와 provider**:
   - Windows에서는 fence 없이 다섯 provider 대화를 모두 허용한다. 에이전트가 userData와 vault를 읽을 수 있다는 점은 한계로 적는다.
-  - 실기 필수 provider는 Claude Code, Codex, Antigravity다. Grok Build와 Copilot은 코드만 넣는다.
+  - 실기 확인은 다섯 provider 모두 한다.
+  - npm으로 설치한 Claude Code(`claude.cmd`)만 있으면 Doan이 native installer 설치를 안내한다. 이 안내에는 기존 설치 흐름과 같은 Install 버튼이 있다. native `claude.exe`는 npm 설치와 나란히 깔리므로 사용자에게 기존 설치를 지우라고 하지 않는다. Doan은 native `claude.exe`를 우선해서 쓴다.
+- **일정**: 2–3일. 일정보다 완성도를 우선한다.
+- **범위로 되돌린 것**: Windows 테스트 CI job(gate 아님), pipe 소유자 확인, `doan init` 대화형, 제거 때 PATH와 junction 정리.
 - **창 상단과 메뉴**:
   - 창 상단은 앱 header를 유지하고, 창 버튼(최소화·최대화·닫기)을 오른쪽 위에 겹친다(`titleBarOverlay`).
   - 메뉴는 header 왼쪽의 메뉴 버튼과 F10으로 연다. Alt만 누르면 아무 일도 없다.
@@ -49,7 +52,9 @@
   - `windows.CreateFile(…, FILE_FLAG_OVERLAPPED)`로 pipe를 열고 `os.NewFile`로 감싼다. 이렇게 연 handle은 deadline을 지원하므로, 이를 `net.Conn` adapter로 바꿔 2초 deadline을 지킨다.
   - `ERROR_PIPE_BUSY`이면 `WaitNamedPipe`로 기다린다.
   - pipe에는 half-close가 없다. `control.go`의 `CloseWrite`는 `*net.UnixConn`일 때만 하고, pipe는 stdin이 EOF면 연결을 닫는다.
-  - `socket.go`의 uid 검사는 Windows에서 pipe 소유자 SID 확인(`GetSecurityInfo`)으로 바꾼다. 비용이 크면 생략하고 한계로 적는다. 배치 A가 정한다.
+  - `socket.go`의 uid 검사는 Windows에서 pipe 소유자 SID 확인(`GetSecurityInfo`)으로 바꾼다. 확인 대상은 "현재 사용자 소유"이고, ARCHITECTURE §4의 '이 사용자의 socket' 규칙을 Windows에서도 지킨다.
+  - Windows errno 판정: `onboarding.go:309`의 `ENOENT`/`ECONNREFUSED` 판정에 pipe 오류(`ERROR_FILE_NOT_FOUND`, `ERROR_PIPE_BUSY`)를 더한다. 이렇게 하지 않으면 stale runtime 판정이 항상 false다.
+  - control proxy(`control.go:47-58`): stdin이 EOF여도 응답 복사가 끝날 때까지 연결을 유지한다.
 - **`ownBundle`과 앱 실행**:
   - Windows 레이아웃은 `<install>\Doan.exe`와 `<install>\resources\bin\doan.exe`다.
   - CLI는 자기 위치에서 `..\..\Doan.exe`를 찾아 직접 실행한다. `/usr/bin/open` 경로는 macOS 전용으로 둔다.
@@ -58,7 +63,10 @@
   - Windows에서는 `/` 구분자 경로(`C:/Users/.../doan.exe`)를 쓴다. 이 형식은 Git Bash와 PowerShell이 둘 다 실행한다.
   - 공백이 있으면 두 셸 모두에서 동작하는 따옴표 형식을 순수 함수 하나로 만든다. 그런 형식을 만들 수 없으면 PowerShell `&` 형식을 쓰고 Git Bash는 한계로 적는다.
 - **경로 출력**: format으로 나가는 repo 상대 경로는 모두 `filepath.ToSlash`를 거친다. 배치 A가 `filepath.Rel` 사용처를 점검한다.
-- **대화형 질문**: `terminal_other.go`가 Windows에서 `isTerminal`을 항상 false로 돌려 `doan init`의 대화형 질문이 꺼진다. 이것은 한계로 둔다.
+- **대화형 질문**: Windows에서는 `x/sys/windows`의 `GetConsoleMode`로 terminal을 판정한다(`terminal_windows.go`). 그러면 `doan init`의 대화형 질문이 Windows 콘솔에서도 동작한다.
+- **render 출력 폴더 검사**(`render_output.go:93,118`): `ownedBy`와 `Perm()&0022` 검사는 Windows에서 소유자 SID 확인으로 바꾼다. 이렇게 하지 않으면 render 출력 폴더가 항상 거부된다.
+- **환경 변수**(`gitinit.go:97`, `onboarding.go:530`): 자식 프로세스 환경 allowlist에 Windows 필수 변수를 더한다(아래 App '자식 환경'과 같은 목록).
+- **deep link root**(`work_rules.go:192`): Windows root는 `C:/…` 형식(`/` 구분자)으로 링크에 넣는다. 앱의 `deepLinks.ts`가 같은 형식을 받는다.
 
 ### App (Electron + TS)
 
@@ -66,6 +74,19 @@
   - `serve/path.ts`의 `relInside` 등 경로 포함 검사는 Windows에서 `path.win32` 기준으로 비교한다. 드라이브 문자와 대소문자는 구분하지 않는다. 결과 rel은 `/`로 바꾼다.
   - `schema/fixtures/serve-withheld/cases.json`에 Windows 케이스를 더한다: ADS `a.html::$DATA`, 끝의 점·공백(`.git.`), 8.3 이름(`GIT~1`).
   - postmortem 2026-10(구분자 regex)에 따라 macOS의 합법적인 이름 fixture와 짝을 지운다. macOS 규칙은 바꾸지 않는다.
+- **POSIX 절대경로 가정 정리**: `/`로 시작해야 절대경로로 보거나 `posix.*`로 경로를 다루는 곳을 플랫폼 경로 함수로 바꾼다. 이 경로들은 Windows에서 모두 실패한다.
+  - 대화 저장소: `conversation/sessions.ts:70` `absolutePath`. `io.ts:9`, `store.ts`, `drafts.ts`가 쓴다. 고치지 않으면 대화 전체가 `session_unavailable`이 된다.
+  - profile 경로: `agentAuth/environment.ts:14`. 고치지 않으면 모든 provider가 `invalid_profile_dir`이 된다.
+  - 내보내기: `canvasExport.ts:333-344` `posix.resolve`.
+  - 에이전트가 보고한 경로: `conversation/transport.ts:177,283`, `acp.ts:278`, `handoff.ts:132-149`. 고치지 않으면 `insideDesign`이 항상 false다.
+  - 나머지: `source.ts:24`, `storage.ts:48`, `canvasTrash.ts:73`, `watch.ts:165,371`, `agentSetup/swap.ts:16`, `serve/server.ts:94`.
+  - 배치 B가 `startsWith("/")`, `posix.`, `split("/")`, `` `${…}/` `` 경로 조립을 grep해 목록을 확정한다. 남은 줄은 macOS 전용이거나 URL·rel 경로여야 한다.
+- **자식 환경**(`agentAuth/environment.ts:10,27`, `prepare.ts:222`):
+  - allowlist에 Windows 필수 변수를 더한다: `SystemRoot`, `ComSpec`, `PATHEXT`, `TEMP`/`TMP`, `APPDATA`, `LOCALAPPDATA`, `USERPROFILE`, `USERNAME`.
+  - Windows의 PATH 키는 `Path`이고 대소문자를 구분하지 않는다. 환경 객체에서 PATH를 읽고 쓰는 것은 키 정규화 함수 하나로 한다. 그래야 `PATH`와 `Path`가 둘 다 생기지 않는다.
+- **deep link**(`deepLinks.ts:22`): Windows root(`C:/…`, `/` 구분자)를 받는다. macOS 규칙(`/`로 시작, `\` 거부)은 그대로 둔다. 형식은 Go `work_rules.go`와 맞춘다.
+- **프로젝트 이름 표시**: `split("/")`로 이름을 뽑는 renderer 코드는 플랫폼 basename 함수로 바꾼다. 대상은 `App.tsx:3693`, `projectStep.ts:112`, `Onboarding.tsx:249,345`, `homeCards.ts:99`, `projectRow.ts:2`, `agentIndicator.ts:103`, `threadItems.ts:93-155`다.
+- **macOS fence는 fail-closed로**: 지금 fence는 선택값이라(`manager.ts:769`, `usageRead.ts:215`의 `options.fence ? … : 무fence`), `index.ts:1231,1268,1291`의 주입이 빠지면 macOS에서 fence 없이 돈다. darwin에서 fence가 없으면 실행을 거부하는 검사를 실행 지점에 둔다. 이 연결을 확인하는 테스트는 D4에 둔다. Windows 판단만 fence를 생략할 수 있다.
 - **fence**: Windows에서는 `FenceSetup`을 만들지 않는다.
   - 대화, 로그인, 사용량 읽기, MCP 명령, 버전 확인이 모두 fence 없이 돈다: `prepare.ts`, `manager.ts`, `usageRead.ts`, `mcpConnectors/service.ts`, `index.ts` 연결부.
   - Codex는 mechanism이 없는 경로(`codexPermission`, sandboxPolicy)를 탄다. 그래서 Full access가 아닌 모드는 Codex 자체의 Windows sandbox에 맡긴다(PoC 5).
@@ -89,9 +110,9 @@
   - `platform.ts`의 spawn 옵션 하나로 모은다. Windows에서는 `windowsHide: true`, `detached: false`다. 이렇게 하지 않으면 spawn마다 콘솔 창이 뜬다.
   - 대상: `runners.ts:152,484`, `acpRunner.ts:47`, `manager.ts:943`, `usageRead.ts:217`, `clone.ts:76`, `process.ts`.
 - **process group**:
-  - Windows 종료는 `taskkill /PID <pid> /T /F`다.
+  - Windows 종료는 정상 종료를 먼저 요청한다(stdin 닫기나 SDK interrupt). 시한이 지나면 `taskkill /PID <pid> /T /F`로 끝낸다. macOS의 SIGTERM 후 저장 동작(`process.ts:5`)을 Windows에서도 지키기 위해서다.
   - 소유 그룹이 끝났는지는 루트 pid 종료와 `taskkill` 결과로 판단한다.
-  - process identity(`ps -o lstart`)는 Windows에서 생략하고 pid만 쓴다.
+  - process identity(`io.ts:44`)는 Windows에서 프로세스 생성 시각으로 한다. pid만 쓰면 재사용된 pid의 트리를 끝낼 수 있다. 생성 시각은 native 모듈 없이 읽는 방법을 P2에서 확인한다.
   - postmortem 2026-10(send right after turn.done refused as busy)에 따라, 끝나지 않은 후손 때문에 send가 막히지 않게 한다.
 - **앱 socket**:
   - Windows에서는 named pipe 두 개(`\\.\pipe\doan-<32 hex>`, control용 하나 더)를 쓴다.
@@ -102,7 +123,9 @@
     - NSIS per-user 설치는 업데이트해도 같은 경로에 덮어쓰므로 shim이 필요 없다.
     - `doan.exe`는 cmd, PowerShell, Git Bash가 모두 찾는다.
     - PATH는 expand하지 않은 원래 값을 읽고 `REG_EXPAND_SZ`를 유지한다. `setx`는 1024자에서 잘리므로 쓰지 않는다.
-  - skill은 directory junction으로 링크한다. junction은 관리자 권한이 필요 없다. 기존 대상 판정(`classifyTarget`)이 Node `lstat`/`readlink`로 junction을 받아들이는지는 PoC 2에서 확인한다.
+    - 레지스트리 읽기·쓰기와 `WM_SETTINGCHANGE` 알림을 native 모듈 없이 하는 방법(PowerShell `[Environment]::SetEnvironmentVariable(…, 'User')` 등)과 한글 경로 왕복은 P2에서 확인한다. `reg.exe` 출력은 OEM 코드페이지라 한글이 깨질 수 있다.
+  - **제거 때 정리**: NSIS 제거 단계(`customUnInstall`)에서 사용자 PATH 항목과 Doan이 만든 skill junction을 지운다. NSIS 제거 훅은 업데이트 때도 돌기 때문에, 업데이트(`${isUpdated}`)일 때는 건너뛴다. 지울 대상은 Doan이 만든 것으로 판정된 항목뿐이다. 판정은 setup 계획의 함수와 같은 규칙을 쓴다.
+  - skill은 directory junction으로 링크한다. junction은 관리자 권한이 필요 없다. `agentSetup/swap.ts:26,40`의 `symlinkSync`는 Windows에서 type `'junction'`을 넘긴다. 넘기지 않으면 권한이 필요한 디렉터리 symlink가 된다. 기존 대상 판정(`classifyTarget`)이 Node `lstat`/`readlink`로 junction을 받아들이는지는 PoC 2에서 확인한다.
   - Codex rules와 Claude settings 병합은 macOS와 같다. 경로만 `%USERPROFILE%` 기준이다.
   - "Applications에서 열었을 때만 setup" 조건은 Windows에서 "설치 폴더(`%LOCALAPPDATA%\Programs\Doan`)에서 실행됨"으로 바꾼다. 이 판단은 업데이트 자격과 같은 함수를 쓴다.
   - setup 실패 문구(`agentSetup/notice.ts`)는 Windows용 사유 두 개를 새로 둔다:
@@ -110,6 +133,7 @@
     - 사용자 PATH 쓰기 실패: PowerShell 한 줄 명령을 `command`로 준다.
   - 경로는 `~`로 줄이지 않고 전체 경로로 보여준다.
   - Doan이 PATH 항목을 추가한 실행에서만 About에 한 줄을 둔다: "To use `doan` in a terminal that was already open, open a new one." README에도 같은 내용을 적는다.
+- **Claude Code 설치 형태**: Agent SDK의 `pathToClaudeCodeExecutable`(`runners.ts:467`)에는 실행 파일 하나만 넘길 수 있어서, `.cmd` shim은 쓰지 못한다. Windows에서는 native `claude.exe`를 찾는다(PATH와 native installer 기본 위치). npm `claude.cmd`만 있으면 상태를 "native 설치 필요"로 보이고, 기존 설치 흐름의 Install 버튼으로 native installer를 연다. 문구는 기존 설치를 지우라고 하지 않는다. native 설치가 npm 설치와 나란히 깔리기 때문이다.
 - **provider CLI 설치 안내**:
   - `.command` + Terminal.app 대신 `.ps1`을 `powershell.exe -NoProfile -ExecutionPolicy Bypass -NoExit -File <ps1>`로 새 창에서 연다.
   - 문구는 "PowerShell", "Enter", "Ctrl+C"로 바꾼다(`installCommand.ts:51`, `agentAuthView.ts:125,128`). 실패 상태는 "Couldn’t open PowerShell…"이다.
@@ -117,7 +141,7 @@
 - **로그인 브라우저 가로채기**: `$BROWSER` hook은 `.cmd`로 만든다. hook과 경로의 한글·공백은 `%LOCALAPPDATA%` 같은 변수 참조로 피한다. Antigravity `open` shim은 PoC 4 결과를 따른다.
 - **창과 메뉴**:
   - `titleBarStyle: "hidden"` + `titleBarOverlay`로 overlay 높이를 header(`--size-chrome`)에 맞춘다. 테마가 바뀌면 `setTitleBarOverlay`로 색을 바꾼다.
-  - header, prototype window header, 첫 실행 `.ob-chrome`에는 오른쪽 여백(`env(titlebar-area-width)` 기준)을 둔다. 전체 화면에서는 여백이 없다.
+  - header, prototype window header, 첫 실행 `.ob-chrome`에는 오른쪽 여백을 둔다. 여백은 `calc(100vw - env(titlebar-area-x) - env(titlebar-area-width))`다. `env(titlebar-area-width)`는 창 버튼을 뺀 영역의 폭이다. 전체 화면에서는 여백이 없다.
   - 왼쪽 traffic light 여백 자리에 메뉴 버튼(≡)을 두고, 누르거나 F10을 누르면 같은 메뉴 template을 `Menu.popup`으로 연다.
   - 메뉴는 Windows 관례로 다시 묶는다. File … Exit, Help › About / Check for Updates…로 두고, services/hide/speech/windowMenu role은 뺀다.
   - vibrancy는 끄고 불투명 배경을 쓴다(`opaqueFallback`과 같은 경로).
@@ -147,15 +171,15 @@
   - dock bounce는 `flashFrame`으로 바꾼다. dock icon은 Windows에서 생략한다.
   - 알림: `app.setAppUserModelId("design.doan.app")`. NSIS 바로가기의 `build.appId`와 같은 상수를 쓴다. 값이 다르면 toast가 조용히 실패하고, 5초 무응답이라 "sent"로 보인다.
   - 24시간제 판단은 Windows에서 locale 기본값을 쓴다. `NSApplicationDidHide` 같은 macOS 이벤트는 Windows에서 등록하지 않는다.
-- **첨부**: Windows에서 첨부 버튼은 `openFile` + `multiSelections` 대화상자를 연다. 폴더는 끌어다 놓아 첨부한다. New Folder 버튼 끄기 옵션은 macOS 전용이다.
+- **첨부와 추가 대화상자**: Windows에서 첨부 버튼은 `openFile` + `multiSelections` 대화상자를 연다. 폴더는 끌어다 놓아 첨부한다. `index.ts:2033` "Add File or Folder"도 같다. `openFile`과 `openDirectory`를 함께 주면 Windows에서는 폴더 선택기만 뜬다(Electron dialog 문서, P2에서 확인). New Folder 버튼 끄기 옵션은 macOS 전용이다.
 - **deep link**: Windows에서는 첫 실행 argv와 `second-instance` argv에서 `doan://`을 읽는다. NSIS가 protocol을 등록하는지 PoC 2에서 확인하고, 등록하지 않으면 런타임에 `setAsDefaultProtocolClient`를 부른다.
 - **자동 업데이트**:
   - `NsisUpdater`를 쓰고 이벤트는 NsisUpdater 자체 이벤트(`update-downloaded`)를 듣는다. Windows에는 `nativeUpdater` staging 이벤트가 없다.
   - `StableAwareMacUpdater`의 prerelease 판단은 복사하지 않고 공용 함수로 뽑아 함께 쓴다.
   - 설치는 `quitAndInstall(true, true)`로 조용히 하고 다시 연다. X가 Quit이므로 "quit할 때 설치"도 성립한다.
   - 미서명이라 `publisherName`은 두지 않는다. 자격 판단은 "설치 폴더에서 실행됨"이다.
-  - 실행 중인 `doan.exe`가 잠겨 있으면 설치가 실패할 수 있다. 실기에서 확인하고, 실패하면 설치 전에 사용자에게 알리는 경로를 배치 E가 정한다.
-- **node-pty**: Windows prebuild(ConPTY)를 쓴다. darwin `spawn-helper` chmod 처리는 macOS 전용이다.
+  - NSIS는 설치 전에 `$INSTDIR` 아래 프로세스를 모두 끝낸다(`app-builder-lib/templates/nsis/include/allowOnlyOneInstallerInstance.nsh:66,94`). 그래서 설치는 실패하지 않는다. 대신 터미널에서 돌던 `doan.exe`와 control proxy가 강제로 끝난다. 이것은 한계로 적고, 실기에서 확인한다.
+- **node-pty**: Windows prebuild(ConPTY)를 쓴다. darwin `spawn-helper` chmod 처리는 macOS 전용이다. win32-x64 prebuild에는 `conpty`와 `winpty`가 함께 들어 있다. win32-arm64, darwin prebuild, `third_party/conpty`의 arm64 사본은 P1b 필터로 뺀다.
 
 ### 패키징과 배포
 
@@ -212,13 +236,17 @@
 ## PoC
 
 1. **(이 Mac, 통과)** electron-builder 26.18.0은 wine 없이 Windows x64 NSIS, 아이콘·버전 리소스, `latest.yml`, `.blockmap`을 만든다. 조건은 `npmRebuild: false`다. 남은 것: darwin·arm64 prebuild가 함께 들어가는 문제(필터)와 ASAR integrity fuse가 exe 리소스에 들어가는지. 증거는 `.scratch/windows-port/p1/`에 있다.
-2. **(Windows PC)** 다음을 확인한다.
+2. **(Windows PC)** 다음을 확인한다. A4, B5, B6, C5, D2, D4의 deep link 부분은 이 결과가 나와야 확정한다.
    - Go overlapped pipe dial이 Node named pipe에 붙어 한 줄 요청·응답을 하는지, deadline이 동작하는지.
    - 디렉터리 handle `LockFileEx`.
    - junction을 `classifyTarget`이 판정하는 방식.
    - NSIS의 `doan://` 등록.
    - `titleBarOverlay`와 메뉴 popup이 header에서 동작하는지.
    - 미서명 설치와 SmartScreen, Defender의 `doan.exe` 오탐.
+   - 레지스트리 PATH 읽기·쓰기와 한글 경로 왕복, `REG_EXPAND_SZ` 유지, 새 터미널에 반영되는지.
+   - 프로세스 생성 시각을 native 모듈 없이 읽는 방법.
+   - `openFile`+`openDirectory` 대화상자 동작.
+   - Node named pipe 서버의 기본 보안(DACL)과 Go의 `filepath.IsAbs(`\\.\pipe\…`)` 판정.
 3. **(Windows PC)** Claude, Codex, Antigravity를 확인한다(Grok, Copilot은 가능하면): Windows 설치 명령, `.cmd` shim 해석, `HOME`/`USERPROFILE` 격리, Claude `.credentials.json`, Codex `file` 저장소.
 4. **(Windows PC)** 로그인 링크를 여는 방법을 provider별로 가짜 브라우저(`.cmd` hook)로 먼저 확인한다(postmortem 2026-10 login).
 5. **(Windows PC)** Codex Windows sandbox가 Full access가 아닌 모드에서 Doan의 turn 권한(`sandboxPolicy`)으로 도는지.
@@ -238,10 +266,8 @@ PoC 2–5 스크립트와 안내는 `.scratch/windows-port/win-poc/`에 만들�
 - 미서명이라 SmartScreen 경고가 뜬다. 업데이트 파일은 sha512만 확인한다.
 - process 트리 종료는 `taskkill /T` 기준이라 부모를 벗어난 후손을 놓칠 수 있다.
 - `O_NOFOLLOW` 대체(Lstat 후 open)에는 경쟁 조건이 남는다.
-- pipe 이름은 다른 사용자도 나열할 수 있다. 소유자 SID 확인을 생략하면 token만이 방어선이다.
+- pipe 이름은 다른 사용자도 나열할 수 있다. CLI는 소유자 SID를 확인하고, token도 그대로 요구한다.
 - 이미 열린 터미널은 새 PATH를 모른다(About 안내와 README).
-- 제거 뒤에도 사용자 PATH 항목과 skill junction이 남는다.
-- `doan init`의 대화형 질문은 Windows에서 꺼진다.
-- 260자를 넘는 경로는 확인하지 않는다.
-- Windows 테스트는 CI로 돌지 않는다. 실기 확인은 사용자 PC의 체크리스트에 기댄다.
-- Grok Build와 Copilot은 실기 확인 전이다.
+- 업데이트 설치는 터미널에서 돌던 `doan.exe`와 control proxy를 강제로 끝낸다.
+- 260자를 넘는 경로는 체크리스트 한 항목으로만 확인한다.
+- 기존 테스트 전체는 Windows에서 돌지 않는다. Windows CI job은 Windows 전용 테스트만 돌린다.
