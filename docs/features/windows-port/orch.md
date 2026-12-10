@@ -36,6 +36,8 @@
 - **C 소유 확장** — conductor's call. B가 넘긴 일(`.cmd` spawn을 `launchFor`로, `:` PATH 연결, `O_NOFOLLOW_ANY`, clone cwd)을 위해 `conversation/runners.ts`, `acpRunner.ts`, `usageRead.ts`, `mcpConnectorsView.ts`, `onboarding/operations.ts`(Keychain 문구), `onboarding/clone.ts`(cwd 한 줄)를 C에 준다.
 - **통합 HEAD `/verify`의 app-test flake** — `c88bc0099` + orch에서 4개 timing 테스트(`seenFingerprint`, `doanyRender`, `quickOpen`, `clone`)가 부하 45 아래 실패했고, 단독 재실행에서 모두 통과했다(`clone` 3회). 배치 A도 같은 flake를 develop 기준에서 봤다. 마지막 통합 때 부하가 낮을 때 다시 돌린다.
 - **통합 HEAD `go test` 일시 red** — A fix round(`5e0b7c732`, `05f814a3d`) 통합 뒤 `TestWithheld`가 B의 fixture(`web/~1` withheld 기대)와 A의 모양 기반 8.3 규칙이 어긋나 실패한다. B fix round가 fixture를 고치면 풀린다(B 브리프에 포함). 그 전에는 이 HEAD에서 새 worker를 띄우지 않는다.
+- **플랫폼 guard(G6) 추가** — 사용자 결정(lead 경유). 플랫폼 계층 밖의 플랫폼 전용 코드를 gate에서 막는다. C·D·E가 통합된 뒤에야 허용 목록이 정해지므로, 그 뒤 별도 worker(G6 배치)가 만든다. 기존 G6(문서 삭제)은 G7이 된다.
+- **A fix round 2 통합**(`400ab7051`). A 리뷰 round 3 진행.
 
 ## 배치
 
@@ -48,7 +50,8 @@
 | E | P1b, E1–E5 | `app/package.json` build, `app/scripts/`, `app/resources/icon.ico`, `app/src/main/update/`, `.github/workflows/{release,ci}.yml` | A·B 통합 | Opus medium (NSIS 제거 훅이 사용자 PATH와 junction을 지운다) | `npm --prefix app test`, `typecheck`, Windows 패키징 명령, `npm --prefix app run package`, `/verify` | 진행(`ctx_baf338821972`) |
 | P2–P5 | Windows PoC 스크립트, 사용자 실행, 결과 반영 | `.scratch/windows-port/win-poc/`(main checkout), design.md 반영 | 없음 | lead 소유 | 사용자 로그 | 결과 반영(`df9e1a3a9`) |
 | F | F1, F2, F3 | `.scratch/windows-port/checklist.md`(main checkout) | A–E 통합 | conductor | 체크리스트 결과, macOS `/runtime-test` | 대기 |
-| G | G1–G4, G6 / G5는 첫 Windows 릴리스 뒤 `/publish` | `docs/`, AGENTS.md, skills, `verify.mjs` | F | conductor | `/verify`, 링크 확인 | 대기 |
+| G6 | 플랫폼 guard(oxlint 규칙 또는 `/verify` 검사 script + 테스트, Go unix 식별자 검사) | `app/.oxlintrc.json` 또는 `.agents/skills/verify/scripts/` 검사 script와 테스트 | C·D·E 통합 | Sonnet high (규칙 작성과 허용 목록 정리가 주이고, 판단보다 단계가 많다) | 심은 위반 테스트, 통합 HEAD `/verify` | 대기 |
+| G | G1–G4, G7 / G5는 첫 Windows 릴리스 뒤 `/publish` | `docs/`, AGENTS.md, skills, `verify.mjs` | F | conductor | `/verify`, 링크 확인 | 대기 |
 
 리뷰 worker는 배치마다 diff 난이도로 고른다. 보안·process·pipe가 든 diff는 Opus medium, 나머지는 Sonnet high다.
 
