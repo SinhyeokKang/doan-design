@@ -91,7 +91,6 @@ test("message action bars appear only on completed non-empty user and agent mess
     visibility: { onWindowVisible: () => noop },
     now: Date.parse("2026-11-01T15:00:00Z"),
     onAnswer: noop,
-   
     onEditAndResend: noop,
     onSignIn: noop,
     onRetry: noop,

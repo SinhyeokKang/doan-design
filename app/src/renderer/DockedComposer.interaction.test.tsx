@@ -317,6 +317,29 @@ describe("the slot's Stop of background work a done turn left running", () => {
     expect(focus).toHaveBeenCalledOnce();
   });
 
+  // Tab takes a shown suggestion, so Control+Tab (fieldTabKey) is the keyboard path from the field to the slot.
+  test("with a suggestion shown, Tab takes it while Control+Tab moves focus from the field to the slot", () => {
+    const tab = suggestionSetup({ background: work(), onStopBackground: vi.fn() });
+    expect(button(tab.render(), "Stop background work").disabled).toBe(false);
+    press(tab.render(), tabKey());
+    expect(tab.handle.insertText).toHaveBeenCalledWith(SUGGESTION);
+
+    hooks.states = []; hooks.refs = [];
+    const onStopBackground = vi.fn();
+    const ctrl = suggestionSetup({ background: work(), onStopBackground });
+    expect(button(ctrl.render(), "Stop background work").disabled).toBe(false);
+    const document: { activeElement: unknown; querySelectorAll: () => unknown[] } = { activeElement: null, querySelectorAll: () => [from, slot] };
+    const from = { ownerDocument: document, tabIndex: 0 };
+    const slot = { tabIndex: 0, closest: () => null, checkVisibility: () => true, focus: vi.fn(() => { document.activeElement = slot; }) };
+    document.activeElement = from;
+    const event = press(ctrl.render(), tabKey({ ctrlKey: true, currentTarget: from }));
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(ctrl.handle.insertText).not.toHaveBeenCalled();
+    expect(slot.focus).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(slot);
+    expect(onStopBackground).not.toHaveBeenCalled();
+  });
+
   // The work can end with the window in the background; activation then focuses the field again (POSTMORTEM 2026-11-17).
   test("with the window in the background, the field takes focus again on activation", async () => {
     for (const limited of [false, true]) {
