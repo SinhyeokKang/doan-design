@@ -35,6 +35,7 @@
 - **fail-closed 검사는 C1이 둔다** — conductor's call. 실행 지점(`manager.ts`, `usageRead.ts`, `prepare.ts`, `mcpConnectors/service.ts`)은 C 소유라 darwin에서 fence가 없으면 거부하는 검사를 C1에 넣는다. D4는 `index.ts`가 fence를 주입하는지 확인하는 테스트만 둔다.
 - **C 소유 확장** — conductor's call. B가 넘긴 일(`.cmd` spawn을 `launchFor`로, `:` PATH 연결, `O_NOFOLLOW_ANY`, clone cwd)을 위해 `conversation/runners.ts`, `acpRunner.ts`, `usageRead.ts`, `mcpConnectorsView.ts`, `onboarding/operations.ts`(Keychain 문구), `onboarding/clone.ts`(cwd 한 줄)를 C에 준다.
 - **통합 HEAD `/verify`의 app-test flake** — `c88bc0099` + orch에서 4개 timing 테스트(`seenFingerprint`, `doanyRender`, `quickOpen`, `clone`)가 부하 45 아래 실패했고, 단독 재실행에서 모두 통과했다(`clone` 3회). 배치 A도 같은 flake를 develop 기준에서 봤다. 마지막 통합 때 부하가 낮을 때 다시 돌린다.
+- **통합 HEAD `go test` 일시 red** — A fix round(`5e0b7c732`, `05f814a3d`) 통합 뒤 `TestWithheld`가 B의 fixture(`web/~1` withheld 기대)와 A의 모양 기반 8.3 규칙이 어긋나 실패한다. B fix round가 fixture를 고치면 풀린다(B 브리프에 포함). 그 전에는 이 HEAD에서 새 worker를 띄우지 않는다.
 
 ## 배치
 
