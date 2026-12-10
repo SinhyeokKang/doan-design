@@ -5,7 +5,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 ## Root
 
 - `go.mod`, `go.sum`: the root Go module. `.node-version`: the Node version for local runs and CI.
-- `LICENSE`, `README.md`, `AGENTS.md`; `.gitattributes`: `.doan/**` as linguist documentation.
+- `LICENSE`, `NOTICE`, `README.md`, `AGENTS.md`; `.gitattributes`: `.doan/**` as linguist documentation.
 - `.agents/skills/<name>/`: development skills (source); `.claude/skills/<name>` are symlinks to them. `verify/scripts/` holds the shared gate (`verify.mjs`) and its tests.
 - `.claude/settings.json`: Claude Code settings, including the response-style `UserPromptSubmit` hook.
 - `.github/`: issue forms (`ISSUE_TEMPLATE/`), the pull request template and `workflows/` (the CI gate, the signing workflows, the Pages deploy and the guard that closes outside pull requests into `main`).
