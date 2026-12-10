@@ -1,7 +1,7 @@
 import { canvasKind } from "../formats/canvasPath";
 import type { OpenFrameResult, OpenRequest, OpenResponse } from "../formats/types";
 import { groupProjects } from "../renderer/homeCards";
-import { PLATFORM, type Platform } from "./platform";
+import { isAbsolutePath, PLATFORM, type Platform } from "./platform";
 import type { FolderEntry } from "./view";
 
 export interface OpenLink { root: string; canvas: string; frame?: string }
@@ -18,7 +18,7 @@ export function linksInArgv(argv: readonly string[]): string[] {
 function linkRoot(root: string | null, platform: Platform): string | null {
   if (root === null || root.split("/").includes("..") || /[\u0000-\u001f\u007f\\]/.test(root)) return null;
   if (platform === "win32") return /^[A-Za-z]:\//.test(root) ? root.replace(/\//g, "\\") : null;
-  return root.startsWith("/") ? root : null;
+  return isAbsolutePath(root, platform) ? root : null;
 }
 
 export function parseOpenLink(text: string, platform: Platform = PLATFORM): OpenLink | null {
