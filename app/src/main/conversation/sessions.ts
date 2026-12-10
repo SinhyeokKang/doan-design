@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { insidePath, isAbsolutePath } from "../platform";
 import { MINIMUM_VERSIONS } from "./minimumVersions";
 import { sameCanvas } from "../../formats/canvasPath";
 
@@ -67,9 +67,8 @@ export function mergeOccupancy(verdicts: Iterable<RegistryVerdict>): "free" | "o
 }
 export { sameCanvas };
 export function absolutePath(value: string | null): value is string {
-  return value !== null && value.startsWith("/") && !value.includes("\0");
+  return value !== null && isAbsolutePath(value);
 }
 export function insideRoot(root: string, path: string): boolean {
-  const rel = posix.relative(root, path);
-  return rel === "" || (rel !== ".." && !rel.startsWith("../") && !posix.isAbsolute(rel));
+  return insidePath(root, path) !== null;
 }

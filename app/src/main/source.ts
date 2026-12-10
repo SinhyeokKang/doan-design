@@ -16,12 +16,15 @@ export interface LinkedSource { name?: string; path: string }
 // Same rule as the CLI's `ValidateSourceName`.
 export const SOURCE_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
+// The renderer imports this module, so it cannot ask main/platform.ts: the CLI prints `/…` on macOS and `C:\…` on Windows.
+const absoluteSpelling = (path: string) => path.startsWith("/") || /^[A-Za-z]:[\\/]/.test(path);
+
 export function projectSource(value: unknown): ProjectSource | undefined {
   if (!value || typeof value !== "object") return undefined;
   const { name, remote, state, path, scope } = value as Record<string, unknown>;
   if ((name !== undefined && (typeof name !== "string" || !SOURCE_NAME.test(name))) ||
     typeof remote !== "string" || (state !== "mapped" && state !== "not_mapped" && state !== "missing" && state !== "mismatch") ||
-    (path !== undefined && (typeof path !== "string" || !path.startsWith("/"))) || (state !== "not_mapped" && path === undefined) ||
+    (path !== undefined && (typeof path !== "string" || !absoluteSpelling(path))) || (state !== "not_mapped" && path === undefined) ||
     !Array.isArray(scope) || !scope.every((p): p is string => typeof p === "string" && p !== "" && !p.split("/").some(segment => !segment || segment === "." || segment === ".."))) return undefined;
   return { ...(name === undefined ? {} : { name }), remote, state, ...(path ? { path } : {}), scope };
 }

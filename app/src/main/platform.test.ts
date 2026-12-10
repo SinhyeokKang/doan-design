@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { cliFileName, envPath, insidePath, isAbsolutePath, isInstalledLocation, PLATFORM, spawnOptions, withPath } from "./platform";
+import { cliFileName, envPath, insidePath, isAbsolutePath, isInstalledLocation, PLATFORM, slashed, spawnOptions, withPath } from "./platform";
 
 describe("PLATFORM", () => {
   test("is darwin on this Mac, where the app's tests run", () => {
@@ -75,6 +75,13 @@ describe("insidePath", () => {
   test("Windows ignores drive and letter case and answers with / separators", () => {
     expect(insidePath("C:\\Users\\홍길동\\repo", "c:\\users\\홍길동\\Repo\\.doan\\a b.html", "win32")).toBe(".doan/a b.html");
     expect(insidePath("C:\\repo", "C:\\repo2\\a.html", "win32")).toBeNull();
+  });
+});
+
+describe("slashed", () => {
+  test("turns Windows separators into / and leaves macOS names alone, where \\ is a legal character", () => {
+    expect(slashed(".doan\\canvases\\디자인 시안.html", "win32")).toBe(".doan/canvases/디자인 시안.html");
+    expect(slashed("a\\b.html", "darwin")).toBe("a\\b.html");
   });
 });
 

@@ -1,4 +1,6 @@
 import { readRegularFileNoFollowSync } from "../regularFile";
+import { win32 } from "node:path";
+import { PLATFORM } from "../platform";
 
 // A replacement never renames onto the target: it moves it aside, verifies what it moved, then creates exclusively.
 // Rules and accepted residuals: ARCHITECTURE §7 'Agent setup'.
@@ -13,7 +15,7 @@ export type SwapFs = Pick<typeof import("node:fs"), "lstatSync" | "readlinkSync"
 export interface FileSwapArgs { path: string; staged: string; id: string; bytes: Uint8Array; aside: string; parent: string | null }
 
 function code(error: unknown): string { return typeof error === "object" && error !== null && "code" in error ? String(error.code) : "UNKNOWN"; }
-function parentOf(path: string): string { return path.slice(0, path.lastIndexOf("/")) || "/"; }
+function parentOf(path: string): string { return PLATFORM === "win32" ? win32.dirname(path) : path.slice(0, path.lastIndexOf("/")) || "/"; }
 function parentId(fs: SwapFs, path: string): string | null {
   try { const s = fs.lstatSync(parentOf(path)); return s.isDirectory() ? `${s.dev}:${s.ino}` : null; } catch { return null; }
 }

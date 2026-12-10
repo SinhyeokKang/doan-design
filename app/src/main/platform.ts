@@ -37,6 +37,11 @@ export function insidePath(root: string, target: string, platform: Platform = PL
   return rel === ".." || rel.startsWith("../") || posix.isAbsolute(rel) ? null : rel;
 }
 
+// A native relative path as the app keeps every repo-relative path: with `/`.
+export function slashed(rel: string, platform: Platform = PLATFORM): string {
+  return platform === "win32" ? rel.replace(/\\/g, "/") : rel;
+}
+
 export function cliFileName(platform: Platform = PLATFORM): string {
   return platform === "win32" ? "doan.exe" : "doan";
 }

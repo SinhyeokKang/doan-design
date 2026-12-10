@@ -1,4 +1,6 @@
+import { win32 } from "node:path";
 import { launchEnv } from "../launchEnv";
+import { isAbsolutePath, PLATFORM } from "../platform";
 import { validProvider, type Provider } from "./types";
 export interface ProviderEnvInput {
   provider: Provider; inherited: Record<string, string | undefined>; path: string; profileDir: string; appRuntime: string; extra?: Record<string, string>;
@@ -11,7 +13,7 @@ const INHERITED = new Set(["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "LANG",
 // Grok, Antigravity and Copilot are isolated only through a dedicated HOME; Codex needs the real HOME for its keyring.
 const PROFILE_VARIABLE: Record<Provider, string> = { claude: "CLAUDE_CONFIG_DIR", codex: "CODEX_HOME", grok: "HOME", antigravity: "HOME", copilot: "HOME" };
 const RESERVED = new Set(["PATH", "DOAN_RUNTIME", "DOAN_APP_CONVERSATION", "DOAN_CONVERSATION_ID", "HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "GEMINI_HOME", "SSH_AUTH_SOCK", "GIT_CONFIG_GLOBAL"]);
-function absolute(value: unknown): value is string { return typeof value === "string" && value.startsWith("/") && !value.includes("\0"); }
+function absolute(value: unknown): value is string { return typeof value === "string" && isAbsolutePath(value); }
 function value(text: unknown): text is string { return typeof text === "string" && !text.includes("\0"); }
 export function providerEnv(input: ProviderEnvInput): ProviderEnv {
   if (!validProvider(input.provider)) return { ok: false, code: "invalid_provider" };
@@ -28,7 +30,7 @@ export function providerEnv(input: ProviderEnvInput): ProviderEnv {
   if (PROFILE_VARIABLE[input.provider] === "HOME") {
     // A dedicated HOME hides the user's git and ssh setup from the agent's tool shell; only these two come back.
     if (value(inherited.SSH_AUTH_SOCK) && inherited.SSH_AUTH_SOCK) env.SSH_AUTH_SOCK = inherited.SSH_AUTH_SOCK;
-    if (absolute(inherited.HOME)) env.GIT_CONFIG_GLOBAL = `${inherited.HOME.replace(/\/+$/, "")}/.gitconfig`;
+    if (absolute(inherited.HOME)) env.GIT_CONFIG_GLOBAL = PLATFORM === "win32" ? win32.join(inherited.HOME, ".gitconfig") : `${inherited.HOME.replace(/\/+$/, "")}/.gitconfig`;
   }
   return { ok: true, env };
 }

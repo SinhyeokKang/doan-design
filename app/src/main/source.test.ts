@@ -43,6 +43,9 @@ test("refuses a listing whose sources cannot be served apart", () => {
   expect(list([web, { remote: "github.com/acme/v2", state: "not_mapped", scope: [] }])).toBe("cliError");
   for (const name of ["Web", "-web", "..", "a/b", "", "x".repeat(65)]) expect(list([{ ...web, name }])).toBe("cliError");
   expect(list([{ ...web, path: "relative" }])).toBe("cliError");
+  // The CLI prints a drive path on Windows; a drive-relative or UNC spelling is not one.
+  expect(list([{ ...web, path: "C:\\Users\\홍길동\\web app" }])).toBe("list");
+  for (const path of ["C:web", "\\web", "\\\\server\\share"]) expect(list([{ ...web, path }])).toBe("cliError");
 });
 
 test("reads sources leniently only for well-formed entries", async () => {
