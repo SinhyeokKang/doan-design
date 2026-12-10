@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"time"
 
@@ -425,9 +424,9 @@ func readOnboardingReply(line []byte, op, token, runtimePath string) (map[string
 	return obj, nil, false
 }
 
-// ownBundle finds the Doan app containing this CLI by layout, Info.plist bundle id and contained executable. It is membership,
+// macBundle finds the Doan app containing this CLI by layout, Info.plist bundle id and contained executable. It is membership,
 // not authenticity (no signature is checked); no argument or environment can point it elsewhere.
-func ownBundle(executable func() (string, error)) (string, bool) {
+func macBundle(executable func() (string, error)) (string, bool) {
 	if executable == nil {
 		return "", false
 	}
@@ -540,17 +539,6 @@ func launchCommand(ctx context.Context, bundle string, background bool) *exec.Cm
 	cmd := exec.CommandContext(ctx, "/usr/bin/open", launchArgs(bundle, background)...)
 	cmd.Env = launchEnv(os.Getenv)
 	return cmd
-}
-
-// launchBundle opens the app through LaunchServices without this shell's environment. Foreground brings it to the
-// front; background leaves the app in use in front.
-func launchBundle(bundle string, background bool) error {
-	if runtime.GOOS != "darwin" {
-		return errors.New("opening Doan is supported only on macOS")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), bootstrapTimeout)
-	defer cancel()
-	return launchCommand(ctx, bundle, background).Run()
 }
 
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./@%+=:,-]+$`)

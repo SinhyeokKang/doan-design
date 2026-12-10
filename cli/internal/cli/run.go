@@ -180,11 +180,12 @@ func runtimePath() (string, *Error) {
 		}
 		return p, nil
 	}
-	home, e := os.UserHomeDir()
+	// ~/Library/Application Support on macOS, %APPDATA% on Windows.
+	config, e := os.UserConfigDir()
 	if e != nil {
 		return "", internal(e)
 	}
-	return filepath.Join(home, "Library", "Application Support", "doan", "runtime.json"), nil
+	return filepath.Join(config, "doan", "runtime.json"), nil
 }
 
 // onboardingRuntime, also used by open, treats a set but empty DOAN_RUNTIME as

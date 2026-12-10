@@ -37,7 +37,7 @@ func skillGuide(bundle string) (Outcome, *Error) {
 	}
 	body := strings.Replace(skillBody, presetListSlot+"\n", "Preset ids: "+strings.Join(ids, ", ")+".\n", 1)
 	if bundle != "" {
-		body += bundleNote(bundle)
+		body += onboardingNote(bundle)
 	}
 	return Outcome{Result: map[string]any{"version": Version, "body": body + "\n[doan:skill] end of guide v" + Version + "\n"}}, nil
 }

@@ -1,6 +1,9 @@
 package cli
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestWindowsBundleFindsTheAppNextToItsResources(t *testing.T) {
 	for _, tt := range []struct{ exe, app string }{
@@ -50,5 +53,23 @@ func TestWindowsBundleNoteNamesTheBundledCLI(t *testing.T) {
 	want := "\nOnboarding starts with `C:/Users/홍길동/AppData/Local/Programs/Doan/resources/bin/doan.exe onboarding start --json`.\n"
 	if got != want {
 		t.Fatalf("%q", got)
+	}
+}
+
+// The app gets only what a fresh Windows session has: the caller's agent profile and PATH stay behind.
+func TestWindowsLaunchEnvKeepsOnlyTheSessionVariables(t *testing.T) {
+	env := map[string]string{
+		"SystemRoot": `C:\Windows`, "USERPROFILE": `C:\Users\홍길동`, "APPDATA": `C:\Users\홍길동\AppData\Roaming`,
+		"LOCALAPPDATA": `C:\Users\홍길동\AppData\Local`, "TEMP": `C:\Users\홍길동\AppData\Local\Temp`, "USERNAME": "홍길동",
+		"PATH": `C:\agent\shims`, "CLAUDE_CONFIG_DIR": `C:\profile`, "CODEX_HOME": `C:\codex`,
+	}
+	got := windowsLaunchEnv(func(k string) string { return env[k] })
+	want := []string{
+		`Path=C:\Windows\System32;C:\Windows;C:\Windows\System32\Wbem;C:\Windows\System32\WindowsPowerShell\v1.0\`,
+		`SystemRoot=C:\Windows`, `TEMP=C:\Users\홍길동\AppData\Local\Temp`, `APPDATA=C:\Users\홍길동\AppData\Roaming`,
+		`LOCALAPPDATA=C:\Users\홍길동\AppData\Local`, `USERPROFILE=C:\Users\홍길동`, `USERNAME=홍길동`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
