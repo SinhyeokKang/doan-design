@@ -61,7 +61,7 @@
 - **중단 시점 상태(사용량 한도)** — A·B·C·E 모두 통합(`runner.ts` 주석 포함). 통합 HEAD `/verify`는 app-test에서 `playSession.pixels` 한 개만 실패(부하 35–53). D follow-up(`a2d07ee4d..9b499b137`, verify PASS)은 아직 통합 전이다: mirror commit `a2d07ee4d`는 빼고, `cli/internal/export/viewer/viewerApp.js` 재생성과 `output_test.go` export digest 재고정이 필요하다(handoff-D). 남은 순서: D 통합 → D 리뷰 → D4 연결 Task(C1·B6·E2) → G6 guard → F → G.
 - **D 통합**(`d80bc5183`, mirror commit `a2d07ee4d` 제외). 통합 HEAD 전체 `/verify`(부하 4)는 `agentSetup/windows.test.ts` 하나만 실패한다: fixture가 옛 설치 폴더 `Programs\Doan`을 쓴다. D round 2 worker가 고친다.
 - **D 리뷰**(🔴 0, 🟡 6) 수정과 `index.ts` 연결(C1 `outerFence`/`conversationFence`, E2 `windowsUpdater`/`windowsInstallEligibility`; B6은 이미 연결됨)은 새 worker(`ctx_999a281d9f21`, 최신 통합본 기준)가 한다.
-- **Windows Project Settings의 폴더 추가** — 사용자 결정 대기(lead에 question 메일). 권장: Windows에서만 Add file / Add folder 버튼 두 개.
+- **Windows Project Settings의 추가 버튼**(사용자 결정, lead 경유) — Windows에서는 "Add…" 버튼 하나가 "File…"과 "Folder…" 항목이 있는 작은 메뉴를 열고, 각 항목이 맞는 대화상자를 연다. macOS는 지금의 합친 대화상자 그대로다. draft에 버튼과 열린 메뉴 tile을 그린다(앱의 공용 menu primitive, 문구는 `clarify` preset).
 - **draft frame 05 문구를 결정에 맞춤** — "Quit의 대화 중 확인을 거친다"를 "확인 없이 Quit과 같다"로 고쳤다(`doan check` 통과).
 - A·B·C·D·E 워커와 리뷰어 worktree를 모두 정리했다(증거는 `.scratch/windows-port-evidence/`).
 
