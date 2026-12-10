@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { constants, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { constants, lstatSync, statSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -295,15 +295,16 @@ describe("syncAntigravityMcpProfile & clearAntigravityMcpProfile", () => {
     expect(realpathSync(profileTokenPath())).toBe(realpathSync(appTokens));
   });
 
-  test("on Windows copies the token at each sync instead of linking it, and a later sync brings the new token", () => {
+  test("on Windows hard-links the token, so agy's refreshes reach the user's file as the macOS link does", () => {
     writeUserConfig('{"mcpServers":{"figma":{"url":"https://mcp.figma.com/mcp"}}}');
     const appTokens = writeToken("app", '{"app":1}');
     syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true, platform: "win32" });
-    expect(lstatSync(profileTokenPath()).isFile()).toBe(true);
-    expect(readFileSync(profileTokenPath(), "utf8")).toBe('{"app":1}');
-    writeFileSync(appTokens, '{"app":2}');
+    expect(lstatSync(profileTokenPath()).isSymbolicLink()).toBe(false);
+    expect(statSync(profileTokenPath()).ino).toBe(statSync(appTokens).ino);
+    writeFileSync(profileTokenPath(), '{"refreshed":true}');
+    expect(readFileSync(appTokens, "utf8")).toBe('{"refreshed":true}');
     syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true, platform: "win32" });
-    expect(readFileSync(profileTokenPath(), "utf8")).toBe('{"app":2}');
+    expect(statSync(profileTokenPath()).ino).toBe(statSync(appTokens).ino);
   });
 
   test.each(["inside", "outside"])("sync handles a user config symlink %s userData", location => {

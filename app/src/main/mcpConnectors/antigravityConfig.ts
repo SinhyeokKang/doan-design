@@ -4,6 +4,7 @@ import {
   constants,
   fstatSync,
   fsyncSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -320,6 +321,21 @@ function replaceSymlinkAtomic(target: string, linkPath: string, authRoot: string
   }
 }
 
+function replaceHardLinkAtomic(target: string, linkPath: string, authRoot: string): void {
+  const existing = lstatSync(linkPath, { throwIfNoEntry: false }), wanted = statSync(target);
+  if (existing?.isFile() && existing.dev === wanted.dev && existing.ino === wanted.ino) return;
+  mkdirSync(dirname(linkPath), { recursive: true, mode: 0o700 });
+  const temp = join(authRoot, `.mcp-tokens-${randomUUID()}.tmp`);
+  try {
+    linkSync(target, temp);
+    if (existing?.isDirectory()) removePlaintextFile(linkPath, authRoot);
+    renameSync(temp, linkPath);
+  } catch (error) {
+    try { rmSync(temp, { force: true }); } catch { /* Best-effort cleanup of temp link. */ }
+    throw error;
+  }
+}
+
 function resolveTokenCandidate(candidatePath: string, realUserData: string): string | null {
   try {
     const real = resolveOutsideUserData(candidatePath, realUserData);
@@ -371,9 +387,12 @@ export function syncAntigravityMcpProfile(options: SyncAntigravityMcpProfileOpti
   const target = appReal ?? cliReal;
 
   if (target === null) removePlaintextFile(tokensPath, authRoot);
-  // A Windows file symlink needs administrator rights or Developer Mode, so the token is copied instead; this runs at
-  // every turn start, so the copy is as fresh as the link would be when agy reads it.
-  else if ((options.platform ?? PLATFORM) === "win32") writeProfileFileAtomic(tokensPath, authRoot, readRegularFileNoFollowSync(target, MAX_CONFIG_BYTES).toString("utf8"));
+  // A Windows file symlink needs administrator rights or Developer Mode. A hard link keeps the symlink's behaviour (agy's
+  // token refreshes reach the user's file); only where it cannot be made (another volume) is the token copied each turn.
+  else if ((options.platform ?? PLATFORM) === "win32") {
+    try { replaceHardLinkAtomic(target, tokensPath, authRoot); }
+    catch { writeProfileFileAtomic(tokensPath, authRoot, readRegularFileNoFollowSync(target, MAX_CONFIG_BYTES).toString("utf8")); }
+  }
   else replaceSymlinkAtomic(target, tokensPath, authRoot);
   writeProfileFileAtomic(configPath, authRoot, buildProfileMcpConfig(parsed));
   return { parsed, tokenSource };
