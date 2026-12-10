@@ -22,6 +22,15 @@
   - 사용자 본인의 Windows 계정에서 한다(이번에만 실제 상태 규칙의 예외). 끝나면 F의 정리 절차로 PATH, junction, 로그인을 지운다.
   - 자동 업데이트는 로컬 generic feed로 확인한다.
 
+- **Windows chrome draft**: `.doan/canvases/00-upcoming/windows-chrome.html`(canvas id `windows-chrome`)이 창, overlay, 메뉴, 표기, 문구, prototype window의 원본이다. 아래 '창과 메뉴'·'키 입력과 표기'·'문구'와 다르면 draft를 따른다. 문구 대상 전체는 frame 09다.
+  - 960–약 1169 px에서 업데이트가 있으면 Update 버튼을 32×32 아이콘("Restart to Update")으로 접는다. 접힌 usage + 전체 버튼이 tab capsule 앞에 8 px 미만을 남길 때다. 재시작 중에는 14 px spinner, disabled, "Restarting"이다.
+  - prototype window는 최소 폭 360을 두고, 약 498 px 아래에서 Reload와 오른쪽 묶음을 More 메뉴로 옮긴다(`fit.ts`도 같은 폭). 대화 badge는 More 버튼과 메뉴 항목에 둔다.
+  - Windows에서만 usage ring이 1238 px에서 +3으로 접히는 것은 기존 규칙대로다.
+  - Settings…는 File 메뉴에 둔다. ≡ 버튼은 전체 화면, prototype window, 첫 실행에서도 x16에 둔다(`.traffic-space`의 `aria-hidden`을 뺀다).
+  - 창 버튼 overlay 색은 지금 화면의 surface를 따른다(Welcome은 `--surface-panel`).
+  - Zoom 메뉴는 min-width 184px, width max-content다. "Close Window Ctrl+W"는 Windows 메인 창에서 Quit과 같다.
+  - `env(titlebar-area-*)`에는 fallback을 둔다. 없으면 macOS에서 calc가 무효가 되어 header 여백이 사라진다. 전체 화면 여백 0은 `:root[data-fullscreen]` 규칙으로 둔다.
+
 ## 원칙
 
 - **플랫폼 분기는 한 곳에 모은다.**
