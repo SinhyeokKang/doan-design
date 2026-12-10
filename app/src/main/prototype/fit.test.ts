@@ -25,7 +25,7 @@ describe("chrome constants", () => {
   });
 });
 
-// windows-chrome frames 07 and 11: on Windows the caption buttons take ≈138 more; below 360 + 138 Reload and the right
+// On Windows the caption buttons take ≈138 more; below 360 + 138 Reload and the right
 // group become one 32 px More button, and the name's row is decided with them gone.
 describe("prototypeSideLayout on Windows", () => {
   test("the group stays from 498, the narrowest width that keeps it 12 after Reload and 16 before the caption buttons", () => {

@@ -147,7 +147,7 @@ describe("usageBusy", () => {
   });
 });
 
-// windows-chrome frames 03 and 10: the full button is 168.9 wide, usage folds to 60 with two or more providers.
+// The full button is 168.9 wide, and usage folds to 60 with two or more providers.
 describe("the update button's fold (Windows)", () => {
   it("assumes usage at its folded width", () => {
     expect([0, 1, 2, 4].map(usageFoldedWidth)).toEqual([0, 32, 60, 60]);

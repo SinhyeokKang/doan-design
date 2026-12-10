@@ -848,7 +848,7 @@ describe("the conversation panel's styles", () => {
   });
 });
 
-// windows-chrome frames 07 and 11: on Windows, below 360 + the caption buttons Reload and the right group become More.
+// On Windows, below 360 + the caption buttons Reload and the right group become More.
 describe("WindowShell on Windows", () => {
   const windows = { appMenu: { platform: "win32" as const, popup: noop } };
   const conv = (badge: ShellConversation["button"]["badge"], name: string): ShellConversation => ({ button: { label: "Show conversation", badge, name }, open: false, width: 0, bounds: { min: 0, max: 0 }, onToggle: noop, onResize: noop, preview: noop });

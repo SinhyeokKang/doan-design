@@ -80,7 +80,7 @@ describe("UpdateHeaderButtonView popover words", () => {
   });
 });
 
-// Windows (windows-chrome frame 10): folded to its icon, the label is the name and the tooltip; a hidden copy of the full
+// Windows: folded to its icon, the label is the name and the tooltip; a hidden copy of the full
 // button is drawn only where the fold is measured.
 describe("UpdateHeaderButtonView on Windows", () => {
   it("full: the shipped button plus a hidden, unfocusable copy to measure", () => {
