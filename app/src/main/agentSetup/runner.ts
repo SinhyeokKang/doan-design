@@ -229,7 +229,7 @@ export function setupEligibility(options: Pick<AgentSetupOptions, "home" | "reso
   return (options.platform ?? PLATFORM) === "win32" ? windowsEligibility(options).eligibility : eligibilityOf(options).eligibility;
 }
 
-// Windows sets up only the per-user NSIS install (`%LOCALAPPDATA%\Programs\Doan`), as updates do (platform.ts).
+// Windows sets up only the per-user NSIS install (`%LOCALAPPDATA%\Programs\doan-app`), as updates do (platform.ts).
 function windowsEligibility(options: Pick<AgentSetupOptions, "isPackaged" | "exePath" | "localAppData">) {
   const exePath = options.exePath ?? process.execPath, installDir = win32.dirname(exePath);
   const eligibility: Eligibility = !options.isPackaged ? "dev" : isInstalledLocation(exePath, options.localAppData ?? process.env.LOCALAPPDATA) ? "eligible" : "not-installed";
