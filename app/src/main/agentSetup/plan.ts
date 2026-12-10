@@ -1,6 +1,6 @@
 import { posix } from "node:path";
 import { pathFor } from "../platform";
-import { isDoanJunction } from "./windows";
+import { windowsPathInside } from "../windowsPath";
 import { PROVIDERS, type Provider } from "../agentAuth/types";
 import type { Ineligible, SetupItem, SetupTarget } from "./notice";
 
@@ -19,7 +19,7 @@ export interface Observation {
 }
 // `want` is the link value, or the file content when `file`. `root` is the deepest folder the runner may not
 // create: provider folders are never created. `after` lists the targets this one goes through.
-// `owner` (Windows): the install folder a link must point inside to be Doan's (windows.ts isDoanJunction).
+// `owner` (Windows): the install folder a link must point inside to be Doan's (isDoanJunction below).
 export interface PlannedTarget { target: SetupTarget; path: string; want: string; file?: true; root: string; providers: Provider[]; after: SetupTarget[]; owner?: string }
 export type Step = { target: SetupTarget; path: string } & (
   | { action: "create" | "replace" | "keep" }
@@ -33,6 +33,12 @@ export type Step = { target: SetupTarget; path: string } & (
 export interface Outcome { ok: boolean; real: string | null; item?: SetupItem }
 
 const MISSING: Observation = { kind: "missing" };
+
+// Windows: a link is Doan's only when it points inside the install folder (Doan only ever makes junctions there). The
+// NSIS uninstaller removes exactly what this and windows.ts isDoanPathEntry accept.
+export function isDoanJunction(observation: { kind: string; value?: string | null }, installDir: string): boolean {
+  return observation.kind === "symlink" && typeof observation.value === "string" && windowsPathInside(installDir, observation.value) !== null;
+}
 
 export function installEligibility(bundle: string, home: string, packaged: boolean): Eligibility {
   if (!packaged) return "dev";

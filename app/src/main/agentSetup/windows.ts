@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { win32 } from "node:path";
-import { windowsPathInside } from "../windowsPath";
 import { codexRuleText, mergeClaudeAllow, type ClaudeAllowMerge, type PlannedTarget, type ProviderDir } from "./plan";
 
 // Windows agent setup (ARCHITECTURE §7 'Agent setup'): the install folder's resources\bin goes on the user PATH and the
@@ -15,10 +15,8 @@ const trimmed = (entry: string) => entry.replace(/\\+$/, "").toLowerCase();
 export function isDoanPathEntry(entry: string, installDir: string): boolean {
   return entry !== "" && trimmed(entry) === trimmed(binDir(installDir));
 }
-// A link is Doan's only when it points inside the install folder (Doan only ever makes junctions there).
-export function isDoanJunction(observation: { kind: string; value?: string | null }, installDir: string): boolean {
-  return observation.kind === "symlink" && typeof observation.value === "string" && windowsPathInside(installDir, observation.value) !== null;
-}
+// The junction half of the rule lives in plan.ts (classifyTarget uses it).
+export { isDoanJunction } from "./plan";
 
 // The raw (unexpanded) user Path: Doan's entry is appended once; every other entry stays exactly as it was.
 export function addToUserPath(raw: string, dir: string): { value: string; changed: boolean } {
@@ -49,21 +47,37 @@ export function windowsSetupPlan(installDir: string, userProfile: string, provid
 }
 
 const psString = (text: string) => `'${text.replaceAll("'", "''")}'`;
-// The line About gives when Doan could not write the user Path itself: the same append, keeping the value's kind.
+// The line About gives when Doan could not write the user Path itself: the same append, only when the entry is not
+// there yet (case and a trailing backslash ignored, as isDoanPathEntry), keeping the value's kind.
 export function userPathCommand(dir: string): string {
-  return `$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment'); $p = $k.GetValue('Path', '', 'DoNotExpandEnvironmentNames'); $k.SetValue('Path', ((@($p.TrimEnd(';'), ${psString(dir)}) -ne '') -join ';'), 'ExpandString')`;
+  const quoted = psString(dir.replace(/\\+$/, ""));
+  return `$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment'); $p = [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames'); if (-not (($p -split ';') | Where-Object { $_.TrimEnd('\\') -ieq ${quoted} })) { $k.SetValue('Path', ((@($p.TrimEnd(';'), ${quoted}) -ne '') -join ';'), 'ExpandString') }`;
 }
 
 // Reads and writes HKCU\Environment\Path through PowerShell, never [Environment]::SetEnvironmentVariable (it turns
 // REG_EXPAND_SZ into REG_SZ) or setx (1024 characters). Values cross as base64 UTF-8, so no code page touches them.
-export interface UserPathIo { read(): Promise<string>; write(value: string): Promise<void> }
-const READ_SCRIPT = [
-  "$ErrorActionPreference = 'Stop'",
-  "$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')",
-  "$p = if ($k) { $k.GetValue('Path', '', 'DoNotExpandEnvironmentNames') } else { '' }",
-  "[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([string]$p)))",
-].join("\n");
-export function writeScript(value: string): string {
+// announced: Windows was told about the change (WM_SETTINGCHANGE); a write stands even when this failed.
+export interface UserPathIo { read(): Promise<string>; write(value: string): Promise<{ announced: boolean }> }
+
+// The value is printed between nonce markers with whether it exists: output with no markers is a failed read, never an
+// empty Path, so a lost answer cannot make the write drop every other entry.
+export function readScript(nonce: string): string {
+  return [
+    "$ErrorActionPreference = 'Stop'",
+    "$k = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Environment')",
+    "$e = if ($k -and ($k.GetValueNames() -contains 'Path')) { '1' } else { '0' }",
+    "$p = if ($e -eq '1') { [string]$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames') } else { '' }",
+    `[Console]::Out.Write('${nonce}:' + $e + ':' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($p)) + ':${nonce}')`,
+  ].join("\n");
+}
+export function parseUserPathRead(stdout: string, nonce: string): string | null {
+  const match = new RegExp(`${nonce}:([01]):([A-Za-z0-9+/=]*):${nonce}`).exec(stdout);
+  if (!match) return null;
+  return match[1] === "0" ? "" : Buffer.from(match[2]!, "base64").toString("utf8");
+}
+
+// The written marker is printed right after SetValue; the broadcast after it may fail or time out on its own.
+export function writeScript(value: string, nonce: string): string {
   const encoded = Buffer.from(value, "utf8").toString("base64");
   return [
     "$ErrorActionPreference = 'Stop'",
@@ -72,26 +86,43 @@ export function writeScript(value: string): string {
     // A value that exists keeps its kind; a new one is REG_EXPAND_SZ, as Windows makes it.
     "$kind = if ($k.GetValueNames() -contains 'Path') { $k.GetValueKind('Path') } else { [Microsoft.Win32.RegistryValueKind]::ExpandString }",
     "$k.SetValue('Path', $v, $kind)",
-    "Add-Type -Namespace Doan -Name Env -MemberDefinition '[DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint Msg, System.UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);'",
-    "$r = [System.UIntPtr]::Zero",
-    "[void][Doan.Env]::SendMessageTimeout([System.IntPtr]0xffff, 0x1A, [System.UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$r)",
+    `[Console]::Out.Write('${nonce}:written:')`,
+    "try {",
+    "  Add-Type -Namespace Doan -Name Env -MemberDefinition '[DllImport(\"user32.dll\", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint Msg, System.UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);'",
+    "  $r = [System.UIntPtr]::Zero",
+    "  [void][Doan.Env]::SendMessageTimeout([System.IntPtr]0xffff, 0x1A, [System.UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$r)",
+    `  [Console]::Out.Write('${nonce}:announced')`,
+    "} catch { }",
   ].join("\n");
 }
+export function parseUserPathWrite(stdout: string, nonce: string): { written: boolean; announced: boolean } {
+  return { written: stdout.includes(`${nonce}:written:`), announced: stdout.includes(`${nonce}:announced`) };
+}
 
-function powershell(script: string, env: NodeJS.ProcessEnv): Promise<string> {
+export type PowerShellRun = (script: string) => Promise<{ stdout: string; failed: boolean }>;
+function powershell(env: NodeJS.ProcessEnv): PowerShellRun {
   const root = Object.entries(env).find(([key]) => key.toUpperCase() === "SYSTEMROOT")?.[1] ?? "C:\\Windows";
   const exe = win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  // -EncodedCommand takes UTF-16LE, so the script needs no quoting; output is ASCII base64 or nothing.
-  const encoded = Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, "utf16le").toString("base64");
-  return new Promise((resolve, reject) => {
+  return script => new Promise(resolve => {
+    // -EncodedCommand takes UTF-16LE, so the script needs no quoting; output is ASCII markers and base64.
+    const encoded = Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, "utf16le").toString("base64");
     execFile(exe, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded], { windowsHide: true, timeout: 20_000, env }, (error, stdout) => {
-      if (error) reject(error); else resolve(String(stdout));
+      resolve({ stdout: String(stdout), failed: error !== null });
     });
   });
 }
-export function powerShellUserPath(env: NodeJS.ProcessEnv = process.env): UserPathIo {
+// A timed-out or failed process still counts as written once its marker came out: the value is in the registry.
+export function powerShellUserPath(env: NodeJS.ProcessEnv = process.env, run: PowerShellRun = powershell(env), nonce = () => randomBytes(16).toString("hex")): UserPathIo {
   return {
-    read: async () => Buffer.from((await powershell(READ_SCRIPT, env)).trim(), "base64").toString("utf8"),
-    write: async value => { await powershell(writeScript(value), env); },
+    read: async () => {
+      const id = nonce(), out = await run(readScript(id)), value = parseUserPathRead(out.stdout, id);
+      if (value === null) throw new Error(out.failed ? "the user Path could not be read" : "the user Path read gave no answer");
+      return value;
+    },
+    write: async value => {
+      const id = nonce(), out = parseUserPathWrite((await run(writeScript(value, id))).stdout, id);
+      if (!out.written) throw new Error("the user Path could not be written");
+      return { announced: out.announced };
+    },
   };
 }

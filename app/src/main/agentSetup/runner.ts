@@ -259,6 +259,19 @@ const providerDirs = (home: string) => (["claude", "codex", "gemini"] as const s
 
 // Windows: the install folder's resources\bin goes on the user Path (recorded as "cli", which the rule and settings
 // wait for), then the junctions and files as on macOS. Paths stay whole: About shows them without `~`.
+// Puts dir on the user Path. A failed read never writes; a write that landed counts even when the broadcast failed.
+export async function ensureUserPath(io: UserPathIo, dir: string, log: (message: string) => void): Promise<{ pathAdded: boolean; pathItem?: SetupItem }> {
+  try {
+    const next = addToUserPath(await io.read(), dir);
+    if (next.changed && !(await io.write(next.value)).announced) log("user Path written; Windows was not told about the change, so new terminals may need a sign-out first");
+    log(`user Path: ${next.changed ? "added" : "kept"} ${dir}`);
+    return { pathAdded: next.changed };
+  } catch (error) {
+    log(`user Path could not be written: ${error instanceof Error ? error.message : String(error)}`);
+    return { pathAdded: false, pathItem: { target: "cli", path: dir, providers: [...PROVIDERS], reason: "path-failed", command: userPathCommand(dir) } };
+  }
+}
+
 async function runWindowsSetup(options: AgentSetupOptions, log: (message: string) => void): Promise<AgentSetupResult> {
   const home = canonical(options.home) ?? options.home, { installDir, eligibility } = windowsEligibility(options);
   if (eligibility !== "eligible") {
@@ -266,15 +279,7 @@ async function runWindowsSetup(options: AgentSetupOptions, log: (message: string
     return { home, items: [{ target: "copy", path: installDir, providers: [...PROVIDERS], reason: "not-eligible", eligibility }], steps: [] };
   }
   const dir = binDir(installDir), outcomes = new Map<SetupTarget, Outcome>(), io = options.userPath ?? powerShellUserPath();
-  let pathAdded = false, pathItem: SetupItem | undefined;
-  try {
-    const next = addToUserPath(await io.read(), dir);
-    if (next.changed) { await io.write(next.value); pathAdded = true; }
-    log(`user Path: ${next.changed ? "added" : "kept"} ${dir}`);
-  } catch (error) {
-    log(`user Path could not be written: ${error instanceof Error ? error.message : String(error)}`);
-    pathItem = { target: "cli", path: dir, providers: [...PROVIDERS], reason: "path-failed", command: userPathCommand(dir) };
-  }
+  const { pathAdded, pathItem } = await ensureUserPath(io, dir, log);
   outcomes.set("cli", { ok: pathItem === undefined, real: null, ...(pathItem ? { item: pathItem } : {}) });
   const applied = await applyTargets(windowsSetupPlan(installDir, home, providerDirs(home)), outcomes, options, home, log);
   return { home, items: [...(pathItem ? [pathItem] : []), ...applied.items], steps: applied.steps, ...(pathAdded ? { pathAdded: true as const } : {}) };

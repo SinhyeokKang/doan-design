@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { addToUserPath, binDir, isDoanJunction, isDoanPathEntry, removeFromUserPath, userPathCommand, windowsSetupPlan, writeScript } from "./windows";
+import { addToUserPath, binDir, isDoanJunction, isDoanPathEntry, parseUserPathRead, powerShellUserPath, readScript, removeFromUserPath, userPathCommand, windowsSetupPlan, writeScript, type PowerShellRun } from "./windows";
 import { classifyTarget } from "./plan";
 import { swapLink, type SwapFs } from "./swap";
 import { aboutNotice } from "./notice";
-import { runAgentSetup, setupEligibility } from "./runner";
+import { ensureUserPath, runAgentSetup, setupEligibility } from "./runner";
 
 const INSTALL = "C:\\Users\\홍 길동\\AppData\\Local\\Programs\\Doan";
 const BIN = "C:\\Users\\홍 길동\\AppData\\Local\\Programs\\Doan\\resources\\bin";
@@ -78,7 +78,7 @@ describe("windowsSetupPlan", () => {
 
 describe("user Path writes", () => {
   it("never uses SetEnvironmentVariable or setx, keeps the value's kind and announces the change", () => {
-    const script = writeScript(`C:\\a;${BIN}`);
+    const script = writeScript(`C:\\a;${BIN}`, "n0");
     expect(script).not.toMatch(/SetEnvironmentVariable|setx/i);
     expect(script).toContain("GetValueKind('Path')");
     expect(script).toContain("ExpandString");
@@ -87,12 +87,42 @@ describe("user Path writes", () => {
     expect(script).toContain(Buffer.from(`C:\\a;${BIN}`, "utf8").toString("base64"));
     expect(script).not.toContain("홍");
   });
+  it("reads the value only between its markers; output without them is a failed read, never an empty Path", async () => {
+    expect(readScript("n1")).toContain("'n1:'");
+    expect(parseUserPathRead(`junk n1:1:${Buffer.from("C:\\a;홍", "utf8").toString("base64")}:n1`, "n1")).toBe("C:\\a;홍");
+    expect(parseUserPathRead("n1:0::n1", "n1")).toBe("");
+    expect(parseUserPathRead("n1:1::n1", "n1")).toBe("");
+    expect(parseUserPathRead("", "n1")).toBeNull();
+    expect(parseUserPathRead("n2:1:QQ==:n2", "n1")).toBeNull();
+    const run = vi.fn<PowerShellRun>(async () => ({ stdout: "", failed: false }));
+    const io = powerShellUserPath({}, run, () => "n1");
+    await expect(io.read()).rejects.toThrow("no answer");
+    const write = vi.fn();
+    const result = await ensureUserPath({ read: io.read, write }, BIN, () => {});
+    expect(write).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ pathAdded: false, pathItem: { reason: "path-failed" } });
+  });
+  it("keeps a write that landed when the broadcast after it failed or timed out", async () => {
+    const run = vi.fn<PowerShellRun>(async () => ({ stdout: "n1:written:", failed: true }));
+    expect(await powerShellUserPath({}, run, () => "n1").write("C:\\a")).toEqual({ announced: false });
+    const gone = vi.fn<PowerShellRun>(async () => ({ stdout: "", failed: true }));
+    await expect(powerShellUserPath({}, gone, () => "n1").write("C:\\a")).rejects.toThrow("could not be written");
+    const log = vi.fn();
+    const result = await ensureUserPath({ read: async () => "C:\\a", write: async () => ({ announced: false }) }, BIN, log);
+    expect(result).toEqual({ pathAdded: true });
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("not told"));
+    const script = writeScript("C:\\a", "n1");
+    expect(script.indexOf("'n1:written:'")).toBeGreaterThan(script.indexOf("SetValue"));
+    expect(script.indexOf("'n1:written:'")).toBeLessThan(script.indexOf("try {"));
+  });
   it("gives About a one-line PowerShell command that appends the same entry as an expandable value", () => {
     const command = userPathCommand("C:\\Users\\O'Brien\\AppData\\Local\\Programs\\Doan\\resources\\bin");
     expect(command).not.toContain("\n");
     expect(command).toContain("'C:\\Users\\O''Brien\\AppData\\Local\\Programs\\Doan\\resources\\bin'");
     expect(command).toContain("'DoNotExpandEnvironmentNames'");
     expect(command).toContain("'ExpandString'");
+    // Added only when no entry already matches without case and trailing backslash.
+    expect(command).toContain("if (-not (($p -split ';') | Where-Object { $_.TrimEnd('\\') -ieq 'C:\\Users\\O''Brien\\AppData\\Local\\Programs\\Doan\\resources\\bin' }))");
   });
 });
 
