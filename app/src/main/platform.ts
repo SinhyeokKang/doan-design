@@ -1,0 +1,56 @@
+import { posix, win32 } from "node:path";
+import type { Platform } from "../platform/labels";
+import { windowsPathInside } from "./windowsPath";
+
+export type { Platform };
+
+// main's one platform decision: every Windows branch in main takes its platform from here.
+export const PLATFORM: Platform = process.platform === "win32" ? "win32" : "darwin";
+
+// macOS runs agents and git as their own process group (`detached`), which Stop ends whole. Windows has no process
+// groups to detach into, and without windowsHide each child opens a console window.
+export function spawnOptions(platform: Platform = PLATFORM, group = true): { detached: boolean; windowsHide?: true } {
+  return platform === "win32" ? { detached: false, windowsHide: true } : { detached: group };
+}
+
+// The NSIS per-user install folder: `%LOCALAPPDATA%\Programs\Doan\Doan.exe`.
+export function isInstalledLocation(exePath: string, localAppData: string | undefined): boolean {
+  if (!localAppData || !isAbsolutePath(localAppData, "win32") || !isAbsolutePath(exePath, "win32")) return false;
+  const folder = win32.join(localAppData, "Programs", "Doan");
+  return win32.basename(exePath).toLowerCase() === "doan.exe" && windowsPathInside(folder, win32.dirname(exePath)) === "";
+}
+
+// Windows: only a drive-letter path. A UNC or device path (`\\.\pipe\…`) and a drive-relative `\x` are refused.
+export function isAbsolutePath(value: string, platform: Platform = PLATFORM): boolean {
+  if (value.includes("\0")) return false;
+  return platform === "win32" ? /^[A-Za-z]:[\\/]/.test(value) : value.startsWith("/");
+}
+
+export function pathFor(platform: Platform = PLATFORM): typeof posix {
+  return platform === "win32" ? win32 : posix;
+}
+
+// The path of `target` below `root` with `/` separators, "" for the root itself, null outside it.
+export function insidePath(root: string, target: string, platform: Platform = PLATFORM): string | null {
+  if (platform === "win32") return windowsPathInside(root, target);
+  const rel = posix.relative(root, target);
+  return rel === ".." || rel.startsWith("../") || posix.isAbsolute(rel) ? null : rel;
+}
+
+export function cliFileName(platform: Platform = PLATFORM): string {
+  return platform === "win32" ? "doan.exe" : "doan";
+}
+
+// Windows environment names ignore case, but a plain object passed to spawn does not: one PATH key, every other
+// spelling (`Path`) dropped, so a child never sees two.
+export function envPath(env: Record<string, string | undefined>, platform: Platform = PLATFORM): string | undefined {
+  if (platform !== "win32") return env.PATH;
+  return Object.entries(env).find(([key]) => key.toUpperCase() === "PATH")?.[1];
+}
+
+export function withPath<T extends Record<string, string | undefined>>(env: T, value: string, platform: Platform = PLATFORM): T & { PATH: string } {
+  const out: Record<string, string | undefined> = {};
+  for (const [key, text] of Object.entries(env)) if (platform !== "win32" || key.toUpperCase() !== "PATH") out[key] = text;
+  out.PATH = value;
+  return out as T & { PATH: string };
+}

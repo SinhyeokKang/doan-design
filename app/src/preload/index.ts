@@ -1,4 +1,5 @@
 import type { ControlUiRequest, ControlTerminal, ControlReceipt } from "../main/controlOperations";
+import type { Platform } from "../platform/labels";
 import type { WorkItem } from "../main/workState";
 import type { ConversationWork } from "../main/conversationWork";
 import type { OpenAnswer, OpenAsk, OpenLinkResult } from "../main/deepLinks";
@@ -98,6 +99,8 @@ function clockHour12(argv: readonly string[]): boolean {
 const api = {
   // Whether the clock reads in 12-hour form (macOS's setting when this window opened; a change applies after a restart).
   clockHour12: clockHour12(process.argv),
+  // The platform the window runs on, for shortcut labels and names (platform/labels.ts); main's own is main/platform.ts.
+  platform: (process.platform === "win32" ? "win32" : "darwin") as Platform,
   // Subscribe before getWork so a signal received during the read is not lost.
   getWork: (): Promise<WorkItem[]> => ipcRenderer.invoke("work:get"),
   onWorkChanged(listener: (items: WorkItem[]) => void): () => void {

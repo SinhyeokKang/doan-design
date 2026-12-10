@@ -15,6 +15,12 @@ import type { FolderState } from "./folderState";
 // Electron-free on purpose, like shell.ts: index.ts supplies the open projects
 // and the selection, and owns the app lifecycle around this.
 
+// The app socket's name on Windows (schema/runtime.v1.schema.json `socket`): 16 random bytes keep it unguessable.
+export function pipeName(random: Uint8Array): string {
+  if (random.length !== 16) throw new Error("pipe name needs 16 random bytes");
+  return `\\\\.\\pipe\\doan-${Buffer.from(random).toString("hex")}`;
+}
+
 // The CLI's maxResponseLine (active.go); line_limit_test.go reads this line.
 const LINE_LIMIT = 64 * 1024;
 export const LINE_WAIT_MS = 2000;

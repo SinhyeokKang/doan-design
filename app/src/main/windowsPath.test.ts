@@ -143,7 +143,7 @@ describe("windowsLaunch", () => {
     });
   });
   test("wraps an npm shim in cmd.exe when no node is found", () => {
-    expect(windowsLaunch(`${NPM}\\codex.cmd`, [], deps([], null)).command).toBe("C:\\Windows\\system32\\cmd.exe");
+    expect(windowsLaunch(`${NPM}\\codex.cmd`, [], deps([], null))?.command).toBe("C:\\Windows\\system32\\cmd.exe");
   });
   test("gives null for a batch file whose arguments cmd.exe cannot carry", () => {
     expect(windowsLaunch("C:\\x\\plain.cmd", ["a\nb"], deps())).toBeNull();

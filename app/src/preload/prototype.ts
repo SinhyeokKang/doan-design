@@ -1,6 +1,7 @@
 // The prototype window's preload; conversation calls use the main window's channels, where main re-checks the window
 // role and scopes them to the playing canvas. No canvas Trash, capture or full account, settings or work reads.
 import { contextBridge, ipcRenderer, webUtils } from "electron";
+import type { Platform } from "../platform/labels";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
 import type { UsageEntry } from "../main/agentAuth/usageTypes";
@@ -32,7 +33,7 @@ export type SharedWithMain =
   | "answerConversationQuestion" | "readConversation" | "listConversationModels" | "listConversationSkills"
   | "chooseAttachments" | "addAttachmentFiles" | "addPastedImage" | "addPastedText" | "removeAttachment" | "recheckAttachments" | "attachmentsFromPaths" | "releaseAttachments"
   | "onConversationEvent" | "onConversationStage" | "onConversationBoundary" | "onConversationTasks" | "onAgentAuth" | "designSkills" | "onWindowVisible" | "droppedPath"
-  | "deleteConversation" | "readAgentUsage" | "onAgentUsage" | "clockHour12"
+  | "deleteConversation" | "readAgentUsage" | "onAgentUsage" | "clockHour12" | "platform"
   | "getThumbnail" | "setThumbnailVisibility" | "onThumbnailChanged";
 
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
@@ -52,6 +53,8 @@ function clockHour12(argv: readonly string[]): boolean {
 const api = {
   // Whether the conversation panel's clock reads in 12-hour form (macOS's setting when this window opened).
   clockHour12: clockHour12(process.argv),
+  // As in the main preload.
+  platform: (process.platform === "win32" ? "win32" : "darwin") as Platform,
   read: (): Promise<PrototypeView | null> => ipcRenderer.invoke("prototype:read"),
   onChanged(listener: (view: PrototypeView | null) => void): () => void {
     const receive = (_event: Electron.IpcRendererEvent, view: PrototypeView | null) => listener(view);
