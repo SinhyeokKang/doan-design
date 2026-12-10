@@ -532,7 +532,7 @@ body:has(.shell-top) { background: transparent; }
 :root[data-platform="win32"][data-fullscreen] { --titlebar-inset: 0px; }
 :root[data-platform="win32"] .shell-top.top { padding-right: calc(8px + var(--titlebar-inset)); }
 :root[data-platform="win32"] .ob-chrome { padding-right: var(--titlebar-inset); }
-.menu-space { display: flex; align-items: center; padding-left: 8px; }
+.menu-space { display: flex; align-items: center; }
 .pw-top > .menu-space { height: var(--size-chrome); }
 .menu-button.doan-icon-button { width: var(--size-control-sm); height: var(--size-control-sm); border-radius: var(--radius-toolbar-icon); }
 .menu-button.doan-icon-button[aria-expanded="true"] { background: var(--affordance-backdrop-pressed); }

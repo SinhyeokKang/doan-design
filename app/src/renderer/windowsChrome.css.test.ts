@@ -1,0 +1,45 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+
+// /design-sync for windows-chrome (00-upcoming/windows-chrome.html) by the rules that place each compared value: the
+// app cannot run as Windows here, so the real-machine check of the same frames is F's. Each rule is keyed on
+// data-platform="win32", so macOS's computed styles do not change.
+const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+const rule = (selector: string) => {
+  const start = css.indexOf(`${selector} {`);
+  expect(start, selector).toBeGreaterThanOrEqual(0);
+  return css.slice(start + selector.length + 2, css.indexOf("}", start)).trim();
+};
+
+test("02, 03, 06: the header's right padding grows by the caption width, with fallbacks, and none in full screen", () => {
+  expect(rule(':root[data-platform="win32"]')).toBe("--titlebar-inset: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));");
+  expect(rule(':root[data-platform="win32"][data-fullscreen]')).toBe("--titlebar-inset: 0px;");
+  // 8 header padding + 8 shell margin: the right group ends 16 before the caption buttons, as before the edge on macOS.
+  expect(rule(':root[data-platform="win32"] .shell-top.top')).toBe("padding-right: calc(8px + var(--titlebar-inset));");
+});
+
+test("02, 06, 07: ≡ at x16 (8 shell margin + 8 header padding, the slot's start), 32 square, corner 10, pressed while open, kept in full screen", () => {
+  expect(rule(".menu-space")).toBe("display: flex; align-items: center;");
+  expect(rule(".menu-button.doan-icon-button")).toBe("width: var(--size-control-sm); height: var(--size-control-sm); border-radius: var(--radius-toolbar-icon);");
+  expect(rule('.menu-button.doan-icon-button[aria-expanded="true"]')).toBe("background: var(--affordance-backdrop-pressed);");
+  expect(rule(':root[data-platform="win32"][data-fullscreen] .shell-top .traffic-space')).toBe("width: 72px;");
+});
+
+test("07: the prototype header's right group and name keep clear of the caption buttons", () => {
+  expect(rule(':root[data-platform="win32"] .pw-right')).toBe("right: calc(var(--space-2) + var(--titlebar-inset));");
+  expect(rule(':root[data-platform="win32"] .pw:not(.name-row) .pw-name')).toBe("right: calc(var(--space-2) + var(--space-10) + var(--pw-right) + var(--titlebar-inset));");
+});
+
+test("08: first run's chrome takes the inset and ≡ at x16, y12", () => {
+  expect(rule(':root[data-platform="win32"] .ob-chrome')).toBe("padding-right: var(--titlebar-inset);");
+  expect(rule(".ob-chrome > .menu-button")).toBe("position: absolute; left: var(--space-4); top: var(--space-3); -webkit-app-region: no-drag;");
+});
+
+test("09: the zoom menu grows to its widest Windows row, never under 184", () => {
+  expect(rule(':root[data-platform="win32"] .doan-zoom-menu')).toBe("min-width: 184px; width: max-content;");
+});
+
+test("10: the folded update button is 32 square, centred, with the disabled ink when disabled", () => {
+  expect(rule('.shell-top .update-anchor.icon-only .update-indicator[data-ui-variant="subtle"]')).toBe("width: var(--size-control-sm); padding: 0; justify-content: center;");
+  expect(rule('.shell-top .update-anchor.icon-only .update-indicator[data-ui-variant="subtle"]:disabled')).toBe("color: var(--text-disabled);");
+});
