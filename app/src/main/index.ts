@@ -2085,13 +2085,14 @@ async function start(): Promise<void> {
     // Every worktree of the project shows the mode, and an unset-up one's Not set up notice depends on it.
     storageWritten: root => ready.reread(groupRoots(ready.entries(), root)),
     epoch: root => ready.entries().some(entry => entry.path === root && entry.kind === "list") ? ready.epoch(root) : null,
-    async pick(root, kind) {
+    async pick(root, kind, serve) {
       const window = win;
       if (!window || window.isDestroyed()) return null;
       const picked = await dialog.showOpenDialog(window, kind === "tokenCss"
         ? { title: "Choose Token CSS", properties: ["openFile"], defaultPath: root, filters: [{ name: "CSS", extensions: ["css"] }] }
         : kind === "source" ? { title: "Choose Source Folder", properties: ["openDirectory"], defaultPath: root }
-        : PLATFORM === "win32" ? { title: "Add File", properties: ["openFile"], defaultPath: root }
+        : serve === "file" ? { title: "Add File", properties: ["openFile"], defaultPath: root }
+        : serve === "folder" ? { title: "Add Folder", properties: ["openDirectory"], defaultPath: root }
         : { title: "Add File or Folder", properties: ["openFile", "openDirectory"], defaultPath: root });
       return picked.canceled ? null : picked.filePaths[0] ?? null;
     },

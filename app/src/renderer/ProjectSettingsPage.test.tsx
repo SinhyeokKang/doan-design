@@ -1,5 +1,5 @@
 import { isValidElement, type ReactElement, type ReactNode } from "react";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const hooks = vi.hoisted(() => ({
   states: [] as unknown[], refs: [] as { current: unknown }[], effects: [] as ({ deps: unknown[] | undefined; cleanup?: () => void } | undefined)[],
@@ -59,6 +59,8 @@ const text = () => words(all(tree).filter(element => typeof element.type === "st
 function resetHooks() { hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.pending = []; hooks.callbacks = []; }
 
 const { ProjectSettingsPage } = await import("./ProjectSettingsPage");
+const { DropdownMenu } = await import("radix-ui");
+const { File: FileIcon, Folder: FolderIcon } = await import("lucide-react");
 const { SettingsDialog } = await import("./SettingsDialog");
 const { AlertIcon } = await import("./AlertIcon");
 import type { FolderEntry } from "../main/view";
@@ -1644,4 +1646,80 @@ test("a confirmed control write whose admission fails to answer is settled and w
   expect(doan.writeConfig).not.toHaveBeenCalled();
   expect(finish).toHaveBeenCalledTimes(1);
   expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: "blocked" }));
+});
+
+// Electron's Windows dialog cannot pick a file and a folder in one go: there the same button opens File… and Folder…,
+// each its own dialog. The pick starts once the menu has given focus back to the button.
+describe("Add file or folder on Windows", () => {
+  const menu = () => all(tree).find(element => element.type === DropdownMenu.Root);
+  const content = () => all(tree).find(element => element.type === DropdownMenu.Content)!;
+  const item = (label: string) => all(tree).find(element => element.type === DropdownMenu.Item && words(element.props.children) === label)!;
+  const SHARE = JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null]);
+  beforeEach(() => { Object.assign(doan, { platform: "win32" }); });
+
+  test("the shipped button, in place and named the same, opens a menu with File… and Folder…", async () => {
+    await open();
+    expect(button("Add file or folder").props.onClick).toBeUndefined();
+    expect(menu()!.props.open).toBe(false);
+    expect(content().props).toMatchObject({ className: "doan-floating doan-menu doan-folder-menu", "aria-label": "Add to Shared with canvases", align: "end", sideOffset: 4, collisionPadding: 8 });
+    expect(all(tree).filter(element => element.type === DropdownMenu.Item).map(element => words(element.props.children))).toEqual(["File…", "Folder…"]);
+    expect(all(item("File…").props.children as ReactNode).some(element => element.type === FileIcon)).toBe(true);
+    expect(all(item("Folder…").props.children as ReactNode).some(element => element.type === FolderIcon)).toBe(true);
+  });
+
+  for (const [label, pick] of [["File…", "file"], ["Folder…", "folder"]] as const) test(`${label} opens its own dialog once focus is back on the button, then asks to share`, async () => {
+    await open();
+    const add = node(); (button("Add file or folder").props.ref as { current: unknown }).current = add;
+    (menu()!.props.onOpenChange as (open: boolean) => void)(true); render();
+    (item(label).props.onSelect as () => void)();
+    (menu()!.props.onOpenChange as (open: boolean) => void)(false); render();
+    expect(doan.chooseConfigPath).not.toHaveBeenCalled();
+    const event = { preventDefault: vi.fn() };
+    (content().props.onCloseAutoFocus as (event: unknown) => void)(event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(add.focus).toHaveBeenCalled();
+    expect(doan.chooseConfigPath).toHaveBeenCalledExactlyOnceWith(ROOT, "serve", pick);
+    await flush(); render();
+    expect(confirmation()?.props.verb).toBe("Share");
+  });
+
+  test("a menu closed with no pick opens no dialog", async () => {
+    await open();
+    (menu()!.props.onOpenChange as (open: boolean) => void)(true); render();
+    (menu()!.props.onOpenChange as (open: boolean) => void)(false); render();
+    const event = { preventDefault: vi.fn() };
+    (content().props.onCloseAutoFocus as (event: unknown) => void)(event);
+    expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(doan.chooseConfigPath).not.toHaveBeenCalled();
+  });
+
+  test("an agent's request opens the menu for the person to pick; a close with no pick cancels it", async () => {
+    const finish = vi.fn();
+    await open({ control: { id: "share", root: ROOT, expectedState: SHARE, change: { kind: "serve_add" }, begin: vi.fn(async () => true), finish, waiting: vi.fn() } });
+    await flush(); render();
+    expect(menu()!.props.open).toBe(true);
+    expect(doan.chooseConfigPath).not.toHaveBeenCalled();
+    (menu()!.props.onOpenChange as (open: boolean) => void)(false); render();
+    expect(finish).toHaveBeenCalledWith({ status: "cancelled" });
+  });
+
+  test("an agent's request goes on to the dialog the person picked", async () => {
+    const finish = vi.fn();
+    await open({ control: { id: "share", root: ROOT, expectedState: SHARE, change: { kind: "serve_add" }, begin: vi.fn(async () => true), finish, waiting: vi.fn() } });
+    await flush(); render();
+    (item("Folder…").props.onSelect as () => void)();
+    (menu()!.props.onOpenChange as (open: boolean) => void)(false); render();
+    (content().props.onCloseAutoFocus as (event: unknown) => void)({ preventDefault: vi.fn() });
+    await flush(); render();
+    expect(finish).not.toHaveBeenCalled();
+    expect(doan.chooseConfigPath).toHaveBeenCalledExactlyOnceWith(ROOT, "serve", "folder");
+    expect(confirmation()?.props.verb).toBe("Share");
+  });
+});
+
+test("on macOS the same button opens the one combined dialog, with no menu", async () => {
+  await open();
+  expect(all(tree).some(element => element.type === DropdownMenu.Root && all(element.props.children as ReactNode).some(child => words(child.props.children) === "Add file or folder"))).toBe(false);
+  click("Add file or folder");
+  expect(doan.chooseConfigPath).toHaveBeenCalledExactlyOnceWith(ROOT, "serve");
 });

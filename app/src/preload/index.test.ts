@@ -467,6 +467,7 @@ test("settings page calls use fixed channels and pass their requests as data", a
     [() => api.endConfigSession(), ["config:session-end"]],
     [() => api.readConfig("/repo"), ["config:read", { root: "/repo" }]],
     [() => api.chooseConfigPath("/repo", "serve"), ["config:choose", { root: "/repo", kind: "serve" }]],
+    [() => api.chooseConfigPath("/repo", "serve", "folder"), ["config:choose", { root: "/repo", kind: "serve", pick: "folder" }]],
     [() => api.writeConfig({ root: "/repo", op: "removeServe", path: "styles" }), ["config:write", { root: "/repo", op: "removeServe", path: "styles" }]],
     [() => api.writeConfig({ root: "/repo", op: "setStorage", storage: "local" }), ["config:write", { root: "/repo", op: "setStorage", storage: "local" }]],
   ];

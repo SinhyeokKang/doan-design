@@ -14,6 +14,7 @@ test("without a preload the window reads as macOS, with the shipped names and ke
   expect([names.DEVICE, names.FILE_MANAGER, names.TRASH, names.TRASH_TARGET, names.PRIMARY, names.OTHER_MODIFIER, names.PRIMARY_KEY]).toEqual(["Mac", "Finder", "Trash", "Trash", "metaKey", "ctrlKey", "Meta"]);
   expect(names.keyLabel("⇧⌘G")).toBe("⇧⌘G");
   expect(names.ariaKeys("Shift+Meta+G")).toBe("Shift+Meta+G");
+  expect(names.picksFileOrFolder()).toBe(true);
   expect(names.parentPath("/Users/me/repo/", "darwin")).toBe("/Users/me");
   expect(names.parentPath("/repo", "darwin")).toBe("/");
 });
@@ -24,6 +25,7 @@ test("a Windows window names the PC, File Explorer and Recycle Bin and reads Ctr
   expect(names.keyLabel("⇧⌘G")).toBe("Ctrl+Shift+G");
   expect(names.keyLabel("⌥L")).toBe("Alt+L");
   expect(names.ariaKeys("Shift+Meta+G")).toBe("Shift+Control+G");
+  expect(names.picksFileOrFolder()).toBe(false);
   expect(names.parentPath("C:\\Users\\me\\repo\\", "win32")).toBe("C:\\Users\\me");
   expect(names.parentPath("C:\\repo", "win32")).toBe("C:\\");
   expect(names.parentPath("C:/Users/한 글", "win32")).toBe("C:/Users");

@@ -23,6 +23,9 @@ export const PRIMARY_KEY = PRIMARY === "metaKey" ? "Meta" : "Control";
 // A macOS shortcut label as written in the code (`⇧⌘G`), in this platform's form (`Ctrl+Shift+G` on Windows).
 export const keyLabel = (label: string): string => shortcutLabel(label, windowPlatform());
 export const ariaKeys = (value: string): string => ariaKeyShortcuts(value, windowPlatform());
+// Whether one open dialog picks a file or a folder: Electron's Windows dialog given both shows a folder picker only, so
+// there the choice comes first.
+export const picksFileOrFolder = (): boolean => windowPlatform() !== "win32";
 
 // The folder holding `path`: macOS keeps "/" at the root; Windows reads both separators and keeps a drive root (`C:\`).
 export function parentPath(path: string, platform: Platform): string {

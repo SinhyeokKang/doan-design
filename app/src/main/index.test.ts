@@ -2836,6 +2836,17 @@ describe("main-window setup and settings", () => {
     expect(mocks.runConfig).toHaveBeenCalledWith("/bundled/doan", ROOT, ["--token-css", `${ROOT}/tokens.css`]);
   });
 
+  // One dialog picks a file or a folder; a page that asked for one of them gets a dialog for only that (Windows').
+  test("config:choose opens the shared path dialog the page asked for", async () => {
+    mocks.shell.entries.mockReturnValue([LIST]);
+    const created = window();
+    for (const [pick, title, properties] of [[undefined, "Add File or Folder", ["openFile", "openDirectory"]], ["file", "Add File", ["openFile"]], ["folder", "Add Folder", ["openDirectory"]]] as const) {
+      mocks.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+      expect(await invoke("config:choose", created.webContents, null, pick === undefined ? { root: ROOT, kind: "serve" } : { root: ROOT, kind: "serve", pick })).toEqual({ kind: "cancelled" });
+      expect(mocks.dialog.showOpenDialog).toHaveBeenLastCalledWith(created, { title, properties, defaultPath: ROOT });
+    }
+  });
+
   test("install pages: only the two fixed URLs open", async () => {
     expect(await invoke("setup:open-external", window().webContents, null, { target: "codex" })).toBe(true);
     expect(mocks.electronShell.openExternal).toHaveBeenCalledExactlyOnceWith("https://learn.chatgpt.com/docs/codex/cli");
