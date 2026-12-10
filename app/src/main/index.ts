@@ -23,6 +23,7 @@ import { removeLegacyAntigravity } from "./agentAuth/antigravity";
 import { AUTH_CHANNELS, AuthIpc } from "./agentAuth/ipc";
 import { sharedShell, toolFacts } from "./agentAuth/facts";
 import { readUsage } from "./agentAuth/usageRead";
+import { conversationFence, outerFence } from "./agentAuth/fenceGate";
 import { UsageService, withTurnUsage } from "./agentAuth/usageService";
 import { clockArgument, clockHour12 } from "./clockHourCycle";
 import { USAGE_CHANNELS, usageRequest } from "./agentAuth/usageIpc";
@@ -93,8 +94,8 @@ import { createWindowDebugger, type WindowDebugger } from "./windowDebugger";
 import { createInspector, parseInspectRequest, type InspectBatchReply, type InspectRefused, type Inspector } from "./inspector";
 import { CONVERSATION_RUNTIME, startRuntime, type Runtime } from "./runtime";
 import { menuState, SCREENS, updateMenu, type Screen } from "./menuState";
-import { electronUpdater, hasFeedConfig, releaseNotesUrl, UpdateService } from "./update/service";
-import { updateEligibility } from "./update/eligibility";
+import { electronUpdater, hasFeedConfig, releaseNotesUrl, UpdateService, windowsUpdater } from "./update/service";
+import { updateEligibility, windowsInstallEligibility } from "./update/eligibility";
 import { installGate } from "./update/gate";
 import { REPOSITORY_URL } from "./repository";
 import { creditLinkUrl } from "./credit";
@@ -1268,7 +1269,10 @@ async function start(): Promise<void> {
   });
   dockIcon(windowBuddy(preferences.read()));
   const authStorage = new AuthStorage(join(userData, "agent-auth"), electronCipher);
-  const auth = new AuthManager({ storage: authStorage, spawn: spawnAuthProcess, inherited: process.env, appRuntime: join(userData, CONVERSATION_RUNTIME), fence: { userData }, locate: shellLocator(process.env),
+  // Absent on Windows, which runs agents unfenced: the options' fence is optional, so it is left out rather than undefined.
+  const runFence = outerFence(userData);
+  const fenced = runFence ? { fence: runFence } : {};
+  const auth = new AuthManager({ storage: authStorage, spawn: spawnAuthProcess, inherited: process.env, appRuntime: join(userData, CONVERSATION_RUNTIME), ...fenced, locate: shellLocator(process.env),
     // The onboarding tap comes after AuthIpc stored the link, so the link it opens is this prompt's.
     onChange: () => authIpc?.changed(), onPrompt: prompt => { authIpc?.prompted(prompt); onboarding?.prompted(prompt); },
     // A sign-out or replacement also stops the provider's usage read, whose lease it waits for like a run's.
@@ -1305,7 +1309,7 @@ async function start(): Promise<void> {
     usage = new UsageService({
       auth,
       readiness: provider => ipc.latest().providers.find(status => status.provider === provider)?.readiness ?? { ready: false, cause: "not_connected", action: "signIn" },
-      read: (provider, lease, signal) => readUsage(provider, lease, { spawn: spawnAuthProcess, fence: { userData } }, signal),
+      read: (provider, lease, signal) => readUsage(provider, lease, { spawn: spawnAuthProcess, ...fenced }, signal),
       visible: () => usageVisible({ mainShown: windowShown, appHidden, prototypeShown: prototype.visible() }),
       publish: usagePublisher({ main: send, prototype: (channel, value) => prototype.send(channel, value) }),
     });
@@ -1328,7 +1332,7 @@ async function start(): Promise<void> {
       readiness: provider => authIpc?.latest().providers.find(status => status.provider === provider)?.readiness ?? { ready: false, cause: "not_connected", action: "signIn" },
       spawn: spawnAuthProcess, spawnPty: ptySpawner({ packaged: app.isPackaged }),
       openExternal: url => electronShell.openExternal(url),
-      publish: snapshot => send(MCP_CHANNELS.changed, snapshot), fence: { userData },
+      publish: snapshot => send(MCP_CHANNELS.changed, snapshot), ...fenced,
     });
   }
   const mcpIpc = mcp ? new McpIpc(mcp) : null;
@@ -1493,7 +1497,7 @@ async function start(): Promise<void> {
     });
   }
   // Runs read the MCP connectors' generation and names when they ask.
-  const accountPrepare = createAccountPrepare(auth, cli, provider => void authIpc?.refreshTools(provider), authIpc, connectorFacts(() => mcp), { userData, socket: () => runtime?.socket });
+  const accountPrepare = createAccountPrepare(auth, cli, provider => void authIpc?.refreshTools(provider), authIpc, connectorFacts(() => mcp), conversationFence(userData, () => runtime?.socket));
   // Without readable account storage a doan-account run is refused.
   const prepareBase = routePrepare(wireAccountPrepare(accountPrepare, () => !!agentAuth, prepared => usage ? withTurnUsage(prepared, usage) : prepared));
   const sources = (root: string) => {
@@ -2013,17 +2017,20 @@ async function start(): Promise<void> {
     return lastAbout;
   };
   handle("about:read", null, (_event, value: unknown) => value === undefined ? readAbout() : null);
-  // App updates (ARCHITECTURE §7). Eligibility is agent setup's for this bundle, asked without waiting for setup's
-  // login-shell probe, plus the release feed file; a copy that doesn't update never makes an updater.
+  // App updates (ARCHITECTURE §7). Eligibility is agent setup's for this bundle (on Windows, the per-user install
+  // folder), asked without waiting for setup's login-shell probe, plus the release feed file; a copy that doesn't update
+  // never makes an updater.
   const releaseEligibility = updateEligibility({
     isPackaged: app.isPackaged, hasFeedConfig: hasFeedConfig(process.resourcesPath),
-    install: setupEligibility({ home: homeDirectory(), resources: process.resourcesPath, isPackaged: app.isPackaged }),
+    install: PLATFORM === "win32"
+      ? windowsInstallEligibility({ exePath: process.execPath, localAppData: process.env.LOCALAPPDATA, isPackaged: app.isPackaged })
+      : setupEligibility({ home: homeDirectory(), resources: process.resourcesPath, isPackaged: app.isPackaged }),
   });
   const updateService = new UpdateService({
     version: app.getVersion(),
     eligibility: releaseEligibility,
     autoCheck: preferences.current().updates.autoCheck,
-    ...electronUpdater(),
+    ...(PLATFORM === "win32" ? windowsUpdater() : electronUpdater()),
     gate: () => installGate(conversationService.restartHolds()),
     publish: snapshot => {
       send("update:state", snapshot);

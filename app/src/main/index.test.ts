@@ -76,7 +76,7 @@ const mocks = await vi.hoisted(async () => {
     Updater,
     // Electron's native autoUpdater: Squirrel.Mac's staging reaches main as its update-downloaded.
     nativeUpdater: new EventEmitter(),
-    setupEligibility: vi.fn(), hasFeedConfig: vi.fn(),
+    setupEligibility: vi.fn(), windowsEligibility: vi.fn(), hasFeedConfig: vi.fn(),
     // Conversation metadata the mocked store lists, and the service's event publisher main passed it.
     conversations: [] as unknown[],
     historyVersion: vi.fn<(id: string) => string>(), readRequired: vi.fn<(id: string) => unknown[]>(),
@@ -216,6 +216,7 @@ vi.mock("./onboarding/machine", () => ({ runProcess: vi.fn(async () => ({ code: 
 vi.mock("./agentSetup/runner", () => ({ runAgentSetup: mocks.runAgentSetup, osascriptAdmin: mocks.osascriptAdmin, setupEligibility: mocks.setupEligibility }));
 vi.mock("electron-updater", () => ({ MacUpdater: mocks.Updater, NsisUpdater: mocks.Updater }));
 vi.mock("./update/service", async (importOriginal) => ({ ...await importOriginal<typeof import("./update/service")>(), hasFeedConfig: mocks.hasFeedConfig }));
+vi.mock("./update/eligibility", async (importOriginal) => ({ ...await importOriginal<typeof import("./update/eligibility")>(), windowsInstallEligibility: mocks.windowsEligibility }));
 vi.mock("./cli", async (importOriginal) => ({ setCliRuntimePath: vi.fn(), runInit: vi.fn(), cliEnv: (await importOriginal<typeof import("./cli")>()).cliEnv, cliCommand: mocks.cliCommand, runConfig: mocks.runConfig, readFolder: mocks.readFolder, runDesignSkill: mocks.runDesignSkill, runExport: mocks.runExport }));
 vi.mock("./shell", () => ({ startShell: mocks.startShell }));
 vi.mock("./runtime", async (importOriginal) => ({ ...await importOriginal<typeof import("./runtime")>(), startRuntime: mocks.startRuntime }));
@@ -292,6 +293,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   usageProbe.read = undefined;
   usageProbe.triggers.length = 0;
+  fenceProbe.conversation = fenceProbe.auth = fenceProbe.usageRead = fenceProbe.mcp = fenceProbe.usage = undefined;
   mocks.app.removeAllListeners();
   mocks.Window.instances.length = 0;
   mocks.ipc.clear();
@@ -299,6 +301,7 @@ beforeEach(async () => {
   mocks.Updater.instances.length = 0;
   mocks.nativeUpdater.removeAllListeners();
   mocks.setupEligibility.mockReturnValue(launchEligibility);
+  mocks.windowsEligibility.mockReturnValue(launchEligibility);
   mocks.hasFeedConfig.mockReturnValue(launchFeed);
   mocks.probeShell.mockResolvedValue(launchProbe);
   mocks.runAgentSetup.mockReturnValue(launchSetup === HELD ? new Promise(resolve => { settleSetup = resolve; }) : Promise.resolve(launchSetup));
@@ -954,7 +957,8 @@ test("on macOS every agent run site gets the userData fence", async () => {
   expect(fenceProbe.conversation).toMatchObject(userData);
   expect(fenceProbe.auth).toEqual(userData);
   expect(fenceProbe.mcp).toEqual(userData);
-  await fenceProbe.usage?.read("claude", {}, new AbortController().signal);
+  if (!fenceProbe.usage) throw new Error("no usage service");
+  await fenceProbe.usage.read("claude", {}, new AbortController().signal);
   expect(fenceProbe.usageRead).toEqual(userData);
 });
 
@@ -962,6 +966,34 @@ describe("on Windows", () => {
   // Only a macOS launch subscribes to AppKit's notifications, so the map stays empty through these launches.
   beforeAll(() => { launchPlatform.value = "win32"; mocks.notifications.clear(); });
   afterAll(() => { launchPlatform.value = "darwin"; });
+
+  // Windows runs agents unfenced (platform.ts runsFenced): no run site may get a fence, or it would wrap the run in
+  // macOS' sandbox-exec.
+  test("no agent run site gets a fence", async () => {
+    expect(fenceProbe).toMatchObject({ conversation: undefined, auth: undefined, mcp: undefined });
+    if (!fenceProbe.usage) throw new Error("no usage service");
+    fenceProbe.usageRead = "unset";
+    await fenceProbe.usage.read("claude", {}, new AbortController().signal);
+    expect(fenceProbe.usageRead).toBeUndefined();
+  });
+
+  describe("in an installed copy", () => {
+    beforeAll(() => { launchCompletion = COMPLETE; launchEligibility = "eligible"; launchFeed = true; });
+    afterAll(() => { launchCompletion = { kind: "missing" }; launchEligibility = "dev"; launchFeed = false; });
+
+    // NsisUpdater stages on its own update-downloaded; Squirrel.Mac's native autoUpdater is never subscribed.
+    test("updates through the per-user install folder's eligibility and the NSIS updater's own staging", async () => {
+      await vi.waitFor(() => expect(mocks.Updater.instances).toHaveLength(1));
+      expect(mocks.setupEligibility).not.toHaveBeenCalled();
+      expect(mocks.windowsEligibility).toHaveBeenCalledWith({ exePath: process.execPath, localAppData: process.env.LOCALAPPDATA, isPackaged: true });
+      expect(mocks.nativeUpdater.listenerCount("update-downloaded")).toBe(0);
+      const updater = mocks.Updater.instances[0]!;
+      updater.emit("update-available", { version: "0.2.0" });
+      updater.emit("update-downloaded", { version: "0.2.0" });
+      const snapshot = await invoke("update:get", window().webContents, null) as { state: { kind: string } };
+      expect(snapshot.state.kind).toBe("ready");
+    });
+  });
 
   test("names the app for toasts with the installer's appId and registers doan://", () => {
     expect(mocks.app.setAppUserModelId).toHaveBeenCalledWith("design.doan.app");
