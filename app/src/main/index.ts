@@ -838,6 +838,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   });
   opaqueFallback.adopt(window);
   if (PLATFORM === "win32") windowsFrame(window, () => void popupAppMenu(window));
+  // A page loaded again starts on Home, and the page it replaced never ran Welcome's cleanup.
+  if (PLATFORM === "win32") window.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace && !window.isDestroyed()) window.setTitleBarOverlay(overlayFor("app")); });
   // A background launch on Windows shows the window behind the app in use and flashes its taskbar button.
   if (hidden && PLATFORM === "win32") { window.showInactive(); window.flashFrame(true); windowShown = true; revealPending = false; syncThumbnailPause(); }
   return window;

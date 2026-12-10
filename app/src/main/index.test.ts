@@ -1059,6 +1059,17 @@ describe("on Windows", () => {
     expect(window().setTitleBarOverlay.mock.calls).toEqual([[{ color: "#ffffff", symbolColor: "#0f0f0f", height: 56 }], [{ color: "#f1f1f2", symbolColor: "#0f0f0f", height: 56 }]]);
   });
 
+  // A page loaded again starts on Home, and Welcome's cleanup never ran in the page it replaced.
+  test("a new page in the main window gives the caption buttons the header's surface again", async () => {
+    await invoke("window:chrome-surface", window().webContents, null, "panel");
+    window().setTitleBarOverlay.mockClear();
+    window().webContents.emit("did-start-navigation", {}, "file:///index.html#x", true, true);
+    window().webContents.emit("did-start-navigation", {}, "https://frame.example/", false, false);
+    expect(window().setTitleBarOverlay).not.toHaveBeenCalled();
+    window().webContents.emit("did-start-navigation", {}, "file:///index.html", false, true);
+    expect(window().setTitleBarOverlay.mock.calls).toEqual([[{ color: "#f1f1f2", symbolColor: "#0f0f0f", height: 56 }]]);
+  });
+
   test("Open Notification Settings opens Windows Settings' Notifications page", async () => {
     expect(await invoke("notifications:open-settings", window().webContents, null)).toBe(true);
     expect(mocks.electronShell.openExternal).toHaveBeenCalledExactlyOnceWith("ms-settings:notifications");
