@@ -91,6 +91,10 @@
         "to": "LICENSE"
       },
       {
+        "from": "../NOTICE",
+        "to": "NOTICE"
+      },
+      {
         "from": "../cli/internal/designskill/notices",
         "to": "notices"
       }

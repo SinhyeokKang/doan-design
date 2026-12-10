@@ -1,6 +1,6 @@
 ---
 name: publish
-description: Bring public-facing documentation commits (README, docs, issue and PR templates, the landing page under web/) from develop to main without a release — no version bump, no tag, no GitHub Release. Cherry-picks the chosen develop commits onto a branch from main, merges it through a PR after the CI gate, then merges main back into develop. Only the maintainer invokes it, as /publish <slug> [<commit>...].
+description: Bring public-facing documentation commits (README, LICENSE and NOTICE, docs, issue and PR templates, the landing page under web/) from develop to main without a release — no version bump, no tag, no GitHub Release. Cherry-picks the chosen develop commits onto a branch from main, merges it through a PR after the CI gate, then merges main back into develop. Only the maintainer invokes it, as /publish <slug> [<commit>...].
 disable-model-invocation: true
 ---
 
@@ -24,6 +24,7 @@ In Codex, `git push` and `gh` need the network outside the sandbox; request out-
 A commit can be published only when every file it touches is under:
 
 - `README.md`
+- `LICENSE` and `NOTICE` at the root (legal notices, not code)
 - `docs/`, except `docs/features/` (plans are not published)
 - `.github/ISSUE_TEMPLATE/` and `.github/pull_request_template.md` (not `.github/workflows/`, which is code)
 - `web/` (the landing page)

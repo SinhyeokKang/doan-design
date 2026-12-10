@@ -17,6 +17,8 @@
 
 <h3 align="center"><a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><ins>Download for macOS (Apple silicon)</ins></a></h3>
 
+<p align="center"><a href="https://doan.design">doan.design</a></p>
+
 <p align="center">
   <img src="docs/assets/readme/hero.png" alt="Doan: a canvas in the repo, open beside its conversation" width="960" />
 </p>
@@ -212,7 +214,7 @@ For the best drafts, **give the agent design context**: the repo's tokens and co
 
 ## Community & Support
 
-See [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md). Please read the [Code of Conduct](./docs/CODE_OF_CONDUCT.md), and report security issues as described in [docs/SECURITY.md](./docs/SECURITY.md).
+Pull requests are paused for now; issues are welcome. Report bugs and suggest features in [GitHub Issues](https://github.com/SinhyeokKang/doan-design/issues). See [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md). Please read the [Code of Conduct](./docs/CODE_OF_CONDUCT.md), and report security issues as described in [docs/SECURITY.md](./docs/SECURITY.md).
 
 ## Developing
 
@@ -248,4 +250,4 @@ Doan comes from building [malmoi](https://github.com/SinhyeokKang/malmoi) and [B
 
 ## License
 
-Apache-2.0 ([LICENSE](./LICENSE)).
+Copyright 2026 Sinhyeok Kang. Licensed under the Apache License 2.0 ([LICENSE](./LICENSE)); see [NOTICE](./NOTICE) for the attribution a redistribution must keep and for the Doan name and logo, which the license does not grant as trademarks.
