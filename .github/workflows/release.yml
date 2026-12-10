@@ -174,9 +174,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: npm --prefix app ci
-      # The versioned doan.exe and the installer; --publish never still writes
-      # app-update.yml and latest.yml.
-      - run: npm --prefix app run package:win
+      # --release keeps the update feed: app-update.yml and latest.yml.
+      - run: npm --prefix app run package:win -- --release
       - name: Verify the installer and update feed
         run: |
           node app/scripts/verifyWindowsPackage.mjs app/dist
