@@ -56,6 +56,8 @@
 - **Windows 설치 실패 문구는 만들지 않는다** — conductor's call. NsisUpdater는 `installFailed`를 내지 않아 그 문구가 보일 수 없다.
 - **X는 Quit과 같고 새 확인 창은 없다** — 지금 Quit에는 대화 중 확인이 없다(D 보고). F 체크리스트의 "확인 창이 뜬다" 줄을 고친다.
 - **`/control-eval` 대상** — D3가 `controlTools.ts` 설명 4개를 바꿨다. `doan_app_action`, `doan_inspect_trash`, `doan_trash_canvases`, `doan_reveal_export`를 쓰는 시나리오를 마지막 통합 전에 돌린다.
+- **설치 폴더는 `%LOCALAPPDATA%\Programs\doan-app`이다** — conductor's call. E 리뷰 round 2가 찾았다: electron-builder 26은 oneClick per-user 설치 폴더 이름을 package `name`(`doan-app`)으로 정한다. package 이름을 바꾸거나 기본값을 우회하지 않고 `isInstalledLocation`을 이 폴더에 맞춘다(E fix round 2). design.md의 경로도 고쳤다.
+- **C 통합**(`a459d8e1d`), **E 1차·fix round 1 통합**(`2d5435402`). C fix round 2, E fix round 2 진행.
 
 ## 배치
 
