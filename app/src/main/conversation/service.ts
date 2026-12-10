@@ -13,6 +13,7 @@ import { handoffPrompt, turnPrompt, validAnchor } from "./prompt";
 import { drawnCanvases } from "./drawn";
 import { blankMessage, handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, missedHandoffs, nextOrigin, originLink, type ConversationHandoffNotice, type HandoffDecision, type HandoffRefusal, type SendCandidate } from "./handoff";
 import { LIMITS, messageLine } from "./messageText";
+import { continuationContext, continuationHistory, continuedEvents, type ConversationContinuation } from "./continuation";
 import { sameCanvas } from "./sessions";
 import { requestTitleText } from "./requestLines";
 import { BIND_GRACE_MS, SETTLE_MS, settleDeadline } from "./project";
@@ -132,7 +133,10 @@ export interface TurnChoice { model?: string; effort?: string; fast?: true; perm
 // What a send may carry besides its text, each judged apart: a choice, a permission mode, Fast, rechecked attachments.
 // defaultEffort (models.ts ModelOption) and fastTurn (ipc's judgement) are never stored.
 // reply: the question this send answers (QuestionRequest.reply), settled in the same step that accepts the send.
-export interface SendExtras extends Omit<TurnChoice, "fast"> { fast?: boolean; attachments?: AttachmentRecord[]; defaultEffort?: string; fastTurn?: true; reply?: { requestId: string; turnId: string; resolved: EventPayload } }
+// A queued continuation retry is valid only for the binding that received the reviewed request.
+interface ContinuationRetry { connectionId: string; sessionId: string; context: string }
+type AcpList = AcpCommandList & { provider: Provider; reported: string[] };
+export interface SendExtras extends Omit<TurnChoice, "fast"> { fast?: boolean; attachments?: AttachmentRecord[]; defaultEffort?: string; fastTurn?: true; reply?: { requestId: string; turnId: string; resolved: EventPayload }; continuation?: ConversationContinuation; continuationRetry?: ContinuationRetry }
 function askingKey(event: { type: string; requestId: string }): string { return `${event.type.startsWith("question.") ? "question" : "permission"}:${event.requestId}`; }
 // steer (Claude, Codex): resolves once the provider accepted it, before the agent reads it. endAfterTurn (Claude): ends a
 // finished turn's process for the next send. mechanism: a fenced Codex server's (agentAuth/fence.ts codexRestart).
@@ -200,6 +204,8 @@ interface Live { turnId: string; busy: boolean; accepted: boolean; runner?: Runn
   // A turn the usage limit stopped: its connection's usage is being read to learn the reset. Working until then, so its
   // queue stays and no send goes first.
   limitLookup?: LimitLookup;
+  // Initial ACP updates belong to the opening session until its new binding is committed.
+  pendingAcp?: AcpList | null;
   // The accepted turn's conversation for liveTurns, so `doan work` replies read no index inside the CLI's 2 s deadline.
   // refreshCanvas updates it too, since a running turn keeps this entry across a send refused as busy.
   turnOf?: TurnOf;
@@ -269,7 +275,7 @@ export class ConversationService {
   private reservations: Reservation[] = [];
   private live = new Map<string, Live>();
   // Summaries retain no event arrays and are reusable only for the same disk revision, metadata and live state.
-  private summaries = new Map<string, { version: string; input: string; summary: ConversationSummary; seq: number }>();
+  private summaries = new Map<string, { version: string; input: string; summary: ConversationSummary; seq: number; shared?: ConversationSummary }>();
   private quitting = false;
   // After an aborted quit the service stays quitting and the busy refusal invites another press: each composer holds only
   // its last message under one key, not one copy per press for the next launch to return.
@@ -299,6 +305,7 @@ export class ConversationService {
   // Each provider's connection as auth last reported it (connectionChanged; undefined: signed out). A run on another
   // connection may still send its suggestion after the change, and must not bring it back.
   private connections = new Map<Provider, string | undefined>();
+  private continuations = new Map<string, { token: string; provider: Provider; connectionId: string; sessionId: string; history: string; retry: boolean }>();
   private handoffTurns = new Map<string, HandoffTurn>();
   private controlMessageBudgets = new Map<string, ControlMessageBudget>();
   // By the guided turn's id: a conversation's next turn may end before the earlier one's wait is over.
@@ -318,7 +325,7 @@ export class ConversationService {
   private commandRuns = new Map<string, Map<string, BoundaryKind | null>>();
   // Each ACP conversation's last command list, as its connection pushed it (Prepared.acpCommands), with every name the
   // server reported; memory only.
-  private acpLists = new Map<string, AcpCommandList & { provider: Provider; reported: string[] }>();
+  private acpLists = new Map<string, AcpList>();
   // The mode each Doan Codex thread was last told on a turn that ended done in this run: Codex keeps it and review/start
   // states none (checkReview). Memory only, since the record does not say which mode a turn stated.
   private statedModes = new Map<string, PermissionModeId>();
@@ -329,7 +336,7 @@ export class ConversationService {
   // Conversations whose agent row waits for the previous process's exit (deliverMessage), sent once it exits.
   private agentsAfterExit = new Set<string>();
   // A queued message that is a failed turn's own message sent again, by itemId, until it leaves the queue (forget).
-  private repeats = new Map<string, { owner: string; turnId: string }>();
+  private repeats = new Map<string, { owner: string; turnId: string; continuation?: ContinuationRetry }>();
   // Each conversation's last pushed task set, for read(), which always answers one (rev 0 before any push); rev counts
   // every push, whatever the conversation or run, so the renderer keeps the highest of a read and a push.
   private taskSets = new Map<string, TasksSignal>();
@@ -471,6 +478,51 @@ export class ConversationService {
       throw error instanceof Error && error.message === "outside_root" ? new Error("session_unavailable") : error;
     }
   }
+  // Offers an idle conversation's historical excerpts after a provider refuses its earlier sign-in.
+  offerContinuation(id: string): ConversationContinuation | undefined {
+    const metadata = this.metadata(id), owner = metadata.owner;
+    if (owner.kind !== "doan" || !validProvider(owner.provider) || this.working(id)) return undefined;
+    const connectionId = this.connections.get(owner.provider);
+    if (!connectionId || connectionId === owner.connectionId) return undefined;
+    return this.reviewOffer(metadata, owner.provider, connectionId, continuationContext(this.store.read(id)));
+  }
+  // Offers a fresh review of an unresolved reply in its current session, including after intervening turns.
+  offerContinuationRetry(id: string, text: string): ConversationContinuation | undefined {
+    const metadata = this.metadata(id), owner = metadata.owner;
+    if (owner.kind !== "doan" || !validProvider(owner.provider) || this.working(id) ||
+        this.connectionOf(owner) !== owner.connectionId || this.asIs(id, owner.provider, text) ||
+        this.drafts.queued(id).some(item => this.repeats.get(item.itemId)?.continuation)) return undefined;
+    const events = this.store.read(id), share = continuationHistory(events);
+    if (!share) return undefined;
+    const recent = events.slice(share.from).reverse();
+    const latest = recent.find(event => event.type === "turn.started");
+    const attempt = recent.find(event => event.type === "turn.started" && (event.continuation || event.continuationRetry));
+    if (!attempt || recent.some(event => event.turnId === attempt.turnId && event.type === "turn.done")) return undefined;
+    if (latest !== attempt && !recent.some(event => event.turnId === attempt.turnId && event.type === "user.message" && event.text === text)) return undefined;
+    return this.reviewOffer(metadata, owner.provider, owner.connectionId, share.context ?? "");
+  }
+  // Issues one reusable token for the same destination, binding and history version.
+  private reviewOffer(metadata: ConversationMetadata, provider: Provider, connectionId: string, context: string): ConversationContinuation {
+    const { conversationId: id, owner, session } = metadata;
+    const history = this.store.historyVersion(id), previous = this.continuations.get(id);
+    const retry = owner.kind === "doan" && owner.connectionId === connectionId;
+    const token = previous?.connectionId === connectionId && previous.sessionId === session.sessionId && previous.history === history && previous.retry === retry ? previous.token : randomUUID();
+    this.continuations.set(id, { token, provider, connectionId, sessionId: session.sessionId, history, retry });
+    return { token, context };
+  }
+  // Returns the destination and whether it is the bound session, provided the reviewed history and sign-in still match.
+  private checkContinuation(metadata: ConversationMetadata, token: string): { connectionId: string; retry: boolean } {
+    const id = metadata.conversationId, offer = this.continuations.get(id);
+    if (!offer || offer.token !== token || metadata.owner.kind !== "doan" || metadata.owner.provider !== offer.provider ||
+        metadata.session.sessionId !== offer.sessionId || (metadata.owner.connectionId === offer.connectionId) !== offer.retry ||
+        this.connections.get(offer.provider) !== offer.connectionId || this.store.historyVersion(id) !== offer.history) throw new Error("stale");
+    return offer;
+  }
+  // Verifies that a scheduled retry still belongs to the accepted session and current sign-in.
+  private checkContinuationRetry(metadata: ConversationMetadata, retry: ContinuationRetry): void {
+    if (metadata.owner.kind !== "doan" || metadata.owner.connectionId !== retry.connectionId ||
+        this.connectionOf(metadata.owner) !== retry.connectionId || metadata.session.sessionId !== retry.sessionId) throw new Error("stale");
+  }
   // extras: a model (with its effort) replaces the stored choice from this turn on; attached rechecks the attachments
   // before acceptance. Other conversations of the canvas are untouched; a queue about to go out keeps its place.
   send(id: string, text: string, anchors: Anchor[], extras: SendExtras = {}, attached?: StartAttachments): Promise<void> {
@@ -484,9 +536,16 @@ export class ConversationService {
       throw error;
     });
   }
-  // agent: an agent's message (a send, or its queued row going out): no hold, no command or review check, its origin in
-  // the history, the received turn's prompt, and its source checked again right before acceptance.
+  // Sends into a compatible open Claude process or starts a turn after process cleanup. Reviewed text never queues.
+  // An agent message carries its origin and has its source checked again before acceptance.
   private async submit(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: AgentMessageSource }): Promise<void> {
+    const { continuation } = extras;
+    if (continuation) {
+      // Reviewed context is only sent from a confirmed request and cannot enter a queue.
+      const { retry } = this.checkContinuation(this.metadata(id), continuation.token);
+      if (this.working(id)) throw new Error("busy");
+      if (!retry) return this.submitTurn(id, text, anchors, extras, attached, held);
+    }
     // Behind a send going into the open process: it takes its place after that one.
     if (this.reusing.has(id)) throw Object.assign(new Error("behind"), { first: false });
     // Only a send that waits yields here; any other runs up to its reservation in the caller's tick. The finished turn's
@@ -495,7 +554,10 @@ export class ConversationService {
     const open = this.openInput(id, extras);
     if (open === "defer") throw Object.assign(new Error("deferred"), { first: false });
     if (open === "behind") throw Object.assign(new Error("behind"), { first: false });
-    if (open === "none") { this.endAfterTurn(id); return this.submitTurn(id, text, anchors, extras, attached, held, agent); }
+    if (open === "none") {
+      if (!continuation) this.endAfterTurn(id);
+      return this.submitTurn(id, text, anchors, extras, attached, held, agent);
+    }
     const pending = { cancelled: false, stopped: false, ...(this.live.get(id)?.provider ? { provider: this.live.get(id)!.provider! } : {}) }, holder = this.live.get(id)!.runner!;
     // The rows waiting when main took this send: one that comes back deferred goes ahead of any queued after it.
     const before = new Set(this.drafts.queued(id).map(item => item.itemId));
@@ -515,19 +577,34 @@ export class ConversationService {
       catch (error) { if (reason(error) !== "sources_changed") throw error; }
     }
   }
+  // Accepts a turn in its bound session, or binds a confirmed continuation to a fresh session.
   private async submitOnce(id: string, text: string, anchors: Anchor[], extras: SendExtras, attached?: StartAttachments, held?: string, agent?: { origin: HandoffOrigin; source?: AgentMessageSource }, pending?: { cancelled: boolean; stopped: boolean }): Promise<void> {
+    const { continuation, continuationRetry } = extras;
     const judged = this.handoffWait(id); if (judged) await judged;
-    this.switchCodexServer(id, extras);
+    const offer = continuation && this.checkContinuation(this.metadata(id), continuation.token);
+    // A retry that could not take live input must leave its Claude background work running.
+    if (offer?.retry && !pending && this.live.get(id)?.background) throw new Error("deferred");
+    if (!offer || offer.retry) this.switchCodexServer(id, extras);
     const exiting = pending ? undefined : this.previousExit(id); if (exiting) await exiting;
     let metadata = this.metadata(id); if (this.quitting) throw new Error("busy");
     metadata = this.refreshCanvas(metadata);
     const rawRuntime = metadata.session.runtime;
     if (!validProvider(rawRuntime) || !takesTurns(metadata.owner)) throw new Error("session_unavailable");
     const runtime: Provider = rawRuntime;
+    const reviewed = continuation && this.checkContinuation(metadata, continuation.token);
+    const destination = reviewed?.connectionId, rebind = reviewed?.retry === false;
+    if (continuationRetry) this.checkContinuationRetry(metadata, continuationRetry);
+    if (continuation) {
+      const canvas = this.admit(metadata.root, metadata.canvas, true);
+      if (canvas) metadata = { ...metadata, canvas };
+      const limit = destination ? this.limits.get(destination) : undefined;
+      if (limit && limit.resetsAt > this.clock.now()) throw Object.assign(new Error("rate_limited"), { resetsAt: new Date(limit.resetsAt).toISOString() });
+    }
     // command: one of the provider's table, which the thread draws; asIs: also an ACP server's unconfirmed one. Either
     // goes out as its own text. Agent messages and answers to a reply question are always sent as text.
     const plain = !!agent || !!extras.reply;
     const command = plain ? null : commandName(runtime, text), asIsName = plain ? null : command ?? passthroughName(text, this.passthroughOf(id, runtime)), asIs = !!asIsName;
+    if ((continuation || continuationRetry) && asIs) throw new Error("bad_request");
     if (!plain) {
       checkCommand(runtime, text, anchors, extras.attachments?.length || attached ? 1 : 0, asIs);
       checkReview(runtime, text, this.statedModes.get(id), (extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) ?? "default");
@@ -541,11 +618,13 @@ export class ConversationService {
     // The held process may have gone during the waits: a new one opens as for any send.
     const reused = !!pending && !!existing?.runner && !existing.closed && !existing.exited;
     // A closed runner is closing; previousExit waited for its process, so a new one opens.
-    const live: Live = (existing?.runner && !existing.closed ? existing : undefined) ?? { turnId: "", busy: false, accepted: false, terminal: false, events: [], failedPersistence: false, exited: false, since: 0 };
+    if (rebind && this.reservations.some(reservation => reservation.owner === id)) throw new Error("busy");
+    const live: Live = (!rebind && existing?.runner && !existing.closed ? existing : undefined) ?? { turnId: "", busy: false, accepted: false, terminal: false, events: [], failedPersistence: false, exited: false, since: 0 };
     const turnId = randomUUID(), since = this.stops;
+    if (rebind) live.pendingAcp = null;
     if (!reused) { takeTurn(live, turnId, since); this.live.set(id, live); this.changedOf(id); }
     // The mode is judged apart from the model: a send may change either alone.
-    const chosen = { ...extras.model ? choice(extras) : choice(metadata), ...mode(extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) };
+    const chosen = { ...(extras.model || rebind ? choice(extras) : choice(metadata)), ...mode(extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) };
     const admittedMode = metadata.permissionMode;
     let reserved = false, opening = false, input: Prepared | undefined, leased = false;
     try {
@@ -553,10 +632,11 @@ export class ConversationService {
       if (reused && !sameRun(live.run, chosen, extras)) throw new Error("deferred");
       const reusing = !!live.runner && (runtime === "codex" || reused);
       // A reused Claude process still holds its reservation (ownership.ts reserves again only for a Codex server).
-      if (!reused) { this.reserve(id, { runtime, configDir: metadata.session.configDir, sessionId: metadata.session.sessionId }, reusing); reserved = true; }
+      if (!reused) { this.reserve(id, rebind ? null : { runtime, configDir: metadata.session.configDir, sessionId: metadata.session.sessionId }, reusing); reserved = true; }
       // steerConsumed names no turn: a reused Codex server keeps the callback it opened with.
-      const prepared = await this.prepare({ root: metadata.root, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), mode: "send", text, anchors, ...(extras.attachments?.length ? { attachments: extras.attachments } : {}) }, metadata, undefined, reusing);
+      const prepared = await this.prepare({ root: metadata.root, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), ...(rebind ? { mode: "new" as const, runtime } : { mode: "send" as const }), text, anchors, ...(extras.attachments?.length ? { attachments: extras.attachments } : {}) }, rebind ? undefined : metadata, undefined, reusing);
       input = { ...prepared, ...chosen, ...(extras.fastTurn ? { fast: true as const } : {}), modeReported: (report, turnInit, previous, turn = turnId) => this.modeReported(id, live, turn, chosen.permissionMode ?? "default", report, turnInit, previous), steerConsumed: messageId => this.steerConsumed(id, messageId), ...this.runHooks(id, live, turnId, prepared) };
+      if (continuation && (input.owner.connectionId !== destination || (rebind && input.sessionId !== undefined))) throw new Error("stale");
       live.provider = input.owner.provider;
       // A reused Claude process keeps the lease it opened with; this preparation's goes after acceptance.
       if (!reused) { if (input.quiet) live.quiet = input.quiet; else delete live.quiet; }
@@ -573,15 +653,30 @@ export class ConversationService {
       if (!live.runner) { opening = true; leased = true; live.mcpGeneration = input.mcp?.generation(); live.runner = await this.openRunner(id, live, input, metadata.root); }
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner exit can set this while the runner opens
       if (live.exited) throw new Error("process_exited");
-      if (live.runner.sessionId !== metadata.session.sessionId) throw new Error("session_unavailable");
+      if (rebind) {
+        const { sessionId } = live.runner, { configDir } = input;
+        // A new binding must not claim a session already held by another history, even if its runner is idle.
+        if (this.store.list().some(entry => entry.session.runtime === runtime && entry.session.configDir === configDir && entry.session.sessionId === sessionId)) throw new Error("session_in_use");
+        this.promote(id, input, sessionId);
+      } else if (live.runner.sessionId !== metadata.session.sessionId) throw new Error("session_unavailable");
       if (reused && !sameLinkedSources(input.sources, live.sources)) throw new Error("deferred");
       if (reused) this.checkReused(id, live, pending); else this.checkSend(id, live);
       input.recheck?.();
       metadata = this.refreshCanvas(this.metadata(id));
+      const previousSession = metadata.session.sessionId;
       // The same account signed in again under a new connection; judgeConnection already proved account, profile and session.
       const owner = input.owner;
       const rebound = metadata.owner.kind === "doan" && metadata.owner.connectionId !== owner.connectionId;
-      if (rebound) metadata = { ...metadata, owner, session: metadata.session };
+      if (continuation) this.checkContinuation(metadata, continuation.token);
+      if (continuationRetry) {
+        this.checkContinuationRetry(metadata, continuationRetry);
+        if (owner.connectionId !== continuationRetry.connectionId) throw new Error("stale");
+      }
+      if (rebind) {
+        const canvas = this.admit(metadata.root, metadata.canvas, true);
+        const { claudeRunMode: _run, ...retained } = metadata;
+        metadata = { ...retained, ...(canvas ? { canvas } : {}), owner, session: { ...metadata.session, sessionId: live.runner.sessionId, configDir: input.configDir, cwd: input.cwd } };
+      } else if (rebound) metadata = { ...metadata, owner, session: metadata.session };
       // The files may have moved while the runner was prepared and opened; the prompt and history use this check.
       const attachments = attached ? attached.recheck() : extras.attachments ?? [];
       if (agent && attachments.length) {
@@ -593,8 +688,9 @@ export class ConversationService {
       // Home's paragraph only while the conversation has no canvas: one an earlier build promoted works on its canvas.
       const link = agent ? originLink(agent.origin) : undefined, chain = link?.chain ?? [];
       const guidance = handoffGuidanceFor(metadata, { ...chosen, step: chain.length, control: live.controlled === true }), guided = guidance === "person";
+      const reviewedContext = (continuation ?? continuationRetry)?.context;
       const prompt = agent ? handoffPrompt(text, metadata, agent.origin.canvas, { via: link!.via, handoff: guidance === "received", anchors, attachments })
-        : asIs ? text : turnPrompt(anchors, text, metadata, { home: metadata.fromHome === true && !metadata.canvas, attachments, ...(guidance ? { handoff: guidance } : {}) });
+        : asIs ? text : turnPrompt(anchors, text, metadata, { home: metadata.fromHome === true && !metadata.canvas, attachments, ...(guidance ? { handoff: guidance } : {}), ...(reviewedContext !== undefined ? { previousConversation: reviewedContext } : {}) });
       if (prompt === null) throw new Error("bad_request");
       // The choice is written before the turn's events: a failed append then leaves only a saved choice.
       // An entry without seenSeq has had all of its history seen; from now on its ends count.
@@ -602,7 +698,7 @@ export class ConversationService {
       const { model: _model, effort: _effort, fast: _fast, permissionMode: _mode, ...rest } = metadata;
       // A picker change stored while this send was prepared is the later pick, so it stays for the next turn.
       const stored = metadata.permissionMode !== admittedMode ? mode(metadata.permissionMode) : mode(chosen.permissionMode);
-      const fast = fastOf(extras.fast !== undefined ? extras : metadata);
+      const fast = fastOf(extras.fast !== undefined || rebind ? extras : metadata);
       // A conversation a command started is named by its first message that is not one; an agent's message never names it.
       const title = !asIs && !agent && !metadata.title ? messageLine(requestTitleText(text), anchors) : metadata.title;
       const updated: ConversationMetadata = { ...rest, title, ...choice(chosen), ...fast, ...stored, seenSeq };
@@ -614,13 +710,24 @@ export class ConversationService {
       if (reused) { this.checkReused(id, live, pending); takeTurn(live, turnId, since); this.reusing.delete(id); this.changedOf(id); }
       live.turnPermission = chosen.permissionMode ?? "default";
       attached?.sent();
-      if (rebound || title !== metadata.title || chosen.model !== metadata.model || chosen.effort !== metadata.effort || fast.fast !== metadata.fast || stored.permissionMode !== metadata.permissionMode || seenSeq !== metadata.seenSeq)
-        this.store.save(this.store.list().map(m => m.conversationId === id ? updated : m));
+      const entries = () => this.store.list().map(m => m.conversationId === id ? updated : m);
+      if (!rebind && (rebound || title !== metadata.title || chosen.model !== metadata.model || chosen.effort !== metadata.effort || fast.fast !== metadata.fast || stored.permissionMode !== metadata.permissionMode || seenSeq !== metadata.seenSeq))
+        this.store.save(entries());
       // One write: a turn.started refused by validation, the size limit or a failed open or read must not leave the
       // message, which would read as a turn that runs. A short write is not rolled back (no journal here).
       // The answer's settlement goes in the same write, checked and saved with the turn it starts, then delivered.
-      const saved = extras.reply ? this.store.appendTurns(id, [{ turnId: extras.reply.turnId, body: extras.reply.resolved }, { turnId, body: message }, { turnId, body: { type: "turn.started" } }])
-        : this.store.appendAll(id, turnId, [message, { type: "turn.started" }]);
+      const begun: EventPayload = { type: "turn.started", ...(rebind ? { continuation: true } : continuation || continuationRetry ? { continuationRetry: true } : {}),
+        ...(continuation ? { reviewedContext: continuation.context } : {}) };
+      const saved = rebind ? this.store.acceptChange({ kind: "continue", id, from: previousSession, to: updated.session.sessionId }, entries(), [{ id, turn: turnId, body: message }, { id, turn: turnId, body: begun }])
+        : extras.reply ? this.store.appendTurns(id, [{ turnId: extras.reply.turnId, body: extras.reply.resolved }, { turnId, body: message }, { turnId, body: begun }])
+        : this.store.appendAll(id, turnId, [message, begun]);
+      if (continuation) this.continuations.delete(id);
+      if (rebind) {
+        this.statedModes.delete(id);
+        this.taskSets.delete(id);
+        if (live.pendingAcp) this.acpLists.set(id, live.pendingAcp); else this.acpLists.delete(id);
+        delete live.pendingAcp;
+      }
       for (const event of saved) this.deliver(event);
       if (agent) this.receivedTurn(id, turnId);
       if (held) this.drafts.release(held);
@@ -654,6 +761,7 @@ export class ConversationService {
       this.changedOf(id);
       // Closed, as switchCodexServer does: the next send waits for its exit instead of reusing it.
       if (opening && !this.closeRemovalRunner(live)) { live.closed = true; void live.runner?.close(); }
+      delete live.pendingAcp;
       throw error;
     }
   }
@@ -1026,14 +1134,18 @@ export class ConversationService {
   private endWork(id: string): void {
     try { this.workEnded(id); } catch (error) { console.error("doan: conversation work cleanup failed", error); }
   }
-  read(id: string) {
-    this.metadata(id); const events = this.store.read(id); const state = foldConversation(events, id, !this.ran(id));
+  // Reads the full thread for the renderer and the reviewed session's history for its own app-control caller.
+  read(id: string, caller?: string) {
+    const metadata = this.metadata(id), stored = this.store.read(id);
+    const share = id === caller ? continuationHistory(stored) : undefined;
+    const events = share ? continuedEvents(stored, share) : stored, state = foldConversation(events, id, !this.ran(id));
     const pendingPermission = [...events].reverse().find(e => e.type === "permission.request" && state.permissions[e.requestId] === "pending");
     // The running turn's last stage, so a renderer that reads again need not wait for the next one; absent otherwise.
     const live = this.live.get(id), stage = live && this.staging(id, live) ? live.stage : undefined;
     // commands: the command boundaries, which the record alone does not draw (commandTurns.ts).
-    const runtime = this.metadata(id).session.runtime;
-    const commands = validProvider(runtime) ? commandTurns(runtime, events, this.commandRuns.get(id)) : { boundaries: [] };
+    const runtime = metadata.session.runtime;
+    const runs = this.commandRuns.get(id), turns = share && runs ? new Set(events.map(event => event.turnId)) : undefined;
+    const commands = validProvider(runtime) ? commandTurns(runtime, events, runs && turns ? new Map([...runs].filter(([turn]) => turns.has(turn))) : runs) : { boundaries: [] };
     const tasks = this.taskSets.get(id) ?? { conversationId: id, rev: 0, tasks: [] };
     return { events, lastSeq: state.lastSeq, turn: state.turn, commands, ...(pendingPermission ? { pendingPermission } : {}), ...(stage ? { stage } : {}), tasks };
   }
@@ -1041,8 +1153,8 @@ export class ConversationService {
   lastSeq(root: string, id: string): number | null {
     return this.store.list().some(m => m.conversationId === id && m.root === root) ? this.store.lastSeq(id) : null;
   }
-  // One summary per indexed conversation of the root; an unreadable history fails only its own row.
-  list(root: string): ConversationSummary[] {
+  // Lists project summaries, deriving the caller's own app-control row from its reviewed session.
+  list(root: string, caller?: string): ConversationSummary[] {
     const entries = this.store.list(), ids = new Set(entries.map(m => m.conversationId));
     for (const id of this.summaries.keys()) if (!ids.has(id)) this.summaries.delete(id);
     return entries.filter(m => m.root === root).map(m => {
@@ -1062,15 +1174,25 @@ export class ConversationService {
         ...(limit !== null ? { limitResetsAt: new Date(limit).toISOString() } : {}), ...(scheduledAt ? { scheduledAt } : {}), ...(agentQueue.length ? { agentQueue } : {}) };
       try {
         const version = this.store.historyVersion(m.conversationId), input = JSON.stringify([m, state]);
-        const cached = this.summaries.get(m.conversationId);
-        if (cached?.version === version && cached.input === input) return structuredClone(cached.summary);
+        const cached = this.summaries.get(m.conversationId), scoped = m.conversationId === caller;
+        if (cached?.version === version && cached.input === input) {
+          const summary = scoped ? cached.shared : cached.summary;
+          if (summary) return structuredClone(summary);
+        }
         const events = this.store.readRequired(m.conversationId);
         const summary = conversationSummary(m, { ok: true, events }, state);
-        this.summaries.set(m.conversationId, { version, input, summary, seq: events.at(-1)?.seq ?? 0 });
-        return structuredClone(summary);
+        const share = scoped ? continuationHistory(events) : undefined;
+        let shared = summary;
+        if (share) {
+          const visible = continuedEvents(events, share), first = visible.find(event => event.type === "user.message");
+          const title = first?.type === "user.message" ? messageLine(requestTitleText(first.text), first.anchors) : "";
+          shared = conversationSummary({ ...m, title }, { ok: true, events: visible }, state);
+        }
+        this.summaries.set(m.conversationId, { version, input, summary, seq: events.at(-1)?.seq ?? 0, ...(scoped ? { shared } : {}) });
+        return structuredClone(scoped ? shared : summary);
       } catch {
         this.summaries.delete(m.conversationId);
-        return conversationSummary(m, { ok: false }, state);
+        return conversationSummary(m.conversationId === caller ? { ...m, title: "" } : m, { ok: false }, state);
       }
     });
   }
@@ -1109,9 +1231,14 @@ export class ConversationService {
     if (this.controlState(metadata) !== expectedState) throw new Error("state_changed");
     if (action === "cancel") this.removeQueued(id, itemId); else await this.sendNow(id, itemId);
   }
-  // Lists summaries and preconditions using one metadata read rather than one index read per row.
-  controlList(root: string) {
-    const summaries = this.list(root), entries = new Map(this.store.list().filter(entry => entry.root === root).map(entry => [entry.conversationId, entry]));
+  // Binds app-control snapshots to the current session so a new binding cannot resume an earlier view.
+  controlReadScope(id: string): string {
+    const { owner, session } = this.metadata(id);
+    return JSON.stringify([id, session.sessionId, owner.kind === "doan" ? owner.connectionId : null]);
+  }
+  // Lists summaries and cleanup preconditions with the requesting session's read scope.
+  controlList(root: string, caller?: string) {
+    const summaries = this.list(root, caller), entries = new Map(this.store.list().filter(entry => entry.root === root).map(entry => [entry.conversationId, entry]));
     return summaries.map(summary => {
       const metadata = entries.get(summary.conversationId);
       try {
@@ -1161,11 +1288,13 @@ export class ConversationService {
   // The picker changed without a send: a running turn keeps its mode; the next send naming none and a later queue flush
   // use this one. A read-only conversation refuses it (sendTarget).
   setPermissionMode(id: string, permissionMode: PermissionModeId): void { this.storeMode(id, permissionMode); }
-  // What ipc needs to check a send's extras: the conversation's folder and its fixed provider.
-  sendTarget(id: string): { root: string; provider: Provider; model?: string; effort?: string; fast?: true } {
+  // Returns the saved send choices for the bound session, or account defaults for a confirmed fresh session.
+  sendTarget(id: string, continuationToken?: string): { root: string; provider: Provider; model?: string; effort?: string; fast?: true; freshSession?: true } {
     const m = this.metadata(id);
     if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) throw new Error("session_unavailable");
-    return { root: m.root, provider: m.session.runtime, ...choice(m), ...fastOf(m) };
+    const binding = continuationToken !== undefined && !this.checkContinuation(m, continuationToken).retry
+      ? { freshSession: true as const } : { ...choice(m), ...fastOf(m) };
+    return { root: m.root, provider: m.session.runtime, ...binding };
   }
   answer(id: string, requestId: string, option: string): void { this.metadata(id); if (!this.live.get(id)?.runner?.answer(requestId, option)) throw new Error("stale"); }
   // The runner holding the question checks the answer against it; a runner without questions holds none. A question
@@ -1413,14 +1542,14 @@ export class ConversationService {
     if (!this.hasFresh(id) && this.live.get(id)?.done) this.queueAfterEnd(id);
   }
   // Send now: resolves once the agent read the message; until then it stays queued, marked sending. The checks run again
-  // after the provider's answer (POSTMORTEM 2026-10-27). async only so every refusal is a rejection; the rest is sync.
+  // after the provider's answer (POSTMORTEM 2026-10-27). A continuation retry cannot be steered into another turn.
   async sendNow(id: string, itemId: string): Promise<void> {
     const m = this.metadata(id), live = this.live.get(id);
     if (!takesTurns(m.owner)) throw new Error("session_unavailable");
     // A command goes out alone in its own turn, never into a running one.
     // An agent's message goes only as its own turn after a done one.
     const queued = this.drafts.queued(id).find(entry => entry.itemId === itemId);
-    if (queued && (queued.origin || (validProvider(m.session.runtime) && this.asIs(id, m.session.runtime, queued.text)))) throw new Error("bad_request");
+    if (queued && (queued.origin || this.repeats.get(itemId)?.continuation || (validProvider(m.session.runtime) && this.asIs(id, m.session.runtime, queued.text)))) throw new Error("bad_request");
     if (queued && this.fresh.get(itemId) === id) return this.sendFresh(id);
     if (!live || !this.steerable(id, live)) throw new Error("not_running");
     const runner = live.runner!, item = this.drafts.queued(id).find(entry => entry.itemId === itemId);
@@ -1580,14 +1709,18 @@ export class ConversationService {
     if (this.connectionOf(owner) !== owner.connectionId) return none;
     if (reset !== null && reset > now) { this.limits = limitState(this.limits, owner.connectionId, { provider: owner.provider, resetsAt: reset }, now); this.limitChanged(owner.provider); }
     // Deleted meanwhile: nothing is left to send at the reset.
-    if (!this.store.list().some(e => e.conversationId === id)) return none;
-    const events = this.store.read(id).filter(e => e.turnId === saved.turnId);
+    const metadata = this.store.list().find(e => e.conversationId === id);
+    if (!metadata) return none;
+    const history = this.store.read(id), events = history.filter(e => e.turnId === saved.turnId);
+    const continued = events.some(event => event.type === "turn.started" && (event.continuation || event.continuationRetry));
+    const context = continued ? continuationHistory(history)?.context : undefined;
+    const continuation = context === undefined ? undefined : { connectionId: owner.connectionId, sessionId: metadata.session.sessionId, context };
     // A turn that also took a message by Send now holds more than one message of the person's: sending the first again
     // would drop the other, so it fails as any turn does (the queue behind it still waits).
     const decision = events.filter(e => e.type === "user.message").length > 1 ? "none" : autoSchedule({ code: saved.code, hadActivity: turnHadActivity(events), reset, ...(previous !== undefined ? { previousReset: previous } : {}), retriedSame: resent?.retried ?? false, now });
     const at = decision === "retry" ? now + SEND_DELAY_MS : reset !== null && reset > now ? sendAt(reset) : null;
     if (at === null) return none;
-    const again = decision !== "none" && this.requeue(id, saved.turnId, events);
+    const again = decision !== "none" && (!continued || continuation !== undefined) && this.requeue(id, saved.turnId, events, continuation);
     // The messages queued behind the turn wait for the same reset; the turn's own only when it did nothing. An agent's
     // row waits for a done turn instead.
     if (!personRows(this.drafts.queued(id)).length) return none;
@@ -1596,7 +1729,7 @@ export class ConversationService {
   }
   // The turn's own message goes back to the front of the queue as the person wrote it, its files issued again by path as
   // Edit and resend does; never a handoff's first message, which the agent wrote. False when it cannot.
-  private requeue(id: string, turnId: string, events: readonly ConversationEvent[]): boolean {
+  private requeue(id: string, turnId: string, events: readonly ConversationEvent[], continuation?: ContinuationRetry): boolean {
     const message = events.find(e => e.type === "user.message");
     if (message?.type !== "user.message" || message.origin) return false;
     const records = message.attachments ?? [], files = this.queueOptions.files;
@@ -1606,7 +1739,7 @@ export class ConversationService {
     try { this.drafts.add(id, { itemId, text: message.text, anchors: message.anchors, attachments: [...records] }, true); }
     catch (error) { if (ids.length) files?.discard?.(ids); console.error("doan: a stopped message could not be queued again", error); return false; }
     if (ids.length) this.queuedExtras.set(itemId, { owner: id, ids, records });
-    this.repeats.set(itemId, { owner: id, turnId });
+    this.repeats.set(itemId, { owner: id, turnId, ...(continuation ? { continuation } : {}) });
     return true;
   }
   private arm(id: string, schedule: Schedule): Schedule {
@@ -1692,6 +1825,7 @@ export class ConversationService {
     this.closeRun(id);
     this.dropHandoff(id);
     this.store.delete(id);
+    this.continuations.delete(id);
     // Its live entry stays for the exit callback, but the conversation no longer has a turn.
     const live = this.live.get(id); if (live) delete live.turnOf;
     this.disarm(id); this.resent.delete(id); this.commandRuns.delete(id); this.acpLists.delete(id); this.statedModes.delete(id); this.taskSets.delete(id); this.received.delete(id);
@@ -2075,7 +2209,7 @@ export class ConversationService {
       // Past a held agent row only the person's row may go, never a later agent row; the agent rows then go in their order.
       const rows = people ? personRows(queued) : queued, from = rows[0]?.origin && !this.armedAgents.has(rows[0].itemId) ? rows.findIndex(item => !item.origin) : 0;
       if (from < 0 || (open && rows.slice(0, from + 1).some(item => this.fresh.has(item.itemId)))) return [];
-      const next = nextQueued(rows.slice(from), item => !!item.origin || (!!runtime && validProvider(runtime) && this.asIs(id, runtime, item.text)));
+      const next = nextQueued(rows.slice(from), item => !!item.origin || !!this.repeats.get(item.itemId)?.continuation || (!!runtime && validProvider(runtime) && this.asIs(id, runtime, item.text)));
       return open && next.some(item => this.fresh.has(item.itemId)) ? [] : next;
     });
     const ids = items.flatMap(item => this.queuedExtras.get(item.itemId)?.ids ?? []);
@@ -2102,7 +2236,8 @@ export class ConversationService {
           // Checked again as it goes out: a canvas may have moved or gone since the messages were queued. A root that is
           // no list now (reading, a problem) lists none, so every canvas chip then goes out as its name.
           const checked = sendCanvasAnchors(combined.text, combined.anchors, this.canvases(m.root));
-          await this.submit(id, checked.text, checked.anchors, { ...(combined.attachments.length ? { attachments: combined.attachments } : {}), ...choices }, attached);
+          const continuationRetry = this.repeats.get(items[0]!.itemId)?.continuation;
+          await this.submit(id, checked.text, checked.anchors, { ...(combined.attachments.length ? { attachments: combined.attachments } : {}), ...choices, ...(continuationRetry ? { continuationRetry } : {}) }, attached);
         }
         const sent = items.map(item => item.itemId);
         this.forget(id, sent); this.drafts.sent(id, sent);
@@ -2239,6 +2374,7 @@ export class ConversationService {
   // connection no longer belongs to the person's sign-in: scheduled messages come back as a draft at once.
   connectionChanged(provider: Provider, connectionId: string | undefined): void {
     this.connections.set(provider, connectionId);
+    for (const [id, offer] of this.continuations) if (offer.provider === provider && offer.connectionId !== connectionId) this.continuations.delete(id);
     for (const [id, list] of [...this.acpLists]) if (list.provider === provider && list.connectionId !== connectionId) this.acpLists.delete(id);
     for (const [id, kept] of [...this.suggestions]) {
       if (kept.provider !== provider || kept.connectionId === connectionId) continue;
@@ -2601,7 +2737,7 @@ export class ConversationService {
     return {
       boundary: kind => this.boundary(id, kind),
       sessionChanged: (sessionId, turn = turnId) => { if (this.live.get(id) === live && live.turnId === turn && !live.terminal) live.movedTo = { sessionId, configDir: prepared.configDir }; },
-      acpCommands: update => this.acpPushed(id, prepared, update),
+      acpCommands: update => this.acpPushed(id, live, prepared, update),
     };
   }
   // asIs: the command the turn sent as its own text, an unconfirmed ACP one included; only the table's (command) draws.
@@ -2641,13 +2777,18 @@ export class ConversationService {
     const m = this.store.list().find(e => e.conversationId === id), list = this.acpLists.get(id);
     return m && list && m.root === root && m.session.runtime === provider && list.provider === provider ? list.commands : [];
   }
-  // A list pushed by a run of a connection that has since changed is not kept (POSTMORTEM 2026-11-06).
-  private acpPushed(id: string, prepared: Prepared, update: unknown): void {
+  // Updates the current connection's commands, keeping a new session's initial announcements private until acceptance.
+  private acpPushed(id: string, live: Live, prepared: Prepared, update: unknown): void {
     const connectionId = prepared.owner.connectionId, provider = prepared.runtime;
-    if (this.connections.has(provider) && this.connections.get(provider) !== connectionId) return;
-    const previous = this.acpLists.get(id), next = acpCommandsAfter(previous ?? null, connectionId, provider, update, prepared.installed);
+    if (this.live.get(id) !== live || live.closed || live.exited ||
+        (this.connections.has(provider) && this.connections.get(provider) !== connectionId)) return;
+    const opening = live.pendingAcp !== undefined;
+    const previous = opening ? live.pendingAcp : this.acpLists.get(id);
+    const next = acpCommandsAfter(previous ?? null, connectionId, provider, update, prepared.installed);
     const reported = acpReportedNames(update, provider) ?? (previous?.connectionId === connectionId ? previous.reported : []);
-    if (next) this.acpLists.set(id, { ...next, provider, reported }); else this.acpLists.delete(id);
+    const list = next ? { ...next, provider, reported } : null;
+    if (opening) live.pendingAcp = list;
+    else if (list) this.acpLists.set(id, list); else this.acpLists.delete(id);
   }
   // The ACP conversation's server-reported commands sent as written (providerCommands.ts passthroughCommands), with the
   // same scope as acpCommands.

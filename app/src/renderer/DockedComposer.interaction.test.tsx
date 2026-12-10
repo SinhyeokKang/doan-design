@@ -1885,3 +1885,53 @@ test("restoration cannot reach a different or locked composer", async () => {
   expect(restore).not.toHaveBeenCalled(); expect(begin).not.toHaveBeenCalled();
   expect(draftText(h.store.current.get("conversation:a"))).toBe("Keep my draft");
 });
+
+test("keeps the continuation review open while another window's turn blocks sending", async () => {
+  const { render, send, props } = setup({}, [["conversation:a", draft("Follow-up")]]);
+  send.mockResolvedValueOnce({ error: "account_changed", continuation: { token: "review", context: "Excerpt" } });
+  (input(render()).onSubmit as () => void)();
+  await flush();
+  (find(render(), item => item.children === "Continue with current sign-in").onClick as () => void)();
+  const dialog = () => find(render(), item => typeof item.confirm === "function" && typeof item.cancel === "function");
+  expect(dialog().disabled).toBe(false);
+
+  props.turn = "running";
+  expect(dialog().disabled).toBe(true);
+  (dialog().confirm as (value: unknown) => void)({ token: "review", context: "Edited excerpt" });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(dialog().offer).toEqual({ token: "review", context: "Excerpt" });
+
+  props.turn = "idle";
+  expect(dialog().disabled).toBe(false);
+  send.mockResolvedValueOnce({ error: "stale" });
+  (dialog().confirm as (value: unknown) => void)({ token: "review", context: "Edited excerpt" });
+  await flush();
+  expect(send.mock.calls[1]?.[0]).toMatchObject({ continuation: { token: "review", context: "Edited excerpt" } });
+  expect(render().some(item => typeof item.confirm === "function")).toBe(false);
+  expect(shownText(render())).toBe("Follow-up");
+  expect(render().some(item => item.children === "This preview expired. Send your draft again to continue.")).toBe(true);
+});
+
+test("keeps a same-session review open when Claude cannot take it during background work", async () => {
+  const { render, send, props } = setup({}, [["conversation:a", draft("Follow-up")]]);
+  send.mockResolvedValueOnce({ error: "continuation_review_required", continuation: { token: "review", context: "Excerpt" } });
+  (input(render()).onSubmit as () => void)();
+  await flush();
+  (find(render(), item => item.children === "Review excerpt").onClick as () => void)();
+  const dialog = () => find(render(), item => typeof item.confirm === "function" && typeof item.cancel === "function");
+  const edited = { token: "review", context: "Edited excerpt" };
+  props.background = true;
+  expect(dialog().disabled).toBe(false);
+  send.mockResolvedValueOnce({ error: "continuation_waiting" });
+  (dialog().confirm as (value: unknown) => void)(edited);
+  await flush();
+  expect(dialog().disabled).toBe(true);
+  expect(dialog().offer).toEqual({ token: "review", context: "Excerpt" });
+  expect(shownText(render())).toBe("Follow-up");
+
+  props.background = false;
+  expect(dialog().disabled).toBe(false);
+  (dialog().confirm as (value: unknown) => void)(edited);
+  await flush();
+  expect(send.mock.calls[2]?.[0]).toMatchObject({ continuation: edited });
+});

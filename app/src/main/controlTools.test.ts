@@ -109,7 +109,7 @@ function registered(host: Partial<ControlHost> = {}, mode: NonNullable<ControlCa
   const tools = new Map<string, { config: { description: string; inputSchema: { safeParse(value: unknown): { success: boolean } } }; handler: Handler }>();
   const server = { registerTool: (name: string, config: never, handler: Handler) => { tools.set(name, { config, handler }); } } as unknown as McpServer;
   const operations = { run: vi.fn(), afterTurn: vi.fn(), request: vi.fn(), startFromUi: vi.fn() };
-  const full = { entries: () => [{ path: "/repo", kind: "ok" }], conversations: { list: () => [{ conversationId: "target" }] }, operations, ...host } as unknown as ControlHost;
+  const full = { entries: () => [{ path: "/repo", kind: "ok" }], operations, ...host, conversations: { list: () => [{ conversationId: "target" }], controlReadScope: (id: string) => id, ...host.conversations } } as unknown as ControlHost;
   new AppControl(full).register(server, () => caller(mode));
   return { tools, operations };
 }
@@ -637,6 +637,17 @@ describe("conversation search and wait", () => {
     const { tools } = registered({ conversations: { list, read } } as unknown as Partial<ControlHost>);
     return { read, run: () => call(tools.get("doan_search_conversations")!.handler, { root: "/repo", kind: "transcript", query: "needle", limit: 12 }) };
   };
+  it("searches only the reviewed history of the requesting conversation", async () => {
+    const source = caller("default").conversationId;
+    const events = [{ seq: 1, type: "message.delta", text: "needle from an earlier sign-in" }];
+    const reviewed = [{ seq: 5, type: "message.delta", text: "needle from the reviewed excerpt" }];
+    const list = () => [{ conversationId: source, title: "Current" }, { conversationId: "other", title: "Other" }];
+    const read = (id: string, scope?: string) => ({ events: id === scope ? reviewed : events });
+    const { tools } = registered({ conversations: { list, read, controlReadScope: () => source } } as unknown as Partial<ControlHost>);
+    const result = await call(tools.get("doan_search_conversations")!.handler, { root: "/repo", kind: "transcript", query: "needle", limit: 12 });
+    const items = result.structuredContent.items as { key: string }[];
+    expect(items.map(item => item.key)).toEqual([`${source}:5`, "other:1"]);
+  });
   it("stops reading histories once the matches pass the record limit", async () => {
     const { read, run } = search(Array.from({ length: 15_000 }, (_, seq) => ({ seq, type: "message.delta", text: "needle" })));
     expect((await run()).structuredContent).toEqual({ status: "blocked", error: { code: "result_limit" } });

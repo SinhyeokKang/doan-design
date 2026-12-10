@@ -12,6 +12,7 @@ import { CANVAS_ID } from "./replyAnchor";
 import { validStoredProvider, type ConversationOwner, type StoredProvider } from "../agentAuth/types";
 import { CHAIN_STEPS } from "./handoff";
 import { presetId } from "./commandAction";
+import { CONTINUATION_CONTEXT_LIMIT } from "./continuation";
 import { ACTIVITY_ACTIONS, FAILURE_CODES, FAST_UNUSED_REASONS, INTERRUPT_REASONS, TASK_STATUSES, type AttachmentRecord, type Canvas, type ConversationEvent, type EventPayload, type HandoffOrigin, type Runtime } from "./types";
 interface SessionBinding<R> { runtime: R; origin: "resumed" | "new" | "newDesign"; sessionId: string; configDir: string; cwd: string }
 export type ExternalSession = SessionBinding<Runtime>;
@@ -39,6 +40,10 @@ export function validCanvas(value: unknown): value is Canvas {
     (value.id === undefined || (typeof value.id === "string" && CANVAS_ID.test(value.id)));
 }
 function label(value: unknown): value is string { return str(value) && value.length > 0; }
+// Accepts session IDs as opaque provider tokens, including those read during recovery.
+function providerSessionId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 512 && !value.startsWith("-") && !value.includes("\0");
+}
 type IndexVersion = 1 | 2 | 3;
 // v1 and v2 entries carry a state, current or archived; v3 entries carry none, and a state key there is ignored like any
 // other unknown key.
@@ -50,7 +55,7 @@ function metadata(value: unknown, version: IndexVersion): value is ConversationM
       (value.seenSeq !== undefined && (typeof value.seenSeq !== "number" || !Number.isSafeInteger(value.seenSeq) || value.seenSeq < 0))) return false;
   const s = value.session;
   if (!["resumed", "new", "newDesign"].includes(String(s.origin)) ||
-    typeof s.sessionId !== "string" || s.sessionId.length === 0 || s.sessionId.length > 512 || s.sessionId.startsWith("-") || s.sessionId.includes("\0") ||
+    !providerSessionId(s.sessionId) ||
     typeof s.cwd !== "string" || !absolutePath(s.cwd) || typeof s.configDir !== "string" || !absolutePath(s.configDir)) return false;
   const external = s.runtime === "claude" || s.runtime === "codex";
   // v1 predates account ownership; any owner field there is ignored, never trusted.
@@ -113,8 +118,15 @@ function presetFits(action: unknown, preset: unknown): boolean { return action =
 function payload(value: Record<string, unknown>, read = false): value is Record<string, unknown> & EventPayload {
   switch (value.type) {
     case "turn.done": case "conversation.archived": case "conversation.restored": return true;
-    case "turn.started": return value.report === undefined || (object(value.report) && Array.isArray(value.report.taskIds) && value.report.taskIds.length > 0 &&
-      [...value.report.taskIds].every(id => bounded(id, LIMITS.label)));
+    case "turn.started":
+      if (value.continuation !== undefined || value.continuationRetry !== undefined) {
+        const fresh = value.continuation === true && value.continuationRetry === undefined;
+        const retry = value.continuationRetry === true && value.continuation === undefined;
+        return (fresh || retry) && value.report === undefined && (value.reviewedContext === undefined || (str(value.reviewedContext) && value.reviewedContext.length <= CONTINUATION_CONTEXT_LIMIT));
+      }
+      if (value.reviewedContext !== undefined) return false;
+      return value.report === undefined || (object(value.report) && Array.isArray(value.report.taskIds) && value.report.taskIds.length > 0 &&
+        [...value.report.taskIds].every(id => bounded(id, LIMITS.label)));
     case "conversation.bound": return validCanvas(value.canvas);
     // A handoff's first message holds the earlier agent's text as written, so its markers are not anchor tokens.
     case "user.message": return str(value.text) && Array.isArray(value.anchors) && [...value.anchors].every(validAnchor) &&
@@ -231,6 +243,7 @@ export interface JournalWrite { id: string; turn: string; body: EventPayload }
 // and a start pinning other histories are an earlier build's, settled only beside its v1 or v2 index.
 export type JournalChange =
   | { kind: "start"; id: string }
+  | { kind: "continue"; id: string; from: string; to: string }
   | { kind: "bind" | "promote"; id: string; canvas: Canvas; replaced: string[] }
   | { kind: "restore"; id: string; replaced: string[] };
 interface FileIdentity { id: string; size: number; ino: number; dev: number }
@@ -239,6 +252,7 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean { return a
 function validChange(change: JournalChange): boolean {
   if (!validId(change.id)) return false;
   if (change.kind === "start") return true;
+  if (change.kind === "continue") return providerSessionId(change.from) && providerSessionId(change.to) && change.from !== change.to;
   if ((change.kind === "bind" || change.kind === "promote") && !validCanvas(change.canvas)) return false;
   return Array.isArray(change.replaced) && change.replaced.every(validId) && !change.replaced.includes(change.id) && new Set(change.replaced).size === change.replaced.length;
 }
@@ -254,6 +268,10 @@ function changeState(change: JournalChange, others: readonly string[], index: re
       if (index.some(m => m.conversationId !== change.id && m.conversationId.toLowerCase() === change.id.toLowerCase())) return null;
       if (!target) return all(false) ? "uncommitted" : null;
       return targetState === false && all(true) ? "committed" : null;
+    case "continue":
+      if (!target || targetState !== false || target.owner.kind !== "doan" || others.length) return null;
+      if (target.session.sessionId === change.from) return "uncommitted";
+      return target.session.sessionId === change.to ? "committed" : null;
     case "bind": case "promote":
       if (!target || targetState !== false) return null;
       if (!target.canvas) return all(false) ? "uncommitted" : null;
@@ -267,11 +285,17 @@ function changeState(change: JournalChange, others: readonly string[], index: re
 // A journal without a version predates the kinds and is always a start.
 function parseJournal(raw: unknown): Journal {
   const legacy = object(raw) && raw.v === undefined && raw.kind === undefined;
-  const kind = legacy ? "start" : object(raw) && raw.v === 1 && ["start", "bind", "promote", "restore"].includes(String(raw.kind)) ? raw.kind as JournalChange["kind"] : null;
+  const kind = legacy ? "start" : object(raw) && raw.v === 1 && ["start", "continue", "bind", "promote", "restore"].includes(String(raw.kind)) ? raw.kind as JournalChange["kind"] : null;
   const invalid = () => new Error(kind ? `Invalid ${kind} recovery record` : "Invalid recovery record");
   if (!kind || !object(raw) || !validId(raw.id) || !Array.isArray(raw.previous)) throw invalid();
   const id = raw.id;
-  const change: JournalChange = kind === "start" ? { kind, id } : kind === "restore" ? { kind, id, replaced: raw.replaced as string[] } : { kind, id, canvas: raw.canvas as Canvas, replaced: raw.replaced as string[] };
+  let change: JournalChange;
+  if (kind === "continue") {
+    if (!providerSessionId(raw.from) || !providerSessionId(raw.to)) throw invalid();
+    change = { kind, id, from: raw.from, to: raw.to };
+  } else if (kind === "start") change = { kind, id };
+  else if (kind === "restore") change = { kind, id, replaced: raw.replaced as string[] };
+  else change = { kind, id, canvas: raw.canvas as Canvas, replaced: raw.replaced as string[] };
   if (!validChange(change)) throw invalid();
   const previous: FileIdentity[] = [];
   // A start's own log is not a previous record; every other kind lists its target among them.
@@ -283,7 +307,7 @@ function parseJournal(raw: unknown): Journal {
     ids.add(old.id.toLowerCase()); identities.add(`${old.dev}:${old.ino}`);
     previous.push({ id: old.id, size: old.size, ino: old.ino, dev: old.dev });
   }
-  if (change.kind !== "start" && !sameIds(previous.map(old => old.id), [id, ...change.replaced])) throw invalid();
+  if (change.kind !== "start" && !sameIds(previous.map(old => old.id), [id, ...("replaced" in change ? change.replaced : [])])) throw invalid();
   return { ...change, previous };
 }
 // Returns a bounded history's identity and revision, including ctime to detect same-size edits with a restored mtime.
@@ -342,9 +366,9 @@ export class ConversationStore {
     this.recover();
     const currentIndex = this.readIndex();
     const touched = [...new Set(writes.map(w => w.id))];
-    if (change.kind === "restore" || (change.kind !== "start" && change.replaced.length) || touched.some(id => id !== change.id)) throw new Error("Invalid change targets");
+    if (change.kind === "restore" || ("replaced" in change && change.replaced.length) || touched.some(id => id !== change.id)) throw new Error("Invalid change targets");
     if (!validChange(change) || !touched.every(validId) ||
-        (change.kind !== "start" && !sameIds(touched, [change.id, ...change.replaced]))) throw new Error("Invalid change targets");
+        (change.kind !== "start" && !sameIds(touched, [change.id]))) throw new Error("Invalid change targets");
     const others = touched.filter(id => id !== change.id);
     if (changeState(change, others, currentIndex) !== "uncommitted" || changeState(change, others, entries) !== "committed") throw new Error("Invalid change targets");
     const previous = (change.kind === "start" ? others : touched).map(old => {

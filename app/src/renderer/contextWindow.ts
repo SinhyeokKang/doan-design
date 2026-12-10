@@ -3,11 +3,16 @@ import type { ConversationEvent } from "../main/conversation/types";
 // The last context.usage before a turn's end. value stops at 100; percent is the real ratio the name and tooltip give.
 export interface ContextUsage { value: number; percent: number; used: number; size: number }
 
-// stale: the value is one a session /clear left behind; no ring until a turn measures the new one.
+// Shows the latest measurement in the active session, excluding values that a session boundary left behind.
 export function contextRing(events: readonly ConversationEvent[], stale = false): ContextUsage | null {
   if (stale) return null;
   let at = events.length - 1;
-  while (at >= 0 && events[at]!.type !== "context.usage") at--;
+  while (at >= 0) {
+    const event = events[at]!;
+    if (event.type === "context.usage") break;
+    if (event.type === "turn.started" && event.continuation) return null;
+    at--;
+  }
   const last = events[at];
   if (last?.type !== "context.usage") return null;
   const percent = last.used * 100 / last.size;

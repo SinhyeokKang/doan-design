@@ -3,7 +3,10 @@ import type { ControlComposerChoice, ControlComposerTarget } from "../main/contr
 import { useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type MutableRefObject, type ReactElement } from "react";
 import { Clock, Crosshair, FileText, Folder, Frame, Info, MessageSquareDashed, X } from "lucide-react";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
+import type { ConversationError } from "../main/conversation/ipc";
+import type { ConversationContinuation } from "../main/conversation/continuation";
 import type { Provider } from "../main/agentAuth/types";
+import { PROVIDER_NAMES } from "./agentAuthView";
 import type { ClaudeRunMode, PermissionModeId } from "../main/conversation/permissionMode";
 import type { Anchor, SkillSummary } from "../main/conversation/types";
 import type { AgentQueueRow } from "../main/conversation/summary";
@@ -47,6 +50,7 @@ import { runModeAnnouncement, type PermissionPickerView } from "./permissionPick
 import type { SettingsTarget } from "./settingsSections";
 import { withPlayingFrame, type PlayingFrame, type PlayingFrameChip } from "./prototype/conversation";
 import { useActivationFocus } from "./activationFocus";
+import { ContinueConversationDialog } from "./ContinueConversationDialog";
 
 // The docked composer's host (Overview, canvas panel) owns the conversation, the drafts map, the lists and every call to main; this component
 // decides shape, the Send slot, the reason line and focus.
@@ -54,7 +58,8 @@ import { useActivationFocus } from "./activationFocus";
 // files: the attachments' names, sizes and kinds, for the thread to draw a queued message Send now moves there; main
 // takes only the ids.
 // command: the request is a provider command, which goes out alone.
-export interface DockedRequest { text: string; anchors: readonly Anchor[]; attachments: { id: string }[]; files?: SentFile[]; command?: true }
+// A same-session review keeps the existing conversation's picker rules.
+export interface DockedRequest { text: string; anchors: readonly Anchor[]; attachments: { id: string }[]; files?: SentFile[]; command?: true; continuation?: ConversationContinuation; continuationRetry?: true }
 
 // The canvas page's way into the shown composer's field. `insert` puts a chip at the field's
 // caret and shows the 32-place line itself when the chip would pass the limit.
@@ -73,7 +78,7 @@ export interface DockedFieldLink {
 export interface DockedPicker { pressed: boolean; enabled: boolean; reason: string | null; onToggle(): void }
 // resetsAt: a usage-limit refusal's reset time (ISO), when main knew it. conversationId: the conversation a start began,
 // which the composer now shows.
-export type DockedOutcome = { ok: true; itemId?: string; conversationId?: string } | { error: string; missing?: string[]; replaced?: string[]; resetsAt?: string };
+export type DockedOutcome = { ok: true; itemId?: string; conversationId?: string } | ConversationError;
 
 export interface DockedComposerProps {
   mode: DockedMode;
@@ -124,6 +129,8 @@ export interface DockedComposerProps {
   onPastedText(text: string, meta: { lines: number; excerpt: string }, report: (text: string) => void): Promise<boolean>;
   // This conversation's turn.
   turn: ComposerTurn;
+  // Claude still has work after its turn ended.
+  background?: boolean;
   // While the turn waits: the request the answer popover shows first (waitingAsk), which Send's and Send now's reason names.
   asks?: "permission" | "question" | null;
   // A conversation whose canvas left the project cannot continue.
@@ -224,7 +231,8 @@ export function DockedComposer(props: DockedComposerProps) {
   const [sending, setSending] = useState<ReadonlyMap<string, number>>(new Map());
   // A refusal holds while its draft is the one refused; any change to that draft drops it. A drop notice has no draft and lasts
   // until the person edits. code: main's refusal code, which the usage limit's state reads.
-  const [refusals, setRefusals] = useState<ReadonlyMap<string, { refusal: DockedRefusal; draft?: DockedDraft; code?: string }>>(new Map());
+  const [refusals, setRefusals] = useState<ReadonlyMap<string, { refusal: DockedRefusal; draft?: DockedDraft; code?: string; continuation?: ConversationContinuation }>>(new Map());
+  const [review, setReview] = useState<{ key: string; token: string; waitingForBackground?: true } | null>(null);
   // The / list's Escape and highlight belong to the draft they were made on, so a switch reads them per key.
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const [highlightAt, setHighlightAt] = useState<{ key: string; index: number }>({ key, index: 0 });
@@ -256,6 +264,9 @@ export function DockedComposer(props: DockedComposerProps) {
   const isSending = sending.has(key);
   const held = refusals.get(key);
   const refusal = held && (!held.draft || sameDraft(held.draft, draft)) ? held.refusal : null;
+  const reviewing = review?.key === key && review.token === held?.continuation?.token;
+  const retryReview = held?.code === "continuation_review_required";
+  const waitingForBackground = reviewing && review.waitingForBackground === true && props.background === true;
   const dismissed = dismissedKey === key;
   const highlight = highlightAt.key === key ? highlightAt.index : 0;
   const setHighlight = (index: number) => setHighlightAt(at => at.key === key && at.index === index ? at : { key, index });
@@ -291,6 +302,7 @@ export function DockedComposer(props: DockedComposerProps) {
   const message = lead ?? own;
   const placeholder = composerPlaceholder({ readOnly: isSending || locked, preset: draft.preset, empty: draft.segments.length === 0, mode: mode.kind, text: props.placeholder, suggestion: props.suggestion });
   const action = composerAction(props.turn, own.text, props.queued.length, limited);
+  const canContinue = mode.kind === "existing" && props.turn === "idle" && availability.enabled && !commandFirst && !limited && !waitingForBackground;
   const queueHint = action === "queue" ? queueButtonHint(limitResetsAt, now, clock) : null;
   const scheduleLine = scheduledFor !== null ? queueStatusLine(scheduledFor, now, clock) : null;
   useEffect(() => {
@@ -347,8 +359,8 @@ export function DockedComposer(props: DockedComposerProps) {
   // it does not return once the provider is fixed.
   const agentReason = checked.reason?.action !== undefined;
   useEffect(() => {
-    if (agentReason && refusal?.kind === "notice") setRefusals(previous => { const next = new Map(previous); next.delete(key); return next; });
-  }, [agentReason, refusal, key]);
+    if (agentReason && !reviewing && refusal?.kind === "notice") setRefusals(previous => { const next = new Map(previous); next.delete(key); return next; });
+  }, [agentReason, reviewing, refusal, key]);
   const previousRows = useRef<{ query: string | null; rows: PresetRow[] }>({ query: null, rows: [] });
   const rowKeys = slashRows.map(row => row.key).join("\n");
   useEffect(() => {
@@ -502,8 +514,9 @@ export function DockedComposer(props: DockedComposerProps) {
     chip.setAttribute("aria-describedby", noteId);
     return () => { if (chip.getAttribute("aria-describedby") === noteId) chip.removeAttribute("aria-describedby"); };
   }, [noteShown, missingAt]);
-  const send = async (): Promise<DockedOutcome | undefined> => {
-    if (action === "stop" || !availability.enabled) return;
+  // A reviewed continuation is sent directly and settles the same draft as an ordinary send.
+  const send = async (continuation?: ConversationContinuation): Promise<DockedOutcome | undefined> => {
+    if (continuation ? !canContinue : action === "stop" || !availability.enabled) return;
     const plan = commandFirst && lists ? planSend(text, draft.preset, matched, draft.attachments.length, lists) : null;
     // Nothing goes to the provider: the card says where Doan has it, and the text stays for the person to change.
     if (plan?.kind === "unsupported" && commandProvider) { showCard(commandCard(commandProvider, plan.name)); return; }
@@ -513,10 +526,11 @@ export function DockedComposer(props: DockedComposerProps) {
       : a.kind === "directory" ? [{ name: a.name, kind: a.kind, path: a.path }] : [{ name: a.name, size: a.size ?? 0, kind: a.kind, path: a.path, ...(a.lines === undefined ? {} : { lines: a.lines }), ...(a.excerpt === undefined ? {} : { excerpt: a.excerpt }) }]);
     // A command goes out alone: no preset or skill line, chip or playing frame, and no attachments, which stay here.
     const request: DockedRequest = plan && plan.kind !== "message" && plan.kind !== "unsupported" ? { text: plan.text, anchors: [], attachments: [], command: true }
-      : { text: message.text, anchors: message.anchors, attachments: draft.attachments.flatMap(a => a.id ? [{ id: a.id }] : []), ...(files.length ? { files } : {}) };
+      : { text: message.text, anchors: message.anchors, attachments: draft.attachments.flatMap(a => a.id ? [{ id: a.id }] : []), ...(files.length ? { files } : {}),
+        ...(continuation ? { continuation, ...(retryReview ? { continuationRetry: true } : {}) } : {}) };
     setSending(current => new Map(current).set(at, mine));
     // Queue with no turn running is the usage limit's: main's send queues the message for the reset.
-    const queues = action === "queue" && props.turn !== "idle";
+    const queues = !continuation && action === "queue" && props.turn !== "idle";
     let outcome = await (queues ? props.onQueue(request) : props.onSend(request)).catch((): DockedOutcome => ({ error: "unknown" }));
     // The turn ended before the queue took the message: nothing works to queue behind, so it goes out as a send.
     if (queues && "error" in outcome && outcome.error === "not_running") outcome = await props.onSend(request).catch((): DockedOutcome => ({ error: "unknown" }));
@@ -532,6 +546,8 @@ export function DockedComposer(props: DockedComposerProps) {
       focusSent(at);
       return outcome;
     }
+    // Main can know about a live turn or unavailable background input before the current window does.
+    if (continuation && (outcome.error === "busy" || outcome.error === "continuation_waiting")) return outcome;
     if (outcome.error === "attachment_missing") {
       const { missing = [], replaced } = outcome;
       props.onDrafts(drafts => {
@@ -543,9 +559,11 @@ export function DockedComposer(props: DockedComposerProps) {
     } else {
       const provider = mode.kind === "new" ? props.provider : readOnly || mode.provider === "cursor" ? null : mode.provider;
       const resets = outcome.resetsAt ? resetTimeText(outcome.resetsAt, Date.now(), localClock()) : null;
-      const refused = provider ? (props.refuse ? props.refuse(outcome.error, provider, resets) : dockedRefusal(outcome.error, mode, provider, props.project, resets)) : null;
+      const refused = continuation && outcome.error === "stale"
+        ? { kind: "notice" as const, text: "This preview expired. Send your draft again to continue." }
+        : provider ? (props.refuse ? props.refuse(outcome.error, provider, resets) : dockedRefusal(outcome.error, mode, provider, props.project, resets)) : null;
       const code = outcome.error;
-      if (refused) setRefusals(previous => new Map(previous).set(at, { refusal: refused, draft: sent, code }));
+      if (refused) setRefusals(previous => new Map(previous).set(at, { refusal: refused, draft: sent, code, ...(!command && outcome.continuation ? { continuation: outcome.continuation } : {}) }));
     }
     focusSent(at);
     return outcome;
@@ -652,6 +670,8 @@ export function DockedComposer(props: DockedComposerProps) {
   const reason = availability.reason;
   // Once the usage limit's state shows, the Queue tooltip says what an earlier usage-limit refusal said.
   const notice = refusal?.kind === "notice" && !agentReason && !(limited && held?.code === "rate_limited") ? refusal : null;
+  const reviewOffer = refusal?.kind === "notice" && mode.kind === "existing" && commandProvider ? held?.continuation : undefined;
+  const offer = notice ? reviewOffer : undefined;
   // Only an id drawn below; the live reason shows with an older notice rather than behind it.
   // A locked field takes no message, so the frame it would send no longer describes it.
   const playingShown = playing !== null && !locked;
@@ -703,7 +723,24 @@ export function DockedComposer(props: DockedComposerProps) {
     </div>
     {chipDrop.refusal !== null && <div className="composer-reason docked-reason chip-drag-reason" role="status"><span>{chipDrop.refusal}</span></div>}
     {sourceNote && <div className="composer-reason docked-reason" role="status"><span>{sourceNote}</span></div>}
-    {notice && (notice.startNew
+    {offer && commandProvider && <div className="composer-reason docked-reason reason-stack" role="status">
+      <span>{retryReview ? "Review the excerpt before sending again." : "This conversation started under an earlier sign-in."}</span>
+      <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="subtle" disabled={!canContinue}
+        onClick={() => setReview({ key, token: offer.token })}>{retryReview ? "Review excerpt" : "Continue with current sign-in"}</button>
+    </div>}
+    {reviewOffer && commandProvider && reviewing && <ContinueConversationDialog key={reviewOffer.token} offer={reviewOffer} provider={PROVIDER_NAMES[commandProvider]} disabled={!canContinue}
+      waiting={props.turn !== "idle" ? "turn" : waitingForBackground ? "background" : null} cancel={() => { setReview(null); focus({ kind: "restored" }); }}
+      confirm={confirmed => {
+        if (!canContinue) return;
+        void send(confirmed).then(outcome => {
+          if (outcome === undefined || ("error" in outcome && outcome.error === "busy")) return;
+          setReview(current => {
+            if (current?.key !== key || current.token !== confirmed.token) return current;
+            return "error" in outcome && outcome.error === "continuation_waiting" ? { ...current, waitingForBackground: true } : null;
+          });
+        });
+      }} />}
+    {notice && !offer && (notice.startNew
       ? <div className="composer-reason docked-reason reason-stack" role="status"><span>{notice.text}</span>
         <button type="button" className="doan-button" data-ui-size="sm" data-ui-variant="subtle" onClick={() => { clearRefusal(key); props.onStartNew?.(); focus({ kind: "restored" }); }}>Start a new conversation</button></div>
       : <div className="doan-notice error composer-notice" role="alert"><AlertIcon /><span className="grow-text selectable" id={`${listId}-notice`}>{notice.text}</span>

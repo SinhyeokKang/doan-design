@@ -11,7 +11,7 @@ import type { McpProvider } from "../main/mcpConnectors/presets";
 import type { CreditLink } from "../main/credit";
 import type { ShellActivity } from "../main/shellActivity";
 import type { ConversationService, ScheduledItem, StartRequest, TakenDraft } from "../main/conversation/service";
-import type { ConversationError, ScheduledSend } from "../main/conversation/ipc";
+import type { ConversationError, ScheduledSend, SendConversationRequest } from "../main/conversation/ipc";
 import type { ModelsReply } from "../main/conversation/models";
 import type { PermissionModeId } from "../main/conversation/permissionMode";
 import type { QuestionAnswerInput } from "../main/conversation/question";
@@ -146,7 +146,7 @@ const api = {
   startConversation: (request: Omit<StartRequest, "anchors" | "attachments"> & { anchors?: Anchor[]; attachments?: { id: string }[] }): Promise<{ conversationId: string } | ConversationError> => ipcRenderer.invoke("conversation:start", request),
   // model/effort/fast only when changed; no provider. canvas_not_found: canvas gone or ID listed twice. rate_limited may
   // carry resetsAt. A limit or schedule queues it, refusing picker fields (ARCHITECTURE §7 'Usage-limit schedule').
-  sendConversation: (request: { conversationId: string; text: string; anchors?: Anchor[]; model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; attachments?: { id: string }[] }): Promise<void | ScheduledSend | ConversationError> => ipcRenderer.invoke("conversation:send", request),
+  sendConversation: (request: SendConversationRequest): Promise<void | ScheduledSend | ConversationError> => ipcRenderer.invoke("conversation:send", request),
   // A scheduled conversation's waiting messages in order, auto-scheduled ones included; empty when not scheduled.
   scheduledMessages: (request: { conversationId: string }): Promise<ScheduledItem[] | ConversationError> => ipcRenderer.invoke("conversation:scheduled", request),
   // While working (else not_running) main holds it (no model, effort, fast or mode); a failed or stopped turn, a refused queued send

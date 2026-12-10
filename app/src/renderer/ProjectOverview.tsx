@@ -4,7 +4,7 @@ import { DropdownMenu } from "radix-ui";
 import { ChevronDown, SquarePen } from "lucide-react";
 import type { Provider } from "../main/agentAuth/types";
 import { sendNowShown } from "../main/conversation/steerSupport";
-import type { ScheduledSend } from "../main/conversation/ipc";
+import type { ConversationError, ScheduledSend } from "../main/conversation/ipc";
 import { liveReset, localClock, waitsForReset } from "./limitReset";
 import type { AttachmentResult } from "../main/attachments";
 import { sameCanvas } from "../formats/canvasPath";
@@ -39,7 +39,7 @@ import { generationOf, type DockedSupport } from "./dockedSupport";
 import { dockedChoices } from "./dockedChoices";
 import type { RowAction } from "./homeCards";
 import {
-  attachRefusal, MAX_ATTACHMENTS, attachmentLimit, chosenAttachments, fastToSend, MAX_PASTED_BYTES,
+  attachRefusal, MAX_ATTACHMENTS, attachmentLimit, chosenAttachments, continuationTurnChoice, fastToSend, MAX_PASTED_BYTES,
   selectableProvider, sendRefusal, suggestedPresets, suggestedPrompts, type AttachmentDraft, type NewConversationDefault, type PresetSummary,
 } from "./homeComposer";
 import type { LastRequest } from "./homeConversations";
@@ -101,7 +101,7 @@ export interface ProjectOverviewProps {
   listRetry?: ListRetry;
   onStart(request: StartInput, last: LastRequest): Promise<StartOutcome>;
   // A send in an existing conversation, through HomeRun so the new canvas its turn makes opens.
-  onSendConversation(provider: Provider, request: Parameters<Window["doan"]["sendConversation"]>[0]): Promise<void | ScheduledSend | { error: string; missing?: string[]; replaced?: string[]; resetsAt?: string }>;
+  onSendConversation(provider: Provider, request: Parameters<Window["doan"]["sendConversation"]>[0]): Promise<void | ScheduledSend | ConversationError>;
   // A problem worktree's repair actions in the branch chip's menu, as the sidebar's project menu runs them.
   onAction(name: RowAction, root: string): void | Promise<void>;
   onProjectSettings(root: string): void;
@@ -325,13 +325,16 @@ export function ProjectOverview(props: ProjectOverviewProps) {
     if (readOnly || mode.provider === "cursor") return { error: "session_unavailable" };
     const revision = run.revision(root);
     // A message that waits for the usage limit's reset carries no picker change; the picks stay for the next send.
-    const waits = waitsForReset(summary);
+    const waits = !request.continuation && waitsForReset(summary);
+    const turnChoice = request.continuation && !request.continuationRetry ? continuationTurnChoice(sendModel, effort, picker.effort?.fast ?? null)
+      : { ...(changedModel && sendModel ? { model: sendModel, ...(effort ? { effort } : {}) } : {}), ...changedFast };
     // A message that waits for the reset becomes a queued row instead.
     const settle = waits ? null : run.store.sendPending(mode.conversationId, { id: crypto.randomUUID(), text: request.text, anchors: request.anchors, attachments: request.files ?? [] });
     const unmark = waits ? null : run.store.markSent(mode.conversationId, request.text);
     const reply = await props.onSendConversation(mode.provider, {
       conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors],
-      ...(waits ? {} : { ...(changedModel && sendModel ? { model: sendModel, ...(effort ? { effort } : {}) } : {}), ...changedFast, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
+      ...(request.continuation ? { continuation: request.continuation } : {}),
+      ...(waits ? {} : { ...turnChoice, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
     }).catch(() => ({ error: "unknown" })).finally(() => settle?.());
     if (reply && ("error" in reply || "scheduled" in reply)) unmark?.();
     if (reply && "error" in reply) return reply;
@@ -469,7 +472,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         onPresetsOpen={() => { if (support.presets && !support.presets.ok) support.readPresets(); }} onPresetsRetry={() => support.retryPresets()}
         thumbnails={support.thumbnails} onAttach={chooseFiles} onFiles={addFiles} onPastedText={addPastedText}
         onAttachmentRemoved={attachment => dropAttachment(window.doan, attachment)}
-        turn={conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle"} asks={conversationId ? waitingAsk(thread?.events ?? null) : null} canvasGone={false} unavailable={props.unavailable} context={thread ? contextRing(thread.events, commands?.usageStale) : null} pending={pending} usage={ringUsage}
+        turn={conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle"} background={!!summary?.background} asks={conversationId ? waitingAsk(thread?.events ?? null) : null} canvasGone={false} unavailable={props.unavailable} context={thread ? contextRing(thread.events, commands?.usageStale) : null} pending={pending} usage={ringUsage}
         stepAside={{ waiting: asking, notice: false }}
         queued={conversationId ? run.queue(conversationId) : []}
         agentQueue={summary?.agentQueue}

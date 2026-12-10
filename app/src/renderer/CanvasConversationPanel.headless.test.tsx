@@ -513,3 +513,26 @@ test("canvas host appends quotes to the current conversation draft without a toa
   expect(lockedProps.quoteDisabled).toBe(true);
   expect(lockedProps.quoteDisabledReason).toBe("This canvas isn’t in acme-web.");
 });
+
+test.each([
+  { model: "opus", listed: true, fast: true, expected: { model: "opus", effort: "high", fast: true } },
+  { model: "default", listed: true, fast: true, expected: { model: "default", effort: "high", fast: true } },
+  { model: "old", listed: true, fast: false, expected: { model: "opus", effort: undefined, fast: undefined } },
+  { model: "opus", listed: false, fast: false, expected: { model: undefined, effort: undefined, fast: undefined } },
+  { model: "opus", listed: true, fast: true, retry: true, expected: { model: undefined, effort: undefined, fast: undefined } },
+])("sends only applicable picker changes on the prototype for $model (models listed: $listed, retry: $retry)", async ({ model, listed, fast, expected, retry }) => {
+  const calls = fakeCalls();
+  const { run, support, panel } = await headless(calls, [{
+    conversationId: "current", provider: "claude", owner: "doan", canvas: CANVAS, title: "Checkout",
+    fromHome: false, phase: "ended", unseen: false, queued: 0, working: false, lastActivityAt: "2026-11-01T00:00:00Z", preview: "",
+    model, effort: "high", fast: true,
+  }]);
+  support.models = { [modelsKey(ROOT, "claude", 1)]: listed ? { models: [{ id: "opus", label: "Opus", default: true, efforts: ["high"],
+    fast: fast ? {} : { unavailable: "plan" } }] } : { error: "models_unavailable" } };
+  run.select("current");
+  const composer = dockedProps(render(panel))! as unknown as import("./DockedComposer").DockedComposerProps;
+  const continuation = { token: "review", context: "Reviewed excerpt" };
+  expect(await composer.onSend({ text: "Follow-up", anchors: [], attachments: [], continuation, ...(retry ? { continuationRetry: true } : {}) })).toEqual({ ok: true });
+  expect(calls.sendConversation.mock.calls[0]?.[0]).toMatchObject({ continuation, ...Object.fromEntries(Object.entries(expected).filter(([, value]) => value !== undefined)) });
+  for (const [key, value] of Object.entries(expected)) if (value === undefined) expect(calls.sendConversation.mock.calls[0]?.[0]).not.toHaveProperty(key);
+});

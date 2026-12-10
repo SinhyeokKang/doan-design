@@ -1553,6 +1553,7 @@ async function start(): Promise<void> {
     turnEnded(id, turnId, stopped) { controlOperations.turnEnded(id, turnId, stopped); },
   } : undefined);
   conversations = conversationService;
+  for (const provider of PROVIDERS) conversationService.connectionChanged(provider, agentAuth?.state(provider).connection?.connectionId);
   // Mark all as read (the sidebar's project menu): the root and every target are checked again here.
   handle("read-state:mark-read", false, async (event, value: unknown) => {
     const request = fromWindow(event) ? parseMarkRead(value) : null;

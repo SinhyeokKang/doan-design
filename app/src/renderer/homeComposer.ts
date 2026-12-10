@@ -372,6 +372,11 @@ export function fastToSend(picked: boolean | undefined, provider: Provider | nul
   return view && !view.unavailable ? { fast: true } : {};
 }
 
+// A continued session starts with the validated choice shown by the current account's composer.
+export function continuationTurnChoice(model: string | null, effort: string | null, fast: FastView | null): { model?: string; effort?: string; fast?: true } {
+  return { ...(model ? { model } : {}), ...(model && effort ? { effort } : {}), ...(fast?.on ? { fast: true } : {}) };
+}
+
 // A fixed Settings default never sets it.
 export function defaultFast(memory: HomeMemory | null | undefined, provider: Provider | null): boolean {
   return provider !== null && memory?.fast?.[provider] === true;
@@ -677,10 +682,10 @@ export function issuedAttachment(key: string, record: AttachmentRecord, result: 
   return { chip: readyAttachment(key, result.attachment) };
 }
 // resetsAt: a usage-limit refusal's reset time, which the refusal line names.
-export function sendRefusal(reply: { error: string; missing?: unknown; replaced?: unknown; resetsAt?: unknown }): { error: string; missing?: string[]; replaced?: string[]; resetsAt?: string } {
+export function sendRefusal(reply: { error: string; missing?: unknown; replaced?: unknown; resetsAt?: unknown; continuation?: import("../main/conversation/ipc").ConversationError["continuation"] }): import("../main/conversation/ipc").ConversationError {
   const ids = (value: unknown) => Array.isArray(value) && value.every(id => typeof id === "string") ? value as string[] : undefined;
   const missing = ids(reply.missing), replaced = ids(reply.replaced);
-  return { error: reply.error, ...(missing ? { missing } : {}), ...(replaced ? { replaced } : {}), ...(typeof reply.resetsAt === "string" ? { resetsAt: reply.resetsAt } : {}) };
+  return { error: reply.error, ...(missing ? { missing } : {}), ...(replaced ? { replaced } : {}), ...(typeof reply.resetsAt === "string" ? { resetsAt: reply.resetsAt } : {}), ...(reply.continuation ? { continuation: reply.continuation } : {}) };
 }
 export function markRefused(attachments: readonly AttachmentDraft[], missing: readonly string[], replaced: readonly string[] | undefined): AttachmentDraft[] {
   return attachments.map(a => !a.id || !missing.includes(a.id) ? a : { ...a, status: replaced?.includes(a.id) ? "replaced" : "missing" });

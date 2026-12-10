@@ -10,6 +10,7 @@ import type { ModelCatalog } from "./models";
 import type { SkillCatalog } from "./skills";
 import { validMetadata, type AttachmentStore } from "../attachments";
 import { QUESTION_LIMITS, type QuestionAnswerInput } from "./question";
+import { CONTINUATION_CONTEXT_LIMIT, type ConversationContinuation } from "./continuation";
 import type { Anchor, AttachmentRecord, Canvas } from "./types";
 export const conversationMethods = ["start", "send", "interrupt", "answerPermission", "answerQuestion", "read", "models", "skills", "list", "markSeen", "queue", "removeQueued", "sendQueuedNow", "takeDraft", "takeStartDraft", "setPermissionMode", "delete", "scheduled"] as const;
 export type ConversationMethod = typeof conversationMethods[number];
@@ -19,7 +20,11 @@ export const CONVERSATION_ERRORS = ["bad_request", "command_mode_stale", "projec
 // attachment_missing: missing names attachments moved, deleted or forgotten since added; replaced, those now folders
 // leading elsewhere. resetsAt (ISO): with rate_limited, when the Doan connection's usage limit resets, if known.
 // passthrough: a conversation's reported command names, answered even when its skill list could not be read.
-export interface ConversationError { error: string; missing?: string[]; replaced?: string[]; resetsAt?: string; passthrough?: string[] }
+export interface ConversationError { error: string; missing?: string[]; replaced?: string[]; resetsAt?: string; passthrough?: string[]; continuation?: ConversationContinuation }
+export interface SendConversationRequest {
+  conversationId: string; text: string; anchors?: Anchor[]; model?: string; effort?: string; fast?: boolean;
+  permissionMode?: PermissionModeId; attachments?: { id: string }[]; continuation?: ConversationContinuation;
+}
 // A send main took while its conversation's usage limit holds: the message waits as a queued item for the limit's reset
 // at `at` (ISO) and goes out shortly after it.
 export interface ScheduledSend { scheduled: { itemId: string; at: string } }
@@ -29,6 +34,12 @@ function message(raw: Record<string, unknown>): { text: string; anchors: Anchor[
   const anchors: unknown[] = raw.anchors === undefined ? [] : Array.isArray(raw.anchors) ? [...raw.anchors] : [undefined];
   if (!anchors.every(validAnchor) || anchorTokens(raw.text, anchors) === null) return null;
   return { text: raw.text, anchors };
+}
+// A confirmation can carry only its opaque token and reviewed text.
+function reviewedContinuation(raw: unknown): ConversationContinuation | undefined {
+  if (raw === undefined) return undefined;
+  if (!object(raw) || !validId(raw.token) || typeof raw.context !== "string" || raw.context.length > CONTINUATION_CONTEXT_LIMIT || raw.context.includes("\0")) throw new Error("bad_request");
+  return { token: raw.token, context: raw.context };
 }
 // Canvas anchors checked against root's list now; a root that is no list lists none. Queued and scheduled messages are
 // checked when they go out instead (service.ts flush), since the agent may be rewriting the canvas when they are queued.
@@ -59,12 +70,12 @@ export interface SendExtras { model?: string; effort?: string; fast?: boolean; p
 // and never changes. A mode is one of the common ids, whatever the renderer offered (the ACP runner sets Default for a mode the provider cannot take).
 // Fast only for Claude and Codex, whose lists say which models take it; turning it on needs this run's list to say the
 // judged model takes it: the request's model, else the stored one, else the list's default row.
-export function validateSendExtras(request: Record<string, unknown>, root: string, provider: Provider, home: { models?: Pick<ModelCatalog, "accepts" | "fast">; attachments?: Pick<AttachmentStore, "resolve"> }, stored: { model?: string } = {}): SendExtras {
+export function validateSendExtras(request: Record<string, unknown>, root: string, provider: Provider, home: { models?: Pick<ModelCatalog, "accepts" | "fast">; attachments?: Pick<AttachmentStore, "resolve"> }, target: { model?: string; freshSession?: true } = {}): SendExtras {
   if (request.runtime !== undefined || request.provider !== undefined) throw new Error("bad_request");
   const extras: SendExtras = { ids: [] };
   if (request.fast !== undefined) {
     if (typeof request.fast !== "boolean" || (provider !== "claude" && provider !== "codex")) throw new Error("bad_request");
-    const judged = choice(request.model) ? request.model : stored.model;
+    const judged = choice(request.model) ? request.model : target.model;
     if (request.fast && !home.models?.fast(root, provider, judged)) throw new Error("bad_request");
     extras.fast = request.fast;
   }
@@ -74,9 +85,9 @@ export function validateSendExtras(request: Record<string, unknown>, root: strin
   }
   if (request.model !== undefined || request.effort !== undefined) {
     // Only a model, and an effort of that model, from the list this run delivered for this folder and provider.
-    // An effort-only edit can retain the literal default saved on a previous Claude turn.
-    const storedDefault = provider === "claude" && stored.model === "default" && request.model === "default";
-    if (!choice(request.model) || (request.effort !== undefined && !choice(request.effort)) || !home.models?.accepts(root, provider, storedDefault ? undefined : request.model, request.effort)) throw new Error("bad_request");
+    // Claude's default alias follows the account's default row when retained or sent to a fresh session.
+    const followsDefault = provider === "claude" && request.model === "default" && (target.model === "default" || target.freshSession);
+    if (!choice(request.model) || (request.effort !== undefined && !choice(request.effort)) || !home.models?.accepts(root, provider, followsDefault ? undefined : request.model, request.effort)) throw new Error("bad_request");
     extras.model = request.model; if (request.effort !== undefined) extras.effort = request.effort;
   }
   if (request.attachments !== undefined) {
@@ -229,9 +240,14 @@ export function conversationHandler(service: ConversationService, projects: () =
         }
         case "send": {
           const sent = message(raw); if (!sent) throw new Error("bad_request");
-          const target = service.sendTarget(raw.conversationId);
+          const continuation = reviewedContinuation(raw.continuation);
+          const target = service.sendTarget(raw.conversationId, continuation?.token);
+          if (!continuation) {
+            const review = service.offerContinuationRetry(raw.conversationId, sent.text);
+            if (review) return { error: "continuation_review_required", continuation: review } satisfies ConversationError;
+          }
           // While its usage limit holds, the message waits in main as a queued one does, and takes no picker change.
-          if (service.scheduling(raw.conversationId)) {
+          if (!continuation && service.scheduling(raw.conversationId)) {
             if (raw.model !== undefined || raw.effort !== undefined || raw.fast !== undefined || raw.permissionMode !== undefined) throw new Error("bad_request");
             const extras = validateSendExtras(raw, target.root, target.provider, home), store = home.attachments;
             const ids = extras.ids.map(item => (item as { id: string }).id);
@@ -250,12 +266,21 @@ export function conversationHandler(service: ConversationService, projects: () =
           const fastTurn = (extras.fast ?? target.fast === true) && !!home.models?.fast(target.root, target.provider, model);
           const picks = { ...(extras.model !== undefined ? { model: extras.model } : {}), ...(extras.effort !== undefined ? { effort: extras.effort } : {}), ...(extras.fast !== undefined ? { fast: extras.fast } : {}), ...(extras.permissionMode !== undefined ? { permissionMode: extras.permissionMode } : {}) };
           try {
-            await service.send(raw.conversationId, input.text, input.anchors, { ...picks, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(defaultEffort ? { defaultEffort } : {}), ...(fastTurn ? { fastTurn: true as const } : {}) },
+            await service.send(raw.conversationId, input.text, input.anchors, { ...picks, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(defaultEffort ? { defaultEffort } : {}), ...(fastTurn ? { fastTurn: true as const } : {}), ...(continuation ? { continuation } : {}) },
               store && extras.ids.length ? attachedHooks(store, extras.ids) : undefined);
           } catch (error) {
+            if (!(error instanceof Error)) throw error;
+            if (continuation) {
+              if (error.message === "deferred" || error.message === "behind") return { error: "continuation_waiting" } satisfies ConversationError;
+              throw error;
+            }
+            if (["account_changed", "workspace_changed", "sign_in_changed"].includes(error.message)) {
+              const offer = service.offerContinuation(raw.conversationId);
+              if (offer) return { error: error.message, continuation: offer } satisfies ConversationError;
+            }
             // The conversation's open Claude process cannot take it (background work runs): it waits in the queue, for that
             // process to end (deferred) or behind its report turn (behind), and the renderer shows it as a queued message.
-            if (!(error instanceof Error && (error.message === "deferred" || error.message === "behind"))) throw error;
+            if (error.message !== "deferred" && error.message !== "behind") throw error;
             const ids = extras.ids.map(item => (item as { id: string }).id);
             if (store && ids.length) store.markSent(extras.ids);
             const { itemId } = service.queueBehind(raw.conversationId, { ...input, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}) }, picks,

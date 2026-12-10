@@ -7,7 +7,7 @@ import type { UsageEntry } from "../main/agentAuth/usageTypes";
 import type { AttachmentMeta, PastedTextMeta, AttachmentResult, RecheckResult } from "../main/attachments";
 import type { ExportReply } from "../main/canvasExport";
 import type { ConversationHandoffNotice } from "../main/conversation/handoff";
-import type { ConversationError, ScheduledSend } from "../main/conversation/ipc";
+import type { ConversationError, ScheduledSend, SendConversationRequest } from "../main/conversation/ipc";
 import type { ModelsReply } from "../main/conversation/models";
 import type { PermissionModeId } from "../main/conversation/permissionMode";
 import type { QuestionAnswerInput } from "../main/conversation/question";
@@ -139,7 +139,7 @@ const api = {
   },
   // Only `new` on the playing canvas; main refuses newDesign here.
   startConversation: (request: Omit<StartRequest, "anchors" | "attachments"> & { anchors?: Anchor[]; attachments?: { id: string }[] }): Promise<{ conversationId: string } | ConversationError> => ipcRenderer.invoke("conversation:start", request),
-  sendConversation: (request: { conversationId: string; text: string; anchors?: Anchor[]; model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; attachments?: { id: string }[] }): Promise<void | ScheduledSend | ConversationError> => ipcRenderer.invoke("conversation:send", request),
+  sendConversation: (request: SendConversationRequest): Promise<void | ScheduledSend | ConversationError> => ipcRenderer.invoke("conversation:send", request),
   scheduledMessages: (request: { conversationId: string }): Promise<ScheduledItem[] | ConversationError> => ipcRenderer.invoke("conversation:scheduled", request),
   queueConversation: (request: { conversationId: string; text: string; anchors?: Anchor[]; attachments?: { id: string }[] }): Promise<{ itemId: string } | ConversationError> => ipcRenderer.invoke("conversation:queue", request),
   setConversationPermissionMode: (request: { conversationId: string; permissionMode: PermissionModeId }): Promise<void | ConversationError> => ipcRenderer.invoke("conversation:setPermissionMode", request),

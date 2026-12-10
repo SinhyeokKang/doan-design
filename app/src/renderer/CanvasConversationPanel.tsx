@@ -40,7 +40,7 @@ import { carryDraft, composerTurn, draftKey, EMPTY_DRAFT, existingMode, readOnly
 import { generationOf, type DockedSupport } from "./dockedSupport";
 import { dockedChoices } from "./dockedChoices";
 import {
-  attachRefusal, MAX_ATTACHMENTS, attachmentLimit, chosenAttachments, fastToSend, MAX_PASTED_BYTES,
+  attachRefusal, MAX_ATTACHMENTS, attachmentLimit, chosenAttachments, continuationTurnChoice, fastToSend, MAX_PASTED_BYTES,
   selectableProvider, sendRefusal, suggestedPresets, suggestedPrompts, type AttachmentDraft, type NewConversationDefault, type PresetSummary,
 } from "./homeComposer";
 import { entryTarget } from "./overviewRun";
@@ -461,11 +461,14 @@ export function CanvasConversation(props: CanvasConversationProps) {
     }
     if (readOnly || mode.provider === "cursor") return { error: "session_unavailable" };
     // A message that waits for the usage limit's reset carries no picker change; the picks stay for the next send.
-    const waits = waitsForReset(summary);
+    const waits = !request.continuation && waitsForReset(summary);
+    const turnChoice = request.continuation && !request.continuationRetry ? continuationTurnChoice(sendModel, effort, picker.effort?.fast ?? null)
+      : { ...(changedModel && sendModel ? { model: sendModel, ...(effort ? { effort } : {}) } : {}), ...changedFast };
     const unmark = store.markSent(mode.conversationId, request.text);
     const reply = await calls.sendConversation({
       conversationId: mode.conversationId, text: request.text, anchors: [...request.anchors],
-      ...(waits ? {} : { ...(changedModel && sendModel ? { model: sendModel, ...(effort ? { effort } : {}) } : {}), ...changedFast, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
+      ...(request.continuation ? { continuation: request.continuation } : {}),
+      ...(waits ? {} : { ...turnChoice, ...(sentMode ? { permissionMode: sentMode } : {}) }), ...(request.attachments.length ? { attachments: request.attachments } : {}),
     }).catch(() => ({ error: "unknown" }));
     if (reply && ("error" in reply || "scheduled" in reply)) unmark();
     if (reply && "error" in reply) return sendRefusal(reply);
@@ -555,7 +558,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         onPresetsOpen={() => { if (support.presets && !support.presets.ok) support.readPresets(); }} onPresetsRetry={() => support.retryPresets()}
         thumbnails={support.thumbnails} onAttach={chooseFiles} onFiles={addFiles} onPastedText={addPastedText}
         onAttachmentRemoved={attachment => dropAttachment(calls, attachment)}
-        turn={conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle"} asks={conversationId ? waitingAsk(thread?.events ?? null) : null} canvasGone={false} context={thread ? contextRing(thread.events, commands?.usageStale) : null} usage={ringUsage}
+        turn={conversationId ? composerTurn(thread?.events ?? null, summary, live) : "idle"} background={!!summary?.background} asks={conversationId ? waitingAsk(thread?.events ?? null) : null} canvasGone={false} context={thread ? contextRing(thread.events, commands?.usageStale) : null} usage={ringUsage}
         unavailable={unavailable} locked={unavailable !== null} playing={props.playing ?? null} held={view.kind === "wait"} pending={pending}
         stepAside={{ waiting: asking, notice: false }}
         refuse={refuse} onStartNew={startNewAfterRefusal}

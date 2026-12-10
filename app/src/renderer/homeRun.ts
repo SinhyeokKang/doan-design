@@ -1,5 +1,5 @@
 import type { RemoveResult } from "../main/index";
-import type { ScheduledSend } from "../main/conversation/ipc";
+import type { ConversationError, ScheduledSend } from "../main/conversation/ipc";
 import type { Provider } from "../main/agentAuth/types";
 import type { PermissionModeId } from "../main/conversation/permissionMode";
 import type { ConversationSummary } from "../main/conversation/summary";
@@ -196,7 +196,7 @@ export class HomeRun {
   }
 
   // A send main scheduled for the usage limit's reset starts no turn: its answer goes back as it is.
-  async send(root: string, provider: Provider, request: Parameters<Window["doan"]["sendConversation"]>[0]): Promise<void | ScheduledSend | { error: string; missing?: string[]; replaced?: string[]; resetsAt?: string }> {
+  async send(root: string, provider: Provider, request: Parameters<Window["doan"]["sendConversation"]>[0]): Promise<void | ScheduledSend | ConversationError> {
     const id = request.conversationId;
     // The turn it starts comes after it.
     const before = Math.max(0, ...[...this.events.get(id) ?? [], ...this.unclaimed.filter(event => event.conversationId === id)].map(event => event.seq));
