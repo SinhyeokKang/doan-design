@@ -10,7 +10,7 @@ import type { WindowOperation } from "../main/onboarding/operations";
 import { leaveLocked } from "./addProjectsNav";
 import { dropFolder } from "./folderDrop";
 import { keptLocal } from "./storageRules";
-import { baseName } from "../platform/labels";
+import { baseName, childPath } from "../platform/labels";
 import { parentPath, windowPlatform } from "./windowPlatform";
 
 // The Add Projects page passes `addPageApi`, whose replies are the same project DTOs over its own main instance.
@@ -251,7 +251,7 @@ export class ProjectStepSession {
       const p = this.state.phase;
       if (p.kind !== "clone" && p.kind !== "cloneCancelled") return;
       const picked = await this.pick("destination");
-      if (this.live && picked !== null) await this.planClone(p.url, `${picked.replace(/\/+$/, "")}/${basename(p.destination)}`, this.fence());
+      if (this.live && picked !== null) await this.planClone(p.url, childPath(picked, basename(p.destination), windowPlatform()), this.fence());
     });
   }
   // A destination that already exists may be this repository's checkout: inspect it as a folder of that repository.
@@ -700,7 +700,7 @@ export class ProjectStepSession {
 
   private defaultDestination(url: string): string {
     const repo = parseGitHubUrl(url)!.repository;
-    return `${this.defaultParent().replace(/\/+$/, "")}/${repo}`;
+    return childPath(this.defaultParent(), repo, windowPlatform());
   }
   private async inspect(target: Inspect, separate?: { doanFolder: string; sourceRemote?: string }): Promise<Reply> {
     // Always with storage: this app's own window speaks the field, so the reply shows which candidates are out of Git.

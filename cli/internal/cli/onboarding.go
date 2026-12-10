@@ -174,7 +174,8 @@ func onboardingRequest(name string, cmd onboardingCommand, f Flags) (map[string]
 			if !filepath.IsAbs(values[flag]) {
 				return nil, usageError("--" + flag + " must be an absolute path")
 			}
-			request[onboardingFlags[flag]] = values[flag]
+			// The app-socket schema takes a Windows drive path only with backslashes; a no-op on macOS.
+			request[onboardingFlags[flag]] = filepath.FromSlash(values[flag])
 		default:
 			request[onboardingFlags[flag]] = values[flag]
 		}

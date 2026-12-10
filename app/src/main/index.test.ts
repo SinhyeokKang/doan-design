@@ -3270,6 +3270,17 @@ describe("Add Projects page session", () => {
     expect(mocks.projects.canonicalFolder).not.toHaveBeenCalled();
   });
 
+  // The refusal reaches the window as a generic message; the log names the channel only, never the request's paths.
+  test("a malformed page or first-run request is logged by its channel", async () => {
+    const contents = window().webContents, sessionId = await pageSession();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await invoke("add-projects:inspect", contents, null, { sessionId, requestId: "r", path: "relative/secret" })).toEqual(REFUSED);
+      expect(await invoke("onboarding:inspect", contents, null, { sessionId, requestId: "r", path: "relative/secret" })).toEqual(REFUSED);
+      expect(error.mock.calls).toEqual([["doan: add-projects:inspect request refused as malformed"], ["doan: onboarding:inspect request refused as malformed"]]);
+    } finally { error.mockRestore(); }
+  });
+
   test("the page has its own session, apart from first run's, and publishes its changes on its own channel", async () => {
     const contents = window().webContents, sessionId = await pageSession();
     const first = await invoke("onboarding:start", contents, null, {}) as { result: { sessionId: string } };
