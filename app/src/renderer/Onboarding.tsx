@@ -665,7 +665,7 @@ function SeparateFolderCard({ preview, home, busy, fromUrl, chooseFolder, choose
     </div>}
     {plan && !preview.error && <div className="source-folder-adds" id={SOURCE_OUTCOMES_ID}>
       <div className="source-folder-adds-title">Doan will:</div>
-      <ul className="source-outcomes">{separateOutcomes(plan).slice(0, -1).map((line, index) => <li key={line}>{index === 0 && !plan.newFolder && plan.changes.includes(".git/") ? "Make this folder a Git repository" : line}</li>)}
+      <ul className="source-outcomes">{separateOutcomes(plan).map((line, index) => <li key={line}>{index === 0 && !plan.newFolder && plan.changes.includes(".git/") ? "Make this folder a Git repository" : line}</li>)}
         <li>Link <code className="source-outcome-path selectable">{sourcePath}</code> to this folder on this {DEVICE}</li></ul>
     </div>}
   </div>;

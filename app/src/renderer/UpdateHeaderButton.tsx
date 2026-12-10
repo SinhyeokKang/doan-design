@@ -103,6 +103,8 @@ export function UpdateHeaderButton({ disabled, canvasPress }: { disabled: boolea
   const isOpen = shown !== null && !closed;
   // While open the header takes presses, so a press in its empty part closes the popover.
   useHeaderNoDrag(isOpen, button);
+  // One callback for the button's life: a new one each render would detach and re-attach the fold's observers.
+  const buttonRef = useRef((node: HTMLButtonElement | null) => { button.current = node; buttonFold(node); }).current;
   // A press in the canvas iframe never reaches the app's document, so Radix cannot see it as an outside press.
   useEffect(() => {
     if (!isOpen || !canvasPress) return;
@@ -117,7 +119,7 @@ export function UpdateHeaderButton({ disabled, canvasPress }: { disabled: boolea
   };
   return <UpdateHeaderButtonView header={header} disabled={disabled} open={isOpen} shown={isOpen ? shown : null} descriptionId={descriptionId} titleId={titleId}
     iconOnly={windowPlatform() === "win32" ? iconOnly : undefined}
-    buttonRef={node => { button.current = node; buttonFold(node); }}
+    buttonRef={buttonRef}
     contentRef={node => { content.current = node; }}
     onPress={press}
     onOpenChange={next => { if (!next) setShown(null); }}

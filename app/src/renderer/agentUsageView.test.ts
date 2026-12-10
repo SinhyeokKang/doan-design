@@ -157,6 +157,9 @@ describe("the update button's fold (Windows)", () => {
     expect(updateIconOnly(242.4, 4, 168.9)).toBe(true);   // 1168: 6.5 would stay before the tabs
     expect(updateIconOnly(245.4, 4, 168.9)).toBe(false);  // 1170: 8.5 stays
     expect(updateIconOnly(190, 0, 168.9)).toBe(false);
+    // No usage button: only the anchor's 8 before the tabs.
+    expect(updateIconOnly(177.9, 0, 168.9)).toBe(false);
+    expect(updateIconOnly(176.8, 0, 168.9)).toBe(true);
     expect(updateIconOnly(Number.NaN, 4, 168.9)).toBe(false);
   });
 });

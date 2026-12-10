@@ -739,7 +739,7 @@ describe("the conversation button and panel", () => {
     const tips = all(tree({ conversation: conv({ button: { label: "Show conversation", badge: "unseen", name: "Show conversation, conversation finished unread" } }) }))
       .filter(element => element.type === TooltipContent).map(element => element.props.children);
     expect(tips).toContain("Show conversation, conversation finished unread");
-    expect(readFileSync(new URL("../styles.css", import.meta.url), "utf8")).toMatch(/:is\(\.doan-canvas-head \.doan-panel-show, \.pw-conv\)\.doan-icon-button\[data-badge="unseen"\]::after \{ content: ""; position: absolute; top: var\(--space-1\); right: var\(--space-1\); width: var\(--space-2\); height: var\(--space-2\); border-radius: 50%; background: var\(--text-accent\);/);
+    expect(readFileSync(new URL("../styles.css", import.meta.url), "utf8")).toMatch(/:is\(\.doan-canvas-head \.doan-panel-show, \.pw-conv, \.pw-more\)\.doan-icon-button\[data-badge="unseen"\]::after \{ content: ""; position: absolute; top: var\(--space-1\); right: var\(--space-1\); width: var\(--space-2\); height: var\(--space-2\); border-radius: 50%; background: var\(--text-accent\);/);
   });
 
   // POSTMORTEM 2026-11-13: a control that changes state is the same element, so focus on it survives.

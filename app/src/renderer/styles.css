@@ -1816,10 +1816,11 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .badge-bubble { position: absolute; top: var(--space-half); right: var(--space-half); width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-accent); background: var(--surface-panel); border-radius: var(--radius-inline); box-shadow: 0 0 0 var(--space-half) var(--surface-panel); pointer-events: none; }
 .badge-bubble svg { display: block; width: 100%; height: 100%; fill: var(--surface-panel); }
 .doan-icon-button[data-badge="true"]::after { content: ""; position: absolute; top: var(--space-1); right: var(--space-1); width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); box-shadow: 0 0 0 2px var(--surface-panel); }
-/* The canvas header and prototype window buttons share this unread dot; their names tell them apart. */
-:is(.doan-canvas-head .doan-panel-show, .pw-conv).doan-icon-button[data-badge="unseen"]::after { content: ""; position: absolute; top: var(--space-1); right: var(--space-1); width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); box-shadow: 0 0 0 2px var(--surface-panel); }
+/* The canvas header and prototype window buttons share this unread dot (Windows' More carries Show conversation's);
+   their names tell them apart. */
+:is(.doan-canvas-head .doan-panel-show, .pw-conv, .pw-more).doan-icon-button[data-badge="unseen"]::after { content: ""; position: absolute; top: var(--space-1); right: var(--space-1); width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); box-shadow: 0 0 0 2px var(--surface-panel); }
 /* Opting the dot out of forced colours would bring back its panel-coloured ring, so the shadow goes. */
-@media (forced-colors: active) { :is(.doan-icon-button[data-badge="true"], :is(.doan-canvas-head .doan-panel-show, .pw-conv).doan-icon-button[data-badge="unseen"])::after { forced-color-adjust: none; background: Highlight; box-shadow: none; } }
+@media (forced-colors: active) { :is(.doan-icon-button[data-badge="true"], :is(.doan-canvas-head .doan-panel-show, .pw-conv, .pw-more).doan-icon-button[data-badge="unseen"])::after { forced-color-adjust: none; background: Highlight; box-shadow: none; } }
 /* Flex items add line breaks to Chromium's copied selection, even inside an inline-flex chip. */
 .bubble .anchor-chip { display: inline-block; overflow: hidden; text-overflow: ellipsis; background: var(--surface-panel); }
 .bubble .anchor-chip svg { display: inline-block; vertical-align: -2px; margin-right: var(--space-1); }
@@ -2316,11 +2317,8 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 /* Deliberately display: none while open, not visually hidden, so it has no Tab stop or box. Focus returns after
    `hidden` is removed, once main's view has closed the panel. */
 .pw-conv[hidden] { display: none; }
-/* Windows' More button carries Show conversation's unread dot as the conversation button does. */
-.pw-more.doan-icon-button[data-badge="unseen"]::after { content: ""; position: absolute; top: var(--space-1); right: var(--space-1); width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); box-shadow: 0 0 0 2px var(--surface-panel); }
-@media (forced-colors: active) { .pw-more.doan-icon-button[data-badge="unseen"]::after { forced-color-adjust: none; background: Highlight; box-shadow: none; } }
-/* Windows' More menu: Show conversation's row keeps the badge More carries (the dot, or the working spinner). */
 .pw-more-menu { -webkit-app-region: no-drag; }
+/* Windows' More menu: Show conversation's row keeps the badge More carries (the dot, or the working spinner). */
 .pw-more-menu .menu-badge { display: grid; place-items: center; width: var(--size-icon-sm); height: var(--size-icon-sm); margin-left: auto; }
 .pw-more-menu .menu-badge.dot::before { content: ""; width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); }
 .pw-more-menu .menu-badge > .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); }
