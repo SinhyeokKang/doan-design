@@ -397,7 +397,7 @@ export class AuthManager {
       if (login.code !== 0) throw new Failure("sign_in_failed", tail(login.stderr) ?? tail(login.stdout));
     }
     if (this.cancelled(provider, attemptId)) throw new Cancelled();
-    const checked = await this.statusRun(provider, attemptId, profile);
+    const checked = await this.statusRun(provider, attemptId, profile, true);
     if (this.cancelled(provider, attemptId)) throw new Cancelled();
     if (checked.status !== "connected") throw new Failure("sign_in_failed", `status after login: ${checked.status}`);
     let account = checked.account;
@@ -530,9 +530,12 @@ export class AuthManager {
     return true;
   }
 
-  private async statusRun(provider: Provider, attemptId: string, profile = this.profileOf(provider)): Promise<CheckResult> {
+  // afterLogin: a status that does not confirm a login that just exited 0 is logged, since the sign-in then removes it.
+  private async statusRun(provider: Provider, attemptId: string, profile = this.profileOf(provider), afterLogin = false): Promise<CheckResult> {
     const run = this.adapters[provider].acpAuth ? await this.acpStatus(provider, attemptId) : await this.exec(provider, attemptId, this.adapters[provider].status, this.options.statusTimeoutMs ?? 20_000, profile);
-    return this.adapters[provider].parseStatus({ ...run, profileDir: this.options.storage.profileDir(provider, profile) });
+    const result = this.adapters[provider].parseStatus({ ...run, profileDir: this.options.storage.profileDir(provider, profile) });
+    if (afterLogin && result.status !== "connected") console.error(`doan: ${provider} sign-in status after login: ${result.status} ${describeStatusRun(run)}`);
+    return result;
   }
 
   private async acpSignIn(provider: Provider, attemptId: string, owner: number): Promise<void> {
@@ -911,11 +914,19 @@ export function hookLinks(tmp: string, onLink: (raw: string) => void): { env: Re
     try { text = readRegularFileNoFollowSync(file, 1024 * 1024).toString("utf8"); } catch { return; }
     const end = text.lastIndexOf("\n");
     if (end < read) return;
-    for (const line of text.slice(read, end).split("\n")) if (line) onLink(line);
+    // The Windows hook's cmd echo ends each line with CRLF; the CR is not part of the link.
+    for (const line of text.slice(read, end).split("\n").map(line => line.replace(/\r$/, ""))) if (line) onLink(line);
     read = end + 1;
   }, LINK_POLL_MS);
   timer.unref();
   return { env: { [AUTH_LINK_FILE]: file }, file, close: () => { clearInterval(timer); rmSync(dir, { recursive: true, force: true }); } };
+}
+
+// The exit and each stream's first line, enough to show a changed status format; an address or long token is masked.
+export function describeStatusRun(run: Run): string {
+  const first = (text: string) => JSON.stringify((text.split(/\r?\n/).find(line => line.trim()) ?? "").slice(0, 160)
+    .replace(/\S+@\S+/g, "<address>").replace(/[A-Za-z0-9_\-.]{32,}/g, "<token>"));
+  return `exit=${run.code} stdout=${first(run.stdout)} stderr=${first(run.stderr)}`;
 }
 
 // Query values (state, challenge) stay out of the log; the host, path and parameter names are what show a changed CLI.

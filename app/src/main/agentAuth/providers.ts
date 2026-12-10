@@ -78,13 +78,18 @@ function claudeLink(raw: string): string | null {
       !Number.isInteger(port) || port < 1024 || port > 65535 || redirect.pathname !== "/callback" || redirect.username || redirect.password) return null;
   return raw;
 }
-const GROK_OIDC_ENTRY = "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828";
+// Grok Build 1.x keeps its sign-in under the xAI OIDC entry; 2.x (the unified build) under cursor::session.
+const GROK_AUTH_ENTRIES = ["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828", "cursor::session"];
 function grokAuthEntry(profileDir: string): Record<string, unknown> | null {
   try {
     const dir = join(profileDir, ".grok");
     if (!lstatSync(dir).isDirectory()) return null;
-    const entry: unknown = json(readRegularFileNoFollowSync(join(dir, "auth.json"), 1024 * 1024).toString("utf8"))?.[GROK_OIDC_ENTRY];
-    return typeof entry === "object" && entry !== null && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
+    const doc = json(readRegularFileNoFollowSync(join(dir, "auth.json"), 1024 * 1024).toString("utf8"));
+    for (const key of GROK_AUTH_ENTRIES) {
+      const entry: unknown = doc?.[key];
+      if (typeof entry === "object" && entry !== null && !Array.isArray(entry)) return entry as Record<string, unknown>;
+    }
+    return null;
   } catch { return null; }
 }
 // `grok models` reports login state on stdout; ~/.grok/auth.json holds the OIDC user_id, team_id, name and email.

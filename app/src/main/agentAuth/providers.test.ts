@@ -97,6 +97,21 @@ describe("provider auth adapters", () => {
       expect(PROVIDER_AUTH.grok.parseStatus({ ...run(0, "You are not authenticated.\n"), profileDir: dir })).toEqual({ status: "expired" });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
+  // Grok Build 2.0.15 (unified) logs AuthManager::new with target_scope "cursor::session" and requires auth_mode and
+  // create_time in that entry; the 1.x OIDC entry is not read there.
+  it("reads Grok Build 2's account from its cursor::session entry", () => {
+    const dir = mkdtempSync(join(tmpdir(), "doan-grok-profile-"));
+    try {
+      mkdirSync(join(dir, ".grok"));
+      const { "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828": entry } = grokAuth;
+      writeFileSync(join(dir, ".grok/auth.json"), JSON.stringify({ "cursor::session": { ...entry, auth_mode: "oidc", create_time: "2026-12-10T22:23:34Z" } }));
+      expect(PROVIDER_AUTH.grok.parseStatus({ ...run(0, "You are logged in with grok.com.\n"), profileDir: dir })).toEqual({
+        status: "connected",
+        account: { id: "user-grok-1", workspace: "team-grok-1", displayName: "Ada Lovelace", email: "ada@example.com" },
+      });
+      expect(PROVIDER_AUTH.grok.parseStatus({ ...run(0, "You are not authenticated.\n"), profileDir: dir })).toEqual({ status: "expired" });
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
   it("uses only Grok Build's production OIDC record and refuses linked account files", () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-grok-profile-"));
     try {
