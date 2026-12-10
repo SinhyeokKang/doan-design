@@ -14,8 +14,8 @@ describe("spawnOptions", () => {
   test("Windows hides the console window and does not detach", () => {
     expect(spawnOptions("win32")).toEqual({ detached: false, windowsHide: true });
   });
-  test("a run that is not its own group stays attached on macOS", () => {
-    expect(spawnOptions("darwin", false)).toEqual({ detached: false });
+  test("a run that is not its own group adds nothing on macOS", () => {
+    expect(spawnOptions("darwin", false)).toStrictEqual({});
     expect(spawnOptions("win32", false)).toEqual({ detached: false, windowsHide: true });
   });
 });

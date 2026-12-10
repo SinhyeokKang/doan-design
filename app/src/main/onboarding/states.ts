@@ -1,4 +1,6 @@
-import { posix } from "node:path";
+import { posix, win32 } from "node:path";
+import { PLATFORM, type Platform } from "../platform";
+import { mergeWindowsPath, pathextCandidates, type RegistryValue } from "../windowsPath";
 
 export type ShellProbe =
   | { ok: true; path: string; promptSuggestion?: string }
@@ -21,14 +23,44 @@ export function parseShellProbe(stdout: string, nonce: string): ShellProbe {
   return { ok: true, path, ...(promptSuggestion ? { promptSuggestion } : {}) };
 }
 
-function pathEntries(path: string): string[] {
+// The Windows probe's answer: the registry's machine and user Path, base64 JSON so no console code page can mangle it.
+export function parseWindowsPathProbe(stdout: string, nonce: string, env: Record<string, string | undefined>): ShellProbe {
+  const lines = stdout.split(/\r?\n/);
+  const start = lines.indexOf(`DOAN_PROBE_${nonce}_BEGIN`);
+  if (!nonce || start < 0 || lines[start + 2] !== `DOAN_PROBE_${nonce}_END`) return { ok: false, reason: "Path probe output is incomplete." };
+  let value: unknown;
+  try { value = JSON.parse(Buffer.from(lines[start + 1] ?? "", "base64").toString("utf8")); } catch { return { ok: false, reason: "Path probe output is invalid." }; }
+  const reg = (entry: unknown): RegistryValue | null | undefined => {
+    if (entry === null || entry === undefined) return null;
+    if (typeof entry !== "object" || typeof Reflect.get(entry, "value") !== "string") return undefined;
+    return { value: Reflect.get(entry, "value") as string, expand: Reflect.get(entry, "kind") === "ExpandString" };
+  };
+  const record = typeof value === "object" && value !== null ? value : {};
+  const hklm = reg(Reflect.get(record, "hklm")), hkcu = reg(Reflect.get(record, "hkcu"));
+  const suggestion: unknown = Reflect.get(record, "promptSuggestion");
+  if (hklm === undefined || hkcu === undefined || (suggestion !== undefined && typeof suggestion !== "string")) return { ok: false, reason: "Path probe output is invalid." };
+  const path = mergeWindowsPath(env, hkcu, hklm);
+  if (!path) return { ok: false, reason: "Shell probe PATH is empty or invalid." };
+  return { ok: true, path, ...(typeof suggestion === "string" && suggestion && !suggestion.includes("\0") ? { promptSuggestion: suggestion } : {}) };
+}
+
+function pathEntries(path: string, platform: Platform): string[] {
+  if (platform === "win32") return path.split(";").filter((entry) => /^[A-Za-z]:[\\/]/.test(entry) && !entry.includes("\0"));
   return path.split(":").filter((entry) => posix.isAbsolute(entry) && !entry.includes("\0"));
 }
 
-// `exists` must mean an executable regular file; the I/O shell owns access/stat.
-export function findOnPath(path: string, name: string, exists: (path: string) => boolean): string | null {
+// `exists` must mean an executable regular file; the I/O shell owns access/stat. Windows tries PATHEXT's .exe, .cmd, .bat.
+export function findOnPath(path: string, name: string, exists: (path: string) => boolean, platform: Platform = PLATFORM, pathext?: string): string | null {
+  if (platform === "win32") {
+    if (!name || /[\\/\0]/.test(name)) return null;
+    for (const dir of pathEntries(path, platform)) for (const file of pathextCandidates(name, pathext)) {
+      const candidate = win32.join(dir, file);
+      if (exists(candidate)) return candidate;
+    }
+    return null;
+  }
   if (!name || name.includes("/") || name.includes("\0")) return null;
-  for (const dir of pathEntries(path)) {
+  for (const dir of pathEntries(path, platform)) {
     // Collapsing .. before filesystem lookup changes paths through symlinks.
     const candidate = `${dir.replace(/\/+$/, "")}/${name}`;
     if (exists(candidate)) return candidate;

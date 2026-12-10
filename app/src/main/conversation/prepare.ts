@@ -13,6 +13,7 @@ import { validProvider, type AuthState, type ConnectionJudgment, type Provider }
 import type { McpRun, Prepare, Prepared, PrepareRequest } from "./service";
 import { connectorLabels, MCP_PROVIDERS, type McpProvider } from "../mcpConnectors/presets";
 import type { ConversationMetadata } from "./store";
+import { cliFileName } from "../platform";
 // The pinned @anthropic-ai/claude-agent-sdk in app/package.json. It ships with the app, so a test pins it rather
 // than a check at run time.
 export const BUNDLED_CLAUDE_SDK = "0.3.312";
@@ -143,7 +144,7 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
     if (!rawProvider) throw new Error("no_agent");
     if (!validProvider(rawProvider)) throw new Error("session_unavailable");
     const provider: Provider = rawProvider;
-    if (!isAbsolute(cli) || basename(cli) !== "doan") throw new Error("cli_missing");
+    if (!isAbsolute(cli) || basename(cli) !== cliFileName()) throw new Error("cli_missing");
     const adapter = PROVIDER_AUTH[provider];
     // Stored metadata loads unverified; the first run checks it, or waits for a check another caller started.
     // Copilot's check costs a request, so its first completed run verifies it instead (confirm below).

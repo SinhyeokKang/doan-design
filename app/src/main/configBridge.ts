@@ -3,7 +3,8 @@ import { readSourceRepositories } from "./onboarding/gitConfig";
 import type { SourceCandidates } from "./onboarding/repository";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, win32 } from "node:path";
+import { PLATFORM } from "./platform";
 import { validateEnvelope } from "../formats/validate";
 import type { CliEnv } from "./cli";
 import type { CliRun } from "./folderState";
@@ -65,7 +66,7 @@ const UNEXPECTED = "doan config returned an unexpected result.";
 const REPOSITORY_FAILURES: Record<string, (root: string) => string> = {
   git_missing: () => "Git isn’t installed, so Doan can’t create a repository here. Install the Command Line Tools with xcode-select --install, then choose Keep out of Git again.",
   git_init_failed: () => "Couldn’t create a Git repository here, so nothing changed.",
-  cleanup_failed: root => `Couldn’t switch to Keep out of Git, and Doan couldn’t remove the Git repository it created at ${root}/.git. Remove it or keep it, then try again.`,
+  cleanup_failed: root => `Couldn’t switch to Keep out of Git, and Doan couldn’t remove the Git repository it created at ${PLATFORM === "win32" ? win32.join(root, ".git") : `${root}/.git`}. Remove it or keep it, then try again.`,
 };
 
 // The CLI's own words for a target that is gone and for a link that changed meanwhile.

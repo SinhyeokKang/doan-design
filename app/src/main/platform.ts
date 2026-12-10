@@ -9,8 +9,10 @@ export const PLATFORM: Platform = process.platform === "win32" ? "win32" : "darw
 
 // macOS runs agents and git as their own process group (`detached`), which Stop ends whole. Windows has no process
 // groups to detach into, and without windowsHide each child opens a console window.
-export function spawnOptions(platform: Platform = PLATFORM, group = true): { detached: boolean; windowsHide?: true } {
-  return platform === "win32" ? { detached: false, windowsHide: true } : { detached: group };
+// `group: false` adds nothing on macOS, so a call site that never detached passes the same options as before.
+export function spawnOptions(platform: Platform = PLATFORM, group = true): { detached?: boolean; windowsHide?: true } {
+  if (platform === "win32") return { detached: false, windowsHide: true };
+  return group ? { detached: true } : {};
 }
 
 // The NSIS per-user install folder: `%LOCALAPPDATA%\Programs\Doan\Doan.exe`.

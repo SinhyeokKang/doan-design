@@ -1,4 +1,5 @@
 import { basename, isAbsolute } from "node:path";
+import { cliFileName } from "../platform";
 import { parseCliVersion, versionStatus } from "../conversation/sessions";
 import { findOnPath, type ShellProbe } from "../onboarding/states";
 import { PROVIDER_AUTH } from "./providers";
@@ -18,7 +19,7 @@ export function sharedShell(probe: () => Promise<ShellProbe>): () => Promise<She
   return () => running ??= probe().finally(() => { running = null; });
 }
 export async function toolFacts(provider: Provider, deps: FactsDeps): Promise<ToolFacts> {
-  const tools = isAbsolute(deps.cli) && basename(deps.cli) === "doan" && deps.executable(deps.cli) ? "ready" : "missing";
+  const tools = isAbsolute(deps.cli) && basename(deps.cli) === cliFileName() && deps.executable(deps.cli) ? "ready" : "missing";
   try {
     const probe = await deps.shell();
     // An unreadable shell is not proof the CLI is missing; a retry may read it.
