@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { createAccountPrepare } from "../conversation/prepare";
 import { runsFenced } from "../platform";
-import { fenceMissing, outerFence } from "./fenceGate";
+import { conversationFence, fenceMissing, outerFence } from "./fenceGate";
 import { readUsage } from "./usageRead";
 import { initialAuthState } from "./state";
 
@@ -10,6 +10,9 @@ it("on darwin FenceSetup exists and the fence is built; only Windows goes withou
   expect(runsFenced("win32")).toBe(false);
   expect(outerFence("/Users/ada/Library/Application Support/Doan", "darwin")).toEqual({ userData: "/Users/ada/Library/Application Support/Doan" });
   expect(outerFence("C:\\Users\\홍 길동\\AppData\\Roaming\\Doan", "win32")).toBeUndefined();
+  const socket = () => "/tmp/doan-x/app.sock";
+  expect(conversationFence("/u", socket, "darwin")).toEqual({ userData: "/u", socket });
+  expect(conversationFence("C:\\u", socket, "win32")).toBeUndefined();
 });
 
 it("on darwin a missing fence refuses to run; a present one or Windows does not", () => {
