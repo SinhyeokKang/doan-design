@@ -19,7 +19,7 @@ import type { AuthStorage, CleanupRecord } from "./storage";
 import { PROVIDERS, type AccountConnection, type AuthEvent, type AuthMetadata, type AuthRejection, type AuthState, type AuthStatusDto, type AuthTransition, type CheckResult, type Provider, type SignInResult, type ToolFacts } from "./types";
 import { pathFor, PLATFORM, spawnOptions, type Platform } from "../platform";
 import { fenceMissing } from "./fenceGate";
-import { agentLaunch, isolatedHome, locateProviderCli } from "./windowsAuth";
+import { agentLaunch, browserHookValue, isolatedHome, locateProviderCli } from "./windowsAuth";
 
 // exit is the leader alone. gone also waits for the group and its bounded output drain.
 export interface AuthProcess { onOutput(listener: (text: string, stream?: "stderr") => void): void; exit: Promise<number | null>; gone: Promise<void>; stop(): void; write?(text: string): void }
@@ -756,7 +756,7 @@ export class AuthManager {
       // The path list separator also separates browsers in $BROWSER, so a hook path containing one cannot be used.
       const hook = this.ownedScript(browserHook(this.platform));
       if (hook.includes(this.delimiter)) throw new Error("browser_hook_unusable");
-      extra = { ...extra, BROWSER: hook };
+      extra = { ...extra, BROWSER: browserHookValue(hook, this.platform) };
     }
     const env = providerEnv({ provider, inherited: this.options.inherited, path, profileDir, appRuntime: this.options.appRuntime, extra }, this.platform);
     if (!env.ok) throw new Error(env.code);

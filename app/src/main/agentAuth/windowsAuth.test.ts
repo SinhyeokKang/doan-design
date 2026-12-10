@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { agentLaunch, isolatedHome, locateProviderCli } from "./windowsAuth";
+import { describe, expect, it, vi } from "vitest";
+import { agentLaunch, browserHookValue, isolatedHome, locateProviderCli, shortPathAnswer } from "./windowsAuth";
 import { PROVIDER_AUTH, providerAuthFor } from "./providers";
 import { agyOpen, AGY_SIGN_IN_PREFIX, AUTH_LINK_FILE, AUTH_LINK_MARKER, browserHook } from "./antigravity";
 import { readiness } from "./state";
@@ -72,4 +72,24 @@ describe("sign-in hooks on Windows", () => {
 
 it("launches macOS agents as given", () => {
   expect(agentLaunch("/bin/codex", ["app-server"], {}, "darwin")).toEqual({ command: "/bin/codex", args: ["app-server"], verbatim: false });
+});
+
+describe("the $BROWSER value on Windows", () => {
+  const LONG = "C:\\Users\\홍 길동\\AppData\\Roaming\\Doan\\agent-auth\\browser-hook.cmd";
+  it("is the hook's 8.3 short path when the long one has a space or a non-ASCII character", () => {
+    expect(browserHookValue(LONG, "win32", () => "C:\\Users\\C9B0~1\\AppData\\Roaming\\Doan\\AGENT-~1\\BROWSE~1.CMD\r\n")).toBe("C:\\Users\\C9B0~1\\AppData\\Roaming\\Doan\\AGENT-~1\\BROWSE~1.CMD");
+  });
+  it("keeps the long path when no short name exists, and asks nothing for a plain path or on macOS", () => {
+    expect(browserHookValue("C:\\Users\\a b\\x\\browser-hook.cmd", "win32", () => "C:\\Users\\a b\\x\\browser-hook.cmd")).toBe("C:\\Users\\a b\\x\\browser-hook.cmd");
+    const run = vi.fn(() => "");
+    expect(browserHookValue("C:\\Users\\ada\\browser-hook.cmd", "win32", run)).toBe("C:\\Users\\ada\\browser-hook.cmd");
+    expect(browserHookValue("/Users/a b/browser-hook", "darwin", run)).toBe("/Users/a b/browser-hook");
+    expect(run).not.toHaveBeenCalled();
+  });
+  it("takes only a drive path of printable ASCII with the hook's extension as the answer", () => {
+    expect(shortPathAnswer("", LONG)).toBeNull();
+    expect(shortPathAnswer("C:\\Users\\\xc8\xab\\x.cmd", LONG)).toBeNull();
+    expect(shortPathAnswer("The system cannot find the path specified.", LONG)).toBeNull();
+    expect(shortPathAnswer("C:\\X\\BROWSE~1.CMD", LONG)).toBe("C:\\X\\BROWSE~1.CMD");
+  });
 });
