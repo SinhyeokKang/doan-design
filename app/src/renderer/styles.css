@@ -535,7 +535,6 @@ body:has(.shell-top) { background: transparent; }
 .menu-space { display: flex; align-items: center; }
 .pw-top > .menu-space { height: var(--size-chrome); }
 .menu-button.doan-icon-button { width: var(--size-control-sm); height: var(--size-control-sm); border-radius: var(--radius-toolbar-icon); }
-.menu-button.doan-icon-button[aria-expanded="true"] { background: var(--affordance-backdrop-pressed); }
 .ob-chrome > .menu-button { position: absolute; left: var(--space-4); top: var(--space-3); -webkit-app-region: no-drag; }
 :root[data-platform="win32"][data-fullscreen] .shell-top .traffic-space { width: 72px; }
 :root[data-platform="win32"][data-fullscreen] .shell-top.top { padding-left: 8px; }

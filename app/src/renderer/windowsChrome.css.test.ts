@@ -21,7 +21,8 @@ test("02, 03, 06: the header's right padding grows by the caption width, with fa
 test("02, 06, 07: ≡ at x16 (8 shell margin + 8 header padding, the slot's start), 32 square, corner 10, pressed while open, kept in full screen", () => {
   expect(rule(".menu-space")).toBe("display: flex; align-items: center;");
   expect(rule(".menu-button.doan-icon-button")).toBe("width: var(--size-control-sm); height: var(--size-control-sm); border-radius: var(--radius-toolbar-icon);");
-  expect(rule('.menu-button.doan-icon-button[aria-expanded="true"]')).toBe("background: var(--affordance-backdrop-pressed);");
+  // Pressed while the menu is open: the shared chrome rule for [aria-haspopup][aria-expanded="true"].
+  expect(readFileSync(new URL("./ds/controls.css", import.meta.url), "utf8")).toContain('.doan-icon-button[data-ui-placement="chrome"]:is(:active, [aria-haspopup][aria-expanded="true"], [data-state="open"]):not(:disabled, [data-disabled], [aria-busy="true"]) { background: var(--affordance-backdrop-pressed); }');
   expect(rule(':root[data-platform="win32"][data-fullscreen] .shell-top .traffic-space')).toBe("width: 72px;");
 });
 
