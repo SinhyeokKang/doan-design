@@ -2317,6 +2317,13 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 /* Deliberately display: none while open, not visually hidden, so it has no Tab stop or box. Focus returns after
    `hidden` is removed, once main's view has closed the panel. */
 .pw-conv[hidden] { display: none; }
+/* Windows' More button carries Show conversation's unread dot as the conversation button does. */
+.pw-more.doan-icon-button[data-badge="unseen"]::after { content: ""; position: absolute; top: var(--space-1); right: var(--space-1); width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); box-shadow: 0 0 0 2px var(--surface-panel); }
+@media (forced-colors: active) { .pw-more.doan-icon-button[data-badge="unseen"]::after { forced-color-adjust: none; background: Highlight; box-shadow: none; } }
+/* Windows' More menu: Show conversation's row keeps the badge More carries (the dot, or the working spinner). */
+.pw-more-menu .menu-badge { display: grid; place-items: center; width: var(--size-icon-sm); height: var(--size-icon-sm); margin-left: auto; }
+.pw-more-menu .menu-badge.dot::before { content: ""; width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); }
+.pw-more-menu .menu-badge > .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 /* As tall as a chip in the field, with the frame chip's look. */
 .composer-chips > .pw-playing { font-size: var(--type-body-sm-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-body-sm-letter-spacing); margin-inline: 0; }
 

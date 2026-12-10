@@ -131,8 +131,8 @@ export function createPrototypeWindow(deps: PrototypeWindowDeps): PrototypeWindo
   // With the conversation panel open the window fits the frame and the panel, and is at least 640 (360 + 280) unless
   // the work area is narrower; closed, the frame alone and 360.
   function fitted(size: { width: number; height: number }, area: Rect, panel: number | null, current?: Rect): { bounds: Rect; panel: number | null; min: number } {
-    if (panel === null) return { bounds: fitPrototypeWindow(size, area, current), panel: null, min: PROTOTYPE_WINDOW_MIN_WIDTH };
-    const fit = prototypePanelFit(size, area, panel, current);
+    if (panel === null) return { bounds: fitPrototypeWindow(size, area, current, PLATFORM), panel: null, min: PROTOTYPE_WINDOW_MIN_WIDTH };
+    const fit = prototypePanelFit(size, area, panel, current, PLATFORM);
     return { bounds: fit.bounds, panel: fit.panel, min: fit.minimum };
   }
 
@@ -321,7 +321,7 @@ export function createPrototypeWindow(deps: PrototypeWindowDeps): PrototypeWindo
       const [width = 0, height = 0] = target.getContentSize();
       // The renderer places the iframe by the same function, so the rectangle is the frame as it is on screen; the open
       // conversation panel and its gap stay out of the still.
-      const area = prototypeCaptureRect({ width, height }, mark, mode, panel);
+      const area = prototypeCaptureRect({ width, height }, mark, mode, panel, PLATFORM);
       if (area === null) return null;
       const image = await target.webContents.capturePage(area.rect);
       return image.isEmpty() ? null : { png: new Uint8Array(image.toPNG()), box: area.box };

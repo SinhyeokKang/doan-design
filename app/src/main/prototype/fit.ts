@@ -1,3 +1,4 @@
+import type { Platform } from "../../platform/labels";
 import type { PrototypeMode } from "./ipc";
 import type { PrototypeSize } from "./mark";
 
@@ -19,8 +20,17 @@ export const PROTOTYPE_HEADER_RIGHT_OPEN = PROTOTYPE_HEADER_RIGHT - 32 - 4;
 export const PROTOTYPE_NAME_MIN_WIDTH = 120;
 // The header's second row, where the name capsule goes when the first row cannot give it the minimum.
 export const PROTOTYPE_NAME_ROW_HEIGHT = 44;
-// The left group ends at 192, each drag gap is 40, and the right group ends 16 from the edge.
-const NAME_OUTSIDE = 192 + 2 * 40 + 16;
+// The left group ends at 192 (160 without Reload), each drag gap is 40, and the right group ends 16 from the edge.
+const LEFT_END = 192;
+const NAME_OUTSIDE = LEFT_END + 2 * 40 + 16;
+// Windows: the caption buttons' width the header keeps clear of (≈ 3 × 46, Windows 11; the renderer's CSS reads the real
+// env(titlebar-area-*) width). Main fits by this value since it cannot read env(); macOS has none.
+export const WINDOWS_CAPTION_WIDTH = 138;
+export function captionInset(platform: Platform): number { return platform === "win32" ? WINDOWS_CAPTION_WIDTH : 0; }
+// The right group must start at least this far after Reload, the gap the macOS header keeps at its 360 minimum.
+const RIGHT_AFTER_RELOAD = 12;
+// Overflowed, Reload and the right group become one 32 px More button.
+export const PROTOTYPE_HEADER_MORE = 32;
 
 // The conversation panel: never narrower than 280, so a window with it open is at least the frame column's 360 + 280.
 export const PROTOTYPE_PANEL_MIN_WIDTH = 280;
@@ -41,9 +51,9 @@ function place(start: number, size: number, areaStart: number, areaSize: number)
 
 // For the opening play and its one refit when the ready size differs from the mark: a new window is centred in the work
 // area; the refit keeps the top-left and moves only to stay inside. Any later frame keeps the window as it is.
-export function fitPrototypeWindow(size: PrototypeSize, workArea: Rect, current?: Rect): Rect {
+export function fitPrototypeWindow(size: PrototypeSize, workArea: Rect, current?: Rect, platform: Platform = "darwin"): Rect {
   const width = Math.max(PROTOTYPE_WINDOW_MIN_WIDTH, Math.min(size.width + 2 * PROTOTYPE_CHROME.side, workArea.width));
-  return placed(width, size, headerHeight(prototypeSideLayout(width, null).rows), workArea, current);
+  return placed(width, size, headerHeight(prototypeSideLayout(width, null, platform).rows), workArea, current);
 }
 
 function placed(width: number, size: PrototypeSize, header: number, workArea: Rect, current?: Rect): Rect {
@@ -87,27 +97,33 @@ export function openPanelResize(window: Rect, workArea: Rect, remembered: number
 
 // The shown width + 24 + the panel, at least 640, so the content panel is the shown width. When too wide, the panel gives
 // way first, down to 280, then the content panel.
-export function prototypePanelFit(size: PrototypeSize, workArea: Rect, panel: number, current?: Rect): { bounds: Rect; panel: number; minimum: number } {
+export function prototypePanelFit(size: PrototypeSize, workArea: Rect, panel: number, current?: Rect, platform: Platform = "darwin"): { bounds: Rect; panel: number; minimum: number } {
   const frameColumn = size.width + 2 * PROTOTYPE_CHROME.side + PROTOTYPE_PANEL_GAP;
   const wanted = Math.max(PROTOTYPE_PANEL_WINDOW_MIN_WIDTH, frameColumn + panel);
   const given = wanted > workArea.width ? Math.max(PROTOTYPE_PANEL_MIN_WIDTH, panel - (wanted - workArea.width)) : panel;
   const width = Math.min(workArea.width, Math.max(PROTOTYPE_PANEL_WINDOW_MIN_WIDTH, frameColumn + given));
   const fitted = clampPanel(given, width);
-  return { bounds: placed(width, size, headerHeight(prototypeSideLayout(width, fitted).rows), workArea, current), panel: fitted, minimum: panelMinimum(workArea) };
+  return { bounds: placed(width, size, headerHeight(prototypeSideLayout(width, fitted, platform).rows), workArea, current), panel: fitted, minimum: panelMinimum(workArea) };
 }
 
 // The header's rows from widths that are given, never measured from the content panel they then size, so a row change
 // cannot feed back into the width that decided it.
-export function prototypeHeaderRows(width: number, right: number): 1 | 2 {
-  return width - NAME_OUTSIDE - right >= PROTOTYPE_NAME_MIN_WIDTH ? 1 : 2;
+// `outside`: what the left group, the drag gaps and the edge take (less without Reload); `inset`: the caption buttons.
+export function prototypeHeaderRows(width: number, right: number, outside = NAME_OUTSIDE, inset = 0): 1 | 2 {
+  return width - outside - right - inset >= PROTOTYPE_NAME_MIN_WIDTH ? 1 : 2;
 }
 
 // `left`: the area left of the panel (the whole window while closed); `right`: the header's right group; `rows`: the
-// name's row. The renderer's header, main's fit and main's capture all read it, so the three agree.
-export function prototypeSideLayout(windowWidth: number, panel: number | null): { left: number; right: number; rows: 1 | 2 } {
+// name's row; `overflow` (Windows): Reload and the right group are in the More menu, because the group cannot end 16
+// before the caption buttons and start 12 after Reload. The renderer's header,
+// main's fit and main's capture all read it, so the three agree.
+export function prototypeSideLayout(windowWidth: number, panel: number | null, platform: Platform = "darwin"): { left: number; right: number; rows: 1 | 2; overflow: boolean } {
   const left = panel === null ? windowWidth : windowWidth - panel - PROTOTYPE_PANEL_GAP;
-  const right = panel === null ? PROTOTYPE_HEADER_RIGHT : PROTOTYPE_HEADER_RIGHT_OPEN;
-  return { left, right, rows: prototypeHeaderRows(left, right) };
+  const group = panel === null ? PROTOTYPE_HEADER_RIGHT : PROTOTYPE_HEADER_RIGHT_OPEN, inset = captionInset(platform);
+  // macOS keeps its shipped header at every width, a 600 work area's narrower left area included.
+  const overflow = platform === "win32" && left < LEFT_END + RIGHT_AFTER_RELOAD + group + 16 + inset;
+  const right = overflow ? PROTOTYPE_HEADER_MORE : group;
+  return { left, right, overflow, rows: prototypeHeaderRows(left, right, overflow ? NAME_OUTSIDE - 32 - 4 : NAME_OUTSIDE, inset) };
 }
 
 function headerHeight(rows: 1 | 2): number {
@@ -146,8 +162,8 @@ export function prototypeViewportBox(panel: { width: number; height: number }, m
 
 // `rect` in window content coordinates for capturePage, and `box`, the same area relative to the content panel, so the
 // still lands where it was taken. Null when nothing of the frame is visible.
-export function prototypeCaptureRect(content: { width: number; height: number }, mark: PrototypeSize, mode: PrototypeMode, panel = 0): { rect: Rect; box: Rect } | null {
-  const layout = prototypeSideLayout(content.width, panel > 0 ? panel : null);
+export function prototypeCaptureRect(content: { width: number; height: number }, mark: PrototypeSize, mode: PrototypeMode, panel = 0, platform: Platform = "darwin"): { rect: Rect; box: Rect } | null {
+  const layout = prototypeSideLayout(content.width, panel > 0 ? panel : null, platform);
   const top = headerHeight(layout.rows);
   const area = { width: layout.left - 2 * PROTOTYPE_CHROME.side, height: content.height - top - PROTOTYPE_CHROME.bottom };
   const viewport = prototypeViewportBox(area, mark, mode);

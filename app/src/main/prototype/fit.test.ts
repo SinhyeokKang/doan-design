@@ -25,26 +25,47 @@ describe("chrome constants", () => {
   });
 });
 
+// windows-chrome frames 07 and 11: on Windows the caption buttons take ≈138 more; below 360 + 138 Reload and the right
+// group become one 32 px More button, and the name's row is decided with them gone.
+describe("prototypeSideLayout on Windows", () => {
+  test("the group stays from 498, the narrowest width that keeps it 12 after Reload and 16 before the caption buttons", () => {
+    expect(prototypeSideLayout(498, null, "win32")).toEqual({ left: 498, right: 140, rows: 2, overflow: false });
+    expect(prototypeSideLayout(497, null, "win32")).toEqual({ left: 497, right: 32, rows: 2, overflow: true });
+    expect(prototypeSideLayout(360, null, "win32")).toMatchObject({ right: 32, overflow: true });
+  });
+  test("the name's first row needs the caption width too", () => {
+    expect(prototypeSideLayout(548 + 138, null, "win32")).toMatchObject({ rows: 1, overflow: false });
+    expect(prototypeSideLayout(547 + 138, null, "win32")).toMatchObject({ rows: 2 });
+  });
+  test("with the panel open the area left of it decides, R 104", () => {
+    expect(prototypeSideLayout(1024, 320, "win32")).toEqual({ left: 696, right: 104, rows: 1, overflow: false });
+    expect(prototypeSideLayout(640, 280, "win32")).toEqual({ left: 352, right: 32, rows: 2, overflow: true });
+  });
+  test("macOS never overflows", () => {
+    for (const [width, panel] of [[360, null], [600, 280], [640, 280]] as const) expect(prototypeSideLayout(width, panel).overflow).toBe(false);
+  });
+});
+
 describe("prototypeSideLayout", () => {
   test("closed: the window's width and R 140 decide the name's row", () => {
-    expect(prototypeSideLayout(548, null)).toEqual({ left: 548, right: 140, rows: 1 });
-    expect(prototypeSideLayout(547, null)).toEqual({ left: 547, right: 140, rows: 2 });
-    expect(prototypeSideLayout(1024, null)).toEqual({ left: 1024, right: 140, rows: 1 });
+    expect(prototypeSideLayout(548, null)).toEqual({ left: 548, right: 140, rows: 1, overflow: false });
+    expect(prototypeSideLayout(547, null)).toEqual({ left: 547, right: 140, rows: 2, overflow: false });
+    expect(prototypeSideLayout(1024, null)).toEqual({ left: 1024, right: 140, rows: 1, overflow: false });
   });
 
   test("open: the area left of the panel (L = W - P - 8) and R 104 decide it; first row from L 512", () => {
-    expect(prototypeSideLayout(1024, 320)).toEqual({ left: 696, right: 104, rows: 1 });
-    expect(prototypeSideLayout(1024, 512)).toEqual({ left: 504, right: 104, rows: 2 });
-    expect(prototypeSideLayout(840, 320)).toEqual({ left: 512, right: 104, rows: 1 });
-    expect(prototypeSideLayout(800, 280)).toEqual({ left: 512, right: 104, rows: 1 });
-    expect(prototypeSideLayout(799, 280)).toEqual({ left: 511, right: 104, rows: 2 });
-    expect(prototypeSideLayout(640, 280)).toEqual({ left: 352, right: 104, rows: 2 });
+    expect(prototypeSideLayout(1024, 320)).toEqual({ left: 696, right: 104, rows: 1, overflow: false });
+    expect(prototypeSideLayout(1024, 512)).toEqual({ left: 504, right: 104, rows: 2, overflow: false });
+    expect(prototypeSideLayout(840, 320)).toEqual({ left: 512, right: 104, rows: 1, overflow: false });
+    expect(prototypeSideLayout(800, 280)).toEqual({ left: 512, right: 104, rows: 1, overflow: false });
+    expect(prototypeSideLayout(799, 280)).toEqual({ left: 511, right: 104, rows: 2, overflow: false });
+    expect(prototypeSideLayout(640, 280)).toEqual({ left: 352, right: 104, rows: 2, overflow: false });
   });
 
   // A work area of 600 opens the window at 600 with the panel at 280: the header's two groups overlap there, a known
   // limit the 280 minimum is kept for.
   test("a 600 work area keeps the panel at 280 and leaves L 312", () => {
-    expect(prototypeSideLayout(600, 280)).toEqual({ left: 312, right: 104, rows: 2 });
+    expect(prototypeSideLayout(600, 280)).toEqual({ left: 312, right: 104, rows: 2, overflow: false });
   });
 });
 

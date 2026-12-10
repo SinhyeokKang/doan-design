@@ -847,3 +847,40 @@ describe("the conversation panel's styles", () => {
     expect(css).not.toMatch(/doan-conv-(head|panel|column)[^{]*\{[^}]*app-region/);
   });
 });
+
+// windows-chrome frames 07 and 11: on Windows, below 360 + the caption buttons Reload and the right group become More.
+describe("WindowShell on Windows", () => {
+  const windows = { appMenu: { platform: "win32" as const, popup: noop } };
+  const conv = (badge: ShellConversation["button"]["badge"], name: string): ShellConversation => ({ button: { label: "Show conversation", badge, name }, open: false, width: 0, bounds: { min: 0, max: 0 }, onToggle: noop, onResize: noop, preview: noop });
+  test("from 498 the header keeps Reload and the right group, right of the menu button", () => {
+    const html = markup({ ...windows, width: 498 });
+    expect(html).toContain('aria-label="Menu"');
+    expect(html).toContain('aria-label="Reload prototype"');
+    expect(html).toContain('aria-label="Export prototype"');
+    expect(html).not.toContain("pw-more");
+  });
+  test("below 498 they move into More, which takes the 32 px right group", () => {
+    const html = markup({ ...windows, width: 497 });
+    expect(html).not.toContain('aria-label="Reload prototype"');
+    expect(html).not.toContain('aria-label="Export prototype"');
+    expect(tag(html, 'class="doan-icon-button pw-more"')).toContain('aria-label="More"');
+    expect(tag(html, 'class="pw')).toContain("--pw-right:32px");
+  });
+  test("More carries Show conversation's badge and says it", () => {
+    for (const [badge, name, said, mark] of [
+      ["permission", "Show conversation, needs your answer", "More, needs your answer", 'data-badge="true"'],
+      ["working", "Show conversation, agent is working", "More, agent is working", 'data-badge="working"'],
+      ["unseen", "Show conversation, conversation finished unread", "More, conversation finished unread", 'data-badge="unseen"'],
+    ] as const) {
+      const html = markup({ ...windows, width: 400, conversation: conv(badge, name) });
+      expect(tag(html, "pw-more")).toContain(`aria-label="${said}"`);
+      expect(tag(html, "pw-more")).toContain(mark);
+    }
+  });
+  test("macOS keeps its shipped header at 360", () => {
+    const html = markup({ width: 360 });
+    expect(html).toContain('aria-label="Reload prototype"');
+    expect(html).not.toContain("pw-more");
+    expect(html).not.toContain('aria-label="Menu"');
+  });
+});
