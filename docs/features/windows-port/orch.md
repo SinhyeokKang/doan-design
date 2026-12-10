@@ -67,6 +67,11 @@
 - **플랫폼 분기 최소화**(사용자 상시 지시, lead 경유) — OS가 강제하는 곳(경로, process, socket, 자격 증명, 대화상자, 창 chrome, 패키징)만 분기하고, 나머지는 두 플랫폼이 한 구현과 한 문구를 쓴다. 남는 분기는 플랫폼 계층의 함수 하나 뒤에 둔다(G6 guard가 강제). 이미 만든 문구와 동작(this PC, File Explorer, Recycle Bin, Keychain·Settings·Terminal 문구, 메뉴, 표기)은 그대로 두고 다시 보지 않는다(사용자 정정). 규칙은 아직 만들지 않은 코드에만 적용한다.
 - **draft는 lead가 develop에서 그린다** — 새 상태·tile·frame이 필요하면 lead에게 메일로 요청하고, 받으면 `origin/develop`을 merge한다.
 - **D round 2 통합**(`82dce26bc`) — `index.ts` 연결(C1 fence, E2 updater·설치 자격), 리뷰 🟡 수정, `doan-app` fixture. D round 2 리뷰(`ctx_b1b72cac9503`)와 D의 Project Settings 메뉴 Task(`ctx_0e30c69b8f90`) 진행.
+- **D 완료**(Project Settings 메뉴 `26dc62cd8`·`564357202`, 리뷰 🔴 0 🟡 0). D가 정한 것: Windows에서 에이전트의 `serve_add`도 같은 File…/Folder… 메뉴를 사람에게 열고, 고르지 않고 닫으면 요청을 취소한다(리뷰가 macOS와 같은 결과 상태임을 확인).
+- **G6 platform guard 통합**(`f0bee6322`) — oxlint 1.92에 `no-restricted-syntax`가 없어 `/verify`의 `platform-guard` 단계(`platformGuard.mjs`, oxc parser + Go 파일 검사)로 만들었다. 허용 목록 27개는 script와 handoff에 있고 G2에서 ARCHITECTURE §7에 옮긴다.
+- **통합 fix worker**(`ctx_32d9e987fb46`) — G6가 찾은 Windows 결함 2건(`threadItems.ts:160` source 밖 판정, `gitinit.go:211` Windows errno)과 F 체크리스트 초안이 찾은 빠진 연결(About의 "open a new one" 줄)을 고친다.
+- **push 실패 기간** — E5가 workflow를 바꾼 뒤 기본 git token으로는 push가 거절되어, `a459d8e1d` 뒤 69개 커밋이 한동안 원격에 없었다. gh credential helper로 push한다.
+- **F 체크리스트 초안**: main checkout `.scratch/windows-port/checklist.md`(100개 항목). 설치 파일 경로는 F1 빌드 뒤 채운다.
 
 ## 배치
 
