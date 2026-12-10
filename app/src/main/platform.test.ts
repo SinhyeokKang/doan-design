@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { cliFileName, envPath, insidePath, isAbsolutePath, isInstalledLocation, PLATFORM, slashed, spawnOptions, withPath } from "./platform";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { cliFileName, envPath, INSTALL_FOLDER_NAME, insidePath, isAbsolutePath, isInstalledLocation, PLATFORM, slashed, spawnOptions, withPath } from "./platform";
 
 describe("PLATFORM", () => {
   test("is darwin on this Mac, where the app's tests run", () => {
@@ -23,25 +25,31 @@ describe("spawnOptions", () => {
 describe("isInstalledLocation", () => {
   const LOCAL = "C:\\Users\\홍길동\\AppData\\Local";
   test("is true for Doan.exe in the per-user install folder", () => {
-    expect(isInstalledLocation(`${LOCAL}\\Programs\\Doan\\Doan.exe`, LOCAL)).toBe(true);
+    expect(isInstalledLocation(`${LOCAL}\\Programs\\doan-app\\Doan.exe`, LOCAL)).toBe(true);
   });
   test("ignores drive letter and ASCII letter case and a trailing backslash on the folder", () => {
-    expect(isInstalledLocation("c:\\users\\홍길동\\appdata\\local\\programs\\doan\\doan.exe", `${LOCAL}\\`)).toBe(true);
+    expect(isInstalledLocation("c:\\users\\홍길동\\appdata\\local\\programs\\doan-app\\doan.exe", `${LOCAL}\\`)).toBe(true);
+  });
+  // electron-builder names the folder after package.json `name` (APP_FILENAME for a one-click per-user install), so a
+  // rename of the package moves the install and must move this constant with it.
+  test("the folder is package.json's name, not the product name", () => {
+    expect(INSTALL_FOLDER_NAME).toBe((JSON.parse(readFileSync(join(__dirname, "../../package.json"), "utf8")) as { name: string }).name);
+    expect(isInstalledLocation(`${LOCAL}\\Programs\\Doan\\Doan.exe`, LOCAL)).toBe(false);
   });
   test("is false for an unpacked build, a copy elsewhere or a nested folder", () => {
     expect(isInstalledLocation("D:\\dist\\win-unpacked\\Doan.exe", LOCAL)).toBe(false);
-    expect(isInstalledLocation(`${LOCAL}\\Programs\\Doan\\sub\\Doan.exe`, LOCAL)).toBe(false);
-    expect(isInstalledLocation(`${LOCAL}\\Programs\\Doan2\\Doan.exe`, LOCAL)).toBe(false);
-    expect(isInstalledLocation(`${LOCAL}\\Programs\\Doan\\Other.exe`, LOCAL)).toBe(false);
+    expect(isInstalledLocation(`${LOCAL}\\Programs\\doan-app\\sub\\Doan.exe`, LOCAL)).toBe(false);
+    expect(isInstalledLocation(`${LOCAL}\\Programs\\doan-app2\\Doan.exe`, LOCAL)).toBe(false);
+    expect(isInstalledLocation(`${LOCAL}\\Programs\\doan-app\\Other.exe`, LOCAL)).toBe(false);
   });
   test("is false without an absolute LOCALAPPDATA or exe path", () => {
-    expect(isInstalledLocation(`${LOCAL}\\Programs\\Doan\\Doan.exe`, "")).toBe(false);
-    expect(isInstalledLocation(`${LOCAL}\\Programs\\Doan\\Doan.exe`, undefined)).toBe(false);
+    expect(isInstalledLocation(`${LOCAL}\\Programs\\doan-app\\Doan.exe`, "")).toBe(false);
+    expect(isInstalledLocation(`${LOCAL}\\Programs\\doan-app\\Doan.exe`, undefined)).toBe(false);
     expect(isInstalledLocation("Programs\\Doan\\Doan.exe", "Programs")).toBe(false);
   });
   test("handles spaces in the profile folder", () => {
     const local = "C:\\Users\\Ada Lovelace\\AppData\\Local";
-    expect(isInstalledLocation(`${local}\\Programs\\Doan\\Doan.exe`, local)).toBe(true);
+    expect(isInstalledLocation(`${local}\\Programs\\doan-app\\Doan.exe`, local)).toBe(true);
   });
 });
 

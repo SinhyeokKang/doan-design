@@ -31,22 +31,22 @@ describe("updateEligibility", () => {
 describe("windowsInstallEligibility", () => {
   const localAppData = "C:\\Users\\홍 길동\\AppData\\Local";
   test("the installed Doan.exe is eligible, whatever the case of its path", () => {
-    expect(windowsInstallEligibility({ exePath: `${localAppData}\\Programs\\Doan\\Doan.exe`, localAppData, isPackaged: true })).toBe("eligible");
-    expect(windowsInstallEligibility({ exePath: "c:\\users\\홍 길동\\appdata\\local\\programs\\doan\\doan.exe", localAppData, isPackaged: true })).toBe("eligible");
+    expect(windowsInstallEligibility({ exePath: `${localAppData}\\Programs\\doan-app\\Doan.exe`, localAppData, isPackaged: true })).toBe("eligible");
+    expect(windowsInstallEligibility({ exePath: "c:\\users\\홍 길동\\appdata\\local\\programs\\doan-app\\doan.exe", localAppData, isPackaged: true })).toBe("eligible");
   });
 
   test("a development run is dev, even from the install folder", () => {
-    expect(windowsInstallEligibility({ exePath: `${localAppData}\\Programs\\Doan\\Doan.exe`, localAppData, isPackaged: false })).toBe("dev");
+    expect(windowsInstallEligibility({ exePath: `${localAppData}\\Programs\\doan-app\\Doan.exe`, localAppData, isPackaged: false })).toBe("dev");
   });
 
   test("a copy anywhere else, or with no LOCALAPPDATA, is outside the install folder", () => {
     for (const exePath of [
       "C:\\Users\\홍 길동\\Downloads\\win-unpacked\\Doan.exe",
-      `${localAppData}\\Programs\\Doan\\nested\\Doan.exe`,
-      `${localAppData}\\Programs\\Doan2\\Doan.exe`,
+      `${localAppData}\\Programs\\doan-app\\nested\\Doan.exe`,
+      `${localAppData}\\Programs\\doan-app2\\Doan.exe`,
       "D:\\Doan\\Doan.exe",
     ]) expect(windowsInstallEligibility({ exePath, localAppData, isPackaged: true }), exePath).toBe("outside-applications");
-    expect(windowsInstallEligibility({ exePath: `${localAppData}\\Programs\\Doan\\Doan.exe`, localAppData: undefined, isPackaged: true })).toBe("outside-applications");
+    expect(windowsInstallEligibility({ exePath: `${localAppData}\\Programs\\doan-app\\Doan.exe`, localAppData: undefined, isPackaged: true })).toBe("outside-applications");
   });
 
   test("its answer feeds updateEligibility as agent setup's does", () => {

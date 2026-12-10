@@ -15,10 +15,13 @@ export function spawnOptions(platform: Platform = PLATFORM, group = true): { det
   return group ? { detached: true } : {};
 }
 
-// The NSIS per-user install folder: `%LOCALAPPDATA%\Programs\Doan\Doan.exe`.
+// electron-builder's one-click per-user NSIS folder is named after package.json `name`, not productName.
+export const INSTALL_FOLDER_NAME = "doan-app";
+
+// The NSIS per-user install folder: `%LOCALAPPDATA%\Programs\doan-app\Doan.exe`.
 export function isInstalledLocation(exePath: string, localAppData: string | undefined): boolean {
   if (!localAppData || !isAbsolutePath(localAppData, "win32") || !isAbsolutePath(exePath, "win32")) return false;
-  const folder = win32.join(localAppData, "Programs", "Doan");
+  const folder = win32.join(localAppData, "Programs", INSTALL_FOLDER_NAME);
   return win32.basename(exePath).toLowerCase() === "doan.exe" && windowsPathInside(folder, win32.dirname(exePath)) === "";
 }
 
