@@ -212,7 +212,7 @@ For the best drafts, **give the agent design context**: the repo's tokens and co
 
 ## Community & Support
 
-See [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md). Please read the [Code of Conduct](./docs/CODE_OF_CONDUCT.md), and report security issues as described in [docs/SECURITY.md](./docs/SECURITY.md).
+Pull requests are paused for now; issues are welcome. Report bugs and suggest features in [GitHub Issues](https://github.com/SinhyeokKang/doan-design/issues). See [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md). Please read the [Code of Conduct](./docs/CODE_OF_CONDUCT.md), and report security issues as described in [docs/SECURITY.md](./docs/SECURITY.md).
 
 ## Developing
 
