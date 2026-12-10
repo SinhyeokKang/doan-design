@@ -76,6 +76,11 @@
 - **F3 macOS `/runtime-test` 통과** — 첫 실행, 메뉴·닫기(숨김), fence 안 Claude turn, `/Applications` 밖 setup·update 비활성. real-state pass. 증거 `.scratch/windows-port-evidence/f3/`. 복제한 Claude 로그인이 만료 token을 갱신해 기본 `~/.claude` 로그인이 다음 갱신 때 풀릴 수 있다(실제 항목은 건드리지 않음, lead에 알림).
 - **G1–G4 통합**(`53fe368f7`), **Look Up 숨김과 fixture 설명 수정**(fix2). G5(README)는 첫 Windows 릴리스 뒤 `/publish`, G7(feature 문서 삭제·draft 이동)은 F2 결과 뒤.
 - 모든 worker와 worktree를 정리했다. 남은 것은 F2 결과 반영, G7, PR이다.
+- **F2 1차 결과**(lead 경유, main checkout `.scratch/windows-port/f-report-1.md`) — 32개 항목: 통과 15, 부분 9, 미확인 3, 실패 2, 나머지는 관찰.
+  - F-RUN-3(blocker, 프로젝트 등록 실패) → fix worker `ctx_03faf688f33c`. F-PRV-2 Claude 링크 거부·Grok 로그인 뒤 삭제 → `ctx_3e06f91fafd5`. F-DS-6 Home의 caption 색 → `ctx_43dc8b171ba5`(F-RUN-1 Home 깜빡임이 기존 동작인지도 확인).
+  - **F-WIN-5 받아들임** — conductor's call. ko-KR Windows에서 Settings… 단축키가 "Ctrl+콤마"로 보이는 것은 Electron이 Windows 메뉴 accelerator 글자를 OS 언어로 그리기 때문이다. BACKLOG 한계로 적는다.
+  - **F-SET-1 받아들임** — conductor's call. 사용자 Path를 쓸 때 원래 값 끝의 `;`(빈 항목)가 빠진다. 기존 항목과 ExpandString 종류는 유지된다. 동작에 영향이 없어 한계로 적는다.
+  - F-WIN-8 X는 확인 창 없이 바로 끝난다(결정대로).
 
 ## 배치
 
