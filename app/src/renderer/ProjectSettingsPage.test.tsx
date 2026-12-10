@@ -1709,7 +1709,7 @@ describe("Add file or folder on Windows", () => {
     await open({ control: { id: "share", root: ROOT, expectedState: SHARE, change: { kind: "serve_add" }, begin: vi.fn(async () => true), finish, waiting: vi.fn() } });
     await flush(); render();
     expect(menu()!.props.open).toBe(true);
-    render({ control: undefined }); render();
+    delete props.control; render(); render();
     expect(finish).toHaveBeenCalledExactlyOnceWith({ status: "blocked", data: { reason: "config_changed_or_closed" } });
     expect(menu()!.props.open).toBe(false);
   });
