@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,12 +25,14 @@ run("go", ["build", "-ldflags", `-X github.com/SinhyeokKang/doan-design/cli/inte
 run("electron-vite", ["build"], appDir);
 if (windows) {
   // -c.publish=null arrives as the string "null", so the feedless build reads a copy of `build` (ARCHITECTURE §9).
+  const dir = release ? null : mkdtempSync(join(tmpdir(), "doan-win-"));
   const config = [];
-  if (!release) {
-    const file = join(mkdtempSync(join(tmpdir(), "doan-win-")), "builder.json");
+  if (dir) {
+    const file = join(dir, "builder.json");
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(join(appDir, "package.json"), "utf8")).build, publish: null }));
     config.push("--config", file);
+    // run() exits on failure, so the exit handler removes the copy either way.
+    process.on("exit", () => { rmSync(dir, { recursive: true, force: true }); });
   }
   run("electron-builder", ["--win", "nsis", "--x64", "--publish", "never", "-c.npmRebuild=false", ...config], appDir);
-}
-else run("electron-builder", ["--mac", "dir", "--arm64"], appDir, { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" });
+} else run("electron-builder", ["--mac", "dir", "--arm64"], appDir, { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" });
