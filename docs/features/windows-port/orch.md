@@ -72,6 +72,10 @@
 - **통합 fix worker**(`ctx_32d9e987fb46`) — G6가 찾은 Windows 결함 2건(`threadItems.ts:160` source 밖 판정, `gitinit.go:211` Windows errno)과 F 체크리스트 초안이 찾은 빠진 연결(About의 "open a new one" 줄)을 고친다.
 - **push 실패 기간** — E5가 workflow를 바꾼 뒤 기본 git token으로는 push가 거절되어, `a459d8e1d` 뒤 69개 커밋이 한동안 원격에 없었다. gh credential helper로 push한다.
 - **F 체크리스트 초안**: main checkout `.scratch/windows-port/checklist.md`(100개 항목). 설치 파일 경로는 F1 빌드 뒤 채운다.
+- **F1 설치 파일과 F2 체크리스트를 lead에 넘겼다** — N 0.1.44(feed 없음), N+1 0.1.45(feed, `latest.yml` sha512 확인), 통합본 `9796c3e1a`. 체크리스트는 main checkout `.scratch/windows-port/checklist.md`(100개). 결과 대기.
+- **F3 macOS `/runtime-test` 통과** — 첫 실행, 메뉴·닫기(숨김), fence 안 Claude turn, `/Applications` 밖 setup·update 비활성. real-state pass. 증거 `.scratch/windows-port-evidence/f3/`. 복제한 Claude 로그인이 만료 token을 갱신해 기본 `~/.claude` 로그인이 다음 갱신 때 풀릴 수 있다(실제 항목은 건드리지 않음, lead에 알림).
+- **G1–G4 통합**(`53fe368f7`), **Look Up 숨김과 fixture 설명 수정**(fix2). G5(README)는 첫 Windows 릴리스 뒤 `/publish`, G7(feature 문서 삭제·draft 이동)은 F2 결과 뒤.
+- 모든 worker와 worktree를 정리했다. 남은 것은 F2 결과 반영, G7, PR이다.
 
 ## 배치
 
