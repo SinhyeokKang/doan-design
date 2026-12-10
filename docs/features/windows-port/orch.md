@@ -58,6 +58,7 @@
 - **`/control-eval` 대상** — D3가 `controlTools.ts` 설명 4개를 바꿨다. `doan_app_action`, `doan_inspect_trash`, `doan_trash_canvases`, `doan_reveal_export`를 쓰는 시나리오를 마지막 통합 전에 돌린다.
 - **설치 폴더는 `%LOCALAPPDATA%\Programs\doan-app`이다** — conductor's call. E 리뷰 round 2가 찾았다: electron-builder 26은 oneClick per-user 설치 폴더 이름을 package `name`(`doan-app`)으로 정한다. package 이름을 바꾸거나 기본값을 우회하지 않고 `isInstalledLocation`을 이 폴더에 맞춘다(E fix round 2). design.md의 경로도 고쳤다.
 - **C 통합**(`a459d8e1d`), **E 1차·fix round 1 통합**(`2d5435402`). C fix round 2, E fix round 2 진행.
+- **중단 시점 상태(사용량 한도)** — A·B·C·E 모두 통합(`runner.ts` 주석 포함). 통합 HEAD `/verify`는 app-test에서 `playSession.pixels` 한 개만 실패(부하 35–53). D follow-up(`a2d07ee4d..9b499b137`, verify PASS)은 아직 통합 전이다: mirror commit `a2d07ee4d`는 빼고, `cli/internal/export/viewer/viewerApp.js` 재생성과 `output_test.go` export digest 재고정이 필요하다(handoff-D). 남은 순서: D 통합 → D 리뷰 → D4 연결 Task(C1·B6·E2) → G6 guard → F → G.
 
 ## 배치
 
