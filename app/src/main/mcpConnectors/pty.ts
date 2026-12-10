@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import type { AuthProcess, Spawn } from "../agentAuth/manager";
 import { OwnedGroup } from "../conversation/process";
+import { PLATFORM, type Platform } from "../platform";
 
 type PtyModule = typeof import("node-pty");
 const OUTPUT_GRACE_MS = 2000;
@@ -14,6 +15,9 @@ export function ensureSpawnHelper(path: string, packaged: boolean): void {
   if (packaged) throw new Error("spawn_helper_not_executable");
   chmodSync(path, 0o755);
 }
+
+// Only the darwin prebuild has a spawn-helper; Windows node-pty runs ConPTY from its win32-x64 prebuild.
+export const usesSpawnHelper = (platform: Platform = PLATFORM) => platform === "darwin";
 
 // The helper node-pty uses: the first of its own native directories holding pty.node (lib/utils.js loadNativeModule),
 // under app.asar.unpacked when packaged (lib/unixTerminal.js).
@@ -28,7 +32,7 @@ let loaded: PtyModule | null = null;
 // Loaded on first use: node-pty is the one externalized native dependency, and only a Claude MCP sign-in needs it.
 function ptyModule(packaged: boolean): PtyModule {
   if (!loaded) {
-    ensureSpawnHelper(spawnHelper(), packaged);
+    if (usesSpawnHelper()) ensureSpawnHelper(spawnHelper(), packaged);
     loaded = createRequire(import.meta.url)("node-pty") as PtyModule;
   }
   return loaded;
