@@ -1,7 +1,9 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, chmodSync, constants, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, sep, win32 } from "node:path";
+import { isInstalledLocation, PLATFORM, type Platform } from "../platform";
+import { addToUserPath, binDir, powerShellUserPath, userPathCommand, windowsSetupPlan, type UserPathIo } from "./windows";
 import { PROVIDERS } from "../agentAuth/types";
 import { readRegularBytesSync, readRegularFileNoFollowSync } from "../regularFile";
 import { rcFileFor, type SetupItem, type SetupTarget } from "./notice";
@@ -25,9 +27,12 @@ export interface AgentSetupOptions {
   runAdmin: (command: string) => Promise<AdminResult>;
   log?: (message: string) => void;
   systemBin?: string;
+  // Windows: the running Doan.exe (process.execPath), %LOCALAPPDATA% and the user Path's reader and writer.
+  platform?: Platform; exePath?: string; localAppData?: string; userPath?: UserPathIo;
 }
-// `items` is what About shows (aboutNotice); `steps` is what happened to each target, for the log and tests.
-export interface AgentSetupResult { home: string; items: SetupItem[]; steps: Step[] }
+// `items` is what About shows (aboutNotice); `steps` is what happened to each target, for the log and tests. pathAdded:
+// this run put Doan on the Windows user Path, so a terminal that was already open does not find `doan` yet.
+export interface AgentSetupResult { home: string; items: SetupItem[]; steps: Step[]; pathAdded?: true }
 
 const CANCELLED_FILE = "agent-setup.json";
 // The cap on reading a setup target that is a file, far above any Claude Code settings or rule file.
@@ -107,7 +112,7 @@ function observe(target: PlannedTarget): Seen {
 function ensureDirectory(root: string, dir: string): void {
   if (!statSync(root).isDirectory()) throw Object.assign(new Error(`${root} is not a directory`), { code: "ENOTDIR" });
   let at = root;
-  for (const part of relative(root, dir).split("/").filter(Boolean)) {
+  for (const part of relative(root, dir).split(sep).filter(Boolean)) {
     at = join(at, part);
     try { mkdirSync(at); } catch (error) { if (errorCode(error) !== "EEXIST") throw error; }
   }
@@ -170,12 +175,12 @@ function write(target: PlannedTarget, action: "create" | "replace", before: Seen
       return replaceFile(target, before, target.want, temporary, real, home);
     } else if (action === "create") {
       if (observe(target).stamp !== before.stamp) return changed(target, home);
-      // symlink(2) fails on an existing name, so a competitor that wins the race is kept.
-      symlinkSync(target.want, real);
+      // symlink(2) fails on an existing name, so a competitor that wins the race is kept. Windows links are junctions.
+      symlinkSync(target.want, real, target.owner === undefined ? undefined : "junction");
     } else {
       if (observe(target).stamp !== before.stamp || before.value == null) return changed(target, home);
       return settled(target, home, swapLink({ lstatSync, readlinkSync, renameSync, symlinkSync, linkSync, unlinkSync },
-        { path: real, want: target.want, old: before.value, aside: asideName(real), parent: before.parent }));
+        { path: real, want: target.want, old: before.value, aside: asideName(real), parent: before.parent, ...(target.owner === undefined ? {} : { type: "junction" as const }) }));
     }
     return { ok: true };
   } catch (error) {
@@ -220,8 +225,15 @@ async function writeSystem(target: PlannedTarget, before: Seen, options: AgentSe
 
 // Whether this copy is one agent setup and updates act on. The updater asks at launch without waiting for setup's
 // login-shell probe, and must get the answer setup gets.
-export function setupEligibility(options: Pick<AgentSetupOptions, "home" | "resources" | "isPackaged">): Eligibility {
-  return eligibilityOf(options).eligibility;
+export function setupEligibility(options: Pick<AgentSetupOptions, "home" | "resources" | "isPackaged" | "platform" | "exePath" | "localAppData">): Eligibility {
+  return (options.platform ?? PLATFORM) === "win32" ? windowsEligibility(options).eligibility : eligibilityOf(options).eligibility;
+}
+
+// Windows sets up only the per-user NSIS install (`%LOCALAPPDATA%\Programs\Doan`), as updates do (platform.ts).
+function windowsEligibility(options: Pick<AgentSetupOptions, "isPackaged" | "exePath" | "localAppData">) {
+  const exePath = options.exePath ?? process.execPath, installDir = win32.dirname(exePath);
+  const eligibility: Eligibility = !options.isPackaged ? "dev" : isInstalledLocation(exePath, options.localAppData ?? process.env.LOCALAPPDATA) ? "eligible" : "not-installed";
+  return { installDir, eligibility };
 }
 
 function eligibilityOf(options: Pick<AgentSetupOptions, "home" | "resources" | "isPackaged">) {
@@ -233,14 +245,43 @@ function eligibilityOf(options: Pick<AgentSetupOptions, "home" | "resources" | "
 
 export async function runAgentSetup(options: AgentSetupOptions): Promise<AgentSetupResult> {
   const log = options.log ?? ((message: string) => console.log(`doan: agent setup: ${message}`));
+  if ((options.platform ?? PLATFORM) === "win32") return runWindowsSetup(options, log);
   const { home, resources, bundle, eligibility } = eligibilityOf(options);
   if (eligibility !== "eligible") {
     log(`not set up: ${eligibility} (${bundle})`);
     return { home, items: [{ target: "copy", path: bundle, providers: [...PROVIDERS], reason: "not-eligible", eligibility }], steps: [] };
   }
-  const providerDirs = (["claude", "codex", "gemini"] as const satisfies readonly ProviderDir[]).filter(dir => isDirectory(join(home, `.${dir}`)));
-  const targets = plannedTargets(home, resources, providerDirs, needsSystemLink(canonicalPath(options.loginPath, home, options.home), home), options.systemBin);
-  const outcomes = new Map<SetupTarget, Outcome>(), items: SetupItem[] = [], steps: Step[] = [];
+  const targets = plannedTargets(home, resources, providerDirs(home), needsSystemLink(canonicalPath(options.loginPath, home, options.home), home), options.systemBin);
+  return { home, ...await applyTargets(targets, new Map(), options, home, log) };
+}
+
+const providerDirs = (home: string) => (["claude", "codex", "gemini"] as const satisfies readonly ProviderDir[]).filter(dir => isDirectory(join(home, `.${dir}`)));
+
+// Windows: the install folder's resources\bin goes on the user Path (recorded as "cli", which the rule and settings
+// wait for), then the junctions and files as on macOS. Paths stay whole: About shows them without `~`.
+async function runWindowsSetup(options: AgentSetupOptions, log: (message: string) => void): Promise<AgentSetupResult> {
+  const home = canonical(options.home) ?? options.home, { installDir, eligibility } = windowsEligibility(options);
+  if (eligibility !== "eligible") {
+    log(`not set up: ${eligibility} (${installDir})`);
+    return { home, items: [{ target: "copy", path: installDir, providers: [...PROVIDERS], reason: "not-eligible", eligibility }], steps: [] };
+  }
+  const dir = binDir(installDir), outcomes = new Map<SetupTarget, Outcome>(), io = options.userPath ?? powerShellUserPath();
+  let pathAdded = false, pathItem: SetupItem | undefined;
+  try {
+    const next = addToUserPath(await io.read(), dir);
+    if (next.changed) { await io.write(next.value); pathAdded = true; }
+    log(`user Path: ${next.changed ? "added" : "kept"} ${dir}`);
+  } catch (error) {
+    log(`user Path could not be written: ${error instanceof Error ? error.message : String(error)}`);
+    pathItem = { target: "cli", path: dir, providers: [...PROVIDERS], reason: "path-failed", command: userPathCommand(dir) };
+  }
+  outcomes.set("cli", { ok: pathItem === undefined, real: null, ...(pathItem ? { item: pathItem } : {}) });
+  const applied = await applyTargets(windowsSetupPlan(installDir, home, providerDirs(home)), outcomes, options, home, log);
+  return { home, items: [...(pathItem ? [pathItem] : []), ...applied.items], steps: applied.steps, ...(pathAdded ? { pathAdded: true as const } : {}) };
+}
+
+async function applyTargets(targets: PlannedTarget[], outcomes: Map<SetupTarget, Outcome>, options: AgentSetupOptions, home: string, log: (message: string) => void): Promise<Pick<AgentSetupResult, "items" | "steps">> {
+  const items: SetupItem[] = [], steps: Step[] = [];
   for (const target of targets) {
     const before = observe(target);
     let step = decide(target, before, home, outcomes);
@@ -255,7 +296,7 @@ export async function runAgentSetup(options: AgentSetupOptions): Promise<AgentSe
     steps.push(step);
     log(`${target.path}: ${step.action}${step.action === "skip" ? ` (${"item" in step ? step.item.reason : `after ${step.on}`})` : ""}`);
   }
-  return { home, items, steps };
+  return { items, steps };
 }
 
 function appleScriptString(value: string): string { return `"${value.replaceAll("\\", "\\\\").replaceAll("\"", "\\\"")}"`; }

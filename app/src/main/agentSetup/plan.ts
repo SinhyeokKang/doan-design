@@ -1,4 +1,6 @@
 import { posix } from "node:path";
+import { pathFor } from "../platform";
+import { isDoanJunction } from "./windows";
 import { PROVIDERS, type Provider } from "../agentAuth/types";
 import type { Ineligible, SetupItem, SetupTarget } from "./notice";
 
@@ -17,7 +19,8 @@ export interface Observation {
 }
 // `want` is the link value, or the file content when `file`. `root` is the deepest folder the runner may not
 // create: provider folders are never created. `after` lists the targets this one goes through.
-export interface PlannedTarget { target: SetupTarget; path: string; want: string; file?: true; root: string; providers: Provider[]; after: SetupTarget[] }
+// `owner` (Windows): the install folder a link must point inside to be Doan's (windows.ts isDoanJunction).
+export interface PlannedTarget { target: SetupTarget; path: string; want: string; file?: true; root: string; providers: Provider[]; after: SetupTarget[]; owner?: string }
 export type Step = { target: SetupTarget; path: string } & (
   | { action: "create" | "replace" | "keep" }
   // The same location as an earlier target (~/.claude/skills resolving to ~/.agents/skills): counted once.
@@ -159,9 +162,10 @@ export function mergeClaudeAllow(text: string | null): ClaudeAllowMerge {
 
 const CREATED_CLAUDE_SETTINGS = (mergeClaudeAllow(null) as Extract<ClaudeAllowMerge, { kind: "write" }>).text;
 
-export function classifyTarget(target: SetupTarget, home: string, observation: Pick<Observation, "kind" | "value" | "content">): Ownership {
+export function classifyTarget(target: SetupTarget, home: string, observation: Pick<Observation, "kind" | "value" | "content">, owner?: string): Ownership {
   const { kind, value } = observation;
   if (kind === "missing") return "missing";
+  if (owner !== undefined && target !== "claude-allow" && target !== "codex-rule") return isDoanJunction(observation, owner) ? "ours" : "foreign";
   // The person's settings: Doan only merges into a regular file there, never through a link.
   if (target === "claude-allow") return kind === "file" ? "ours" : "foreign";
   // Ownership of the rule is its exact content: an earlier release's text is replaced, an edited file is never touched.
@@ -212,7 +216,7 @@ function claudeSettingsStep(target: PlannedTarget, observation: Observation): St
   return merged.kind === "keep" ? { ...base, action: "keep" } : merged.kind === "write" ? { ...base, action: "replace" } : item(merged.problem);
 }
 
-export function writeFailure(target: PlannedTarget, code: string, at = posix.dirname(target.path)): SetupItem {
+export function writeFailure(target: PlannedTarget, code: string, at = pathFor().dirname(target.path)): SetupItem {
   const cause = code === "EACCES" || code === "EPERM" || code === "EROFS" ? "permission" : "other";
   return { target: target.target, path: target.path, providers: [...target.providers], reason: "write-failed", cause, at, code };
 }
@@ -228,7 +232,7 @@ export function decide(target: PlannedTarget, observation: Observation, home: st
   if (observation.error) return { ...base, action: "skip", item: writeFailure(target, observation.error) };
   const shared = observation.real == null ? undefined : [...outcomes].find(([, outcome]) => outcome.real === observation.real)?.[0];
   if (shared) return { ...base, action: "shared", with: shared };
-  const ownership = classifyTarget(target.target, home, observation);
+  const ownership = classifyTarget(target.target, home, observation, target.owner);
   if (target.target === "claude-allow" && (ownership === "ours" || observation.kind === "symlink")) return claudeSettingsStep(target, observation);
   switch (ownership) {
     case "missing": return { ...base, action: "create" };
