@@ -82,7 +82,11 @@ const prototypeComposer = [
   "thumbnails:get", "thumbnails:visible",
 ];
 
-const prototypeOnly: ReadonlySet<string> = new Set([...PROTOTYPE_WINDOW_REQUESTS, ...prototypeComposer]);
+// Both windows' header menu button (Windows); main opens the application menu, which it builds itself.
+const bothWindows = ["app-menu:popup"];
+for (const channel of bothWindows) mainOnly.add(channel);
+
+const prototypeOnly: ReadonlySet<string> = new Set([...PROTOTYPE_WINDOW_REQUESTS, ...prototypeComposer, ...bothWindows]);
 
 // The caller must first identify a registered window and check its main frame.
 export function senderAllowed(channel: string, windowKind: unknown): boolean {

@@ -13,6 +13,8 @@ declare global { interface Window { doanPrototype: DoanPrototypeApi } }
 const buddy = firstPaintBuddy(location.search);
 applyBuddy(document.documentElement, buddy);
 dockedBuddy.setBuddy(buddy);
+// As in the main window: Windows-only header rules key off this attribute.
+if (window.doanPrototype.platform === "win32") document.documentElement.setAttribute("data-platform", "win32");
 const root = document.getElementById("root");
 if (root === null) throw new Error("Missing prototype root");
 createRoot(root).render(createElement(StrictMode, null, createElement(TooltipProvider, null, createElement(PrototypeWindow, { api: window.doanPrototype }))));

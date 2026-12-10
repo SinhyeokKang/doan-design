@@ -514,6 +514,8 @@ const api = {
   sendTestNotification: (): Promise<TestNotificationReply | null> => ipcRenderer.invoke("notifications:test"),
   // macOS's Notifications pane; the URL is main's.
   openNotificationSettings: (): Promise<boolean> => ipcRenderer.invoke("notifications:open-settings"),
+  // Windows: the header's menu button opens the application menu at this window point (its bottom-left).
+  popupAppMenu: (at: { x: number; y: number }): Promise<null> => ipcRenderer.invoke("app-menu:popup", at),
   // Runs the bundled doan for its version; agent tool facts come from main's cache.
   readAbout: (): Promise<AboutRead | null> => ipcRenderer.invoke("about:read"),
   // Main writes what About last read; resolves after the clipboard write settled.

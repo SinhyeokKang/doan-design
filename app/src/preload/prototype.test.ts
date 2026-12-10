@@ -194,6 +194,7 @@ const SHARED_CALLS: [SharedWithMain, (api: Pick<DoanApi, SharedWithMain>) => Pro
   ["readAgentUsage", a => a.readAgentUsage("refresh")],
   ["getThumbnail", a => a.getThumbnail("/r", ".doan/canvases/proto.html", true)],
   ["setThumbnailVisibility", a => a.setThumbnailVisibility("/r", ".doan/canvases/proto.html", false)],
+  ["popupAppMenu", a => a.popupAppMenu({ x: 8, y: 56 })],
 ];
 const SHARED_EVENTS: [SharedWithMain, string][] = [
   ["onConversationEvent", "conversation:event"], ["onConversationStage", "conversation:stage"], ["onConversationBoundary", "conversation:boundary"],

@@ -111,6 +111,7 @@ import type { InspectBatchRequest } from "../main/inspector";
 import { SIDEBAR_BOUNDS, sidebarToggleView, sidebarWidth, type SidebarToggleView } from "./sidebarSize";
 import { duplicateIdText } from "./canvasView";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/ui/tooltip";
+import { ChromeStart } from "./ChromeStart";
 import { AgentUsageButton } from "./AgentUsageButton";
 import { UpdateHeaderButton } from "./UpdateHeaderButton";
 import type { CanvasPress } from "./ComposerParts";
@@ -148,6 +149,7 @@ import type { Provider } from "../main/agentAuth/types";
 import type { PermissionModeId } from "../main/conversation/permissionMode";
 import type { PreferencesPatch, PreferencesSnapshot } from "../main/preferences";
 import { preferenceAfterPick, rememberChoice, rememberFast, rememberPermission, shouldTurnOffFast, withFastChanges, type ComposerChoice } from "./rememberChoice";
+import { FILE_MANAGER, windowPlatform } from "./windowPlatform";
 
 // Each command names its handler; one App does not know does nothing.
 export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void; find: (name: FindCommand) => void; undoSelection: () => void; redoSelection: () => void }): void {
@@ -1941,7 +1943,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       const result = exportToast(canvasStem(row.path), reply);
       if (!result) return;
       const reveal = result.reveal;
-      if (reveal) live.current.toast.show(result.text, "Show in Finder", () => { void window.doan.revealExport(reveal).catch(console.error); });
+      if (reveal) live.current.toast.show(result.text, `Show in ${FILE_MANAGER}`, () => { void window.doan.revealExport(reveal).catch(console.error); });
       else live.current.toast.show(result.text);
     };
     window.doan.exportCanvas(root, row.path).then(done, () => done({ kind: "failed", reason: "failed" }));
@@ -2001,7 +2003,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       }
       if (!result) return;
       const reveal = result.reveal;
-      if (reveal) live.current.toast.show(result.text, "Show in Finder", () => { void window.doan.revealExport(reveal).catch(console.error); });
+      if (reveal) live.current.toast.show(result.text, `Show in ${FILE_MANAGER}`, () => { void window.doan.revealExport(reveal).catch(console.error); });
       else live.current.toast.show(result.text);
     };
     if (prototype) {
@@ -3741,7 +3743,7 @@ function topDialog(): HTMLDialogElement | null {
 export function TopBar({ sidebar, back, forward, previous, next, page, locked, lockReason, reasonId, updateDisabled, addProjects, projects, settings, usage }: { sidebar: { view: SidebarToggleView; controls: string | undefined; toggle(): void }; back: boolean; forward: boolean; previous(): void; next(): void; page: "addProjects" | "settings" | null; locked: boolean; lockReason: string | null; reasonId: string; updateDisabled: boolean; addProjects(): void; projects(): void; settings(): void; usage: { openSettings(): boolean; canvasPress?: CanvasPress | undefined } }) {
   const unavailable = locked || undefined;
   const tab = (name: typeof page) => name === page ? { className: "current", "aria-current": "page" as const } : {};
-  return <header className="top shell-top"><span className="traffic-space" aria-hidden="true" />
+  return <header className="top shell-top"><ChromeStart platform={windowPlatform()} popupMenu={at => window.doan.popupAppMenu(at)} />
     <div className="shell-history">
       {/* Left of Back, so Back and Forward move one button right. */}
       <Tooltip><TooltipTrigger asChild><button className="doan-icon-button shell-sidebar-toggle" data-ui-placement="chrome" aria-label={sidebar.view.label} aria-expanded={sidebar.view.icon === "hide"}

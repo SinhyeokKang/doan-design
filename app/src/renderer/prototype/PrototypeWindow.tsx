@@ -28,11 +28,15 @@ import { FrameListBody } from "../FrameListBody";
 import { useHeaderNoDrag } from "../headerNoDrag";
 import { useActivationFocus } from "../activationFocus";
 import { focusConversation } from "../ConversationThread";
+import { ChromeStart } from "../ChromeStart";
+import type { Platform } from "../../platform/labels";
+import type { DoanApi } from "../../preload/index";
+import { FILE_MANAGER } from "../windowPlatform";
 
 // The prototype window (PRODUCT §3 Show, one frame). Every decision is main's; this window draws its view, hosts the run's sandboxed
 // iframe, forwards the run's reports and shows its export's toasts.
 
-export type PrototypeApi = PrototypeWindowApi & { onSnapshot(listener: (snapshot: PrototypeSnapshot) => void): () => void } & PrototypeConversationCalls;
+export type PrototypeApi = PrototypeWindowApi & { onSnapshot(listener: (snapshot: PrototypeSnapshot) => void): () => void } & PrototypeConversationCalls & Pick<DoanApi, "platform" | "popupAppMenu">;
 
 // The reading line waits so a quick load does not flash it in, as the problem overlay's does.
 const READING_DELAY_MS = 300;
@@ -393,7 +397,7 @@ export function PrototypeWindow({ api }: { api: PrototypeApi }) {
       const result = exportToast(run.title, reply, true);
       if (result === null) return;
       const reveal = result.reveal;
-      if (reveal !== undefined) showExportToast(result.text, "Show in Finder", () => { void api.revealExport(reveal).catch(console.error); });
+      if (reveal !== undefined) showExportToast(result.text, `Show in ${FILE_MANAGER}`, () => { void api.revealExport(reveal).catch(console.error); });
       else showExportToast(result.text);
     };
     api.export(run.target).then(done, () => done({ kind: "failed", reason: "failed" }));
@@ -444,6 +448,7 @@ export function PrototypeWindow({ api }: { api: PrototypeApi }) {
   const readingShown = phase === "loading" && readingGen === gen;
   const live = view === null && readFailure !== null ? announcedAgain(`${FIRST_READ_SCENE.heading}. ${FIRST_READ_SCENE.body}`, readFailures - 1) : liveText(view, readingShown, view !== null && announced === view.gen);
   return <WindowShell view={view} layers={layers} readingShown={readingShown} details={details} live={live} readFailure={view === null ? readFailure : null} onReadRetry={retryRead}
+    appMenu={{ platform: api.platform, popup: at => api.popupAppMenu(at) }}
     width={width} menuOpen={menuOpen} content={content} heading={heading} name={name} frames={frames.current}
     onBack={() => void api.back()} onForward={() => void api.forward()} onReload={() => { if (gen !== null) void api.reload(gen); }} onReloadPress={onReloadPress} onReloadClick={onReloadClick}
     onMode={mode => void api.setMode(mode)} onMenuOpen={setMenuOpen} exporting={exporting} onExport={onExport} toast={toast.element} dialog={deleteDialog}
@@ -479,6 +484,8 @@ const FOLDED: ShellConversation = { button: { label: "Show conversation", badge:
 
 export interface ShellProps {
   view: PrototypeView | null;
+  // Windows: the header's menu button (ChromeStart); absent, the header keeps the traffic lights' space.
+  appMenu?: { platform: Platform; popup(at: { x: number; y: number }): unknown };
   layers: HostLayers;
   readingShown: boolean;
   details: boolean;
@@ -508,7 +515,7 @@ export interface ShellProps {
 
 // Header controls, then the open conversation panel, come before the content in the Tab order, so a focus trap in the frame cannot
 // keep them out of reach. Every control keeps one element tree in every state, so focus and the open frame menu survive.
-export function WindowShell({ view, layers, readingShown, details, live, width, menuOpen, exporting, toast, dialog, content, heading, name, frames, conversation: conv = FOLDED, readFailure = null, onReadRetry, onBack, onForward, onReload, onReloadPress, onReloadClick, onMode, onMenuOpen, onChoose, onClose, onDetails, onExport }: ShellProps) {
+export function WindowShell({ view, layers, readingShown, details, live, width, menuOpen, exporting, toast, dialog, content, heading, name, frames, conversation: conv = FOLDED, readFailure = null, appMenu, onReadRetry, onBack, onForward, onReload, onReloadPress, onReloadClick, onMode, onMenuOpen, onChoose, onClose, onDetails, onExport }: ShellProps) {
   const firstRead = view === null && readFailure !== null;
   const scene = view === null ? (firstRead ? FIRST_READ_SCENE : null) : stateScene(view);
   const retrying = firstRead && readFailure.running;
@@ -527,7 +534,7 @@ export function WindowShell({ view, layers, readingShown, details, live, width, 
   const rows = prototypeSideLayout(width, conv.open ? conv.width : null).rows;
   return <div className={rows === 2 ? "pw name-row" : "pw"} {...(conv.open ? { "data-panel": "open", style: columns } : {})} data-panel-motion={conv.motion ? "" : undefined}>
     <header className="top shell-top pw-top">
-      <span className="traffic-space" aria-hidden="true" />
+      <ChromeStart platform={appMenu?.platform} popupMenu={at => appMenu?.popup(at)} />
       <div className="shell-history">
         {/* The end of the history is aria-disabled, not disabled: a Back or Forward pressed to it keeps focus. */}
         <Tooltip><TooltipTrigger asChild>

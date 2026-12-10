@@ -33,7 +33,7 @@ export type SharedWithMain =
   | "answerConversationQuestion" | "readConversation" | "listConversationModels" | "listConversationSkills"
   | "chooseAttachments" | "addAttachmentFiles" | "addPastedImage" | "addPastedText" | "removeAttachment" | "recheckAttachments" | "attachmentsFromPaths" | "releaseAttachments"
   | "onConversationEvent" | "onConversationStage" | "onConversationBoundary" | "onConversationTasks" | "onAgentAuth" | "designSkills" | "onWindowVisible" | "droppedPath"
-  | "deleteConversation" | "readAgentUsage" | "onAgentUsage" | "clockHour12" | "platform"
+  | "deleteConversation" | "readAgentUsage" | "onAgentUsage" | "clockHour12" | "platform" | "popupAppMenu"
   | "getThumbnail" | "setThumbnailVisibility" | "onThumbnailChanged";
 
 function listen<T>(channel: string, listener: (value: T) => void): () => void {
@@ -55,6 +55,7 @@ const api = {
   clockHour12: clockHour12(process.argv),
   // As in the main preload.
   platform: (process.platform === "win32" ? "win32" : "darwin") as Platform,
+  popupAppMenu: (at: { x: number; y: number }): Promise<null> => ipcRenderer.invoke("app-menu:popup", at),
   read: (): Promise<PrototypeView | null> => ipcRenderer.invoke("prototype:read"),
   onChanged(listener: (view: PrototypeView | null) => void): () => void {
     const receive = (_event: Electron.IpcRendererEvent, view: PrototypeView | null) => listener(view);

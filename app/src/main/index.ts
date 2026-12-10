@@ -78,6 +78,8 @@ import type { BuddyId } from "../renderer/buddies";
 import { createLocalSeen, type LocalSeen } from "./canvasSeen";
 import { compositingEnabled, createGpuLog } from "./gpuLog";
 import { createOpaqueFallback } from "./opaqueFallback";
+import { PLATFORM } from "./platform";
+import { APP_USER_MODEL_ID, MENU_ANCHOR, windowChrome, windowsFrame } from "./windowChrome";
 import { createReadState, parseMarkRead, type ReadState } from "./readState";
 import { copyCanvasPath } from "./canvasCopyPath";
 import { createFingerprints } from "./seenFingerprint";
@@ -100,7 +102,7 @@ import { createStarPrompt, type StarPromptStore } from "./starPromptStore";
 import { updateView, type UpdateMenuView } from "./update/view";
 import { senderAllowed, type WindowKind } from "./senderAllowed";
 import { usagePublisher, usageVisible } from "./usageWindows";
-import { INSTALL_URLS, NOTIFICATION_SETTINGS_URL, parseExternalTarget, type SettingsPageTarget } from "./settings";
+import { INSTALL_URLS, notificationSettingsUrl, parseExternalTarget, type SettingsPageTarget } from "./settings";
 import { createInstallOpener } from "./installCommand";
 import { startShell, type Shell, type ProjectInitResult } from "./shell";
 import { guardLoopback } from "./serve/loopback";
@@ -115,7 +117,7 @@ import { renderRequests } from "./renderRequests";
 import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
 import { linkTarget } from "./openLink";
-import { openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
+import { linksInArgv, openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
 import { sidebarSection } from "./sidebarSnapshot";
 import { applyWork, expireWork, nextWorkExpiry, retainWorkRoots, workItems, workItemsChanged, type WorkState } from "./workState";
 import { applyConversationWork, conversationWorkAccepted, endConversationWork, type ConversationWork } from "./conversationWork";
@@ -412,9 +414,12 @@ function playPrototype(request: PrototypeRequest): PrototypeResponse {
 
 // The single-frame prototype window: made on the first Play, apart from `win`'s lifecycle and sender guard.
 const opaqueFallback = createOpaqueFallback();
+// Windows has no sidebar material: every window takes the opaque fallback's look from the start.
+if (PLATFORM === "win32") opaqueFallback.trigger();
 const prototype = createPrototypeWindow({
   entries: () => shell?.entries() ?? [],
   vibrancyWindow: window => opaqueFallback.adopt(window),
+  framed: window => { if (PLATFORM === "win32") windowsFrame(window, () => popupAppMenu(window)); },
   mainWindow: () => win,
   closed: (contents, replaced) => {
     prototypeAttachmentsClosed(`prototype:${contents}`);
@@ -579,30 +584,35 @@ function setMenu(): void {
   // Before the service exists the item can only open About.
   const updateItem = updateMenu(updates ? updateView(updates.snapshot(), Date.now()).menu : { label: "Check for Updates…", action: "openAbout", enabled: true }, enabled);
   updateMenuKey = JSON.stringify(updateItem);
+  const windows = PLATFORM === "win32";
+  const updateEntry: MenuItemConstructorOptions = { label: updateItem.label, enabled: updateItem.enabled, click: () => updateMenuClick(updateItem.action) };
+  const settingsEntry: MenuItemConstructorOptions = { label: "Settings…", accelerator: "CmdOrCtrl+,", enabled: enabled.settings, click: () => openSettingsPage() };
+  const fileEntries: MenuItemConstructorOptions[] = [
+    { label: "New Conversation", accelerator: "CmdOrCtrl+N", enabled: enabled.newConversation, click: command("newConversation") },
+    { label: "Add Projects…", accelerator: "CmdOrCtrl+O", enabled: enabled.addProject, click: openAddProjects },
+    { type: "separator" },
+    // The focused window: from the prototype window it closes only that window. On Windows the main window's close quits.
+    { label: "Close Window", accelerator: "CmdOrCtrl+W", click: (_item, focused) => {
+      if (prototype.ownsWindow(focused)) prototype.close();
+      else if (win && !win.isDestroyed()) win.close();
+    } },
+  ];
+  // Windows keeps its own layout: Settings and Exit in File, About and updates in Help, and none of the macOS-only
+  // roles (services, hide, speech, the Window menu).
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
-      // Role labels would read "About doan" from app.name, which stays "doan" for userData.
-      { label: "Doan", submenu: [
-        { role: "about", label: "About Doan" },
-        { label: updateItem.label, enabled: updateItem.enabled, click: () => updateMenuClick(updateItem.action) },
-        { label: "Settings…", accelerator: "CmdOrCtrl+,", enabled: enabled.settings, click: () => openSettingsPage() },
-        { type: "separator" }, { role: "services" }, { type: "separator" },
-        { role: "hide", label: "Hide Doan" }, { role: "hideOthers" }, { role: "unhide" },
-        { type: "separator" }, { role: "quit", label: "Quit Doan" },
-      ] },
-      {
-        label: "File",
-        submenu: [
-          { label: "New Conversation", accelerator: "CmdOrCtrl+N", enabled: enabled.newConversation, click: command("newConversation") },
-          { label: "Add Projects…", accelerator: "CmdOrCtrl+O", enabled: enabled.addProject, click: openAddProjects },
-          { type: "separator" },
-          // The focused window: from the prototype window it closes only that window.
-          { label: "Close Window", accelerator: "CmdOrCtrl+W", click: (_item, focused) => {
-            if (prototype.ownsWindow(focused)) prototype.close();
-            else if (win && !win.isDestroyed()) win.close();
-          } },
-        ],
-      },
+      ...(windows ? [] : [
+        // Role labels would read "About doan" from app.name, which stays "doan" for userData.
+        { label: "Doan", submenu: [
+          { role: "about", label: "About Doan" },
+          updateEntry,
+          settingsEntry,
+          { type: "separator" }, { role: "services" }, { type: "separator" },
+          { role: "hide", label: "Hide Doan" }, { role: "hideOthers" }, { role: "unhide" },
+          { type: "separator" }, { role: "quit", label: "Quit Doan" },
+        ] } satisfies MenuItemConstructorOptions,
+      ]),
+      { label: "File", submenu: windows ? [...fileEntries, { type: "separator" }, settingsEntry, { type: "separator" }, { label: "Exit", click: () => app.quit() }] : fileEntries },
       // The `editMenu` role's items, spelled out so Undo and Redo reach the composer's chip field.
       {
         label: "Edit",
@@ -615,8 +625,7 @@ function setMenu(): void {
           { label: "Find Previous", accelerator: "Shift+CmdOrCtrl+G", enabled: enabled.find, click: command("findPrevious") },
           { type: "separator" },
           { label: "Pick from Canvas", accelerator: "CmdOrCtrl+L", enabled: enabled.pickFromCanvas, click: command("pickFromCanvas") },
-          { type: "separator" },
-          { label: "Speech", submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }] },
+          ...(windows ? [] : [{ type: "separator" }, { label: "Speech", submenu: [{ role: "startSpeaking" }, { role: "stopSpeaking" }] }] satisfies MenuItemConstructorOptions[]),
         ],
       },
       {
@@ -644,7 +653,9 @@ function setMenu(): void {
         { label: "Home", accelerator: "Shift+CmdOrCtrl+H", enabled: enabled.home, click: command("home") },
         { label: "Quick Open…", accelerator: "CmdOrCtrl+K", enabled: enabled.quickOpen, click: command("quickOpen") },
       ] },
-      { role: "windowMenu" },
+      windows
+        ? { label: "Help", submenu: [{ label: "About Doan", click: () => { openSettingsPage({ section: "about" }); } }, updateEntry] }
+        : { role: "windowMenu" },
     ]),
   );
 }
@@ -709,8 +720,9 @@ function loopbackHosts(): string[] {
   return hosts;
 }
 
+// Windows has no forced setting to read here: the locale's own hour cycle decides.
 function systemClockHour12(): boolean {
-  return clockHour12({
+  return clockHour12(PLATFORM === "win32" ? { force24: false, force12: false } : {
     force24: systemPreferences.getUserDefault("AppleICUForce24HourTime", "boolean") === true,
     force12: systemPreferences.getUserDefault("AppleICUForce12HourTime", "boolean") === true,
   }, app.getSystemLocale());
@@ -720,7 +732,7 @@ function systemClockHour12(): boolean {
 function createWindow(buddy: BuddyId): BrowserWindow {
   // Launched by `onboarding start` behind the app in use: create hidden and wait, unless Doan became active during
   // startup (a Dock click or ⌘Tab), which shows it as usual.
-  const hidden = launchedInBackground(process.argv) && !app.isActive();
+  const hidden = launchedInBackground(process.argv) && !appActive();
   if (hidden) {
     revealPending = true;
     windowShown = false;
@@ -732,13 +744,9 @@ function createWindow(buddy: BuddyId): BrowserWindow {
     height: 780,
     minWidth: 960,
     minHeight: 600,
-    titleBarStyle: "hiddenInset",
-    // Center the native controls on the 56px shell header.
-    trafficLightPosition: { x: 16, y: 21 },
-    vibrancy: "sidebar",
-    visualEffectState: "followWindow",
+    // The native controls over the 56px shell header.
+    ...windowChrome(PLATFORM),
     title: "Doan Design",
-    backgroundColor: "#00000000",
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -798,6 +806,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   window.on("close", (event) => {
     if (quitting) return;
     event.preventDefault();
+    // Windows closes the app with its window (X, Alt+F4, Ctrl+W), through Quit's own steps.
+    if (PLATFORM === "win32") { app.quit(); return; }
     cancelPendingHide();
     if (window.isFullScreen()) {
       // macOS cannot hide until the transition ends; a later open cancels this close.
@@ -824,7 +834,27 @@ function createWindow(buddy: BuddyId): BrowserWindow {
     folderRequests.clear();
   });
   opaqueFallback.adopt(window);
+  if (PLATFORM === "win32") windowsFrame(window, () => popupAppMenu(window));
+  // A background launch on Windows shows the window behind the app in use and flashes its taskbar button.
+  if (hidden && PLATFORM === "win32") { window.showInactive(); window.flashFrame(true); windowShown = true; revealPending = false; syncThumbnailPause(); }
   return window;
+}
+
+// Windows: the header's menu button and F10 open the application menu as a popup under the button.
+function popupAppMenu(window: BrowserWindow, at: { x: number; y: number } = MENU_ANCHOR): void {
+  if (!window.isDestroyed()) Menu.getApplicationMenu()?.popup({ window, x: Math.round(at.x), y: Math.round(at.y) });
+}
+
+function menuPoint(value: unknown): { x: number; y: number } | null {
+  if (typeof value !== "object" || value === null || Object.keys(value).length !== 2) return null;
+  const x: unknown = Reflect.get(value, "x"), y: unknown = Reflect.get(value, "y");
+  const coordinate = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= 100_000;
+  return coordinate(x) && coordinate(y) ? { x, y } : null;
+}
+
+// Doan is the frontmost app. app.isActive() is macOS-only; on Windows one of Doan's windows has focus.
+function appActive(): boolean {
+  return PLATFORM === "win32" ? BrowserWindow.getFocusedWindow() !== null : app.isActive();
 }
 
 // The open-Settings command: a hidden window is shown first, then the renderer
@@ -858,14 +888,16 @@ function bringForward(window: BrowserWindow): void {
 // Neither app.show() nor window.show() runs while another app is in front: both activate Doan.
 function revealForStart(window: BrowserWindow): void {
   const reveal = revealFor({
-    appActive: app.isActive(),
+    appActive: appActive(),
     windowVisible: windowShown && !appHidden && !window.isMinimized() && !hidingAfterFullScreen,
     bounced: revealPending && revealBounced,
   });
   if (reveal.show === "now") bringForward(window);
-  if (reveal.show === "on-activate") revealPending = true;
+  // Windows emits no activation to wait for: the flashing taskbar button is the whole reveal.
+  if (reveal.show === "on-activate" && PLATFORM === "darwin") revealPending = true;
   if (reveal.bounce) {
-    app.dock?.bounce("informational");
+    if (PLATFORM === "win32") window.flashFrame(true);
+    else app.dock?.bounce("informational");
     if (reveal.show === "on-activate") revealBounced = true;
   }
 }
@@ -1076,8 +1108,10 @@ async function start(): Promise<void> {
   thumbnails = thumbs;
   // Electron has no app hide event. AppKit posts these at the end of
   // NSApplication's hide:/unhide:, which the `hide` role item (⌘H) sends.
-  systemPreferences.subscribeLocalNotification("NSApplicationDidHideNotification", () => { appHidden = true; visibilityChanged(); prototype.visibilityChanged(); });
-  systemPreferences.subscribeLocalNotification("NSApplicationDidUnhideNotification", () => { appHidden = false; visibilityChanged(); prototype.visibilityChanged(); });
+  if (PLATFORM === "darwin") {
+    systemPreferences.subscribeLocalNotification("NSApplicationDidHideNotification", () => { appHidden = true; visibilityChanged(); prototype.visibilityChanged(); });
+    systemPreferences.subscribeLocalNotification("NSApplicationDidUnhideNotification", () => { appHidden = false; visibilityChanged(); prototype.visibilityChanged(); });
+  }
   // Starts the once-per-launch cache cleanup even when no folder update follows.
   thumbs.entriesChanged(ready.entries());
   const cli = cliCommand(process.env, app.isPackaged, process.resourcesPath);
@@ -1217,7 +1251,8 @@ async function start(): Promise<void> {
   prepareTempDir(authTempDir(userData));
   try { removeLegacyAntigravity(userData); } catch (error) { console.error("doan: could not remove the obsolete Antigravity runtime", error); }
   const preferences = createPreferencesStore(join(userData, "preferences.json"));
-  const dockIcon = createDockIcon(dockIconDir(app.isPackaged, process.resourcesPath, app.getAppPath()), {
+  // Windows has no Dock: the taskbar shows the exe's own icon.
+  const dockIcon = PLATFORM === "win32" ? () => {} : createDockIcon(dockIconDir(app.isPackaged, process.resourcesPath, app.getAppPath()), {
     load: path => {
       const image = nativeImage.createFromPath(path);
       if (!image.isEmpty()) return image;
@@ -1630,7 +1665,10 @@ async function start(): Promise<void> {
       // The dialog opens over the window that asked.
       const parent = owner === "main" ? win : prototype.window();
       if (!parent || parent.isDestroyed()) return [];
-      const picked = await dialog.showOpenDialog(parent, { title: "Attach Files or Folders", properties: ["openFile", "openDirectory", "multiSelections"] });
+      // Windows opens only a folder picker when both are asked for, so it picks files and folders come by drag and drop.
+      const picked = await dialog.showOpenDialog(parent, PLATFORM === "win32"
+        ? { title: "Attach Files", properties: ["openFile", "multiSelections"] }
+        : { title: "Attach Files or Folders", properties: ["openFile", "openDirectory", "multiSelections"] });
       return picked.canceled ? [] : picked.filePaths;
     },
     alive: owner => owner === "main" || owner === `prototype:${prototype.window()?.webContents.id ?? -1}`,
@@ -1870,9 +1908,16 @@ async function start(): Promise<void> {
     if (choice !== null) send(PROTOTYPE_CHANNELS.lastUsed, choice);
   });
   handle("notifications:test", null, (_event, value: unknown) => value === undefined ? notify.test() : null);
+  // Windows: the header's menu button; the point is in the sender window's coordinates.
+  handle("app-menu:popup", null, (event, value: unknown) => {
+    const at = menuPoint(value);
+    const window = PLATFORM === "win32" && at ? BrowserWindow.fromWebContents(event.sender) : null;
+    if (window && at) popupAppMenu(window, at);
+    return null;
+  });
   handle("notifications:open-settings", false, async (_event, value: unknown) => {
     if (value !== undefined) return false;
-    try { await electronShell.openExternal(NOTIFICATION_SETTINGS_URL); return true; } catch { return false; }
+    try { await electronShell.openExternal(notificationSettingsUrl(PLATFORM)); return true; } catch { return false; }
   });
   // A saved root and a listed canvas only; main reads the bytes from its cache. The prototype window asks for its
   // playing root only. Visibility is kept per window, so closing a replaced prototype window drops only its own marks.
@@ -2030,6 +2075,7 @@ async function start(): Promise<void> {
       const picked = await dialog.showOpenDialog(window, kind === "tokenCss"
         ? { title: "Choose Token CSS", properties: ["openFile"], defaultPath: root, filters: [{ name: "CSS", extensions: ["css"] }] }
         : kind === "source" ? { title: "Choose Source Folder", properties: ["openDirectory"], defaultPath: root }
+        : PLATFORM === "win32" ? { title: "Add File", properties: ["openFile"], defaultPath: root }
         : { title: "Add File or Folder", properties: ["openFile", "openDirectory"], defaultPath: root });
       return picked.canceled ? null : picked.filePaths[0] ?? null;
     },
@@ -2063,7 +2109,14 @@ async function start(): Promise<void> {
 // overwrite each other's runtime.json.
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
-  restoreLaunchdCaCerts(process.env, name => execFileSync("/bin/launchctl", ["getenv", name], { encoding: "utf8", timeout: 2000, maxBuffer: 64 * 1024 }));
+  if (PLATFORM === "win32") {
+    app.setAppUserModelId(APP_USER_MODEL_ID);
+    // The installer may not register doan://, so the installed app registers itself; a dev run would register electron.exe.
+    if (app.isPackaged) app.setAsDefaultProtocolClient("doan");
+    for (const url of linksInArgv(process.argv)) openLinks.receive(url);
+  }
+  // A Windows app inherits the user's environment from Explorer; only a macOS app needs launchd's value.
+  if (PLATFORM === "darwin") restoreLaunchdCaCerts(process.env, name => execFileSync("/bin/launchctl", ["getenv", name], { encoding: "utf8", timeout: 2000, maxBuffer: 64 * 1024 }));
   trustExtraCaCerts(process.env.NODE_EXTRA_CA_CERTS, path => readFileSync(path, "utf8"));
   app.whenReady().then(start).catch((error: unknown) => {
     console.error("doan: failed to start", error);
@@ -2071,7 +2124,13 @@ else {
   });
 }
 
-app.on("second-instance", () => {
+// Windows hands a doan:// link and the CLI's background flag to the running app as a new instance's arguments.
+app.on("second-instance", (_event, argv: string[]) => {
+  if (PLATFORM === "win32") {
+    const links = linksInArgv(argv);
+    for (const url of links) openLinks.receive(url);
+    if (links.length > 0 || launchedInBackground(argv)) return;
+  }
   if (win && !win.isDestroyed()) showWindow(win);
 });
 

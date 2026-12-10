@@ -525,6 +525,15 @@ body:has(.shell-top) { background: transparent; }
    mid-animation when main's fullscreen event sets the attribute. */
 :root[data-fullscreen] .shell-top .traffic-space { width: 0; }
 :root[data-fullscreen] .shell-top.top { padding-left: 0; }
+/* Windows: the caption buttons overlay the header's right end; env(titlebar-area-*) is the area left of them, absent in
+   fullscreen. The menu button takes the traffic lights' place and stays in fullscreen. */
+:root[data-platform="win32"] { --titlebar-inset: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+:root[data-platform="win32"] .shell-top.top { padding-right: calc(8px + var(--titlebar-inset)); }
+:root[data-platform="win32"] .ob-chrome { padding-right: var(--titlebar-inset); }
+.menu-space { display: flex; align-items: center; }
+.menu-space .doan-icon-button { width: 32px; height: 32px; border-radius: 10px; }
+:root[data-platform="win32"][data-fullscreen] .shell-top .traffic-space { width: 72px; }
+:root[data-platform="win32"][data-fullscreen] .shell-top.top { padding-left: 8px; }
 .shell-history { display: flex; gap: 4px; }
 .shell-history .doan-icon-button { width: 32px; height: 32px; border-radius: 10px; }
 .shell-top svg { width: 16px; height: 16px; }
@@ -2246,6 +2255,9 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 
 /* --pw-right is the header's right group, equal to fit.ts PROTOTYPE_HEADER_RIGHT, by which main fits and captures. */
 :root { --pw-right: 140px; }
+/* Windows: the right group and the name keep clear of the caption buttons (--titlebar-inset above). */
+:root[data-platform="win32"] .pw-right { right: calc(var(--space-2) + var(--titlebar-inset)); }
+:root[data-platform="win32"] .pw:not(.name-row) .pw-name { right: calc(var(--space-2) + var(--space-10) + var(--pw-right) + var(--titlebar-inset)); }
 /* The renderer sets the open panel's width on .pw; this is its minimum. */
 :root { --pw-panel: 280px; }
 .pw { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) 0px; grid-template-rows: var(--size-chrome) minmax(0, 1fr); padding: 0 var(--space-2) var(--space-2); }
