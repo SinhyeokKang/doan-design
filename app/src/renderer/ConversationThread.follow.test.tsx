@@ -103,7 +103,7 @@ function draw(items: ThreadItem[]): void {
   hooks.cursor = 0; hooks.effectCursor = 0; hooks.pending = [];
   const props: ConversationThreadProps = {
     conversationId: "c1", items, provider: "claude", project: "acme", liveAfter: 0, canvasListed: () => true, visibility: { onWindowVisible: () => () => {} }, now: 0,
-    onAnswer: () => {}, onStop: () => {}, onEditAndResend: () => {}, onSignIn: () => {}, onRetry: () => {}, onOpenCanvas: () => {}, onOpenLink: () => {}, onCopy: async () => true,
+    onAnswer: () => {}, onEditAndResend: () => {}, onSignIn: () => {}, onRetry: () => {}, onOpenCanvas: () => {}, onOpenLink: () => {}, onCopy: async () => true,
   };
   const outer = (ConversationThread as unknown as { render(props: ConversationThreadProps, ref: null): ReactElement<ConversationThreadProps> }).render(props, null);
   tree = all((outer.type as (props: ConversationThreadProps) => ReactNode)(outer.props));

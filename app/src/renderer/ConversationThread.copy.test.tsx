@@ -18,7 +18,7 @@ for (const pressable of [false, true]) {
       items: texts.map((text, i) => ({ kind: "user", key: `u${i}`, seq: i + 1, anchors: [{ frame: { id: "hero", title: "Hero" } }], preset: null, attachments: [],
         parts: text.split(/(\{\{1\}\})/).map(part => part === "{{1}}" ? { anchor: 1 } : { text: part }) })),
       conversationId: "copy", provider: "claude", project: "copy", liveAfter: 0, canvasListed: () => true,
-      visibility: { onWindowVisible: () => noop }, now: 0, onAnswer: noop, onStop: noop, onEditAndResend: noop,
+      visibility: { onWindowVisible: () => noop }, now: 0, onAnswer: noop, onEditAndResend: noop,
       onSignIn: noop, onRetry: noop, onOpenCanvas: noop, onOpenLink: noop, onCopy: async () => true,
       ...(pressable ? { onLocate: async () => "shown" as const } : {}),
     };
@@ -42,7 +42,7 @@ for (const pressable of [false, true]) {
         anchors: [{ canvas: { path: ".doan/canvases/checkout-flow.html", id: "checkout" } }, { canvas: { path: ".doan/ds/buttons.html", id: "buttons" } }],
         parts: text.split(/(\{\{[12]\}\})/).map(part => part === "{{1}}" ? { anchor: 1 } : part === "{{2}}" ? { anchor: 2 } : { text: part }) })),
       conversationId: "copy", provider: "claude", project: "copy", liveAfter: 0, canvasListed: () => true,
-      visibility: { onWindowVisible: () => noop }, now: 0, onAnswer: noop, onStop: noop, onEditAndResend: noop,
+      visibility: { onWindowVisible: () => noop }, now: 0, onAnswer: noop, onEditAndResend: noop,
       onSignIn: noop, onRetry: noop, onOpenCanvas: noop, onOpenLink: noop, onCopy: async () => true,
       ...(pressable ? { onCanvasChip: async () => null } : {}),
     };
@@ -91,7 +91,7 @@ test("message action bars appear only on completed non-empty user and agent mess
     visibility: { onWindowVisible: () => noop },
     now: Date.parse("2026-11-01T15:00:00Z"),
     onAnswer: noop,
-    onStop: noop,
+   
     onEditAndResend: noop,
     onSignIn: noop,
     onRetry: noop,

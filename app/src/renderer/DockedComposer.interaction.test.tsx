@@ -238,6 +238,72 @@ test("focus on Stop moves to the field when Stop becomes a disabled Send; focus 
   }
 });
 
+// The background line's Stop is the composer's slot; the host holds the press until main answers (useBackgroundStop).
+describe("the slot's Stop of background work a done turn left running", () => {
+  const work = (stopping = false) => ({ turnId: "t1", stopping });
+  const fieldFocus = () => { const focus = vi.fn(); hooks.refs[2]!.current = { focus, element: () => null, composing: () => false }; return focus; };
+
+  test("stops that turn's work, not the turn, and leaves focus on the slot", () => {
+    for (const turn of ["idle", "holding"] as const) {
+      hooks.states = []; hooks.refs = [];
+      const onStopBackground = vi.fn();
+      const { props, render } = setup({ turn, background: work(), onStopBackground, queued: turn === "holding" ? [{ id: "q1", text: "x" }] : [] });
+      render();
+      const focus = fieldFocus();
+      const slot = button(render(), "Stop background work");
+      expect(slot.disabled).toBe(false);
+      (slot.onClick as () => void)();
+      expect(onStopBackground).toHaveBeenCalledExactlyOnceWith("t1");
+      expect(props.onStop).not.toHaveBeenCalled();
+      expect(focus).not.toHaveBeenCalled();
+    }
+  });
+
+  test("while stopping, a press does nothing", () => {
+    const onStopBackground = vi.fn();
+    const { props, render } = setup({ background: work(true), onStopBackground });
+    const slot = button(render(), "Stopping background work");
+    expect(slot["aria-disabled"]).toBe(true);
+    expect(slot.disabled).toBeUndefined();
+    (slot.onClick as () => void)();
+    expect(onStopBackground).not.toHaveBeenCalled(); expect(props.onStop).not.toHaveBeenCalled();
+  });
+
+  test("typing while stopping makes the slot Send, which sends; Enter never stops", async () => {
+    const onStopBackground = vi.fn();
+    const { send, props, render, store } = setup({ background: work(true), onStopBackground });
+    (field(render()).onKeyDown as (event: unknown) => void)(enter());
+    store.current = new Map([["conversation:a", draft("Now the cart")]]); props.drafts = store.current;
+    (button(render(), "Send").onClick as () => void)();
+    await flush();
+    expect(send).toHaveBeenCalledOnce();
+    expect(onStopBackground).not.toHaveBeenCalled();
+  });
+
+  test("a report turn opening while stopping makes the slot the turn's Stop", () => {
+    const onStopBackground = vi.fn();
+    const { props, render } = setup({ background: work(true), onStopBackground });
+    render();
+    props.turn = "running";
+    (button(render(), "Stop").onClick as () => void)();
+    expect(props.onStop).toHaveBeenCalledOnce();
+    expect(onStopBackground).not.toHaveBeenCalled();
+  });
+
+  // POSTMORTEM 2026-10-24 and 2026-11-17: the work ends and the slot becomes a disabled Send under focus.
+  test("focus on the slot moves to the field when the work ends and the slot becomes a disabled Send", () => {
+    const { props, render } = setup({ background: work(true), onStopBackground: vi.fn() });
+    render();
+    const slot = { tagName: "BUTTON" }, focus = fieldFocus();
+    hooks.refs[4]!.current = { querySelector: (selector: string) => selector === ".composer-send" ? slot : null };
+    vi.stubGlobal("document", { activeElement: slot, hasFocus: () => true });
+    props.background = null;
+    render();
+    for (const effect of hooks.effects) effect();
+    expect(focus).toHaveBeenCalledOnce();
+  });
+});
+
 // a queued message's files are drawn in the thread once Send now moves it there.
 test("a queued message carries its files' names, sizes and kinds for the thread, apart from the ids main takes", async () => {
   const { queue, render, store, props } = setup({ turn: "running" });

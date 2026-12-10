@@ -93,7 +93,7 @@ const ended = (patch: { [K in keyof EndedTask]?: EndedTask[K] | undefined } = {}
 const row = (task: EndedTask, seq = 5): ThreadItem => ({ kind: "task", key: `Tt1:${task.taskId}`, seq, task });
 const props = (items: readonly ThreadItem[], turn: ThreadTurn | null, patch: Partial<ConversationThreadProps> = {}): ConversationThreadProps => ({
   items, conversationId: "c1", provider: "claude", project: "acme", liveAfter: 0, canvasListed: () => true, turn, visibility, now: 0,
-  onAnswer: noop, onStop: noop, onEditAndResend: noop, onSignIn: noop, onRetry: noop, onOpenCanvas: noop, onOpenLink: noop, onCopy: async () => true, ...patch,
+  onAnswer: noop, onEditAndResend: noop, onSignIn: noop, onRetry: noop, onOpenCanvas: noop, onOpenLink: noop, onCopy: async () => true, ...patch,
 });
 const at = (status: TurnStatus, turnId = "t1"): ThreadTurn => ({ turnId, status, at: AT });
 const done = at({ kind: "none" });
@@ -141,12 +141,12 @@ describe("task indicators", () => {
     expect(codex).toMatch(/<span class="tk-desc ti-shimmer">colors<\/span><span class="tk-meta"><span class="t-item t-time"><span class="t-sep" aria-hidden="true">·<\/span>22s<\/span><\/span>/);
   });
 
-  test("move under the background line once the turn ended, between its sentence and Stop, with the count in the sentence", () => {
+  test("move under the background line once the turn ended, under its sentence, with the count in the sentence", () => {
     const out = html([user, reply], done, { background: { turnId: "t1" }, tasks: [live({ backgrounded: true }), live({ taskId: "k2", toolUseId: "tool-2", description: "Run the header tests", backgrounded: true })] });
     expect(out).not.toContain("ti-reply");
     expect(out).toContain('<div class="thread-item" data-item="background"><div class="bg-line has-tasks"><span class="bg-lead">');
     expect(out).toContain('<span class="bg-text">2 background tasks are still running. Claude Code reports when they finish.</span><div class="tk-list" role="list" aria-label="Running tasks">');
-    expect(out.indexOf('class="tk-list"')).toBeLessThan(out.indexOf("bg-stop"));
+    expect(out).not.toContain("bg-stop");
     const one = html([user, reply], done, { background: { turnId: "t1" }, tasks: [live({ backgrounded: true })] });
     expect(one).toContain("1 background task is still running. Claude Code reports when it finishes.");
     // Only work inside a subagent is left: the line stays without a count or a list.

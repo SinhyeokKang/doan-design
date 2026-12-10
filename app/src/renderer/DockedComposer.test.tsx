@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import type { AuthSnapshot } from "../main/agentAuth/ipc";
 import { authStatus } from "../main/agentAuth/state";
 import type { AuthState, Provider } from "../main/agentAuth/types";
@@ -110,6 +110,39 @@ test("while a request waits, an empty field still offers Stop", () => {
   const html = render({ ...WAITING, asks: "question" });
   expect(html).toMatch(/class="composer-send doan-icon-button composer-stop" data-ui-variant="accent" aria-label="Stop"/);
   expect(html).not.toMatch(/aria-label="Stop"[^>]*(disabled|aria-disabled)/);
+});
+
+// Background work a done turn left running: the slot names what it stops (composerRules slotStop).
+describe("background work left running", () => {
+  const background = (stopping = false) => ({ background: { turnId: "t1", stopping }, onStopBackground: () => {} });
+  test("an empty field: Stop background work, as its name and tooltip, pressable", () => {
+    const html = render(background());
+    expect(html).toMatch(/<button type="button" class="composer-send doan-icon-button composer-stop" data-ui-variant="accent" aria-label="Stop background work"[^>]*>/);
+    expect(html).not.toMatch(/aria-label="Stop background work"[^>]*(disabled|aria-busy)/);
+  });
+  test("with the next message's suggestion as placeholder, the slot is still Stop", () => {
+    const html = render({ ...background(), suggestion: "Check the checkout page on mobile" });
+    expect(html).toContain("Check the checkout page on mobile");
+    expect(html).toContain('aria-label="Stop background work"');
+  });
+  test("with queued messages the process can't take, the description says they go once the work stops", () => {
+    const one = render({ ...background(), queued: [{ id: "q1", text: "Also the caption" }] });
+    const described = /aria-label="Stop background work"[^>]*aria-describedby="([^"]+)"[^>]*>.*?<span id="\1" class="sr-only">([^<]+)<\/span><\/button>/.exec(one);
+    expect(described?.[2]).toBe("Sends the queued message once the background work stops.");
+    const two = render({ ...background(), queued: [{ id: "q1", text: "Also the caption" }, { id: "q2", text: "And the footer" }] });
+    expect(two).toContain("Sends the queued messages once the background work stops.");
+  });
+  test("stopping: a spinner, named so, focusable but not pressable", () => {
+    const html = render(background(true));
+    const slot = /<button type="button" class="composer-send doan-icon-button composer-stop" data-ui-variant="accent" aria-label="Stopping background work"[^>]*>(.*?)<\/button>/.exec(html);
+    expect(slot?.[0]).toContain('aria-disabled="true"');
+    expect(slot?.[0]).toContain('data-disabled=""');
+    expect(slot?.[0]).not.toMatch(/ disabled=""/);
+    expect(slot?.[1]).toContain('<span class="doan-spinner" aria-hidden="true"></span>');
+  });
+  test("while a turn runs, the slot is the turn's Stop", () => {
+    expect(render({ ...background(), turn: "running" })).toMatch(/composer-stop" data-ui-variant="accent" aria-label="Stop"/);
+  });
 });
 
 test("once nothing waits, Send now and Queue come back with their usual tooltips", () => {

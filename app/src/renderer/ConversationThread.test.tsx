@@ -16,7 +16,7 @@ import { TooltipProvider } from "./components/ui/tooltip";
 const noop = () => {};
 const props = (items: ConversationThreadProps["items"], patch: Partial<ConversationThreadProps> = {}): ConversationThreadProps => ({
   items, conversationId: "c1", provider: "claude", project: "doan-design", liveAfter: 0, canvasListed: () => true, visibility: { onWindowVisible: () => () => {} }, now: 0,
-  onAnswer: noop, onStop: noop, onEditAndResend: noop, onSignIn: noop, onRetry: noop, onOpenCanvas: noop, onOpenHandoff: noop, onOpenLink: noop, onCopy: async () => true, ...patch,
+  onAnswer: noop, onEditAndResend: noop, onSignIn: noop, onRetry: noop, onOpenCanvas: noop, onOpenHandoff: noop, onOpenLink: noop, onCopy: async () => true, ...patch,
 });
 const html = (items: ConversationThreadProps["items"], patch: Partial<ConversationThreadProps> = {}) => renderToStaticMarkup(<TooltipProvider><ConversationThread {...props(items, patch)} /></TooltipProvider>);
 const threadHtml = html;
@@ -181,7 +181,8 @@ describe("thread items", () => {
     expect(live).toContain('<span class="ask-command">Run doan check</span></div>');
     expect(live).toContain('data-ui-variant="prominent" data-request="r1" data-entry="">Allow once</button>');
     expect(live).not.toContain("autofocus");
-    expect(live).toMatch(/<button type="button" class="doan-button" data-ui-size="sm"><svg[^>]*lucide-circle-stop[^>]*>.*<\/svg>Stop<\/button>/);
+    // The composer's slot stops the turn; the popover has no Stop.
+    expect(live).not.toContain("lucide-circle-stop");
   });
 
   // What will run comes first; the agent's own words follow on their own line, and a choice that saves a rule says which.

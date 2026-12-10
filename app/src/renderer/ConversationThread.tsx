@@ -23,7 +23,7 @@ import { canvasCardMeta, canvasCardText, fileName, middleCut, newCanvasesText, t
 import { reportsEveryEdit, turnChanges, type TurnChanges } from "./turnChanges";
 import { sameCanvas } from "./canvasConversationRows";
 import { canvasStem } from "./canvasTree";
-import { backgroundStopping, focusAfter, type FocusAction } from "./composerRules";
+import { focusAfter, type FocusAction } from "./composerRules";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { isCut, NameTip } from "./NameTip";
 import { CommandCardNotice, GroupIcon } from "./ComposerParts";
@@ -81,7 +81,6 @@ export interface ConversationThreadProps {
   popoverCollapsed?(waiting: readonly string[]): boolean;
   onCollapse?(waiting: readonly string[]): void;
   onExpand?(): void;
-  onStop(): void;
   onEditAndResend(): void;
   onSignIn(): void;
   onRetry(): void;
@@ -138,10 +137,10 @@ export interface ConversationThreadProps {
   thumbnails?: { hub: ThumbnailHub; root: string };
   // The last turn's indicator state (turnStatus) and start; without it no turn indicator shows.
   turn?: ThreadTurn | null;
-  // Background work the done turn turnId left running (the list's `background`), and the line's Stop: it settles true
-  // once main stopped that work, false when it could not (the host says so in a toast).
+  // Background work the done turn turnId left running (the list's `background`); the composer's slot stops it.
+  // backgroundStopping: the host's useBackgroundStop, which the line's sentence says.
   background?: { turnId: string; stopping?: true } | null;
-  onStopBackground?(turnId: string): Promise<boolean>;
+  backgroundStopping?: boolean;
   // The conversation's running subagents and background commands (the store's task set), drawn under the turn indicator
   // or the background line; none while neither shows.
   tasks?: readonly LiveTask[];
@@ -1260,14 +1259,13 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
   }, []);
   // From the hub at once: a thread remounted for another conversation draws its banners with the images already there.
   const [images, setImages] = useState<ReadonlyMap<string, ThumbnailState>>(() => props.thumbnails?.hub.items(props.thumbnails.root) ?? NO_IMAGES);
-  // The card last answered, skipped or stopped here and the focusAfter rule for it: once that card folds, by any
+  // The card last answered or skipped here and the focusAfter rule for it: once that card folds, by any
   // status, its button is gone and focus moves on by the rule (ARCHITECTURE §7 'Renderer primitives' 'Thread focus').
   const folding = useRef<{ requestId: string; action: FocusAction } | null>(null);
   // A card can fold with no press here (the CLI cancels it or the turn ends); focus in it, or unsent Other text, moves on as
   // after an answer. Focus is read before this commit replaces the card; the drafts are the last commit's.
   const focusedKey = focusedItem(root.current);
   const shown = useRef<readonly { requestId: string; key: string; unsent: boolean }[]>([]);
-  const stop = (requestId: string) => { folding.current = { requestId, action: { kind: "stopped" } }; latest.current.onStop(); };
   // Requests whose last answer did not reach main: the person chooses again. pressing: the option sent for a request,
   // which locks its others until main answers; a refusal unlocks it and opens a collapsed popover.
   const [unanswered, setUnanswered] = useState<ReadonlySet<string>>(new Set());
@@ -1392,45 +1390,20 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
     const timer = setTimeout(() => wake(n => n + 1), Math.max(0, SETTLE_MS - (Date.now() - settled.since)));
     return () => clearTimeout(timer);
   }, [settled]);
-  // The turn whose background work this thread's Stop asked main to stop, until main answers.
-  const [stoppingTurn, setStoppingTurn] = useState<string | null>(null);
-  // Main answers a Stop at once while another host's Stop of the same work is under way; should that one fail, main
-  // shows the line without `stopping` again, and this press must not hold Stopping while the work runs on.
-  const mainStopping = props.background?.stopping === true;
-  const [mainWasStopping, setMainWasStopping] = useState(mainStopping);
-  if (mainWasStopping !== mainStopping) {
-    setMainWasStopping(mainStopping);
-    if (!mainStopping && stoppingTurn !== null && stoppingTurn === props.background?.turnId) setStoppingTurn(null);
-  }
   // The line belongs to its done turn while that is the thread's last: the person's next message (a Send now in flight
   // too) or a turn still running takes the place in the render it enters.
-  const shownLine = !legacy && Array.isArray(items) ? backgroundLine({
+  const line = !legacy && Array.isArray(items) ? backgroundLine({
     background: props.background,
     sending: turn?.turnId !== props.background?.turnId || turn?.status.kind !== "none" || items.some(item => item.kind === "user" && item.sending === true),
   }) : null;
-  const line = shownLine && { ...shownLine, stopping: backgroundStopping(props.conversationId, props.background, stoppingTurn === null ? null : { conversationId: props.conversationId, turnId: stoppingTurn }) };
   const tasks = props.tasks ?? NO_TASKS;
   // The status region's last committed announcement; each render compares against it, so a render React repeats before
   // committing decides the same (the render's result is kept in `announcing` until its commit).
   const announced = useRef<Announcement | null>(null), announcing = useRef<Announcement | null>(null);
   useLayoutEffect(() => { if (announcing.current) announced.current = announcing.current; });
-  const stopLine = (turnId: string, stopping: boolean) => {
-    const stopBackground = latest.current.onStopBackground;
-    if (stopping || !stopBackground) return;
-    setStoppingTurn(turnId);
-    void stopBackground(turnId).catch(() => false).then(ok => { if (!ok) setStoppingTurn(current => current === turnId ? null : current); });
-  };
-  // The line went while its Stop held focus (read as this render began): the button left the page, and focus goes to
-  // the composer field instead of the page body. Stopping keeps the button, so focus stays on it.
-  const lineFocused = focusedKey === BACKGROUND_KEY;
-  // These recoveries can run with the window in the background (a turn ended or stopped from a terminal), so they are
+  // Focus recoveries can run with the window in the background (a turn ended or stopped from a terminal), so they are
   // made again when the window activates (POSTMORTEM 2026-11-17).
   const handFocus = useActivationFocus();
-  useLayoutEffect(() => {
-    if (line || !lineFocused) return;
-    if (document.activeElement && document.activeElement !== document.body) return;
-    handFocus(() => props.onFocusComposer?.());
-  });
 
   // Messages this window sent enter once, in the render they first show; a remount starts with nothing entering.
   const prevItems = useRef<readonly ThreadItem[]>([]), entered = useRef<ReadonlyMap<string, number>>(new Map());
@@ -1910,12 +1883,11 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
             {tasks.length > 0 && <TaskIndicators tasks={tasks} visibility={props.visibility} />}</div></div>}
         {props.card && <div className="thread-item"><CommandCardNotice card={props.card} onAction={target => latest.current.onCardAction?.(target)} onDismiss={() => latest.current.onCardDismiss?.()} /></div>}
         {line && <div className="thread-item" data-item={BACKGROUND_KEY}><div className={tasks.length > 0 ? "bg-line has-tasks" : "bg-line"}>
-          <span className="bg-lead"><Terminal className="bg-icon" aria-hidden="true" /></span><span className="bg-text">{backgroundText(tasks.length, p)}</span>
+          <span className="bg-lead"><Terminal className="bg-icon" aria-hidden="true" /></span>
+          {/* While stopping, the running sentence stays laid out unseen, so the item keeps its height for the thread follow. */}
+          {props.backgroundStopping ? <span className="bg-text stopping"><span className="bg-hold" aria-hidden="true">{backgroundText(tasks.length, p)}</span><span className="bg-shown">{backgroundText(tasks.length, p, true)}</span></span>
+            : <span className="bg-text">{backgroundText(tasks.length, p)}</span>}
           {tasks.length > 0 && <TaskIndicators tasks={tasks} visibility={props.visibility} />}
-          {/* aria-disabled rather than disabled while stopping, so a keyboard press keeps focus on it. */}
-          <button type="button" className="doan-button bg-stop" data-ui-size="xs" data-ui-variant="subtle" aria-label={line.stopping ? "Stopping background work" : "Stop background work"}
-            aria-disabled={line.stopping || undefined} data-disabled={line.stopping ? "" : undefined} onClick={() => stopLine(line.turnId, line.stopping)}>
-            {line.stopping ? <span className="doan-spinner" aria-hidden="true" /> : <CircleStop aria-hidden="true" />}{line.stopping ? "Stopping" : "Stop"}</button>
         </div></div>}</div>
       <div className="thread-end" aria-hidden="true" />
     </div>
@@ -1924,7 +1896,7 @@ const ThreadBody = function ThreadBody({ handle: ref, ...props }: ConversationTh
       draft={ask.kind === "question" ? draftOf(ask.requestId) : EMPTY_QUESTION_DRAFT} pressed={pressing.get(ask.requestId) ?? null} failed={unanswered.has(ask.requestId)} rootRef={popoverRef}
       onAnswer={optionId => answer(ask.requestId, optionId)} onDraft={action => editQuestion(ask.requestId, action)}
       onNext={() => { if (ask.kind === "question") moveStep(ask, { type: "next", questions: ask.questions }); }} onBack={() => { if (ask.kind === "question") moveStep(ask, { type: "back" }); }}
-      onSend={() => { if (ask.kind === "question") sendQuestion(ask, "answer"); }} onSkip={() => { if (ask.kind === "question") sendQuestion(ask, "skip"); }} onStop={() => stop(ask.requestId)}
+      onSend={() => { if (ask.kind === "question") sendQuestion(ask, "answer"); }} onSkip={() => { if (ask.kind === "question") sendQuestion(ask, "skip"); }}
       onCollapse={() => collapse("bar")} onExpand={() => expand(ask.key)} onEscape={() => collapse("composer")} />}
     {/* Task ends go in a node of their own, so another end with the same sentence is still a change to read. */}
     <div className="sr-only" role="status">{announcement.id.startsWith("ends:") ? <span key={announcement.id}>{announcement.text}</span> : announcement.text}</div>
