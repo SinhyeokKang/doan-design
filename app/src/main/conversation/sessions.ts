@@ -1,4 +1,4 @@
-import { insidePath, isAbsolutePath } from "../platform";
+import { insidePath, isAbsolutePath, PLATFORM, type Platform } from "../platform";
 import { MINIMUM_VERSIONS } from "./minimumVersions";
 import { sameCanvas } from "../../formats/canvasPath";
 
@@ -43,11 +43,12 @@ export type RegistryVerdict = "skip" | "occupied" | "unknown";
 export interface RegistryIdentity { pid: number; procStart?: string; host: boolean }
 // null when liveness cannot be asked. Claude Code writes pidDomain "darwin" on macOS, so any other value is a process the
 // host's ps cannot see. A procStart that is there but unreadable also gives null, never a pid-only check: the shape is unknown.
-export function registryIdentity(name: string, raw: unknown): RegistryIdentity | null {
+// pidDomain names the OS whose pids the record holds; a record from another may be alive.
+export function registryIdentity(name: string, raw: unknown, platform: Platform = PLATFORM): RegistryIdentity | null {
   if (!object(raw) || typeof raw.pid !== "number" || !Number.isSafeInteger(raw.pid) || raw.pid !== Number(name.slice(0, -5))) return null;
   if (raw.procStart !== undefined && (typeof raw.procStart !== "string" || !Number.isFinite(Date.parse(raw.procStart)))) return null;
   if (raw.pidDomain !== undefined && typeof raw.pidDomain !== "string") return null;
-  return { pid: raw.pid, ...(typeof raw.procStart === "string" ? { procStart: raw.procStart } : {}), host: raw.pidDomain === undefined || raw.pidDomain === "darwin" };
+  return { pid: raw.pid, ...(typeof raw.procStart === "string" ? { procStart: raw.procStart } : {}), host: raw.pidDomain === undefined || raw.pidDomain === platform };
 }
 // A live record is judged by its sessionId alone, whatever its kind; one below the floor or in another shape gives no
 // reason to trust that sessionId, so it may hold the target. A record from another PID domain may be alive.
