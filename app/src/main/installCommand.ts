@@ -25,7 +25,7 @@ const COMMANDS: Record<Provider, { install: string; update: { command: string; f
 const WINDOWS_INSTALL: Record<Provider, string> = {
   claude: "irm https://claude.ai/install.ps1 | iex",
   codex: "irm https://chatgpt.com/codex/install.ps1 | iex",
-  grok: "irm https://x.ai/cli/unified/install.ps1 | iex",
+  grok: "irm https://x.ai/cli/install.ps1 | iex",
   antigravity: "irm https://antigravity.google/cli/install.ps1 | iex",
   copilot: "winget install GitHub.Copilot",
 };
