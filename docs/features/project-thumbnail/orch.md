@@ -21,6 +21,7 @@
 | NOTICE 범위 | 새 Third-party software 절에 CLI가 링크하는 Go 모듈 전부를 적는다(`go version -m`). PR 본문에 기존 누락도 닫는다고 적는다 — lead 결정 |
 | `mainEmpty` 비활성 문구 | 경로 없는 "Doan can't find the main checkout, so you can't add a project image." design.md·PRODUCT 승격에 적는다 — lead 결정 |
 | 실행 때 빈 타일(R-C 🟡2) | (a) 받아들이고 design.md 한계에 적는다. T가 냉시동·프로젝트 5개로 빈 칸 시간을 재고, 200 ms 넘으면 이 PR에서 (b)(main이 마지막 이미지 유무를 userData에 기억)로 바꾼다. 아니면 PR 본문에 수치 — lead 결정 |
+| guide 용량 | guide 전체를 한 번 압축해 약 200 토큰을 비운다(별도 커밋, 같은 뜻·조건 유지, 글자 고정 테스트 함께 수정). 한도는 올리지 않는다. 바뀐 부분을 읽는 `/agent-eval` 시나리오를 돌리고 PR 본문에 적는다. 이 PR을 먼저 merge할 수 있게 빨리 연다 — lead 결정 |
 | task 14의 "디렉터리 삭제 확인" | `test ! -d docs/features/project-thumbnail` — conductor 판단 |
 
 ## Batch
@@ -64,3 +65,6 @@
 - R-C: 🔴0 🟡2 ⚪5(`.scratch/review-C.md`). 🟡1·⚪1 고침(fix round 1), `unavailable` 문구 재사용은 받아들이고 design.md에 적음, 🟡2(실행 때 빈 타일)는 lead에 질문(추천: 받아들이고 runtime-test에서 잰다). ⚪3(실제 Finder 끌기 MIME)은 T 항목
 - C 통합: `146ee374d`..`2287031ba`(9 commits, fix 1회, 전체 app test 22100 PASS — 작업자 보고). 작업자 release, `pt-c` 삭제, design-sync 증거는 `.scratch/design-sync/`
 - D 시작: dispatch `ctx_b9d6a8dee89a`, worktree `pt-d`, Opus medium. 형제 feature 아직 PR 없음
+- E 질문: guide 한도가 이미 꽉 참 → doan config 항목 주변의 같은 뜻 군더더기만 줄여 자리 마련(한도 유지), export 주석이 출력에 들어가 digest가 바뀜 → 주석만 다르다는 확인(옛 주석→옛 digest)으로 새 digest 받아들임 — conductor 판단
+- E 완료: export `86ecf440b`, guide `53cf5184f`(guide 한도 35 토큰 초과로 빨강). guide 커밋은 lead 결정까지 통합하지 않음(lead에 질문: 추천 guide 전체 압축 한 번). R-E(export만) 시작
+- G 시작(guide 압축): dispatch `ctx_4044eba97a89`, worktree `pt-e`, Opus medium(eval 시나리오가 인용하는 문장을 지켜야 하는 판단). E 작업자 release
