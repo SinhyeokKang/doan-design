@@ -49,6 +49,8 @@ func servePipe(t *testing.T, name string, clients int, serve func(*os.File)) {
 			}
 			f := os.NewFile(uintptr(h), name)
 			serve(f)
+			// DisconnectNamedPipe discards what the client has not read yet; flushing first waits for it.
+			windows.FlushFileBuffers(h)
 			windows.DisconnectNamedPipe(h)
 			f.Close()
 			if i+1 < clients {
