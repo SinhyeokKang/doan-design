@@ -18,6 +18,7 @@
 | NOTICE 갱신 | conductor 판단 — 루트 NOTICE는 제3자 패키지를 적지 않는 것이 지금 규약이다(react-markdown도 없다, ARCHITECTURE §9 'Notices'). 새 패키지로 NOTICE를 바꾸지 않는다 |
 | 문서 fingerprint 출처(task 19) | 2단계 `/tdd` 전에 S2-APP가 제안하고 conductor가 정한다. 제품 동작이 바뀌면 사용자에게 묻는다 |
 | `active`의 `doc`에 문제 있는 문서 | conductor 판단 — spec은 오류 상태 문서도 에이전트에게 알린다. v15 `docPath`는 `.md`를 요구하지 않는 깨끗한 레포 기준 경로로 넓히고, 그 모양이 아닌 경로(절대, URL, 빈 값)를 보일 때만 앱이 `doc: null`을 보낸다 |
+| 결정을 묻는 곳 | lead 지시: 제품·범위·구현 질문은 선택지와 권장안을 붙여 lead에게 Orca 메일로 보낸다(`term_270ab13c-ad2b-4436-94cb-2459f636322b`). 사용자에게 직접 묻는 것은 PRODUCT·ARCHITECTURE에 적힌 것을 바꿀 때, 확정 draft와 보이게 다를 때, 실제 계정·sign-in·실제 기기 상태에 닿을 때뿐이다. 그것도 답이 정말 열려 있을 때만 묻는다. PRODUCT·ARCHITECTURE·draft·feature 문서·AGENTS.md로 답이 분명하면 정하고 보고에 적는다. 분명한지 애매하면 lead에게 묻는다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
 
 ## Batch
@@ -50,4 +51,6 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 
 - S1-TS 통합: `b0675cf18`·`4110977fc`·`10b7ef35a`. 리뷰 1회(🔴 0, 🟡 2 → 수정 라운드 1에서 고침).
 - S1-GO 통합: `559982975`..`8398a7dd1`(9커밋). 리뷰 1회(🔴 0, 🟡 3 → 🟡1·2 수정 라운드 1에서 고침, 🟡3은 S1-APP로 넘김).
+- 통합 HEAD `b3a4a2b51` `/verify` PASS(app-test 22051/22051, build 포함). 첫 실행은 platform-guard가 `docLinks.ts`의 `startsWith("/")`(문서 href 거절, 파일 경로 아님)에 걸려 허용 목록에 이유와 함께 더했다(`b3a4a2b51`). S1-GO·S1-TS worktree와 branch를 지웠다.
+- S1-APP 완료(`5e28119c9`, `6a81fccf4`), 독립 리뷰 중. turn prompt의 check 줄 변경은 `eval/lib/turn-prompt.ts`가 R8e·R9c·R13b의 prompt.md를 고정하므로 S1-EVAL이 `prompt.ts`와 함께 바꾼다. S1-UI는 리뷰를 기다리지 않고 S1-APP branch 위에서 시작했다(main과 renderer 파일이 겹치지 않는다).
 - 리뷰가 남긴 한계(BACKLOG 후보): 960 창에서 문서 패널 0–36px, NFC/NFD 이름이 다른 `.md` 링크는 거절, 문서 경로의 폴더를 읽을 수 없으면 `doan check` 전체 실패, macOS 이름에 `:`가 든 문서는 `active`에서 `doc: null`.
