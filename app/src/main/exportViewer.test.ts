@@ -1468,16 +1468,17 @@ describe("tool wiring", () => {
     expect(code(measure)).not.toMatch(/event\.code === "Key[VH]"/);
   });
 
-  test("the canvas iframe's pointer-events follow layerShown alone", () => {
+  // The held Z's surface (data-zoom) takes the pointer instead of the pan surface.
+  test("the canvas iframe's pointer-events follow layerShown alone, unless the held Z's surface is up", () => {
     expect(code(shellJs)).not.toMatch(/pointerEvents|pointer-events/);
     const writes = code(shellJs).match(/toggleAttribute\("data-pan"[^;]*;/g) ?? [];
-    expect(writes).toEqual(['toggleAttribute("data-pan", layerShown(tool, spaceHeld, drag !== null, boardDrawn()));']);
+    expect(writes).toEqual(['toggleAttribute("data-pan", zoom === null && layerShown(tool, spaceHeld, drag !== null, boardDrawn()));']);
     expect(code(shellJs).match(/data-pan/g)).toHaveLength(1);
   });
 
   test("a drag ends on pointerup, pointercancel and lost capture, and needs the primary button", () => {
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) expect(shellJs, type).toContain(`board.addEventListener("${type}", endDrag);`);
-    expect(shellJs).toMatch(/board\.addEventListener\("pointerdown", \(event\) => \{\s*if \(!layerShown\(tool, spaceHeld, false, boardDrawn\(\)\) \|\| event\.button !== 0 \|\| drag !== null\) return;/);
+    expect(shellJs).toMatch(/board\.addEventListener\("pointerdown", \(event\) => \{\s*if \(board\.dataset\.zoom !== undefined \|\| !layerShown\(tool, spaceHeld, false, boardDrawn\(\)\) \|\| event\.button !== 0 \|\| drag !== null\) return;/);
     expect(shellJs).toContain("board.setPointerCapture(event.pointerId);");
     expect(shellJs).toMatch(/panScroll\(/);
   });
@@ -1494,7 +1495,7 @@ describe("tool wiring", () => {
   // pans the canvas shows the hand itself.
   test("the page tells the canvas when the board pans, once per change and again for a newly loaded document", () => {
     const sync = /function syncSurface\(\) \{[\s\S]*?\n\}/.exec(code(shellJs))?.[0] ?? "";
-    expect(sync).toMatch(/const pan = board\.toggleAttribute\("data-pan", layerShown\(tool, spaceHeld, drag !== null, boardDrawn\(\)\)\);/);
+    expect(sync).toMatch(/const pan = board\.toggleAttribute\("data-pan", zoom === null && layerShown\(tool, spaceHeld, drag !== null, boardDrawn\(\)\)\);/);
     expect(sync).toMatch(/if \(pan !== panTold && canvas\.contentWindow\) \{\s*panTold = pan;\s*canvas\.contentWindow\.postMessage\(\{ type: "pan", pan \}, "\*"\);/);
     // The reset runs before releaseInput redraws the surface.
     const load = /canvas\.addEventListener\("load", \(\) => \{[\s\S]*?\n\}\);/.exec(code(shellJs))?.[0] ?? "";
@@ -1563,7 +1564,7 @@ describe("tool wiring", () => {
   test("the canvas lets Space go on blur and pagehide, and sends every Space release", () => {
     expect(measure).toContain('addEventListener("blur", releaseSpace);');
     expect(measure).toContain('addEventListener("pagehide", releaseSpace);');
-    expect(measure).toMatch(/addEventListener\("keyup", \(event\) => \{\s*if \(toolShortcut\(event, \{ canvasPage: true \}\) === null\) return;[\s\S]*?post\(\{ type: "key", key: "Space", down: false \}\);\s*\}\);/);
+    expect(measure).toMatch(/addEventListener\("keyup", \(event\) => \{\s*const shortcut = toolShortcut\(event, \{ canvasPage: true \}\);[\s\S]*?if \(shortcut === null\) return;[\s\S]*?post\(\{ type: "key", key: "Space", down: false \}\);\s*\}\);/);
     // Bubble phase: a key the canvas's own scripts handled stays theirs.
     expect(measure).not.toMatch(/addEventListener\("key(down|up)",[\s\S]*?\{ capture: true \}\s*\);/);
   });

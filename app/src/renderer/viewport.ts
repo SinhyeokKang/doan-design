@@ -127,6 +127,12 @@ export function selectionView(rect: Rect, viewport: Size, inset: Inset, current:
   };
 }
 
+// The held Z's drag: the board under a screen rect fits as a selection does.
+export function areaView(area: Rect, viewport: Size, inset: Inset, current: View): View {
+  const at = screenToBoard(current, area);
+  return selectionView({ ...at, width: area.width / current.scale, height: area.height / current.scale }, viewport, inset, current);
+}
+
 // A zero-size frame has no size to fit and keeps the scale the person already chose.
 export function fitFrame(rect: Rect, viewport: Size, inset: Inset, current: View): View {
   const safe = safeArea(viewport, inset);
