@@ -108,3 +108,16 @@ func TestListDocCap(t *testing.T) {
 		t.Fatalf("ls lists %d docs, want %d", len(docs), canvas.MaxDocs)
 	}
 }
+
+// ls lists what it can: a document whose folder cannot be read is unreadable on its row, not a failed listing.
+func TestListDocInAnUnreadableFolder(t *testing.T) {
+	root := initialized(t)
+	putFile(t, root, "notes/locked/x.md", "# x\n")
+	putFile(t, root, ".doan/config.json", `{"v":1,"serve":["notes"]}`)
+	putFile(t, root, ".doan/canvases/a.html", docCanvas("a", `<meta name="doan:doc" content="../../notes/locked/x.md">`))
+	unreadable(t, root, "notes/locked")
+	want := []any{map[string]any{"path": "notes/locked/x.md", "title": "x.md", "problem": "unreadable"}}
+	if docs := lsCanvas(t, root, ".doan/canvases/a.html")["docs"]; !reflect.DeepEqual(docs, want) {
+		t.Fatalf("docs = %#v", docs)
+	}
+}

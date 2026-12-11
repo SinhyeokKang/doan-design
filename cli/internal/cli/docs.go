@@ -28,6 +28,9 @@ type docReader struct {
 	resolver *repo.Resolver
 	served   func(string) bool
 	read     map[string]string // real path -> unreadable reason, "" when readable
+	// lenient makes a filesystem error resolving a document that document's unreadable problem, for ls, which lists
+	// what it can; check fails instead, as it does for a canvas it cannot read.
+	lenient bool
 }
 
 func newDocReader(root string, resolver *repo.Resolver, served func(string) bool) *docReader {
@@ -154,7 +157,10 @@ func (d *docReader) canvasDocs(c canvas.Canvas) ([]check.Doc, error) {
 	for _, meta := range c.Docs {
 		doc, err := d.resolve(c.Path, meta.Content)
 		if err != nil {
-			return nil, err
+			if !d.lenient {
+				return nil, err
+			}
+			doc.Problem, doc.Reason = check.DocUnreadable, "Doan cannot read it: "+pathErrorCause(err)
 		}
 		doc.Title = docTitle(meta.Title, doc.Path)
 		if doc.Written != "" && seen[doc.Path] {

@@ -98,6 +98,7 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	resolver := repo.NewSourceResolver(r.Root, r.Sources)
 	served := append(append([]string{}, scope...), resolver.SourceScope()...)
 	docs := newDocReader(r.Root, resolver, func(p string) bool { return repo.Served(p, served) })
+	docs.lenient = true
 	items := []map[string]any{}
 	for _, file := range canvases {
 		c := file.Model
