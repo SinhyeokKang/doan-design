@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { createServer } from "node:http";
 import { FIFO_RESCUE_MS, PROMPT_MS, withFifo } from "../fifo.fixture";
 import { AGY_OPEN, AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
-import { AuthManager, authTempDir, describeStatusRun, hookLinks, prepareTempDir, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
+import { acpPath, AuthManager, authTempDir, describeStatusRun, hookLinks, prepareTempDir, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
 import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
 import { createPreferencesStore } from "../preferences";
 import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL } from "../mcpConnectors/antigravityConfig";
@@ -524,6 +524,59 @@ describe("sign-in", () => {
       const after = await acpRequest("initialize"); after.reply("initialize", INIT); await acpRequest("authenticate");
       openLink(after, googleLink(4321));
       expect(await out.done).toMatchObject({ phase: "disconnected", connection: null });
+    });
+  });
+  // agy opens its sign-in link with `open` on macOS (the hook) but `rundll32 url.dll,FileProtocolHandler` on Windows,
+  // which no hook catches: a check finds no login only when that launch fails, which agy answers at once.
+  describe("an ACP status check after sign-out on Windows", () => {
+    let errors: ReturnType<typeof vi.spyOn>;
+    beforeEach(() => { errors = vi.spyOn(console, "error").mockImplementation(() => {}); });
+    afterEach(() => errors.mockRestore());
+    const logged = () => errors.mock.calls.map((call: unknown[]) => call.map(String).join(" ")).join("\n");
+    const refuse = (p: FakeProcess, code: number, message: string) => {
+      const request = p.requests().filter(r => r.method === "authenticate").at(-1)!;
+      p.print(JSON.stringify({ jsonrpc: "2.0", id: request.id, error: { code, message } }) + "\n");
+    };
+    const NO_BROWSER = 'Couldn\'t sign in: couldn\'t open a web browser: exec: "rundll32": executable file not found in %PATH%. Sign in once with the Antigravity CLI on this machine (agy), or configure GEMINI_API_KEY or Application Default Credentials, then try again.';
+    const signOutTo = async (m: AuthManager) => {
+      await signedInAntigravity(m);
+      const out = started(await m.signOut("antigravity"));
+      const logout = await acpRequest("initialize"); logout.reply("initialize", INIT); await acpRequest("logout"); logout.reply("logout", {});
+      const after = await acpRequest("initialize"); after.reply("initialize", INIT); await acpRequest("authenticate");
+      return { out, after };
+    };
+
+    it("reaches only the hook directory from a timed run on Windows, so agy cannot launch a browser", () => {
+      expect(acpPath("win32", "C:\\d\\agy-bin", "C:\\Windows\\System32;C:\\bin", true)).toBe("C:\\d\\agy-bin");
+    });
+    it("keeps the full PATH for a sign-in on Windows and for every run on macOS", () => {
+      expect(acpPath("win32", "C:\\d\\agy-bin", "C:\\Windows\\System32;C:\\bin", false)).toBe("C:\\d\\agy-bin;C:\\Windows\\System32;C:\\bin");
+      expect(acpPath("darwin", "/d/agy-bin", "/usr/bin:/bin", true)).toBe("/d/agy-bin:/usr/bin:/bin");
+      expect(acpPath("darwin", "/d/agy-bin", "/usr/bin:/bin", false)).toBe("/d/agy-bin:/usr/bin:/bin");
+    });
+    it("signs out when the check's authenticate is refused because the server could not open a browser", async () => {
+      const m = manager({ adapters: withAcp() }); await m.load();
+      const { out, after } = await signOutTo(m);
+      refuse(after, -32603, NO_BROWSER);
+      expect(await out.done).toMatchObject({ phase: "disconnected", connection: null, error: null });
+      expect(await storage.loadVault("antigravity")).toBeNull();
+      expect(storage.readMetadata().signOutFailed).toBeUndefined();
+      const text = logged();
+      expect(text).toContain("doan: antigravity status check found no usable login: the server could not open a browser for a new sign-in");
+      expect(text).not.toContain("rundll32");
+    });
+    it("keeps the sign-out failed when the check's authenticate is refused for another reason", async () => {
+      const m = manager({ adapters: withAcp() }); await m.load();
+      const { out, after } = await signOutTo(m);
+      refuse(after, -32000, "quota exceeded");
+      expect(await out.done).toMatchObject({ phase: "error", error: { code: "sign_out_failed" } });
+      expect(storage.readMetadata().signOutFailed).toEqual(["antigravity"]);
+    });
+    it("keeps the sign-out failed when the check gets no answer in time", async () => {
+      const m = manager({ adapters: withAcp() }); await m.load();
+      const { out } = await signOutTo(m);
+      expect(await out.done).toMatchObject({ phase: "error", error: { code: "sign_out_failed" } });
+      expect(logged()).toContain("doan: antigravity status check failed: the server was stopped after 1000 ms without an answer");
     });
   });
   it("counts the status check's time limit from the server's initialize answer, not from its start", async () => {
