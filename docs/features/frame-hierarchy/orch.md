@@ -3,6 +3,7 @@
 - 출처: [spec.md](./spec.md) · [design.md](./design.md) · [tasks.md](./tasks.md)
 - 시작 hash: `8cd4fef50` (origin/develop과 같다)
 - 통합 브랜치: `feat/frame-hierarchy` → PR 대상 `develop` (lead가 merge)
+- lead 터미널: `term_270ab13c-ad2b-4436-94cb-2459f636322b`(Orca mail, 제목 `[conductor frame-hierarchy]`, 본문은 파일로)
 - 병렬 feature: canvas-docs(`feat/canvas-docs`). 겹치는 batch(F3)는 canvas-docs가 develop에 merge된 뒤 `origin/develop`을 merge하고(rebase·force push 없음) 시작한다.
 
 ## 결정 기록
@@ -14,6 +15,7 @@
 | 프로토타입 스크립트가 전체 기준 번호를 함께 보고할지 | conductor 판단 — design.md가 `/tdd`에서 정한다고 했다. F1-TS가 정하고 handoff에 적는다. 보드 drawer 번호와 같아야 한다 |
 | `ipc.ts` 번호 타입 변경으로 `controlTools.ts`가 컴파일되지 않을 때 | conductor 판단 — F1-TS·F2-APP는 typecheck에 필요한 최소 타입 수정만 한다. `doan_list_canvases` 출력·설명과 `doan_get_prototype` 설명은 F3 |
 | task 14 문서 승격 | conductor가 문서 커밋으로 한다(orchestrate §5) |
+| 결정 경로 | lead 지시: 제품·범위·구현 질문은 선택지와 추천을 붙여 lead에 mail로 묻는다. 사용자에게 직접 묻는 것은 PRODUCT·ARCHITECTURE에 적힌 것을 바꿀 때, 확정 draft와 사용자에게 보이게 다를 때, 실제 계정·로그인·사용자 기기 상태에 닿을 때뿐이다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
 
 ## batch
