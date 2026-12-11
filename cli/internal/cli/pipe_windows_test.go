@@ -25,36 +25,31 @@ func testPipeName(t *testing.T) string {
 	return `\\.\pipe\doan-` + hex.EncodeToString(b)
 }
 
-// servePipe creates one pipe instance as this user and hands each connected client to serve, one at a time.
+// servePipe creates one pipe instance as this user and hands each connected client to serve, one at a time, on the
+// same instance so the name never disappears between clients.
 func servePipe(t *testing.T, name string, clients int, serve func(*os.File)) {
 	t.Helper()
 	p, err := windows.UTF16PtrFromString(name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	create := func() windows.Handle {
-		h, err := windows.CreateNamedPipe(p, windows.PIPE_ACCESS_DUPLEX, windows.PIPE_TYPE_BYTE|windows.PIPE_WAIT, 1, 4096, 4096, 0, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return h
+	h, err := windows.CreateNamedPipe(p, windows.PIPE_ACCESS_DUPLEX, windows.PIPE_TYPE_BYTE|windows.PIPE_WAIT, 1, 4096, 4096, 0, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	first := create()
+	f := os.NewFile(uintptr(h), name)
 	go func() {
-		h := first
+		defer f.Close()
 		for i := 0; i < clients; i++ {
 			if err := windows.ConnectNamedPipe(h, nil); err != nil && !errors.Is(err, windows.ERROR_PIPE_CONNECTED) {
-				windows.CloseHandle(h)
 				return
 			}
-			f := os.NewFile(uintptr(h), name)
 			serve(f)
-			// DisconnectNamedPipe discards what the client has not read yet; flushing first waits for it.
+			// Flushing waits until the client has read everything. The last client then sees the handle close, which
+			// reads as EOF (ERROR_BROKEN_PIPE) like the app's; DisconnectNamedPipe would read as an error instead.
 			windows.FlushFileBuffers(h)
-			windows.DisconnectNamedPipe(h)
-			f.Close()
 			if i+1 < clients {
-				h = create()
+				windows.DisconnectNamedPipe(h)
 			}
 		}
 	}()
