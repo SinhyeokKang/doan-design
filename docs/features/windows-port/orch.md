@@ -90,6 +90,8 @@
 - **r2 blocker: Windows에서 빈 창**(main checkout `.scratch/windows-port/f-report-r2-1.md`) → fix worker `ctx_e33c6603a6c5`. 패키지본에서도 renderer 부팅 실패를 stderr에 남기게 한다.
 - **F-UNI-3 제거 뒤 남는 것**: `%APPDATA%\doan`, `%LOCALAPPDATA%\doan`, `%LOCALAPPDATA%\doan-app-updater`, `.codex\rules\doan.rules`, `HKCU\Software\Classes\doan`. BACKLOG에 적는다(제거 정리 범위는 PATH와 junction으로 정했다).
 - **r2·r3 "빈 창"은 가려진 창이었다**(main checkout `.scratch/windows-port/f-report-bisect.md`) — 다른 창 뒤에 뜬 Doan 창을 Chromium이 그리지 않았다. 앞으로 가져오면 r1·r3 모두 Welcome을 그린다. 커밋 회귀는 없다. 이 과정에서 넣은 F-DS-6 수정과 boot 로그(`20ff48f79`), opt-in boot trace(`3a777a9c6`)는 가려진 창으로 밝혀져 필요 없고 lint 경고 한도를 넘겨 되돌렸다. 첫 창이 설치 직후 뒤에 뜨는 문제는 Windows 첫 창 focus(실패 시 flashFrame)로 고친다(`81df3e43a`·`90a80c22e` 통합). F 체크리스트는 r3로 F-DS-6부터 이어간다.
+- **r3 결과 3**(`.scratch/windows-port/f-report-r3-3.md`): Claude·Grok(1.0.106) 로그인, F-DS-6, 설치 직후 자동 실행 창이 앞에 뜸 통과. Clone이 `destination_exists`로 실패 → worker `ctx_c400335cec48`(10:00–19:00 KST 동안 커밋 없이 worktree에 둔다).
+  - **받아들임**(conductor's call, BACKLOG): Grok 첫 로그인에서 Chrome의 local-network 권한 요청 뒤 페이지가 끝나지 않아 Open again이 필요하다(xAI·Chrome 동작). Clone 등 modal의 dim이 창 버튼 overlay에 적용되지 않는다(overlay는 DOM 밖이라 맞추려면 modal마다 `setTitleBarOverlay`를 바꿔야 하고, 분기를 늘리지 않는다).
 
 ## 배치
 
