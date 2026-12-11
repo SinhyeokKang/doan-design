@@ -23,6 +23,8 @@ export interface LocalServer {
   addFolder(folder: ServedFolder): string;
   updateFolder(key: string, folder: ServedFolder): void;
   removeFolder(key: string): void;
+  // A served document's text as the raw route reads it, or null for anything the raw route refuses.
+  docText(key: string, rel: string): Promise<string | null>;
   close(): Promise<void>;
 }
 
@@ -200,23 +202,30 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
       if (file === undefined) return notFound(res);
       return sendText(req, res, 200, file.type, Buffer.from(file.body, "utf8"));
     }
+    const read = await readDoc(route.folderKey, route.rel, route.kind === "raw");
+    if (route.kind === "page") {
+      return read.status === 404 ? notFound(res) : sendText(req, res, 200, "text/html; charset=utf-8", Buffer.from(docPageHtml(token), "utf8"), { "Content-Security-Policy": docPageCsp(`http://${HOST}:${port}`, token, route.folderKey) });
+    }
     // The page reads the raw route's refusal to show "missing"; the ordinary route's 404 tells a canvas no more than this.
-    const refuse = () => route.kind === "raw" ? sendText(req, res, 404, "text/plain; charset=utf-8", Buffer.alloc(0)) : notFound(res);
-    const folder = folders.get(route.folderKey);
-    if (folder === undefined) return refuse();
-    const located = await locate(folder, route.rel);
-    // `.md` as the disk spells it, as `doan check` reads it: `.MD` is not a document.
-    if (located === null || !located.rel.endsWith(".md")) return refuse();
+    // 413 and 415 tell it why it shows the unreadable state; only an in-scope document gets either.
+    return sendText(req, res, read.status, read.status === 200 ? "text/markdown; charset=utf-8" : "text/plain; charset=utf-8", read.text ?? Buffer.alloc(0));
+  }
+
+  // One read of a document for the raw route and main's link channel: the ordinary route's scope (locate), `.md` as the
+  // disk spells it (`.MD` is not a document), opened without following links or blocking on a FIFO, a regular file.
+  // `content` false stops after those checks (the page route).
+  async function readDoc(folderKey: string, rel: string, content: boolean): Promise<{ status: 200 | 404 | 413 | 415; text?: Buffer }> {
+    const folder = folders.get(folderKey);
+    if (folder === undefined) return { status: 404 };
+    const located = await locate(folder, rel);
+    if (located === null || !located.rel.endsWith(".md")) return { status: 404 };
     let file: FileHandle;
-    try { file = await openNoFollow(located.realFile); } catch { return refuse(); }
+    try { file = await openNoFollow(located.realFile); } catch { return { status: 404 }; }
     try {
       const stat = await file.stat();
-      if (!stat.isFile()) return refuse();
-      if (route.kind === "page") {
-        return sendText(req, res, 200, "text/html; charset=utf-8", Buffer.from(docPageHtml(token), "utf8"), { "Content-Security-Policy": docPageCsp(`http://${HOST}:${port}`, token, route.folderKey) });
-      }
-      // 413 and 415 tell the page why it shows the unreadable state; only an in-scope document gets either.
-      if (stat.size > DOC_MAX_BYTES) return sendText(req, res, 413, "text/plain; charset=utf-8", Buffer.alloc(0));
+      if (!stat.isFile()) return { status: 404 };
+      if (!content) return { status: 200 };
+      if (stat.size > DOC_MAX_BYTES) return { status: 413 };
       const bytes = Buffer.alloc(stat.size);
       let filled = 0;
       while (filled < bytes.length) {
@@ -225,8 +234,7 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
         filled += bytesRead;
       }
       const text = bytes.subarray(0, filled);
-      if (docTextProblem(text) !== null) return sendText(req, res, 415, "text/plain; charset=utf-8", Buffer.alloc(0));
-      return sendText(req, res, 200, "text/markdown; charset=utf-8", text);
+      return docTextProblem(text) !== null ? { status: 415 } : { status: 200, text };
     } finally {
       await file.close().catch(() => undefined);
     }
@@ -259,6 +267,10 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
     },
     removeFolder(key) {
       folders.delete(key);
+    },
+    async docText(key, rel) {
+      const read = await readDoc(key, rel, true);
+      return read.status === 200 && read.text ? read.text.toString("utf8") : null;
     },
     close() {
       return new Promise((resolve, reject) => {

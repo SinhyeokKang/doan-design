@@ -16,7 +16,7 @@ import type { StorageMode, StorageReason } from "./storage";
 import { folderEntry, openDecision, type FolderEntry } from "./view";
 import { watchFolder, type Change, type FolderWatch, type WatchedSource } from "./watch";
 import { sourcePrefix, type ProjectSource } from "./source";
-import type { DocBundle } from "./serve/docPage";
+import { docPageTarget, type DocBundle } from "./serve/docPage";
 
 export interface FolderFocus { from: string; root: string }
 export type ProjectInitResult = InitOutcome | { kind: "rerooted"; root: string; message: string } | { kind: "unavailable"; message: string };
@@ -24,6 +24,8 @@ export type ProjectInitResult = InitOutcome | { kind: "rerooted"; root: string; 
 export interface Shell {
   // `http://127.0.0.1:<port>/t/<token>/`: every canvas URL lives under it.
   readonly tokenBase: string;
+  // The text of the document a page URL main made names, read as the raw route reads it (serve/server.ts docText).
+  docText(url: string): Promise<string | null>;
   entries(): FolderEntry[];
   epoch(root: string): number | null;
   // The serving scope of the last `doan ls` (repo-relative); empty unless listed.
@@ -394,6 +396,10 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
 
   return {
     tokenBase: `http://${server.host}:${server.port}/t/${server.token}/`,
+    async docText(url) {
+      const target = docPageTarget(url, `http://${server.host}:${server.port}/t/${server.token}/`);
+      return target === null ? null : server.docText(target.folderKey, target.rel);
+    },
     entries,
     epoch(root) { return folders.get(root)?.epoch ?? null; },
     scope(root) { return [...(folders.get(root)?.scope ?? [])]; },

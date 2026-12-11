@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import type { ResponseRecord } from "../document/bindings";
 import { DOC_MAX_BYTES } from "./docPage";
 import { startServer, type LocalServer } from "./server";
+import { PROMPT_MS, withFifo } from "../fifo.fixture";
 
 interface Response { status: number; headers: IncomingHttpHeaders; body: string }
 
@@ -154,5 +155,24 @@ describe("response records", () => {
     expect(records).toEqual([]);
     await send(server.port, `/t/${server.token}/${key}/.doan/canvases/app/home.html`);
     expect(records.length).toBeGreaterThan(0);
+  });
+});
+
+describe("docText (main's read for the link channel)", () => {
+  test("reads an in-scope document by its folder key, as the raw route does", async () => {
+    expect(await server.docText(key, ".doan/canvases/app/home.spec.md")).toBe("# Home\n\nBody 한글\n");
+  });
+
+  test("reads nothing out of scope, withheld, through an escaping link, too large, binary or not .md", async () => {
+    for (const rel of ["docs/private.md", ".doan/canvases/app/.env.md", ".doan/canvases/app/link-out.md", ".doan/canvases/app/huge.md", ".doan/canvases/app/binary.md", ".doan/canvases/app/notes.MD", ".doan/canvases/app/gone.md"]) {
+      expect(await server.docText(key, rel), rel).toBeNull();
+    }
+    expect(await server.docText("f".repeat(32), ".doan/canvases/app/home.spec.md")).toBeNull();
+  });
+
+  test("a FIFO in the document's place is refused at once, never holding a thread", async () => {
+    const { value, ms } = await withFifo(join(repo, ".doan/canvases/app/pipe.md"), () => server.docText(key, ".doan/canvases/app/pipe.md"));
+    expect(value).toBeNull();
+    expect(ms).toBeLessThan(PROMPT_MS);
   });
 });

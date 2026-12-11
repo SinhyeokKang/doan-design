@@ -51,7 +51,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants as fsConstants, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { mkdir, open, readFile, type FileHandle } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_SELECTIONS, type PrototypeRequest, type PrototypeResponse, type Selection } from "../formats/types";
@@ -127,8 +127,6 @@ import { DOC_BUNDLE } from "./docBundle";
 import { docFrameProven, docLinkDecision, docLinkRequest, docOfLink, type DocLinkAnswer } from "./docChannel";
 import { activeDoc, sendViewing, shownDocReport, type ShownDocReport } from "./shownDoc";
 import { promptViewing } from "./conversation/prompt";
-import { docFile } from "./shell";
-import { DOC_MAX_BYTES, docTextProblem } from "./serve/docPage";
 import { linksInArgv, openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
 import { sidebarSection } from "./sidebarSnapshot";
 import { applyWork, expireWork, nextWorkExpiry, retainWorkRoots, workItems, workItemsChanged, type WorkState } from "./workState";
@@ -2103,9 +2101,7 @@ async function start(): Promise<void> {
     const doc = docOfLink(ready.entries(), request);
     const main = await windowDebugger?.mainFrame();
     if (doc === null || !main || !docFrameProven(documents.frames(), main, request.url)) return { kind: "refused" };
-    const entry = ready.entries().find(item => item.path === request.root);
-    const file = docFile(request.root, entry?.kind === "list" ? entry.sources ?? [] : [], doc.path);
-    const text = await readDocText(file);
+    const text = await ready.docText(request.url);
     const answer = docLinkDecision(request.href, doc, () => text);
     if (answer.kind !== "external") return answer;
     try { await electronShell.openExternal(answer.url); return answer; } catch { return { kind: "refused" }; }
@@ -2354,25 +2350,3 @@ app.on("will-quit", () => {
   runtime?.disposeSync();
   void shell?.dispose();
 });
-
-// A document's text for its link list, as the raw route reads it: at most DOC_MAX_BYTES, UTF-8 without NUL, else nothing.
-async function readDocText(file: string): Promise<string | null> {
-  let handle: FileHandle | undefined;
-  try {
-    handle = await open(file, "r");
-    const bytes = Buffer.alloc(DOC_MAX_BYTES + 1);
-    let filled = 0;
-    while (filled < bytes.length) {
-      const { bytesRead } = await handle.read(bytes, filled, bytes.length - filled, filled);
-      if (bytesRead === 0) break;
-      filled += bytesRead;
-    }
-    const text = bytes.subarray(0, filled);
-    if (filled > DOC_MAX_BYTES || docTextProblem(text) !== null) return null;
-    return text.toString("utf8");
-  } catch {
-    return null;
-  } finally {
-    await handle?.close().catch(() => undefined);
-  }
-}
