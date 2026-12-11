@@ -161,16 +161,17 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     // Only the git signal changed: nothing is listed, served or reloaded.
     if (!change.reread && !change.served && change.names === undefined) return false;
     // Decided before the read: names say what changed, the listing does not. A served change without its names reloads.
-    const names = change.names === undefined && change.servedNames === undefined ? undefined
+    const names = change.names === undefined && change.servedNames === undefined ? (change.served ? null : undefined)
       : change.names === null ? null : [...change.names ?? [], ...change.servedNames ?? []];
     const design = names === undefined ? undefined : classifyDesignChange(names);
     if ((change.served && change.servedNames === undefined) || design?.bumpServed) folder.servedRev++;
     for (const path of design?.revPaths ?? []) folder.canvasRevs.set(path, (folder.canvasRevs.get(path) ?? 0) + 1);
     let reread = change.reread;
-    if (design?.docPaths.length && folder.entry.kind === "list") {
+    if (names !== undefined && folder.entry.kind === "list") {
       const listed = folder.entry.canvases.flatMap(row => row.docs ?? []);
       const sources = folder.entry.sources ?? [];
-      const docs = docChanges(design.docPaths, listed, path => existsSync(docFile(folder.path, sources, path)));
+      // A served change without its names may have replaced a bound document's folder.
+      const docs = docChanges(change.served && change.servedNames === undefined ? null : names, listed, path => existsSync(docFile(folder.path, sources, path)));
       for (const path of docs.revs) folder.docRevs.set(path, (folder.docRevs.get(path) ?? 0) + 1);
       reread ||= docs.reread;
     }

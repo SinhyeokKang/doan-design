@@ -1,5 +1,6 @@
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   realpathSync,
@@ -14,7 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
-import { classifyDesignChange } from "./designChange";
+import { classifyDesignChange, docChanges } from "./designChange";
 import { createRefresher, watchFolder, type Change, type FolderWatch } from "./watch";
 
 // Pass-through spy: shows which paths got a watcher of their own, counts raw events so a test can wait until they
@@ -431,7 +432,7 @@ describe("watchFolder classifies changes", () => {
     }, { ...REREAD, names: [".doan/canvases/a.html", ".doan/ds/a.html"] });
     const names = w.merged().names;
     expect(names).toBeDefined();
-    expect(classifyDesignChange(names ?? null)).toEqual({ bumpServed: false, revPaths: [".doan/canvases/a.html", ".doan/ds/a.html"], docPaths: [] });
+    expect(classifyDesignChange(names ?? null)).toEqual({ bumpServed: false, revPaths: [".doan/canvases/a.html", ".doan/ds/a.html"] });
   });
 
   // A new watch target gets a delete-and-recreate test. The `.doan` watcher sees `ds` itself go and come back, so every
@@ -1085,5 +1086,25 @@ describe("createRefresher served names", () => {
     await vi.waitFor(() => expect(runs).toHaveLength(2));
     expect(runs[1]).toEqual(SERVED);
     refresher.close();
+  });
+});
+
+describe("watchFolder and a bound document's folder wiped and recreated", () => {
+  // The recreated folder's own file events can arrive before its new watcher: the folder's name above the document must
+  // still re-read the listing, so a document listed missing by the wipe shows again.
+  test("the changes after the recreate re-read the listing for the bound document", async () => {
+    const root = repo();
+    mkdirSync(join(root, "docs/served"), { recursive: true });
+    writeFileSync(join(root, "docs/served/guide.md"), "# a");
+    const w = await watchScope(root, ["docs/served"]);
+    const listed = [{ path: "docs/served/guide.md", problem: "missing" }];
+    w.reset();
+    rmSync(join(root, "docs/served"), { recursive: true });
+    mkdirSync(join(root, "docs/served"));
+    writeFileSync(join(root, "docs/served/guide.md"), "# b");
+    // As shell.ts reads a change: a served one without its names is unknown.
+    const rereads = () => w.calls().some(call => call.reread ||
+      docChanges(call.served && call.servedNames === undefined ? null : [...call.names ?? [], ...call.servedNames ?? []], listed, path => existsSync(join(root, path))).reread);
+    await vi.waitFor(() => expect(rereads()).toBe(true), { timeout: 5_000, interval: 20 });
   });
 });
