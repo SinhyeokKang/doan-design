@@ -13,7 +13,9 @@
 | task 17 성능 측정 명령 | 사용자: 일회성 `.scratch/canvas-docs/` probe. 진입 파일 크기는 빌드 산출물 크기, 첫 렌더는 PoC 하네스를 다시 쓴다. 레포에 스크립트를 더하지 않는다 |
 | task 20 IIFE 생성 스크립트 | 사용자: `node app/scripts/docViewerBundle.mjs [--check]`(`viewerInspect.mjs` 패턴). AGENTS.md Commands에 더한다 |
 | task 22 export 오프라인 확인 | 사용자: app 의존성 Playwright의 Chromium에서 `context.setOffline(true)` 뒤 `file://` export를 여는 `.scratch` probe, 스크린샷을 남긴다 |
-| 좁은 창에서 문서·대화 패널·보드 360이 다 안 들어갈 때 줄어드는 순서 | conductor 판단 — design.md가 `/tdd`에서 정한다고 했다. S1-TS가 정하고 handoff에 적는다 |
+| 좁은 창에서 문서·대화 패널·보드 360이 다 안 들어갈 때 줄어드는 순서 | 사용자: S1-TS 안을 유지한다. 대화 패널을 먼저 잡고, 문서 패널은 보드 360을 지키려고 280 아래로도 줄어든다(출시된 'maximum wins'). 최소 창 960에 사이드바·대화 320이 열리면 문서 패널이 36px이 되는 것은 BACKLOG 한계로 적는다 |
+| markdown 변환기 | conductor 판단 — S1-TS가 240k 조작 입력에서 가장 덜 느린 markdown-it 15.0.3 + markdown-it-footnote 4.0.0을 골랐다. main은 돌리지 않고 문서 페이지에서만 돈다 |
+| NOTICE 갱신 | conductor 판단 — 루트 NOTICE는 제3자 패키지를 적지 않는 것이 지금 규약이다(react-markdown도 없다, ARCHITECTURE §9 'Notices'). 새 패키지로 NOTICE를 바꾸지 않는다 |
 | 문서 fingerprint 출처(task 19) | 2단계 `/tdd` 전에 S2-APP가 제안하고 conductor가 정한다. 제품 동작이 바뀌면 사용자에게 묻는다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
 
@@ -44,3 +46,8 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 ## 통합과 검증 기록
 
 (batch를 통합할 때마다 여기에 적는다.)
+
+- 중단 시점 상태(사용량 한도로 멈췄다, 아직 아무 batch도 통합하지 않았다):
+  - S1-TS: `133f6817a`·`79d90e416`·`d15135624`(수정 라운드 1). 독립 리뷰 🔴 0. 남은 것: `doc-ref` fixture 테스트(S1-GO 통합 뒤).
+  - S1-GO: `dfafd1090..86d405b54`(7커밋). go test·vet·windows vet·typecheck 통과. 남은 것: `npm --prefix app test` 미완료, 독립 리뷰 전.
+  - 다음 순서: S1-GO 독립 리뷰 → 두 batch cherry-pick → S1-TS에 fixture 테스트 → S1-APP.
