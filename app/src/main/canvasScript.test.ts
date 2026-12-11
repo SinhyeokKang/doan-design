@@ -1721,6 +1721,16 @@ describe("canvasScript frame hover", () => {
     expect(ofType(canvas, "hover")).toHaveLength(1);
   });
 
+  test("hover-frame on a nested frame's label posts that frame, not the frame a click would enter first", () => {
+    const { canvas, button } = nestedCanvas();
+    canvas.fromParent({ type: "hover-frame", index: 1, id: "b", seq: 1 });
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ seq: 1, rect: { x: 20, y: 20, width: 100, height: 60 }, frame: { index: 1, id: "b" } });
+    // The pointer back on the canvas hovers what the next click selects again.
+    canvas.fireWindow("pointermove", input({ target: button }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ frame: { index: 0, id: "a" } });
+  });
+
   test("hover-frame on the selected frame posts no box, as a hover there would", () => {
     const { canvas } = heroCanvas();
     canvas.fromParent({ type: "select-anchor", seq: 1, frame: "hero" });
