@@ -15,6 +15,49 @@
 
 PRODUCT §3 Out of scope 2(Enforcing a canvas format)는 Doan이 읽는 최소 속성만 규약으로 둔다. 이 기능은 선택 속성 하나(`doan:doc` meta)를 더할 뿐이고, 에이전트가 넣은 곳에서만 계약이 된다. 같은 Out of scope 2가 이미 선택 속성 셋(prototype mark, `data-doan-goto` 등)을 그렇게 다룬다. 그래서 Out of scope를 건드리지 않는다고 판단했다. 마지막 문서 task에서 Out of scope 2의 선택 속성 목록에 `doan:doc`을 더한다. Out of scope 7(앱은 내용을 쓰지 않는다)도 지킨다. 앱은 문서를 읽기만 한다.
 
+## 리뷰에서 정한 것 (feature-review, 사용자 결정 포함)
+
+이 절이 아래 본문과 다르면 이 절을 따른다.
+
+- **export(사용자 결정)**: export는 Go `cli/internal/export/`가 앱 없이 만든다. 앱의 Export도 CLI를 부른다. 앱과 같은 번들 renderer(markdown, mermaid)를 export 파일에 싣고, 문서는 캔버스처럼 sandbox srcdoc iframe 안에서 그린다. 그래서 `doan export`는 지금처럼 앱 없이 돈다. 상대 이미지는 Go가 data URL로 넣는다. offscreen render로 SVG를 만드는 안은 버린다(`--webp`는 frame과 element만 그린다). viewer는 버전 없이 `TestExportOutputIsPinned`가 고정하므로 그 고정값을 갱신한다. 파일 크기가 커지는 것은 한계로 둔다.
+- **선택(사용자 결정)**: 문서 탭에서도 보드 선택은 유지된다. `active`는 선택과 `view`를 함께 돌려주고, guide는 `view`가 문서이면 "이거"를 문서로 읽게 한다.
+- **⌘F(사용자 결정)**: 문서 탭에서는 문서 안에서 찾는다. 보드 Find와 같은 찾기 막대를 쓰고, 문서 iframe에 찾기를 보낸다(구현은 PoC에서 확인).
+- **문서 목록의 출처**: 앱은 `ls`의 `docs`를 쓴다. TS `resolveDoc`은 두지 않는다. 서버는 기존 `inScope`와 realpath로 요청마다 다시 검증한다.
+- **링크**: 새 통로를 만든다. 지금 있는 "기존 링크 처리 경로"는 없다. 메인 창은 `setWindowOpenHandler`로 창 열기를 막고, `data-doan-goto`는 prototype에서만 쓴다.
+  - 문서 페이지는 클릭을 main에 알린다. main은 그 frame의 committed URL이 이 문서 페이지인지 확인한다.
+  - 외부 href는 main이 그 `.md`에서 직접 뽑은 링크 목록에 있을 때만 브라우저로 연다. 캔버스가 같은 메시지를 위조해도 아무것도 열리지 않는다(postmortem 2026-12-07 layout message).
+  - 지원하는 링크: `#heading`(같은 문서 안), 같은 캔버스에 묶인 다른 문서(그 탭), `other.html`·`other.html#frame`(그 캔버스, 그 frame), `http(s)`(브라우저). `javascript:`, `file:`, `data:`와 그 밖의 링크는 거절한다.
+  - `viewing`과 `view`는 iframe 메시지가 아니라 renderer의 탭 상태로 만든다.
+- **socket 버전**: 버전 하나가 명령 하나를 맡는다(지금 `open` v4, `active` v14).
+  - `active`는 새 버전 → v14 → v1 순으로 fallback한다(2 s 안).
+  - `open`은 `--doc`일 때만 새 버전을 쓴다. 이전 앱이면 `app_protocol_mismatch`와 버전 안내를 낸다. `--doc`이 없으면 v4를 그대로 쓴다.
+  - conversation token 허용 목록에 새 버전을 더한다.
+  - `{view}`만 있는 reply와 root가 다를 때의 답을 정한다.
+  - `ls`·`active`의 `result`에는 schema가 없다(§11 예외). 모양은 §12와 Go 통합 테스트가 고정한다.
+- **deep link**: 문법에 `doc` 파라미터를 더한다. `open-link/cases.json`과 보안 경계 문구도 함께 고친다.
+- **문서 페이지 서빙**:
+  - CSP: `default-src 'none'`, script는 번들 경로만, img는 같은 folder key와 `data:`만 허용한다.
+  - 원문 크기 상한은 `/tdd`에서 정한다. 응답 기록(`onResponse`, new·changed 점)에서 문서 페이지를 뺀다. 번들 경로는 hex folder key와 겹치지 않는 예약 segment에 둔다.
+  - 문서 iframe은 보드 iframe·controller와 분리한다. 탭을 바꿔도 보드는 살아 있다(postmortem 2026-10-22 dead board).
+  - mermaid는 IIFE 단일 파일인지, 동적 chunk import가 opaque origin에서 되는지를 PoC로 확인한다.
+  - 새 패키지는 `--save-exact`로 넣고 NOTICE를 갱신한다.
+- **감시 분류**: 지금은 캔버스 디렉터리 안의 `.md`가 바뀌면 `bumpServed`가 열린 캔버스를 모두 reload한다(`designChange.ts`). 묶인 문서의 변경은 그 문서 탭만 다시 그리게 분류하고, 문서 페이지가 원문을 다시 받아 제자리에서 그린다. handshake 뒤 명령을 다시 보내는 것은 postmortem 2026-12-07(srcdoc)을 따른다.
+- **`doan check <doc>.md`**: 지금은 usage_error다(`check.go`). `.md` 경로를 받아, 그 문서를 묶은 캔버스만 결과에 낸다. 어디에도 묶이지 않은 문서를 넘기면 경고 없이 빈 결과다. guide 규칙 E의 경로 목록과 turn prompt의 check 줄도 바뀌므로 `/control-eval` 대상이다.
+- **`viewing`**: turn prompt의 `context` 안에 둔다. 그래야 untrusted 문장의 대상이 된다. 제목은 길이와 제어 문자를 제한한다. 큐와 예약 전송은 Send 시점의 탭으로 고정한다. composer tray에 "Viewing <title>" 줄을 두고, 보낸 메시지에도 남긴다.
+- **보드를 움직이는 진입점**: frame이나 element를 대상으로 하는 이동은 캔버스 탭으로 바꾼 뒤 움직인다. 대상은 `open --frame`, chip Locate, reply chip, Quick Open frame, Following, 앱 제어의 `doan_change_view`·`doan_change_selection`·`doan_capture_area`·`doan_locate`·`doan_inspect`다. 대상이 없는 `doan open`과 handoff는 기억한 탭을 연다. 화면 조회는 `doan_get_view`가 `view`를 돌려준다.
+- **문서 탭의 보드 도구**:
+  - Picker와 ⌘L은 "캔버스가 보일 때만" 규칙대로 이유를 보이며 비활성이 된다.
+  - Capture area는 숨긴다.
+  - ⌘=, ⌘−, ⌘0, ⌘1, ⇧2는 비활성이다. ⌘R은 문서를 다시 읽는다.
+  - frame drawer와 zoom은 레이아웃이 밀리지 않게 비활성으로 둔다(draft에서 확정).
+  - Hide UI는 그대로다.
+- **탭 키보드**: ⌃Tab/⌃⇧Tab, APG tabs(tablist 하나만 Tab stop, ←/→). ⌘숫자는 쓰지 않는다. tabpanel은 탭으로 이름을 받고, 문서 iframe의 `title`은 문서 제목이다. 포커스가 iframe 안에 있을 때 Esc의 순서는 draft에서 정한다.
+- **탭 기억**: root와 캔버스 경로로 기억한다(postmortem 2026-11-01). 사라진 문서는 캔버스 탭으로 돌아간다. 순서가 바뀌면 path로 선택을 유지한다. 문서가 meta에서 빠지면 캔버스 탭으로 돌아가고 toast로 알린다. 없거나 범위 밖인 문서의 탭에는 미리 alert 표시와 설명을 붙인다.
+- **문서 탭을 보는 동안 캔버스가 바뀌면**: 캔버스 탭으로 돌아왔을 때 바뀐 캔버스가 정상 높이로 보인다(postmortem 2026-10-26 off-screen reload).
+- **guide**: 기존 `docs/` 파일은 `.doan/` 아래로 옮기라고 안내한다. serve는 넓히지 않는다. 캔버스를 옮길 때는 문서도 함께 옮기고 `doan:doc` 상대 경로를 고치라고 안내한다. linked source의 serve 경로 안 문서는 범위 안이다. body나 `<template>` 안의 `doan:doc`은 무시한다(head만 읽는다).
+- **스킬**: 문서 사용법은 `cli/internal/cli/skill.md`에 넣는다. skill stub은 discovery 전용이라 바꾸지 않는다.
+- **범위 밖 추가**: prototype export의 문서. 한계: 제목이 같은 문서는 tooltip의 path로 구분한다. viewer는 탭을 URL hash에 남기지 않는다. JavaScript 없이 여는 viewer(Quick Look)에서는 문서를 볼 수 없다.
+
 ## 영향 받는 구성 요소
 
 ### 규약 (ARCHITECTURE §1 'Conventions')
@@ -109,10 +152,10 @@ PRODUCT §3 Out of scope 2(Enforcing a canvas format)는 Doan이 읽는 최소 �
 
 ## PoC 의존
 
-1. sandbox iframe(`allow-scripts`, opaque origin) 안에서 mermaid가 `securityLevel: strict`로 그려지는지, 번들 크기와 첫 렌더 시간이 견딜 만한지 확인한다.
-2. export 때 mermaid를 offscreen render로 SVG로 바꿀 수 있는지 확인한다.
+1. sandbox iframe(`allow-scripts`, opaque origin) 안에서 번들 markdown renderer와 mermaid(`securityLevel: "strict"`)가 그려지는지 확인한다. 단일 파일(IIFE)로 되는지, 동적 chunk import가 되는지도 본다. 기준은 번들 2 MB 이하, 첫 렌더 500 ms 이하이고, 넘으면 사용자에게 묻는다.
+2. 같은 번들을 export 파일 안의 srcdoc sandbox iframe에 실었을 때 오프라인으로 그려지는지 확인한다(Chrome, Safari, Firefox). 문서 iframe 안에서 찾기(⌘F)가 되는지도 본다.
 
-이 둘을 첫 task로 둔다. 실패하면 export에서는 mermaid를 코드 블록으로 남기는 대안을 사용자에게 묻는다.
+둘 다 첫 task다. 실패하면 사용자에게 묻는다.
 
 ## 디자인 draft
 
