@@ -19,6 +19,7 @@
 | 끌기 판정·ImageWell 상태 순수 함수(task 5 일부, design 6·7) | C가 맡는다(renderer) — conductor 판단 |
 | DS canvas 이미지 변형·`docs/design/project.md` 측정값(task 14 일부) | C가 `/design-sync`와 함께 한다 — conductor 판단 |
 | NOTICE 범위 | 새 Third-party software 절에 CLI가 링크하는 Go 모듈 전부를 적는다(`go version -m`). PR 본문에 기존 누락도 닫는다고 적는다 — lead 결정 |
+| `mainEmpty` 비활성 문구 | 경로 없는 "Doan can't find the main checkout, so you can't add a project image." design.md·PRODUCT 승격에 적는다 — lead 결정 |
 | task 14의 "디렉터리 삭제 확인" | `test ! -d docs/features/project-thumbnail` — conductor 판단 |
 
 ## Batch
@@ -52,3 +53,5 @@
 - R-A: 🔴0 🟡3 ⚪7(`.scratch/review-A.md`). 결정(conductor, ARCHITECTURE §12·design.md 근거): `image_*`·`thumbnail_unavailable` exit 2, `thumbnail_write_failed` exit 1. root 이유 셋 유지·바로잡기. FIFO 거절, Windows 공유 위반 재시도, testdata 라이선스 표기. ⚪2·⚪4는 design.md 한계에 적음. fix round 1: dispatch `ctx_a34fd0c58516`
 - A 통합: `2976afcf6`..`6bbf27977`(9 commits). 통합 HEAD에서 `go test ./...`·`go vet ./...`·Windows vet PASS. B에 바뀐 root 규칙과 CLI 계약을 알림
 - A 정리: 작업자 release, `pt-a` worktree·branch 삭제. handoff는 `.scratch/handoff-A.md`
+- B 완료: `7680c48d1`·`9ff497e76`. 계획과 다른 점: 썸네일 root마다 감시 하나(메인 등록 여부와 무관), `watch.ts`가 썸네일 이름을 무시, 쓰기는 `config:write` 위 `writeProjectImage`. 남은 것: `mainEmpty` 문구(lead에 질문), 부모 폴더까지 없는 하위 root는 다음 다시 읽기 때 감지. R-B: dispatch `ctx_bc00dffcb295`
+- R-B: 🔴0 🟡2 ⚪6(`.scratch/review-B.md`). 🟡 둘 고침(fix round 1), 하위 root 부모 없음·Windows 핸들은 design.md 한계에 적음, 끌어놓은 UNC 경로는 받는다(design.md '끌어놓기')

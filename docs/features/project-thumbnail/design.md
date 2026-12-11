@@ -64,6 +64,7 @@
   - 접근성 이름: 비어 있으면 "Add project image", 있으면 "Project image"(메뉴 버튼).
   - tooltip 둘째 줄: "Shown for every worktree. Saved in <~ 경로>/.doan/thumbnail.png." `aria-describedby`로도 연결한다.
   - 비활성(메인 미설정): "Set up the main checkout (<~ 경로>) to add a project image." / (메인이 지워짐): "Doan can't find the main checkout (<~ 경로>), so you can't add a project image."
+  - Git이 메인 checkout을 알려 주지 않을 때(bare repository, 읽을 수 없는 Git 정보): 경로 없이 "Doan can't find the main checkout, so you can't add a project image."
   - 파일 선택 창: 제목 "Choose Project Image", 버튼 "Choose". 이미지 형식만 고를 수 있다. Windows 대화상자 규칙(PRODUCT 'Panels')을 따른다.
   - 실패: "Couldn't use this image. Choose a PNG, JPEG, WebP or GIF file." / "Couldn't use this image because it's larger than 20 MB." / "Couldn't use this image because it's larger than 8192 × 8192 pixels." / "Couldn't use this image because it's animated. Choose a still image." / "Couldn't read this image. Choose another file." / "Couldn't save the project image: <이유>" / "Couldn't remove the project image: <이유>"
 - 메뉴는 출시된 메뉴 primitive(`contextMenu.tsx`, ARCHITECTURE 'Shared context menu')를 쓴다. 메뉴가 열린 채 파일이 바깥에서 바뀌면 메뉴를 닫는다. Esc로 닫으면 포커스가 well로 돌아온다(트리거를 `display:none`으로 숨기지 않는다, postmortem 2026-11-03).
@@ -126,6 +127,8 @@
 - Keep out of Git에서는 되돌릴 수 없다. Remove는 원본에서 만든 256 px 사본을 지우는 것이고 원본은 남는다. 다시 넣으면 된다.
 - 메인 checkout이 지워지거나 미설정이면 썸네일이 보이지 않는다.
 - 비정상 종료로 남은 임시 파일은 다음 쓰기 때 지운다(1분이 지난 것만. 다른 worktree에서 동시에 쓰는 임시 파일을 지우지 않는다). 그 전에 Include in Git이면 `git status`에 보일 수 있다.
+- Doan root가 하위 폴더이고 그 부모 폴더까지 메인 checkout에 없으면, 폴더가 생겨도 바로 알지 못하고 다음 폴더 다시 읽기(창 포커스, Project Settings 열기) 때 보인다.
+- Windows에서는 썸네일 감시가 Doan에 등록되지 않은 메인 checkout과 그 부모 폴더의 핸들을 잡으므로, 그동안 그 상위 폴더 이름을 바꿀 수 없다(실제 Windows에서 확인하지 않았다).
 - 상한 안의 가장 무거운 원본(8192×8192 16비트 RGBA PNG)은 이 Mac에서 디코딩·축소에 약 3.3초, 메모리 약 640 MB가 든다. 앱의 CLI 시간 제한(10초) 안이지만 느린 기계에서는 여유가 작다.
 
 ## 관련 postmortem
