@@ -558,6 +558,7 @@ func TestSkillGuideSaysOnlyOpenAlsoOpensTheApp(t *testing.T) {
 	}
 }
 
+// Open failures recover through their own nextSteps (TestOpenReplyGuidance), so the line names none of them.
 func TestSkillGuideOpenCommand(t *testing.T) {
 	var command string
 	for _, l := range strings.Split(skillBody, "\n") {
@@ -569,11 +570,6 @@ func TestSkillGuideOpenCommand(t *testing.T) {
 		"- `doan open <canvas path> [--frame <id> [--prototype]] --json`",
 		"`--prototype` plays that marked frame alone in its window (`prototype: true`)",
 		"Returns `{opened, frame}`; `frame` is `found`, `missing` (say only the canvas opened) or `none`",
-		"On failure: `canvas_not_found`",
-		"`project_not_open` or `app_not_running` (as for `doan active`)",
-		"`busy` (`message` says what blocks; they finish it, then ask again)",
-		"`app_launch_failed`",
-		"`app_protocol_mismatch` (update Doan)",
 	} {
 		if !strings.Contains(command, required) {
 			t.Errorf("doan open guidance is missing: %s", required)
