@@ -13,7 +13,7 @@ import type { FolderEntry } from "./view";
 export interface NotificationHandle {
   show(): void;
   close(): void;
-  on(event: "click" | "close" | "show" | "failed", listener: (...args: unknown[]) => void): unknown;
+  on(event: "click" | "show" | "failed", listener: (...args: unknown[]) => void): unknown;
 }
 export type TestNotificationReply = { kind: "sent" } | { kind: "failed" };
 
@@ -41,7 +41,8 @@ export function conversationNames(conversations: readonly ConversationMetadata[]
 }
 
 export function createNotifyService(deps: NotifyDeps) {
-  // One per conversation: macOS drops the click of a notification whose object was collected.
+  // One per conversation, held past its close: macOS and Windows drop the click of a notification whose object was
+  // collected, and Windows reports a toast moving into the Action Center as a close.
   const held = new Map<string, { notification: NotificationHandle; kind: NotificationKind; requestId?: string }>();
   let test: NotificationHandle | null = null;
 
@@ -62,7 +63,6 @@ export function createNotifyService(deps: NotifyDeps) {
       if (planned === null) return;
       const notification = deps.create({ title: planned.title, body: planned.body });
       notification.on("click", () => { release(event.conversationId, notification); deps.clicked(planned.target); });
-      notification.on("close", () => release(event.conversationId, notification));
       // Not allowed by macOS (a development build always is not): logged only, the person is not asked again.
       notification.on("failed", (_event: unknown, error: unknown) => { release(event.conversationId, notification); deps.log("doan: macOS refused a notification", error); });
       // The newer one says what happened last; the older one would only lead to the same conversation.

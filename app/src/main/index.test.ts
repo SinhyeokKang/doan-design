@@ -63,6 +63,7 @@ const mocks = await vi.hoisted(async () => {
   // Electron's Notification as main uses it: shown, closed, clicked, refused.
   class Notification extends EventEmitter {
     static instances: Notification[] = [];
+    static handleActivation = vi.fn();
     show = vi.fn();
     close = vi.fn();
     constructor(readonly options: { title: string; body: string }) {
@@ -4318,11 +4319,28 @@ describe("the first window's focus at launch", () => {
     expect(window().flashFrame).toHaveBeenCalledOnce();
   });
 
+  // A toast whose Notification is gone reaches only handleActivation, which names no conversation.
+  test("a Windows launch handles toast activations by bringing the window forward, flashing when focus is refused", async () => {
+    await launch({ platform: "win32", background: false });
+    await vi.waitFor(() => expect(mocks.Notification.handleActivation).toHaveBeenCalledOnce());
+    window().isFocused.mockReturnValue(true);
+    vi.advanceTimersByTime(CHECK_MS);
+    window().isFocused.mockReturnValue(false);
+    window().focus.mockClear();
+    const activated = mocks.Notification.handleActivation.mock.calls[0]![0] as (details: { type: string; arguments: string }) => void;
+    activated({ type: "click", arguments: "" });
+    expect(window().focus).toHaveBeenCalledOnce();
+    expect(window().webContents.send).not.toHaveBeenCalledWith("notifications:click", expect.anything());
+    vi.advanceTimersByTime(CHECK_MS);
+    expect(window().flashFrame).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
   test("a macOS launch neither focuses nor flashes the window", async () => {
     await launch({ platform: "darwin", background: false });
     vi.advanceTimersByTime(CHECK_MS);
     expect(window().focus).not.toHaveBeenCalled();
     expect(window().flashFrame).not.toHaveBeenCalled();
+    expect(mocks.Notification.handleActivation).not.toHaveBeenCalled();
   });
 });
 

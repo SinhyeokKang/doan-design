@@ -857,7 +857,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   return window;
 }
 
-// Windows can open a launched window behind the app in use, where Chromium does not paint it. The foreground lock may
+// Windows can open a launched window, or one a notification click shows, behind the app in use, where Chromium does not paint it. The foreground lock may
 // refuse focus to a process another one started (the installer's auto-launch); the taskbar button then flashes instead.
 const LAUNCH_FOCUS_CHECK_MS = 1000;
 function focusOnLaunch(window: BrowserWindow): void {
@@ -907,7 +907,7 @@ function showFromNotification(target: NotificationTarget | null): void {
   if (appHidden) app.show();
   if (window.isMinimized()) window.restore();
   showWindow(window);
-  window.focus();
+  if (PLATFORM === "win32") focusOnLaunch(window); else window.focus();
   if (target) send("notifications:click", target);
 }
 
@@ -1560,6 +1560,9 @@ async function start(): Promise<void> {
     clicked: showFromNotification,
     log: (message, detail) => console.error(message, detail),
   });
+  // A toast whose Notification is gone (collected, or shown by an earlier run) reaches only this callback, without
+  // naming its conversation: the click shows the window.
+  if (PLATFORM === "win32") Notification.handleActivation(() => showFromNotification(null));
   const attachments = new AttachmentStore(join(userData, "attachments"), {
     thumbnail: bytes => {
       const image = nativeImage.createFromBuffer(Buffer.from(bytes)); if (image.isEmpty()) return null;
