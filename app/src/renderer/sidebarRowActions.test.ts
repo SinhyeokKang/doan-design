@@ -1,7 +1,7 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { CanvasRow, FolderEntry } from "../main/view";
-import { copiedPath, markReadState, readTargets } from "./sidebarRowActions";
+import { copiedPath, markReadState, pullAvailability, readTargets } from "./sidebarRowActions";
 
 const row = (path: string, unseen?: "new" | "changed"): CanvasRow => ({ path, url: path, ...(unseen ? { unseen } : {}) });
 const list = (path: string, canvases: CanvasRow[]): FolderEntry => ({ path, kind: "list", canvases, servedRev: 0 });
@@ -50,4 +50,26 @@ it("copies the path from the Git worktree's top, or from the registered folder o
   expect(copiedPath(undefined, ".doan/canvases/home.html")).toBe(".doan/canvases/home.html");
   expect(copiedPath({}, ".doan/ds/a.html")).toBe(".doan/ds/a.html");
   expect(copiedPath({ rel: "앱 & 웹" }, ".doan/canvases/로그인 화면 & 50%.html")).toBe("앱 & 웹/.doan/canvases/로그인 화면 & 50%.html");
+});
+
+describe("pullAvailability", () => {
+  const ready = { isGit: true, detached: false, rootState: "list", agentState: null, inFlight: null, locked: false } as const;
+
+  it("is not drawn outside Git, and available on a listed branch and on a worktree with a problem other than Missing", () => {
+    expect(pullAvailability({ ...ready, isGit: false })).toBeNull();
+    expect(pullAvailability(ready)).toEqual({ enabled: true });
+    expect(pullAvailability({ ...ready, rootState: "other" })).toEqual({ enabled: true });
+  });
+
+  it("gives one reason in a fixed order: locked, Missing, reading, this pull, another worktree's, working, waiting, detached", () => {
+    const all = { isGit: true, detached: true, rootState: "missing", agentState: "working", inFlight: "pulling", locked: true } as const;
+    expect(pullAvailability(all)).toEqual({ enabled: false, reason: "locked" });
+    expect(pullAvailability({ ...all, locked: false })).toEqual({ enabled: false, reason: "missing" });
+    expect(pullAvailability({ ...all, locked: false, rootState: "loading" })).toEqual({ enabled: false, reason: "loading" });
+    expect(pullAvailability({ ...all, locked: false, rootState: "list" })).toEqual({ enabled: false, reason: "pulling" });
+    expect(pullAvailability({ ...all, locked: false, rootState: "list", inFlight: "otherPulling" })).toEqual({ enabled: false, reason: "otherPulling" });
+    expect(pullAvailability({ ...all, locked: false, rootState: "list", inFlight: null })).toEqual({ enabled: false, reason: "working" });
+    expect(pullAvailability({ ...all, locked: false, rootState: "list", inFlight: null, agentState: "waiting" })).toEqual({ enabled: false, reason: "waiting" });
+    expect(pullAvailability({ ...all, locked: false, rootState: "list", inFlight: null, agentState: null })).toEqual({ enabled: false, reason: "detached" });
+  });
 });

@@ -13,7 +13,7 @@ vi.mock("node:child_process", async original => {
   const record = (name: string) => (...args: unknown[]) => { spawned.push(`${name} ${String(args[0])}`); throw new Error("git must not run"); };
   return { ...actual, spawn: record("spawn"), spawnSync: record("spawnSync"), exec: record("exec"), execSync: record("execSync"), execFile: record("execFile"), execFileSync: record("execFileSync"), fork: record("fork") };
 });
-const { parseGitConfig, readGitRemotes } = await import("./gitConfig");
+const { configEntries, gitDirs, parseGitConfig, readGitRemotes } = await import("./gitConfig");
 const { PROMPT_MS, withFifo } = await import("../fifo.fixture");
 
 for (const fixture of remoteFixtures.reads) {
@@ -264,4 +264,24 @@ test("normalizes absolute include paths so equivalent spellings detect cycles", 
   const root = repo("abs-norm", `[include]\n\tpath = ${join(temp, "abs-norm", ".git", "..", ".git", "config")}\n[remote "origin"]\n\turl = https://github.com/acme/studio\n`);
   const read = readGitRemotes(root, home);
   expect(read).toEqual({ ok: true, urls: ["https://github.com/acme/studio"], uncertain: true });
+});
+
+test("every setting is listed in file order, compared lowercased and named as written", () => {
+  expect(configEntries("[core]\n\tsshCommand = ssh -i k\n[remote \"Up\"]\n\tuploadPack = x\n[Credential \"https://A\"]\n\thelper\n[Sec.Sub]\n\tKey = v\n")).toEqual([
+    { section: "core", subsection: null, key: "sshcommand", value: "ssh -i k", name: "core.sshCommand" },
+    { section: "remote", subsection: "Up", key: "uploadpack", value: "x", name: "remote.Up.uploadPack" },
+    { section: "credential", subsection: "https://A", key: "helper", value: "true", name: "Credential.https://A.helper" },
+    { section: "sec", subsection: "sub", key: "key", value: "v", name: "Sec.sub.Key" },
+  ]);
+  expect(configEntries("[core\n")).toBeNull();
+});
+
+test("a linked worktree's git directory and the repository's common one", () => {
+  const main = repo("main", "[core]\n");
+  file(join(main, ".git", "worktrees", "side", "commondir"), "../..\n");
+  const side = join(temp, "side");
+  file(join(side, ".git"), `gitdir: ${join(main, ".git", "worktrees", "side")}\n`);
+  expect(gitDirs(main)).toEqual({ gitDir: join(main, ".git"), commonDir: join(main, ".git") });
+  expect(gitDirs(side)).toEqual({ gitDir: join(main, ".git", "worktrees", "side"), commonDir: join(main, ".git") });
+  expect(gitDirs(join(temp, "plain"))).toEqual({ ok: false, reason: "unreadable" });
 });
