@@ -103,11 +103,19 @@ test("a newer notification of the same conversation replaces the older one", () 
   expect(created[1]!.close).not.toHaveBeenCalled();
 });
 
-test("a dismissed or clicked notification is let go", () => {
+// Windows reports a toast moving into the Action Center as a close; a collected one no longer delivers its click there.
+test("a dismissed notification is still held: its later click shows the conversation, and its request's end removes it", () => {
   service.event(approval("c1", "r1"));
-  last().emit("close");
-  service.event(resolved("c1", "r1"));
-  expect(last().close).not.toHaveBeenCalled();
+  last().emit("close", { reason: "timedOut" });
+  last().emit("click");
+  expect(clicked).toHaveBeenCalledExactlyOnceWith({ conversationId: "c1", root: "/repo-c1" });
+  service.event(approval("c3", "r3"));
+  last().emit("close", { reason: "timedOut" });
+  service.event(resolved("c3", "r3"));
+  expect(last().close).toHaveBeenCalledOnce();
+});
+
+test("a clicked notification is let go", () => {
   service.event(approval("c2", "r2"));
   last().emit("click");
   service.event(resolved("c2", "r2"));
