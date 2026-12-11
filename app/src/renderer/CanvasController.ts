@@ -13,7 +13,7 @@ import { sizeBubblePlay } from "./prototypePlay";
 import { focusThroughActivation } from "./activationFocus";
 import { acceptSelectionMessage, anchorRequests, canvasPx, editableTarget, escapeAction, lastSelection, mainSelection, SELECTION_CAP_TEXT, SELECTION_LOST, selectionAfter, selectionAfterReload, selectionLostSomeText, selectedRectsFromLayout, shouldGuardEscape, sizeLabel, skippedChipsToast, unionRect, type AnchorRequest, type SelectionTrigger, type SelectionView } from "./selection";
 import { clampToArea, edgePanStep, edgePanVelocity, stepToFrame, type Edges } from "./edgePan";
-import { areaView, boardRectToScreen, boardToScreen, screenToBoard, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, MAX_SCALE, MIN_SCALE, panBy, revealView, selectionView, wheelAction, ZOOM_LIMITS, ZOOM_STEP, zoomAt, type Point, type View, type WheelInput } from "./viewport";
+import { areaView, boardRectToScreen, captureRect, boardToScreen, screenToBoard, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, MAX_SCALE, MIN_SCALE, panBy, revealView, selectionView, wheelAction, ZOOM_LIMITS, ZOOM_STEP, zoomAt, type Point, type View, type WheelInput } from "./viewport";
 import { scaleFactor } from "./zoomControl";
 import { canSelectMatch, clampMatch, findQuery, matchBounds, stepMatch } from "./canvasFind";
 import { currentFrame } from "./currentFrame";
@@ -21,7 +21,6 @@ import { pointAnchor, resolveChipTarget, targetAnchor } from "./canvasPicker";
 import { escapeStep, inFindBar, overlayOpen as pageOverlayOpen, toolShortcut, type CanvasTool, type ToolShortcut } from "./canvasTool";
 import { copyText } from "./copyText";
 import { textCopy } from "./canvasTextCopy";
-import { captureRect } from "./canvasCapture";
 import type { Rect } from "./canvasPicker";
 import { workFrameRect } from "./agentIndicator";
 import { measureLines } from "./measure";
@@ -1098,6 +1097,8 @@ export class CanvasController {
     this.stopDrag();
     this.endSelectionDrag(false, false);
     this.spaceHeld = false;
+    this.zoomHeld = false;
+    this.stopZoomDrag();
     this.clearJump();
     // A reload of the same row before its first layout still owes the picked frame and element.
     if (fresh) { this.pendingFrame = null; this.pendingLocate = null; }
@@ -1210,6 +1211,8 @@ export class CanvasController {
     this.stopDrag();
     this.endSelectionDrag(false, false);
     this.spaceHeld = false;
+    this.zoomHeld = false;
+    this.stopZoomDrag();
     this.endPick({ kind: "cancelled" });
     this.endCaptureWithBoard();
     this.endFind();
@@ -1983,7 +1986,6 @@ export class CanvasController {
     this.drawMarquee();
   }
 
-  // A click zooms one step around the pointer, ⌥ out; a drag past capture's minimum fits its area.
   private zoomDown = (event: PointerEvent): void => {
     if (event.button !== 0 || this.zoomCursor === null || this.zoomDrag !== null || this.captureLayer === null) return;
     this.captureLayer.setPointerCapture(event.pointerId);
@@ -2352,6 +2354,7 @@ export class CanvasController {
       this.textReleasedHere();
     }
     this.altHeld = event.altKey;
+    this.setZoomOut(event.altKey);
     // ⌘ or ⇧ released inside a focused canvas never reaches the app as a keyup; a stale one would be resent to every reload.
     this.metaHeld = event[PRIMARY];
     this.shiftHeld = event.shiftKey;
@@ -2502,18 +2505,13 @@ export class CanvasController {
     // after a frame without the layer has been drawn; a resting pointer keeps the canvas's cursor, so it shows the hand.
     if (show !== this.layerShown) {
       this.sendHoverCommand({ type: "hover-hand", hand: show });
-      const frame = this.frame;
-      if (!show && frame !== null) {
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          // The iframe's computed cursor starts as auto, so the first change is to default.
-          frame.style.cursor = frame.style.cursor === "default" ? "auto" : "default";
-        }));
-      }
+      if (!show) this.flipFrameCursor();
     }
     // A resting pointer keeps the canvas's cursor (POSTMORTEM 2026-11-13), so the canvas shows the zoom cursor too.
     if (zoom !== this.zoomCursor) {
       if (zoom !== null) this.makeCaptureLayer();
       this.sendHoverCommand({ type: "hover-zoom", zoom: zoom ?? "none" });
+      if (zoom === null && !show) this.flipFrameCursor();
     }
     const covering = capture || zoom !== null;
     if ((show && !this.layerShown) || (covering && !this.captureShown)) {
@@ -2537,6 +2535,15 @@ export class CanvasController {
     if (this.drag === null ? this.textHover : this.drag.mode === "text" || (this.drag.mode === "asking" && this.textHover)) this.layer.dataset.text = "";
     else delete this.layer.dataset.text;
     this.drawMarks();
+  }
+
+  private flipFrameCursor(): void {
+    const frame = this.frame;
+    if (frame === null) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      // The iframe's computed cursor starts as auto, so the first change is to default.
+      frame.style.cursor = frame.style.cursor === "default" ? "auto" : "default";
+    }));
   }
 
   // Does not publish or redraw: callers do, once the tool chosen during the drag is in.
@@ -2664,7 +2671,7 @@ export class CanvasController {
       // A held Space and a drag end with the document, even one the canvas replaced itself in the same iframe. Not on the
       // anchor document's change: the iframe's load event forgets that one while the document stays.
       this.endSelectionDrag(false, false);
-      if (this.spaceHeld || this.drag !== null) { this.spaceHeld = false; this.finishDrag(); }
+      if (this.spaceHeld || this.drag !== null || this.zoomHeld || this.zoomDrag !== null) { this.spaceHeld = false; this.zoomHeld = false; this.stopZoomDrag(); this.finishDrag(); }
       this.hoverResend = true;
     }
     const before = this.layoutDisplayKey();

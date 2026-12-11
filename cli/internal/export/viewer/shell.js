@@ -65,6 +65,8 @@ let drag = null;
 let zoomHeld = false;
 let zoomOutHeld = false;
 let zoomDrag = null;
+// The click a zoom press and release make is the zoom's, not a blank-board click that clears the selection.
+let zoomClickSpent = false;
 const zoomArea = $("zoom-area");
 // The frame labels (drawLabels): the frames they were built for, their nodes, the hovered one's place in them, a press on
 // one until its release, and whether the click that release makes is still to come.
@@ -475,6 +477,7 @@ function syncSurface() {
     zoomTold = zoom;
     canvas.contentWindow.postMessage({ type: "zoom", zoom: zoom ?? "none" }, "*");
     if (zoom === null) requestAnimationFrame(() => requestAnimationFrame(flipCursor));
+    if (mounted) inspector.zoomed();
   }
   board.toggleAttribute("data-grabbing", drag?.mode === "pan");
   board.toggleAttribute("data-text", drag === null ? textHover : drag.mode === "text" || (drag.mode === "asking" && textHover));
@@ -631,19 +634,26 @@ board.addEventListener("pointerdown", (event) => {
   if (at.x >= board.clientWidth || at.y >= board.clientHeight) return;
   event.preventDefault();
   board.setPointerCapture(event.pointerId);
+  zoomClickSpent = false;
   zoomDrag = { pointerId: event.pointerId, start: at, end: at };
   drawZoomArea();
 });
 
 board.addEventListener("pointermove", (event) => {
   if (zoomDrag === null || event.pointerId !== zoomDrag.pointerId) return;
+  // The primary button let go while another stays held: no pointerup comes until the last one is up.
+  if ((event.buttons & 1) === 0) {
+    stopZoomDrag();
+    syncSurface();
+    return;
+  }
   zoomDrag.end = boardPoint(event);
   drawZoomArea();
 });
 
-// A click zooms one step around the pointer, ⌥ out; a drag past capture's minimum fits its area (the app's areaView).
 board.addEventListener("pointerup", (event) => {
   if (zoomDrag === null || event.pointerId !== zoomDrag.pointerId) return;
+  zoomClickSpent = true;
   const start = zoomDrag.start;
   const area = viewerApp.captureRect(start, boardPoint(event), viewport());
   stopZoomDrag();
@@ -651,6 +661,12 @@ board.addEventListener("pointerup", (event) => {
   else setView(viewerApp.areaView(area, viewport(), FIT_INSET, readView()));
   syncSurface();
 });
+
+board.addEventListener("click", (event) => {
+  if (!zoomClickSpent) return;
+  zoomClickSpent = false;
+  event.stopImmediatePropagation();
+}, true);
 
 for (const type of ["pointercancel", "lostpointercapture"]) {
   board.addEventListener(type, (event) => {
@@ -770,7 +786,7 @@ board.addEventListener("lostpointercapture", endDrag);
 // Chrome's context menu would take every later pointer event, the primary release among them, and the drag would go
 // on with both buttons up. The canvas does the same for its own Select drag (inspectSelection.js).
 document.addEventListener("contextmenu", (event) => {
-  if (drag !== null || inspector.textDrag() !== null || inspector.resizing()) event.preventDefault();
+  if (drag !== null || zoomDrag !== null || inspector.textDrag() !== null || inspector.resizing()) event.preventDefault();
 });
 
 // Select's text drag lives in the canvas, which can keep its capture through ⌘Tab.

@@ -127,6 +127,19 @@ export function selectionView(rect: Rect, viewport: Size, inset: Inset, current:
   };
 }
 
+// Main checks the same minimum on `attachments:capture`, so a smaller area never leaves the renderer.
+export const MIN_CAPTURE = 8;
+
+// null for a click or an area under MIN_CAPTURE on either side once clipped.
+export function captureRect(start: Point, end: Point, bounds: { width: number; height: number }): Rect | null {
+  if (![start.x, start.y, end.x, end.y].every(Number.isFinite)) return null;
+  const clip = (value: number, size: number) => Math.round(Math.min(Math.max(value, 0), size));
+  const left = clip(Math.min(start.x, end.x), bounds.width), right = clip(Math.max(start.x, end.x), bounds.width);
+  const top = clip(Math.min(start.y, end.y), bounds.height), bottom = clip(Math.max(start.y, end.y), bounds.height);
+  if (right - left < MIN_CAPTURE || bottom - top < MIN_CAPTURE) return null;
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
 // The held Z's drag: the board under a screen rect fits as a selection does.
 export function areaView(area: Rect, viewport: Size, inset: Inset, current: View): View {
   const at = screenToBoard(current, area);
