@@ -22,3 +22,28 @@ func TestReadThumbnailRefusesALink(t *testing.T) {
 		t.Error("a link was followed")
 	}
 }
+
+func TestReadProjectThumbnailRefusesALinkedDoanFolder(t *testing.T) {
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "thumbnail.png"), thumbPNG(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	shared := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(shared, ".doan")); err != nil {
+		t.Fatal(err)
+	}
+	if got := ReadProjectThumbnail(shared); got != nil {
+		t.Error("the image behind a linked .doan was read")
+	}
+	// The same image in a real .doan folder is read.
+	real := t.TempDir()
+	if err := os.Mkdir(filepath.Join(real, ".doan"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, ".doan", "thumbnail.png"), thumbPNG(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if ReadProjectThumbnail(real) == nil {
+		t.Error("the image in a real .doan was not read")
+	}
+}

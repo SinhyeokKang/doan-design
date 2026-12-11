@@ -326,7 +326,7 @@ func exportThumbnail(root, home string) []byte {
 	if shared == "" {
 		return nil
 	}
-	return export.ReadThumbnail(filepath.Join(shared, ".doan", thumbnail.FileName))
+	return export.ReadProjectThumbnail(shared)
 }
 
 func exportProjectName(root string, git *repo.GitInfo) string {

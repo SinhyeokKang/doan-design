@@ -5,6 +5,7 @@ import (
 	"html"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -74,4 +75,14 @@ func ReadThumbnail(path string) []byte {
 		return nil
 	}
 	return data
+}
+
+// ReadProjectThumbnail reads `.doan/thumbnail.png` under shared, the main checkout; like the app's readProjectImage,
+// a `.doan` that is not a real directory (a link to a folder elsewhere) gives no image.
+func ReadProjectThumbnail(shared string) []byte {
+	dir := filepath.Join(shared, ".doan")
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return nil
+	}
+	return ReadThumbnail(filepath.Join(dir, thumbnail.FileName))
 }
