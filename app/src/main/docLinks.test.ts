@@ -42,6 +42,8 @@ test.each([
   "https:", "https://", "//evil.com/x", "/abs/path.md", "\\\\server\\share.md", "a\\b.md", "../../../../../x.md",
   "home.copy.md?x=1", "a//b.html", "dir/", "%2e%2e%2f%2e%2e%2fx.md", "a%2fb.html", "a%5cb.html", "%E0%A4%A.md", "#%E0%A4%A",
   "other.html\n", "", " ", "\u0000", "x".repeat(DOC_HREF_MAX + 1),
+  // A decoded fragment with a control or format character, for an anchor and a frame alike.
+  "#%00x", "#a%0Ab", "#%E2%80%AEevil", "#%E2%80%A8", "other.html#%0Aa%00", "other.html#%E2%80%8Bf", "home.copy.md#%7F",
 ])("refuses %j", href => {
   expect(target(href)).toEqual({ kind: "refused" });
 });
@@ -84,6 +86,7 @@ test("the external list is read in linear time on crafted input", () => {
   const run = " ".repeat(60_000);
   for (const text of [
     many("https://"), many("http://a"), many("https://a("), many("https://a)"), many("[a](https://a.com/"), many("<https://"), many("https://a..."),
+    `https://a)${".".repeat(240_000)}`, many("https://a "),
     `https://a${"(".repeat(240_000)}`, `https://a${".".repeat(240_000)}`, `https://a${")".repeat(240_000)}`, many("hhhhhhhh"), many("HTTP://a."), `${run}https://a${run}`,
   ]) {
     const started = performance.now();

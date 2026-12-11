@@ -12,6 +12,16 @@ export interface DocMarkdownOptions {
   image: (src: string) => string | null;
 }
 
+// GitHub's prefix on every id a document's text names: a bare id would shadow a page global (DOM clobbering, `# image` →
+// window.image). Footnote ids add a "." that no heading slug holds, so `# fn1` cannot take a footnote's place.
+const ID_PREFIX = "user-content-";
+
+// The element id a `#fragment` link lands on: a fragment written for GitHub (`#heading`) gets the prefix, one that has it
+// already (footnote links, or a GitHub URL's fragment) is used as is.
+export function docAnchorId(fragment: string): string {
+  return fragment === "" || fragment.startsWith(ID_PREFIX) ? fragment : ID_PREFIX + fragment;
+}
+
 type RenderEnv = { image: DocMarkdownOptions["image"]; slugs: Map<string, number> };
 
 const TASK = /^\[([ xX])\][ \t]/;
@@ -66,10 +76,15 @@ function create(): MarkdownIt {
     if (base !== "") {
       const seen = slugs.get(base) ?? 0;
       slugs.set(base, seen + 1);
-      tokens[idx]!.attrSet("id", seen === 0 ? base : `${base}-${seen}`);
+      tokens[idx]!.attrSet("id", ID_PREFIX + (seen === 0 ? base : `${base}-${seen}`));
     }
     return self.renderToken(tokens, idx, options);
   };
+  // The plugin writes `id="fn…"`, `id="fnref…"` and their hrefs around a numeric anchor name, never document text.
+  for (const rule of ["footnote_ref", "footnote_open", "footnote_anchor"] as const) {
+    const render = md.renderer.rules[rule]!;
+    md.renderer.rules[rule] = (...args) => render(...args).replace(/( id="|href="#)fn(ref)?/g, `$1${ID_PREFIX}fn$2.`);
+  }
   return md;
 }
 

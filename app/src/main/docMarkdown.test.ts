@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { docMarkdownHtml } from "./docMarkdown";
+import { docAnchorId, docMarkdownHtml } from "./docMarkdown";
 import { docExternalLinks } from "./docLinks";
 
 const BASE = "http://127.0.0.1:4100/t/token/key/.doan/canvases/";
@@ -11,8 +11,8 @@ test("GFM: tables, strikethrough, code, footnotes and autolinks", () => {
   expect(html("~~gone~~")).toBe("<p><s>gone</s></p>\n");
   expect(html("```ts\nconst a = 1 < 2;\n```")).toBe('<pre><code class="language-ts">const a = 1 &lt; 2;\n</code></pre>\n');
   const notes = html("Text[^1]\n\n[^1]: Note.");
-  expect(notes).toContain('<sup class="footnote-ref"><a href="#fn1" id="fnref1">[1]</a></sup>');
-  expect(notes).toContain('<li id="fn1" class="footnote-item"><p>Note. <a href="#fnref1" class="footnote-backref">');
+  expect(notes).toContain('<sup class="footnote-ref"><a href="#user-content-fn.1" id="user-content-fnref.1">[1]</a></sup>');
+  expect(notes).toContain('<li id="user-content-fn.1" class="footnote-item"><p>Note. <a href="#user-content-fnref.1" class="footnote-backref">');
   expect(html("See https://example.com/a.")).toBe('<p>See <a href="https://example.com/a">https://example.com/a</a>.</p>\n');
 });
 
@@ -62,14 +62,30 @@ test("an image resolver's result is escaped into the attribute", () => {
   expect(docMarkdownHtml("![a](a.png)", { image: () => 'x" onerror="alert(1)' })).toBe('<p><img src="x&quot; onerror=&quot;alert(1)" alt="a"></p>\n');
 });
 
-test("headings get GitHub's slugs, numbered when repeated", () => {
+test("headings get GitHub's slugs under user-content-, numbered when repeated", () => {
   const out = html("# Hello, World!\n\n## Hello, World!\n\n### `code` & 한글 _em_\n\n#### !!!\n");
-  expect(out).toContain('<h1 id="hello-world">');
-  expect(out).toContain('<h2 id="hello-world-1">');
-  expect(out).toContain('<h3 id="code--한글-em">');
+  expect(out).toContain('<h1 id="user-content-hello-world">');
+  expect(out).toContain('<h2 id="user-content-hello-world-1">');
+  expect(out).toContain('<h3 id="user-content-code--한글-em">');
   expect(out).toContain("<h4>!!!</h4>");
   // Each render counts its own slugs.
-  expect(html("# Hello, World!")).toContain('<h1 id="hello-world">');
+  expect(html("# Hello, World!")).toContain('<h1 id="user-content-hello-world">');
+});
+
+test("every generated id is prefixed, so none names a page global or collides with a footnote", () => {
+  const out = html("# fn1\n\n# image\n\n# fnref1\n\nText[^1]\n\n[^1]: Note.");
+  const ids = [...out.matchAll(/ id="([^"]*)"/g)].map(m => m[1]!);
+  // A footnote id holds a "." no heading slug can hold.
+  expect(ids).toEqual(["user-content-fn1", "user-content-image", "user-content-fnref1", "user-content-fnref.1", "user-content-fn.1"]);
+});
+
+test("a #fragment link lands on its heading or footnote through docAnchorId", () => {
+  const out = html("# Hello, World!\n\n[go](#hello-world) [gh](#user-content-hello-world)\n\nText[^1]\n\n[^1]: Note.");
+  const ids = new Set([...out.matchAll(/ id="([^"]*)"/g)].map(m => m[1]!));
+  const hrefs = [...out.matchAll(/ href="#([^"]*)"/g)].map(m => m[1]!);
+  expect(hrefs).toEqual(["hello-world", "user-content-hello-world", "user-content-fn.1", "user-content-fnref.1"]);
+  for (const fragment of hrefs) expect(ids.has(docAnchorId(fragment))).toBe(true);
+  expect(docAnchorId("")).toBe("");
 });
 
 test("a rendered external href is the form main lists from the same file", () => {

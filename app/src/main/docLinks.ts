@@ -15,6 +15,8 @@ export type DocLinkTarget =
 export const DOC_HREF_MAX = 4_096;
 
 const CONTROL = /[\u0000-\u001f\u007f]/;
+// A decoded fragment names a heading or a frame; main may show it, so it holds no line break, NUL or bidi override.
+const FRAGMENT_REFUSED = /[\p{Cc}\p{Cf}\u2028\u2029]/u;
 const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 
 // A reference resolved against the document's own directory: no scheme, no leading slash, no backslash.
@@ -41,13 +43,18 @@ function decode(part: string): string | null {
   try { return decodeURIComponent(part); } catch { return null; }
 }
 
+function decodeFragment(part: string): string | null {
+  const fragment = decode(part);
+  return fragment === null || FRAGMENT_REFUSED.test(fragment) ? null : fragment;
+}
+
 // `href` as the page reports it, `docPath` the document's repo-relative path, `canvasDocs` the canvas's listed documents
 // (`doan ls` docs). Documents match by exact string: the listing already carries the on-disk spelling.
 export function docLinkTarget(href: string, docPath: string, canvasDocs: readonly { path: string }[]): DocLinkTarget {
   const refused = { kind: "refused" } as const;
   if (href.length > DOC_HREF_MAX || CONTROL.test(href) || href.includes("\\")) return refused;
   if (href.startsWith("#")) {
-    const fragment = decode(href.slice(1));
+    const fragment = decodeFragment(href.slice(1));
     return fragment === null ? refused : { kind: "anchor", fragment };
   }
   if (SCHEME.test(href)) {
@@ -57,7 +64,7 @@ export function docLinkTarget(href: string, docPath: string, canvasDocs: readonl
   if (!isRelativeRef(href)) return refused;
   const hash = href.indexOf("#");
   const rawPath = hash < 0 ? href : href.slice(0, hash);
-  const fragment = hash < 0 ? undefined : decode(href.slice(hash + 1));
+  const fragment = hash < 0 ? undefined : decodeFragment(href.slice(hash + 1));
   if (fragment === null || rawPath === "" || rawPath.includes("?")) return refused;
   const segments = docPath.split("/").slice(0, -1);
   const parts = rawPath.split("/");
