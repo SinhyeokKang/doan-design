@@ -58,6 +58,16 @@ PRODUCT §3 Out of scope 2(Enforcing a canvas format)는 Doan이 읽는 최소 �
 - **스킬**: 문서 사용법은 `cli/internal/cli/skill.md`에 넣는다. skill stub은 discovery 전용이라 바꾸지 않는다.
 - **범위 밖 추가**: prototype export의 문서. 한계: 제목이 같은 문서는 tooltip의 path로 구분한다. viewer는 탭을 URL hash에 남기지 않는다. JavaScript 없이 여는 viewer(Quick Look)에서는 문서를 볼 수 없다.
 
+## 앱 제어(사용자 결정 반영, 새 도구 없이 기존 도구 확장)
+
+- `doan_change_panels`: 문서 패널을 열고 닫고, 보일 문서(`doan:doc` 경로)를 고른다. 묶이지 않은 문서는 거절한다.
+- `doan_get_view`: 문서 패널의 열림과 보이는 문서(경로, 제목)를 돌려준다. `doan active`의 `view`와 같다.
+- `doan_list_canvases`: 캔버스마다 묶인 문서 목록(경로, 제목, 존재 여부)을 준다. `ls`의 `docs`와 같다.
+- `doan_mark_read`: 문서 unseen도 읽음으로 한다(2단계).
+- `doan_set_hidden_ui`: Hide UI 규칙대로 문서 패널도 접고 되돌린다.
+- 문서 내용은 도구로 주지 않는다. 레포 안의 `.md`이므로 에이전트가 파일을 직접 읽는다.
+- 도구 설명이 바뀌므로 해당 `/control-eval` 시나리오를 돌린다.
+
 ## 영향 받는 구성 요소
 
 ### 규약 (ARCHITECTURE §1 'Conventions')
@@ -103,7 +113,7 @@ PRODUCT §3 Out of scope 2(Enforcing a canvas format)는 Doan이 읽는 최소 �
 - **링크**: 문서 안 링크 클릭은 iframe에서 직접 navigate하지 않는다. 기존 canvas의 링크 처리 경로(`data-doan-goto`, 외부 링크를 브라우저로 여는 경로)와 같은 방식으로 main에 요청을 보내고, main이 판단한다(같은 캔버스 문서 탭, 다른 캔버스, 외부 링크, 거절).
 - **파일 감시**: 열린 문서 파일을 기존 watch에 더한다. 바뀌면 그 탭을 다시 렌더링하고, 스크롤 위치는 페이지가 보존한다.
 - **turn prompt**: 문서 탭에서 보낸 메시지의 context에 `viewing: { doc: { path, title } }`를 넣는다. 이 값은 untrusted context로 표시하는 기존 필드 옆에 둔다(`conversation/prompt.ts` `turnPrompt`의 scope). 캔버스 탭에서 보낸 메시지에는 넣지 않는다.
-- **앱 제어**: 화면 조회 결과에 `view`(탭)를 더한다. `doan_get_context` 등 기존 tool의 설명을 바꾸면 `/control-eval` 대상이다. 탭을 바꾸는 새 tool은 두지 않고, 에이전트가 문서를 보이려면 `doan open --doc`을 쓴다.
+- **앱 제어**: 위 '앱 제어' 절을 따른다.
 - **export**: canvas export 파이프라인이 묶인 문서를 읽어 HTML로 렌더링하고 viewer 데이터에 넣는다.
   - 상대 경로 이미지는 기존 export처럼 data URL로 inline한다.
   - mermaid: export 파일에서 script를 돌리지 않으려면, export 때 다이어그램을 SVG로 그려 넣는다. 앱의 offscreen render(`doan export --webp`가 쓰는 경로)로 그린다.
