@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FolderEntry } from "../main/view";
 import { CanvasController, CanvasViewStore, canvasViewFields, initialCanvasState, MEASURE_ANSWER_MS, NO_WIDTH_HEADING, RELOAD_HOLD_MS, RELOAD_SWAP_MS, routeCanvasPublish, viewOnlyChange } from "./CanvasController";
-import { boardToScreen, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, screenToBoard } from "./viewport";
+import { areaView, boardToScreen, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, screenToBoard } from "./viewport";
 import { unavailableCanvasMessage } from "./quickOpen";
 import { SELECTION_LOST } from "./selection";
 import { ADD_TO_MESSAGE_OUTSIDE_FRAMES, bubbleAddAvailability, targetAnchor } from "./canvasPicker";
@@ -11149,6 +11149,186 @@ describe("selection undo and redo", () => {
       h.receive({ type: "select", seq: backToA.seq, answer: "select-anchor", targets: [targetA] });
       h.receive({ type: "select", seq: (backToA.seq as number) + 1, targets: [targetA, targetC] });
       expect(selectionIds(h)).toEqual(["a", "c"]);
+    } finally { h.controller.dispose(); }
+  });
+});
+
+// Figma's hold-Z zoom tool and ⌥Z zoom out (https://www.nobledesktop.com/shortcuts/figma/mac): PRODUCT §5 item 2 'Toolbar'.
+describe("the held Z zoom", () => {
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+  type H = ReturnType<typeof selectionHarness>;
+  const harness = () => { const h = selectionHarness(); h.layout({ document: "doc" }); return h; };
+  const keyEvent = (type: "keydown" | "keyup", code: string, over: Record<string, unknown> = {}) => {
+    const { target, ...rest } = over;
+    const key = code === "Space" ? " " : code === "Escape" ? "Escape" : code === "Alt" ? "Alt" : code.slice(3).toLowerCase();
+    const event = Object.assign(new Event(type, { cancelable: true }), { code: code === "Alt" ? "AltLeft" : code, key, ...rest });
+    if (target !== undefined) Object.defineProperty(event, "target", { get: () => target });
+    return event;
+  };
+  const press = (h: H, code: string, over?: Record<string, unknown>) => { const event = keyEvent("keydown", code, over); h.host.dispatchEvent(event); return event; };
+  const release = (h: H, code: string, over?: Record<string, unknown>) => { const event = keyEvent("keyup", code, over); h.host.dispatchEvent(event); return event; };
+  const zoomLayer = (h: H) => h.layer.after.mock.calls[0]?.[0] as (EventTarget & { hidden: boolean; className: string; dataset: Record<string, string>; children: { hidden: boolean; className: string; style: Record<string, string> }[]; captured: Set<number> }) | undefined;
+  const zoomShown = (h: H) => { const layer = zoomLayer(h); return layer !== undefined && !layer.hidden ? (layer.dataset.zoom ?? "") : null; };
+  const pointer = (h: H, type: string, over: Record<string, unknown> = {}) => {
+    const event = Object.assign(new Event(type, { cancelable: true }), { button: 0, pointerId: 1, clientX: 0, clientY: 0, altKey: false, ...over });
+    zoomLayer(h)!.dispatchEvent(event);
+    return event;
+  };
+  const click = (h: H, x: number, y: number, over: Record<string, unknown> = {}) => {
+    pointer(h, "pointerdown", { clientX: x, clientY: y, ...over });
+    pointer(h, "pointerup", { clientX: x, clientY: y, ...over });
+  };
+  const posted = (h: H) => h.current().contentWindow.postMessage.mock.calls.map(call => call[0] as Record<string, unknown>);
+  const cursors = (h: H) => posted(h).filter(m => m.type === "hover-zoom").map(m => m.zoom);
+  const canvasKey = (h: H, key: string, over: Record<string, unknown> = {}) => h.receive({ type: "key", key, seq: 0, ...over });
+
+  it("raises the capture layer with the zoom-in cursor while Z is held, and its release changes nothing else", () => {
+    const h = harness();
+    try {
+      h.select(1);
+      expect(press(h, "KeyZ").defaultPrevented).toBe(true);
+      expect(zoomShown(h)).toBe("in");
+      expect(zoomLayer(h)!.className).toBe("capture-layer");
+      expect(zoomLayer(h)!.children[0]!.className).toBe("capture-marquee");
+      expect(h.layer.hidden).toBe(true);
+      expect(press(h, "KeyZ", { repeat: true }).defaultPrevented).toBe(true);
+      expect(release(h, "KeyZ").defaultPrevented).toBe(true);
+      expect(zoomShown(h)).toBeNull();
+      expect(h.state()).toMatchObject({ tool: "select", capturing: false, picking: false });
+      expect(h.state().selection).toMatchObject({ element: h.target.element });
+      expect(posted(h).some(message => message.type === "clear")).toBe(false);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a click zooms in one step around the pointer, and with ⌥ zooms out one step", () => {
+    const h = harness();
+    try {
+      press(h, "KeyZ");
+      const before = h.controller.currentView();
+      click(h, 200, 150);
+      const zoomed = h.controller.currentView();
+      expect(zoomed.scale).toBeCloseTo(before.scale * 1.25);
+      expect(boardToScreen(zoomed, screenToBoard(before, { x: 200, y: 150 }))).toEqual({ x: expect.closeTo(200), y: expect.closeTo(150) });
+      click(h, 200, 150, { altKey: true });
+      expect(h.controller.currentView().scale).toBeCloseTo(before.scale);
+      expect(zoomShown(h)).toBe("in");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("shows the zoom-out cursor while ⌥ is held with Z, before or after it", () => {
+    const h = harness();
+    try {
+      press(h, "KeyZ", { altKey: true });
+      expect(zoomShown(h)).toBe("out");
+      release(h, "Alt");
+      expect(zoomShown(h)).toBe("in");
+      press(h, "Alt", { altKey: true });
+      expect(zoomShown(h)).toBe("out");
+      release(h, "KeyZ", { altKey: true });
+      expect(zoomShown(h)).toBeNull();
+      expect(cursors(h)).toEqual(["out", "in", "out", "none"]);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a primary drag draws the capture marquee and fits the area on release", () => {
+    const h = harness();
+    try {
+      press(h, "KeyZ");
+      const before = h.controller.currentView();
+      const marquee = zoomLayer(h)!.children[0]!;
+      pointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+      pointer(h, "pointermove", { clientX: 300, clientY: 200 });
+      expect(marquee.hidden).toBe(false);
+      expect(marquee.style).toMatchObject({ left: "100px", top: "100px", width: "200px", height: "100px" });
+      pointer(h, "pointerup", { clientX: 300, clientY: 200 });
+      expect(marquee.hidden).toBe(true);
+      expect(h.controller.currentView()).toEqual(areaView({ x: 100, y: 100, width: 200, height: 100 }, { width: 800, height: 600 }, FIT_INSET, before));
+      // A secondary button draws nothing.
+      const after = h.controller.currentView();
+      pointer(h, "pointerdown", { button: 2, clientX: 0, clientY: 0 });
+      pointer(h, "pointerup", { button: 2, clientX: 0, clientY: 0 });
+      expect(h.controller.currentView()).toEqual(after);
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a Z released during a drag lets the drag finish, then returns to the tool", () => {
+    const h = harness();
+    try {
+      press(h, "KeyZ");
+      const before = h.controller.currentView();
+      pointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+      pointer(h, "pointermove", { clientX: 300, clientY: 200 });
+      release(h, "KeyZ");
+      expect(zoomShown(h)).toBe("in");
+      pointer(h, "pointerup", { clientX: 300, clientY: 200 });
+      expect(h.controller.currentView()).not.toEqual(before);
+      expect(zoomShown(h)).toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("in Hand takes over the hand layer and gives it back on release, keeping the selection", () => {
+    const h = harness();
+    try {
+      press(h, "KeyH");
+      expect(h.layer.hidden).toBe(false);
+      press(h, "KeyZ");
+      expect(h.layer.hidden).toBe(true);
+      expect(zoomShown(h)).toBe("in");
+      click(h, 10, 10);
+      release(h, "KeyZ");
+      expect(h.state().tool).toBe("hand");
+      expect(h.layer.hidden).toBe(false);
+      expect(zoomShown(h)).toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a held Space pans over a held Z", () => {
+    const h = harness();
+    try {
+      press(h, "KeyZ");
+      press(h, "Space");
+      expect(zoomShown(h)).toBeNull();
+      expect(h.layer.hidden).toBe(false);
+      release(h, "Space");
+      expect(zoomShown(h)).toBe("in");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("is ignored during a pick and in capture mode, with ⌘, and in a text field", () => {
+    const h = harness();
+    try {
+      h.controller.pick();
+      press(h, "KeyZ");
+      expect(h.state().picking).toBe(true);
+      expect(zoomShown(h)).toBeNull();
+      release(h, "KeyZ");
+      h.controller.cancelPick();
+      expect(h.controller.startCapture()).toBe(true);
+      press(h, "KeyZ");
+      expect(zoomShown(h)).toBe("");
+      release(h, "KeyZ");
+      h.controller.cancelCapture();
+      expect(press(h, "KeyZ", { metaKey: true }).defaultPrevented).toBe(false);
+      expect(press(h, "KeyZ", { target: { tagName: "TEXTAREA", isContentEditable: false } }).defaultPrevented).toBe(false);
+      expect(zoomShown(h)).toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("Z down from the canvas counts only while its iframe has focus; Z up always counts; the app losing focus lets it go", () => {
+    const h = harness();
+    try {
+      canvasKey(h, "Z", { down: true });
+      expect(zoomShown(h)).toBeNull();
+      h.doc.activeElement = h.current();
+      canvasKey(h, "Z", { down: true });
+      expect(zoomShown(h)).toBe("in");
+      h.doc.activeElement = null;
+      canvasKey(h, "Z", { down: false });
+      expect(zoomShown(h)).toBeNull();
+      press(h, "KeyZ");
+      h.doc.hasFocus = () => false;
+      h.host.dispatchEvent(new Event("blur"));
+      expect(zoomShown(h)).toBeNull();
     } finally { h.controller.dispose(); }
   });
 });

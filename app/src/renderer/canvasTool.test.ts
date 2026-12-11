@@ -188,3 +188,33 @@ describe("escapeStep", () => {
     }
   });
 });
+
+// Figma's hold-Z zoom tool and ⌥Z zoom out (https://www.nobledesktop.com/shortcuts/figma/mac).
+describe("toolShortcut, the held Z zoom", () => {
+  test("takes Z down by event.code, with ⌥ as zoom out, and every Z release", () => {
+    for (const key of ["z", "ㅋ", "Z"]) expect(toolShortcut(press("KeyZ", { key }), onPage), key).toEqual({ kind: "zoom", down: true, out: false });
+    expect(toolShortcut(press("KeyZ", { key: "Ω", altKey: true }), onPage)).toEqual({ kind: "zoom", down: true, out: true });
+    expect(toolShortcut(press("KeyZ", { key: "Z", shiftKey: true }), onPage)).toEqual({ kind: "zoom", down: true, out: false });
+    // A held Z never outlives the key: its release counts wherever focus went and whatever is held.
+    for (const target of [null, element("TEXTAREA"), element("BUTTON")]) {
+      expect(toolShortcut(release("KeyZ", { metaKey: true, isComposing: true, target }), { canvasPage: false })).toEqual({ kind: "zoom", down: false, out: false });
+    }
+  });
+
+  test.each([
+    ["⌘", { metaKey: true }], ["⌃", { ctrlKey: true }], ["⌘⌥", { metaKey: true, altKey: true }],
+    ["an IME composition", { isComposing: true }], ["keyCode 229", { keyCode: 229 }],
+    ["a repeat", { repeat: true }], ["a handled key", { defaultPrevented: true }],
+  ])("ignores Z down with %s", (_, over) => {
+    expect(toolShortcut(press("KeyZ", { key: "z", ...over }), onPage)).toBeNull();
+  });
+
+  test("ignores Z down in an editable target, inside an open overlay and off the canvas page, and leaves it to no control", () => {
+    for (const target of [element("INPUT"), element("TEXTAREA"), element("SELECT"), { ...element("DIV"), isContentEditable: true }]) {
+      expect(toolShortcut(press("KeyZ", { target }), onPage)).toBeNull();
+    }
+    expect(toolShortcut(press("KeyZ"), { canvasPage: false })).toBeNull();
+    for (const [, chain] of OPEN_SURFACES) expect(toolShortcut(press("KeyZ", { target: drawn(chain) }), onPage)).toBeNull();
+    expect(toolShortcut(press("KeyZ", { target: element("BUTTON") }), onPage)).toEqual({ kind: "zoom", down: true, out: false });
+  });
+});

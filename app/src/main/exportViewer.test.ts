@@ -615,7 +615,7 @@ describe("tool keys are the app's", () => {
     // Targets with closest(), inside and outside an open menu, list, popover or dialog (the app's open-overlay rule).
     ...[...OPEN_SURFACES, ...NOTHING_OPEN].map(([name, chain]): [string, unknown] => [`inside ${name}`, drawn(chain)]),
   ];
-  const keys: [string, string][] = [["KeyV", "v"], ["KeyH", "h"], ["KeyV", "ㅍ"], ["KeyH", "ㅗ"], ["KeyV", "V"], ["Space", " "], ["KeyB", "v"], ["KeyA", "a"], ["Escape", "Escape"], ["Digit1", "!"], ["Digit2", "@"], ["Digit2", "2"]];
+  const keys: [string, string][] = [["KeyV", "v"], ["KeyH", "h"], ["KeyV", "ㅍ"], ["KeyH", "ㅗ"], ["KeyV", "V"], ["Space", " "], ["KeyB", "v"], ["KeyA", "a"], ["Escape", "Escape"], ["Digit1", "!"], ["Digit2", "@"], ["Digit2", "2"], ["KeyZ", "z"], ["KeyZ", "ㅋ"]];
   const flags: [string, Partial<ShortcutEvent>][] = [
     ["plain", {}], ["a repeat", { repeat: true }], ["an IME composition", { isComposing: true }], ["keyCode 229", { keyCode: 229 }],
     ["⌘", { metaKey: true }], ["⌃", { ctrlKey: true }], ["⌥", { altKey: true }], ["⇧", { shiftKey: true }], ["a handled key", { defaultPrevented: true }],
@@ -637,7 +637,8 @@ describe("tool keys are the app's", () => {
     // The table reaches every answer, a held Space's release on any target included.
     const answers = new Set(events.map(([, event]) => JSON.stringify(v.toolShortcut(event, { canvasPage: true }))));
     expect([...answers].sort()).toEqual([JSON.stringify({ kind: "space", down: false }), JSON.stringify({ kind: "space", down: true }), JSON.stringify({ kind: "tool", tool: "hand" }), JSON.stringify({ kind: "tool", tool: "select" }),
-      JSON.stringify({ kind: "zoomSelection" }), JSON.stringify({ kind: "play" }), "null"].sort());
+      JSON.stringify({ kind: "zoomSelection" }), JSON.stringify({ kind: "play" }), JSON.stringify({ kind: "zoom", down: true, out: false }), JSON.stringify({ kind: "zoom", down: true, out: true }),
+      JSON.stringify({ kind: "zoom", down: false, out: false }), "null"].sort());
     for (const [where, target] of targets) expect(v.toolShortcut(press({ type: "keyup", code: "Space", key: " ", metaKey: true, isComposing: true, repeat: true, target }), { canvasPage: true }), where).toEqual({ kind: "space", down: false });
   });
 
@@ -761,6 +762,16 @@ describe("key messages from the canvas", () => {
   test("keeps ⇧2 and drops ⇧Space", () => {
     expect(v.parseMessage({ type: "key", key: "Shift2", down: true })).toEqual({ type: "key", key: "Shift2" });
     expect(v.parseMessage({ type: "key", key: "ShiftSpace" })).toBeNull();
+  });
+
+  // The held Z (PRODUCT §5 item 3 'Export and viewer'): ⌥ held in the canvas makes it zoom out.
+  test("keeps Z down with its ⌥ and Z up", () => {
+    expect(v.parseMessage({ type: "key", key: "Z", down: true, out: false, extra: 1 })).toEqual({ type: "key", key: "Z", down: true, out: false });
+    expect(v.parseMessage({ type: "key", key: "Z", down: true, out: true })).toEqual({ type: "key", key: "Z", down: true, out: true });
+    expect(v.parseMessage({ type: "key", key: "Z", down: false })).toEqual({ type: "key", key: "Z", down: false, out: false });
+    for (const data of [{ type: "key", key: "Z" }, { type: "key", key: "Z", down: "true" }, { type: "key", key: "Z", down: true, out: "yes" }, { type: "key", key: "z", down: true }]) {
+      expect(v.parseMessage(data)).toBeNull();
+    }
   });
 
   test.each([
@@ -1066,6 +1077,12 @@ describe("tokens are the app's", () => {
     expect(resolve(viewer, "var(--space-5)")).toBe("20px");
     expect(resolve(viewer, "var(--size-control)")).toBe("40px");
   });
+});
+
+// The held Z draws the app's Capture area marquee (docs/design/canvas.md 'Marquee').
+test("the held Z's marquee is the app's capture marquee", () => {
+  expect(declarations(shellCss, ".capture-marquee")).toEqual(declarations(stylesCss, ".capture-marquee"));
+  expect(declarations(shellCss, ".capture-marquee").length).toBeGreaterThan(0);
 });
 
 describe("the content panel", () => {
@@ -1794,6 +1811,57 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     await frame.page().keyboard.press("Escape");
     await frame.locator("#inspect-empty").waitFor();
     expect(await frame.evaluate(() => document.activeElement?.id)).toBe("board");
+  });
+
+  // Figma's hold-Z zoom tool and ⌥Z (https://www.nobledesktop.com/shortcuts/figma/mac), as the app's canvas page has it.
+  test("a held Z zooms in at a click, out with ⌥, fits a dragged area with the capture marquee, and gives the tool back", async () => {
+    const frame = await openCanvas(twoFrames);
+    const board = frame.locator("#board");
+    const stage = frame.locator("#stage");
+    const page = frame.page();
+    const box = (await board.boundingBox())!;
+    const at = { x: box.x + 300, y: box.y + 200 };
+    const scale = () => stage.evaluate(el => el.style.transform);
+    await board.focus();
+    await page.mouse.move(at.x, at.y);
+    await page.keyboard.down("z");
+    try {
+      await expect.poll(() => board.getAttribute("data-zoom")).toBe("in");
+      expect(await board.getAttribute("data-pan")).toBeNull();
+      expect(await frame.locator("#canvas").evaluate(el => getComputedStyle(el).pointerEvents)).toBe("none");
+      await page.mouse.click(at.x, at.y);
+      await expect.poll(scale).toBe("scale(1.25)");
+      await page.keyboard.down("Alt");
+      await expect.poll(() => board.getAttribute("data-zoom")).toBe("out");
+      await page.mouse.click(at.x, at.y);
+      await expect.poll(scale).toBe("scale(1)");
+      await page.keyboard.up("Alt");
+      await expect.poll(() => board.getAttribute("data-zoom")).toBe("in");
+      const marquee = frame.locator(".capture-marquee");
+      await page.mouse.move(box.x + 100, box.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 300, box.y + 200, { steps: 4 });
+      expect(await marquee.evaluate(el => [el.style.width, el.style.height])).toEqual(["200px", "100px"]);
+      await page.mouse.up();
+      await marquee.waitFor({ state: "hidden" });
+      const fitted = await board.evaluate(el => Math.min(4, (el.clientWidth - 64) / 200, (el.clientHeight - 160) / 100));
+      expect(Number(/scale\(([\d.]+)\)/.exec(await scale())![1])).toBeCloseTo(fitted, 6);
+    } finally { await page.keyboard.up("z"); }
+    await expect.poll(() => board.getAttribute("data-zoom")).toBeNull();
+    expect(await frame.locator('[data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("a Z held in the canvas raises the zoom surface, and its release lowers it", async () => {
+    const frame = await openCanvas(twoFrames);
+    const board = frame.locator("#board");
+    await clickCanvas(frame.frameLocator("#canvas").locator("section").first(), { x: 12, y: 8 });
+    await frame.frameLocator("#canvas").locator("body").evaluate(body => { body.tabIndex = -1; body.focus(); });
+    await frame.waitForFunction(() => document.activeElement === document.getElementById("canvas"));
+    await frame.page().keyboard.down("z");
+    try {
+      await expect.poll(() => board.getAttribute("data-zoom")).toBe("in");
+    } finally { await frame.page().keyboard.up("z"); }
+    await expect.poll(() => board.getAttribute("data-zoom")).toBeNull();
   });
 
   test("Space preserves the inspected frame while switching to Hand clears it", async () => {
