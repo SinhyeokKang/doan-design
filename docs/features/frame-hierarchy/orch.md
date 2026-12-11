@@ -1,0 +1,42 @@
+# frame-hierarchy — orchestration
+
+- 출처: [spec.md](./spec.md) · [design.md](./design.md) · [tasks.md](./tasks.md)
+- 시작 hash: `8cd4fef50` (origin/develop과 같다)
+- 통합 브랜치: `feat/frame-hierarchy` → PR 대상 `develop` (lead가 merge)
+- 병렬 feature: canvas-docs(`feat/canvas-docs`). 겹치는 batch(F3)는 canvas-docs가 develop에 merge된 뒤 `origin/develop`을 merge하고(rebase·force push 없음) 시작한다.
+
+## 결정 기록
+
+| 질문 | 결정 |
+|---|---|
+| task 1 draft | 완료 — 사용자가 확정했다(`8b984c79b`) |
+| 열린 제품 질문 | 없음 — spec·design의 결정표가 모두 답한다. conductor 판단 |
+| 프로토타입 스크립트가 전체 기준 번호를 함께 보고할지 | conductor 판단 — design.md가 `/tdd`에서 정한다고 했다. F1-TS가 정하고 handoff에 적는다. 보드 drawer 번호와 같아야 한다 |
+| `ipc.ts` 번호 타입 변경으로 `controlTools.ts`가 컴파일되지 않을 때 | conductor 판단 — F1-TS·F2-APP는 typecheck에 필요한 최소 타입 수정만 한다. `doan_list_canvases` 출력·설명과 `doan_get_prototype` 설명은 F3 |
+| task 14 문서 승격 | conductor가 문서 커밋으로 한다(orchestrate §5) |
+| 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
+
+## batch
+
+| batch | 항목 | 파일 소유 | 선행 | 모델·effort(이유) | 검증 게이트 | 상태 |
+|---|---|---|---|---|---|---|
+| F1-GO | 2, 3, 7(`ls --json`과 통합 테스트만, guide 제외) | `schema/fixtures/frame-tree/`, `cli/internal/canvas/`, `cli/internal/cli/`의 `ls` 코드와 테스트(`skill.md`·`skill_test.go` 제외) | 없음 | Opus medium(두 언어가 읽는 fixture 모양을 정한다) | `go test ./...` · `go vet ./...` · windows vet | 대기 |
+| F1-TS | 4(`canvasTree.ts` 함수), 5 | `app/src/renderer/**/canvasTree*`, `prototypeScript*`, `canvasScript*`, `prototype/reports*`, `prototype/ipc.ts` | fixture 읽는 테스트는 F1-GO 뒤(deferred) | Opus medium(주입 스크립트의 걸러지기 전 조상 판단) | `npm --prefix app test` · typecheck · lint | 대기 |
+| F2-APP | 4(Quick Open 항목, 라벨 판정, `staticFrames`), 6, 8, 9(`doan_list_canvases` 출력·설명 제외) | renderer drawer·라벨·Quick Open·Play drawer, `main/view.ts`, `frameCap.ts`, `playSession/` | F1-TS 통합 | Opus medium(`CanvasController` 라벨 hit·reload 재사용) | `npm --prefix app test` · typecheck · lint | 대기 |
+| F3-LATE | 7(guide), 9(`doan_list_canvases`·`doan_get_prototype`), 10 | `cli/internal/cli/skill.md`·`skill_test.go`, `app/src/main/controlTools.ts`, `cli/internal/export/viewer/`, `app/scripts/viewerInspect.mjs`, export digest | F2-APP 통합 + canvas-docs merge 뒤 `origin/develop` merge | Opus medium(guide 용량 맞추기, digest) | `go test ./...` · vet ×2 · `npm --prefix app test` · `node app/scripts/viewerInspect.mjs --check` | 대기 |
+| F4-SYNC | 11 | `/design-sync`가 고치는 renderer CSS, `docs/design/` | F2-APP(viewer 부분은 F3) | Opus medium(측정 비교) | `/design-sync` 보고서 | 대기 |
+| F5-RT | 12 | `.scratch/` probe만 | F3·F4 | Sonnet high(단계가 많고 판단은 적다) | probe exit 0, 스크린샷, 수치 | 대기 |
+| F6-EVAL | 13 | `eval/` 시나리오·fixture, `docs/usability-eval/` | F3 | Sonnet high(round 실행과 기록) | self-test PASS ×2, round 기록 | 대기 |
+| 문서 | 14 | PRODUCT, ARCHITECTURE, `docs/design/`, BACKLOG, draft 이동, feature 디렉터리 삭제 | 모두 | conductor | PR diff, `doan ls`/`check`, `verify.mjs --eval` | 대기 |
+
+batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
+
+## 겹침과 순서
+
+- F1-GO ∥ F1-TS(파일 겹침 없음). F1-TS의 fixture 테스트는 F1-GO 통합 뒤 새 Task로 보낸다.
+- F2-APP는 F1-TS 통합 뒤. F3-LATE는 F2-APP 통합과 canvas-docs merge 뒤. F4는 F2 뒤 시작할 수 있으나 F3와 renderer 파일이 겹치지 않을 때만 병렬로 둔다.
+- F5·F6은 F3 뒤 병렬(F5는 GUI probe, F6은 eval이라 겹침 없음. 정적 게이트는 서로 돌리지 않게 조율한다).
+
+## 통합과 검증 기록
+
+(batch를 통합할 때마다 여기에 적는다.)
