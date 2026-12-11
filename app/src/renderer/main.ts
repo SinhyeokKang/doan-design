@@ -12,4 +12,5 @@ if (root === null) throw new Error("Missing app root");
 // Before React mounts, so the first frame already has the saved buddy's accent (main put it in the query).
 const paint: BuddyPaint = { first: firstPaintBuddy(location.search), apply: id => applyBuddy(document.documentElement, id) };
 paint.apply(paint.first);
-createRoot(root).render(createElement(StrictMode, null, createElement<{ paint?: BuddyPaint }>(App, { paint })));
+// Main logs renderer errors to stderr (bootLog.ts); a render error that empties the window says so there.
+createRoot(root, { onUncaughtError: (error, info) => { console.error("Doan's window failed to render:", error, info.componentStack); } }).render(createElement(StrictMode, null, createElement<{ paint?: BuddyPaint }>(App, { paint })));

@@ -79,6 +79,7 @@ import type { BuddyId } from "../renderer/buddies";
 import { createLocalSeen, type LocalSeen } from "./canvasSeen";
 import { compositingEnabled, createGpuLog } from "./gpuLog";
 import { createOpaqueFallback } from "./opaqueFallback";
+import { logRendererFailures } from "./bootLog";
 import { PLATFORM } from "./platform";
 import { APP_USER_MODEL_ID, MENU_ANCHOR, overlayFor, windowChrome, windowsFrame, type ChromeSurface } from "./windowChrome";
 import { createReadState, parseMarkRead, type ReadState } from "./readState";
@@ -769,6 +770,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   captionSurface = "app";
   window.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) controlOperations.rendererGone(); });
   window.webContents.on("render-process-gone", () => controlOperations.rendererGone());
+  logRendererFailures(window.webContents);
   window.webContents.on("destroyed", () => controlOperations.rendererGone());
   const devUrl = process.env.ELECTRON_RENDERER_URL;
   if (!app.isPackaged && devUrl) {
