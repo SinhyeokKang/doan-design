@@ -16,7 +16,8 @@ export interface ControlComposerTarget { conversationId: string; provider: Provi
 export type ControlComposerChoice = { kind: "model"; value: string | null } | { kind: "effort"; value: string } | { kind: "fast"; on: boolean };
 export type ControlProjectConfigChange = { kind: "token_choose" } | { kind: "token_clear" } | { kind: "serve_add" } | { kind: "source_add" } |
   { kind: "serve_remove"; path: string } | { kind: "source_relink"; source: { name?: string; remote: string } } |
-  { kind: "source_remove"; source: { name?: string; remote: string } } | { kind: "storage"; value: "repo" | "local" };
+  { kind: "source_remove"; source: { name?: string; remote: string } } | { kind: "storage"; value: "repo" | "local" } |
+  { kind: "thumbnail_set"; path: string } | { kind: "thumbnail_clear" };
 export type ControlDefaultChange = { kind: "inspect" } | { kind: "provider"; value: Provider | null; generation?: number } | { kind: "model"; value: string | null } | { kind: "effort"; value: string | null };
 export type ControlConnectionAction = "signIn" | "reauth" | "signOut" | "check" | "cancel";
 export type ControlUiAction =
@@ -66,7 +67,8 @@ export function controlRaisesWindow(action: ControlUiAction): boolean {
     default: return false;
   }
 }
-interface Operation { owner: Readonly<ControlCaller>; nonce: string; receipt: ControlReceipt; execute?: () => Promise<ControlExecution>; afterTurn?: true; ui?: true; present?: () => boolean; startFromUi?: true; admitted?: true }
+// admit: the request's own check, run again when the renderer starts the write; a throw blocks it with that code.
+interface Operation { owner: Readonly<ControlCaller>; nonce: string; receipt: ControlReceipt; execute?: () => Promise<ControlExecution>; afterTurn?: true; ui?: true; present?: () => boolean; startFromUi?: true; admitted?: true; admit?: () => void }
 // Identifies receipts that can no longer accept execution or cancellation.
 const terminal = (status: ControlStatus): boolean => status !== "accepted" && status !== "waiting_for_user" && status !== "running";
 // Accepts only final workflow phases from a private renderer reply.
@@ -83,6 +85,9 @@ export class ControlOperations {
     if (value.phase === "begin") {
       const operation = this.owned(value.id, value.nonce);
       if (!operation || (operation.execute && !operation.startFromUi) || (operation.receipt.status !== "accepted" && operation.receipt.status !== "waiting_for_user")) return false;
+      if (operation.admit) {
+        try { operation.admit(); } catch (error) { operation.receipt.status = "blocked"; operation.receipt.data = { reason: error instanceof Error ? error.message : "failed" }; return false; }
+      }
       operation.receipt.status = "running"; operation.admitted = true;
       if (operation.startFromUi && operation.execute) void this.execute(operation, operation.execute);
       return true;
@@ -95,10 +100,11 @@ export class ControlOperations {
   }
 
   // Returns acceptance before an interactive or self-affecting workflow finishes.
-  request(caller: Readonly<ControlCaller>, action: ControlUiAction, execute?: () => Promise<ControlExecution>, requiresSourceTurnCompletion = false): ControlReceipt {
+  request(caller: Readonly<ControlCaller>, action: ControlUiAction, execute?: () => Promise<ControlExecution>, requiresSourceTurnCompletion = false, admit?: () => void): ControlReceipt {
     const fixed = structuredClone(action), operation = this.create(caller, fixed.kind === "confirm_batch" ? fixed.targets.length : undefined, requiresSourceTurnCompletion);
     operation.ui = true;
     if (execute) operation.execute = execute;
+    if (admit) operation.admit = admit;
     const present = () => this.host.present({ id: operation.receipt.operationId, nonce: operation.nonce, action: fixed });
     if (requiresSourceTurnCompletion) { operation.afterTurn = true; operation.present = present; }
     else if (!present()) operation.receipt.status = "blocked";

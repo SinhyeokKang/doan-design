@@ -15,7 +15,7 @@ import { copyText } from "./copyText";
 import { cardRow, groupProjects, ROW_ACTION_LABELS as LABELS, type RowAction } from "./homeCards";
 import { displayPath } from "./projectDisplay";
 import {
-  projectConfigState, followProjectSettings, projectSettingsFocusAfter, projectSettingsLocked, projectSettingsPageView, projectSettingsView, sharedPathLabel, writeErrorMessage,
+  projectConfigState, projectImageState, followProjectSettings, projectSettingsFocusAfter, projectSettingsLocked, projectSettingsPageView, projectSettingsView, sharedPathLabel, writeErrorMessage,
   type PageAction, type ProjectSettingsView, type ReadState,
 } from "./projectSettingsRules";
 import { SettingsDialog } from "./SettingsDialog";
@@ -136,6 +136,9 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   const found = entries.find(item => item.path === root);
   if (found) lastEntry.current = found;
   const entry = found ?? lastEntry.current;
+  // The listed image counts in the config state as main compares it (doan_change_project_config's expectedState).
+  const image$ = useRef(entry?.projectImage); image$.current = entry?.projectImage;
+  const stateOf = (current: Config) => projectConfigState(current, image$.current);
   const listedSources = entry?.kind === "list" ? entry.sources ?? [] : [];
   // Config order and membership come from the last read; state and folder from the listing.
   const sourceRows: SourceRow[] = (config?.sources ?? []).map(item => ({ ...listedSources.find(listed => sameSource(listed, item)), ...item }));
@@ -242,10 +245,10 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     if (active) {
       if (controlWriting.current) return;
       const current = config$.current;
-      if (!current || request.root !== active.root || projectConfigState(current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "config_changed" } }, active); return; }
+      if (!current || request.root !== active.root || stateOf(current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "config_changed" } }, active); return; }
       controlWriting.current = true;
       const accepted = await active.begin().catch(() => false);
-      if (!accepted || !live.current || controlActive.current !== active || !config$.current || projectConfigState(config$.current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "request_expired_or_changed" } }, active); return; }
+      if (!accepted || !live.current || controlActive.current !== active || !config$.current || stateOf(config$.current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "request_expired_or_changed" } }, active); return; }
     }
     const stale = generation.current, before = config$.current?.storage;
     setBusy(section); setError(null); setSaved(null); setSwitched(null);
@@ -440,8 +443,26 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     const reply = await window.doan.writeProjectImage(request);
     // The page moved to another worktree meanwhile: its well is not the one pressed.
     if (stale !== generation.current) imageFocus.current = false;
-    if (!live.current || stale !== generation.current || reply.kind === "thumbnail") return;
-    setImageFailure(projectImageFailure(request.op === "clearThumbnail" ? "clear" : "set", reply));
+    if (live.current && stale === generation.current && reply.kind !== "thumbnail") setImageFailure(projectImageFailure(request.op === "clearThumbnail" ? "clear" : "set", reply));
+    return reply;
+  }
+  // An agent's image change writes as the well does, once main admits it (and checks the agent's file again); the well
+  // shows the write and its failure line, and focus stays where it is.
+  async function controlImage(request: ProjectImageWrite, active: ProjectConfigControlRequest) {
+    if (imageBlocked) { finishControl({ status: "blocked", data: { reason: "image_unavailable" } }, active); return; }
+    const stale = generation.current;
+    controlWriting.current = true; setImageFailure(null); setImageMenu({ open: false, at: null }); setImageWork("write");
+    try {
+      const accepted = await active.begin().catch(() => false);
+      if (!accepted || !live.current || controlActive.current !== active || stale !== generation.current || !config$.current || stateOf(config$.current) !== active.expectedState) {
+        finishControl({ status: "blocked", data: { reason: "request_expired_or_changed" } }, active); return;
+      }
+      const reply = await writeImage(request, stale);
+      finishControl({ status: reply.kind === "thumbnail" ? "completed" : "failed", data: reply }, active);
+    } catch (failure) {
+      finishControl({ status: "failed" }, active);
+      if (live.current && stale === generation.current) setImageFailure(projectImageFailure(request.op === "clearThumbnail" ? "clear" : "set", { kind: "error", message: failure instanceof Error ? failure.message : String(failure) }));
+    } finally { if (live.current) setImageWork(null); }
   }
   // Focus goes back to the well once its pick or write ends, also after a cancelled pick.
   useEffect(() => {
@@ -543,16 +564,17 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   useEffect(() => () => { if (control && handledControl.current !== control.id) control.finish({ status: "cancelled" }); },
   // eslint-disable-next-line react-hooks/exhaustive-deps -- request identity owns the pickup; new callback props keep that request.
   [controlId]);
-  const controlDispatch = useRef({ control, config, root, reading, readError, busy, picking, confirming, sourceRows, storage, choose, write, removeSource, writeStorage });
-  controlDispatch.current = { control, config, root, reading, readError, busy, picking, confirming, sourceRows, storage, choose, write, removeSource, writeStorage };
+  const imageState = projectImageState(entry?.projectImage);
+  const controlDispatch = useRef({ control, config, root, reading, readError, busy, picking, confirming, imageWork, sourceRows, storage, choose, write, removeSource, writeStorage, controlImage });
+  controlDispatch.current = { control, config, root, reading, readError, busy, picking, confirming, imageWork, sourceRows, storage, choose, write, removeSource, writeStorage, controlImage };
   useEffect(() => {
     const current = controlDispatch.current, request = current.control, active = controlActive.current;
-    if (active && !controlWriting.current && (request?.id !== active.id || current.root !== active.root || !current.config || projectConfigState(current.config) !== active.expectedState)) {
+    if (active && !controlWriting.current && (request?.id !== active.id || current.root !== active.root || !current.config || stateOf(current.config) !== active.expectedState)) {
       setChoice(null); setCreating(false); setSourcePick(null); setServeMenu(false); servePick.current = null; setRemovingSource(null); finishControl({ status: "blocked", data: { reason: "config_changed_or_closed" } }, active);
     }
     if (!request || handledControl.current === request.id || current.reading || (!current.config && !current.readError)) return;
     handledControl.current = request.id;
-    if (current.root !== request.root || !current.config || projectConfigState(current.config) !== request.expectedState || current.busy || current.picking || current.confirming) {
+    if (current.root !== request.root || !current.config || stateOf(current.config) !== request.expectedState || current.busy || current.picking || current.confirming || current.imageWork !== null) {
       request.finish({ status: "blocked", data: { reason: "config_changed_or_busy" } }); return;
     }
     controlActive.current = request; request.waiting();
@@ -564,6 +586,8 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
       if (!current.config.serve.includes(change.path)) { finishControl({ status: "blocked", data: { reason: "path_changed" } }); return; }
       void current.write({ root: current.root, op: "removeServe", path: change.path }, "serve", change.path);
     } else if (change.kind === "source_add") void current.choose("source");
+    else if (change.kind === "thumbnail_set") void current.controlImage({ root: current.root, op: "setThumbnail", path: change.path }, request);
+    else if (change.kind === "thumbnail_clear") void current.controlImage({ root: current.root, op: "clearThumbnail" }, request);
     else if (change.kind === "source_relink" || change.kind === "source_remove") {
       const row = current.sourceRows.find(row => sameSource(row, change.source));
       if (!row) { finishControl({ status: "blocked", data: { reason: "source_changed" } }); return; }
@@ -574,7 +598,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
       if (current.storage.checked === change.value) { finishControl({ status: "completed", data: { changed: false, storage: change.value } }); return; }
       current.writeStorage(change.value, input);
     }
-  }, [controlId, config, root, reading, readError, finishControl]);
+  }, [controlId, config, root, reading, readError, imageState, finishControl]);
   const storageSection = storage && <section>
     <div className="settings-section-header"><div>
       <h2 className="settings-section-title" id="project-settings-storage-title">Doan files</h2>

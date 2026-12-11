@@ -1955,6 +1955,7 @@ describe("the project image well", () => {
       const next = request({ kind: "thumbnail_clear" }, "h2");
       render({ control: next }); await flush(); render();
       expect(doan.writeProjectImage).toHaveBeenLastCalledWith({ root: ROOT, op: "clearThumbnail" });
+      write({ kind: "thumbnail", root: ROOT, path: IMAGE.path, cleared: true }); await flush(); render();
       expect(next.finish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "completed" }));
     });
 

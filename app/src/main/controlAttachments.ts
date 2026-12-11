@@ -1,7 +1,8 @@
-import { realpathSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { AttachmentStore, MAX_ATTACHMENTS, attachmentsWithinRoots } from "./attachments";
 import type { StartAttachments } from "./conversation/service";
+import { imagePathFor, judgeImagePath, type ImagePathFacts } from "./controlImagePath";
 
 // Issues file references only inside current registered roots and rechecks the original entries before acceptance.
 export class ControlAttachments {
@@ -29,6 +30,19 @@ export class ControlAttachments {
       return fresh.records;
     };
     return { files: { recheck: records, sent: () => this.store.markSent(ids.map(id => ({ id }))) }, dispose };
+  }
+
+  // The project image an agent names (doan_change_project_config thumbnail_set), checked when asked and again as the write
+  // starts; answers the resolved path, which is what the CLI is given.
+  imagePath(root: string, path: string): string {
+    const roots = this.roots(root); if (!roots) throw new Error("project_not_open");
+    const scope = roots.flatMap(written => { try { return [{ written, real: realpathSync.native(written) }]; } catch { return []; } });
+    const typed = imagePathFor(root, path);
+    let facts: ImagePathFacts = { real: null, link: false, file: false };
+    try { const link = lstatSync(typed).isSymbolicLink(), real = realpathSync.native(typed); facts = { real, link, file: statSync(real).isFile() }; } catch { /* gone */ }
+    const judged = judgeImagePath(typed, facts, scope);
+    if (!judged.ok) throw new Error(judged.code);
+    return judged.path;
   }
 
   // Canonical path checks precede file reads, and current source membership is checked again on every recheck.
