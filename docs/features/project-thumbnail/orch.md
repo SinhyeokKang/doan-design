@@ -25,7 +25,7 @@
 
 | Batch | 항목 | 파일 소유 | 선행 | model·effort (이유) | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
-| A | task 2·3 (Go 순수 함수, `doan config --thumbnail`) | `cli/internal/<새 package>/`, `cli/internal/cli/config*.go`·테스트, `go.mod`·`go.sum`, `NOTICE` | 없음 | Opus medium (이미지 디코딩·EXIF·원자적 쓰기·Windows rename, 틀리면 데이터 손상) | `go test ./...` · `go vet ./...` · `GOOS=windows GOARCH=amd64 go vet ./...` | 구현 끝(4 commits, gate PASS), 리뷰 중 |
+| A | task 2·3 (Go 순수 함수, `doan config --thumbnail`) | `cli/internal/<새 package>/`, `cli/internal/cli/config*.go`·테스트, `go.mod`·`go.sum`, `NOTICE` | 없음 | Opus medium (이미지 디코딩·EXIF·원자적 쓰기·Windows rename, 틀리면 데이터 손상) | `go test ./...` · `go vet ./...` · `GOOS=windows GOARCH=amd64 go vet ./...` | 통합(`2976afcf6`..`6bbf27977`), fix 1회 |
 | B | task 5(root·main 파일 판정) · 6 + ConfigBridge 플래그·쓰기 IPC | `app/src/main/**`(`controlTools.ts`·`controlAttachments.ts`·`exportViewer*` 제외), `app/src/preload/**`, 공유 타입 | 없음 | Opus medium (감시 re-arm·symlink·IPC 경계, postmortem 다수) | `npm --prefix app test` · `npm --prefix app run typecheck` · `npm --prefix app run lint` | 대기 |
 | C | task 8·9·10 + 끌기 판정·ImageWell 상태 함수, DS canvas 이미지 변형, `docs/design/project.md` | `app/src/renderer/**`(`controlDispatch` 부분 제외), `App.tsx`, `contextMenu.tsx`, `styles.css`, `.doan/ds/06-shell/project-thumbnail.html`, `docs/design/project.md` | B 통합 | Opus medium (상태가 많은 UI, 접근성·포커스·끌기) | `npm --prefix app test` · typecheck · lint · `/design-sync` 보고서 | 대기 |
 | D | task 7 + 앱 제어 경로 검증 | `app/src/main/controlTools.ts`, `controlAttachments.ts`, `projectSettingsRules.ts`, `ProjectSettingsPage.tsx`의 controlDispatch | C 통합, develop merge 확인 | Opus medium (경로 범위·withheld·TOCTOU, 보안 경계) | `npm --prefix app test` · typecheck | 대기 |
@@ -50,3 +50,5 @@
 - A 완료: `b74677cae`·`72732924b`·`5b50a5071`·`c5dded02a`. 계획과 다른 점: 임시 파일은 1분 넘은 것만 지움, EXIF 회전은 자르기 뒤, 새 오류 코드 `thumbnail_write_failed`·`image_*`(exit 1). 문서 승격 때 DIRECTORY.md·ARCHITECTURE 의존성 줄.
 - R-A: dispatch `ctx_ef1ec884c524`, Opus medium
 - R-A: 🔴0 🟡3 ⚪7(`.scratch/review-A.md`). 결정(conductor, ARCHITECTURE §12·design.md 근거): `image_*`·`thumbnail_unavailable` exit 2, `thumbnail_write_failed` exit 1. root 이유 셋 유지·바로잡기. FIFO 거절, Windows 공유 위반 재시도, testdata 라이선스 표기. ⚪2·⚪4는 design.md 한계에 적음. fix round 1: dispatch `ctx_a34fd0c58516`
+- A 통합: `2976afcf6`..`6bbf27977`(9 commits). 통합 HEAD에서 `go test ./...`·`go vet ./...`·Windows vet PASS. B에 바뀐 root 규칙과 CLI 계약을 알림
+- A 정리: 작업자 release, `pt-a` worktree·branch 삭제. handoff는 `.scratch/handoff-A.md`
