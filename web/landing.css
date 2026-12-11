@@ -37,6 +37,7 @@ h1{font-size:84px;line-height:.98;letter-spacing:-.048em}
 .lead b{font-weight:450;color:var(--text-standard)}
 .ctas{display:flex;flex-wrap:wrap;gap:10px;margin-top:44px}
 .fine{margin-top:16px;font-size:13px;line-height:20px;color:var(--text-metadata)}
+.fine a{text-decoration:underline;text-underline-offset:2px}
 
 /* ---------- playing mockup ---------- */
 .stage{position:relative;height:780px;border-radius:var(--radius-panel);overflow:hidden;isolation:isolate;background:
