@@ -1588,7 +1588,7 @@ test("control sharing keeps the existing person confirmation and refuses a stale
   expect(doan.chooseConfigPath).not.toHaveBeenCalled();
   expect(finish).toHaveBeenCalledWith(expect.objectContaining({ status: "blocked" }));
   finish.mockClear();
-  render({ control: { id: "share", root: ROOT, expectedState: JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null]), change: { kind: "serve_add" }, begin, finish, waiting } });
+  render({ control: { id: "share", root: ROOT, expectedState: JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null, null]), change: { kind: "serve_add" }, begin, finish, waiting } });
   await flush(); render();
   expect(confirmation()?.props.verb).toBe("Share"); expect(doan.writeConfig).not.toHaveBeenCalled();
   (confirmation()!.props.answer as (allow: boolean) => void)(false); render();
@@ -1600,7 +1600,7 @@ test("control sharing keeps the existing person confirmation and refuses a stale
 test("control configuration admits a confirmed write once while the operation answer is pending", async () => {
   let admit!: (value: boolean) => void;
   const begin = vi.fn(() => new Promise<boolean>(resolve => { admit = resolve; })), finish = vi.fn();
-  await open({ control: { id: "share", root: ROOT, expectedState: JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null]), change: { kind: "serve_add" }, begin, finish, waiting: () => {} } });
+  await open({ control: { id: "share", root: ROOT, expectedState: JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null, null]), change: { kind: "serve_add" }, begin, finish, waiting: () => {} } });
   await flush(); render();
   const answer = confirmation()!.props.answer as (allow: boolean) => void;
   answer(true); answer(true);
@@ -1613,7 +1613,7 @@ test("control configuration admits a confirmed write once while the operation an
 // POSTMORTEM 2026-12-05: a request the page never picked up still gets one terminal result when the page goes, or App
 // refuses every later control request as busy.
 test("leaving before the read answers, or from the problem view, cancels a control request the page never took", async () => {
-  const STATE = JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null]);
+  const STATE = JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null, null]);
   const request = (id: string) => ({ id, root: ROOT, expectedState: STATE, change: { kind: "token_clear" as const }, begin: vi.fn(async () => true), finish: vi.fn(), waiting: vi.fn() });
   doan.readConfig!.mockImplementation(() => new Promise(() => {}));
   const reading = request("reading");
@@ -1640,7 +1640,7 @@ test("a control request the page already answered is not answered again when the
 
 test("a confirmed control write whose admission fails to answer is settled and writes nothing", async () => {
   const begin = vi.fn(async () => { throw new Error("reloaded"); }), finish = vi.fn();
-  await open({ control: { id: "share", root: ROOT, expectedState: JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null]), change: { kind: "serve_add" }, begin, finish, waiting: () => {} } });
+  await open({ control: { id: "share", root: ROOT, expectedState: JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null, null]), change: { kind: "serve_add" }, begin, finish, waiting: () => {} } });
   await flush(); render();
   (confirmation()!.props.answer as (allow: boolean) => void)(true); await flush(); render();
   expect(doan.writeConfig).not.toHaveBeenCalled();
@@ -1654,7 +1654,7 @@ describe("Add file or folder on Windows", () => {
   const menu = () => all(tree).find(element => element.type === DropdownMenu.Root);
   const content = () => all(tree).find(element => element.type === DropdownMenu.Content)!;
   const item = (label: string) => all(tree).find(element => element.type === DropdownMenu.Item && words(element.props.children) === label)!;
-  const SHARE = JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null]);
+  const SHARE = JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null, null]);
   beforeEach(() => { Object.assign(doan, { platform: "win32" }); });
 
   test("the shipped button, in place and named the same, opens a menu with File… and Folder…", async () => {
@@ -1895,6 +1895,102 @@ describe("the project image well", () => {
   test("a problem worktree shows the image as a plain thumbnail", async () => {
     await open({ entries: [{ ...missing(), projectImage: { ...IMAGE, hash: "h1" } }] });
     expect(wellProps().view).toEqual({ kind: "static" });
+  });
+
+  // An agent's request (doan_change_project_config thumbnail_set / thumbnail_clear) writes through the well's own path.
+  describe("from app control", () => {
+    const stateWith = (hash: string | null) => JSON.stringify([ROOT, CONFIG.tokenCss, CONFIG.serve, [], null, hash]);
+    const request = (change: { kind: "thumbnail_set"; path: string } | { kind: "thumbnail_clear" } | { kind: "token_choose" }, hash: string | null = "h1", begin = vi.fn(async () => true)) =>
+      ({ id: `r-${change.kind}`, root: ROOT, expectedState: stateWith(hash), change, begin, finish: vi.fn(), waiting: vi.fn() });
+
+    test("sets the image from the checked path with the well busy, and reports the written file and Doan files mode", async () => {
+      let write!: (value: unknown) => void;
+      doan.writeProjectImage = vi.fn(() => new Promise(resolve => { write = resolve; }));
+      const control = request({ kind: "thumbnail_set", path: `${ROOT}/art/cover.png` });
+      await open({ entries: [withImage("h1")], control }); await flush(); render();
+      expect(control.begin).toHaveBeenCalledTimes(1);
+      expect(doan.writeProjectImage).toHaveBeenCalledExactlyOnceWith({ root: ROOT, op: "setThumbnail", path: `${ROOT}/art/cover.png` });
+      expect(wellProps().view).toMatchObject({ busy: true });
+      expect(onState().at(-1)).toBe(true);
+      const reply = { kind: "thumbnail", root: ROOT, path: IMAGE.path, cleared: false, storage: "local" };
+      write(reply); await flush(); render();
+      expect(control.finish).toHaveBeenCalledExactlyOnceWith({ status: "completed", data: reply });
+      expect(wellProps().view).toMatchObject({ busy: false });
+      expect(failure()).toBeUndefined();
+    });
+
+    test("clears the image", async () => {
+      const control = request({ kind: "thumbnail_clear" });
+      await open({ entries: [withImage("h1")], control }); await flush(); render();
+      expect(doan.writeProjectImage).toHaveBeenCalledExactlyOnceWith({ root: ROOT, op: "clearThumbnail" });
+      expect(control.finish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "completed" }));
+    });
+
+    test("an image changed meanwhile, such as by a git pull, refuses the request and writes nothing", async () => {
+      const control = request({ kind: "thumbnail_clear" }, "h0");
+      await open({ entries: [withImage("h1")], control }); await flush(); render();
+      expect(doan.writeProjectImage).not.toHaveBeenCalled();
+      expect(control.finish).toHaveBeenCalledExactlyOnceWith({ status: "blocked", data: { reason: "config_changed_or_busy" } });
+    });
+
+    test("a pending Token CSS pick is refused when only the image changes", async () => {
+      doan.chooseConfigPath = vi.fn(() => new Promise(() => {}));
+      const control = request({ kind: "token_choose" });
+      await open({ entries: [withImage("h1")], control }); await flush(); render();
+      expect(doan.chooseConfigPath).toHaveBeenCalledExactlyOnceWith(ROOT, "tokenCss");
+      render({ entries: [withImage("h2")] }); render();
+      expect(control.finish).toHaveBeenCalledExactlyOnceWith({ status: "blocked", data: { reason: "config_changed_or_closed" } });
+    });
+
+    test("the image this request writes arriving before the reply does not refuse it", async () => {
+      let write!: (value: unknown) => void;
+      doan.writeProjectImage = vi.fn(() => new Promise(resolve => { write = resolve; }));
+      const control = request({ kind: "thumbnail_set", path: `${ROOT}/cover.png` });
+      await open({ entries: [withImage("h1")], control }); await flush(); render();
+      render({ entries: [withImage("h2")] }); render();
+      expect(control.finish).not.toHaveBeenCalled();
+      write({ kind: "thumbnail", root: ROOT, path: IMAGE.path, cleared: false }); await flush(); render();
+      expect(control.finish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "completed" }));
+      // The next request, read after the write, compares against the new image.
+      const next = request({ kind: "thumbnail_clear" }, "h2");
+      render({ control: next }); await flush(); render();
+      expect(doan.writeProjectImage).toHaveBeenLastCalledWith({ root: ROOT, op: "clearThumbnail" });
+      expect(next.finish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: "completed" }));
+    });
+
+    test("is refused as busy while the well picks or writes", async () => {
+      doan.chooseConfigPath = vi.fn(() => new Promise(() => {}));
+      await open({ entries: [withImage("h1")] });
+      wellProps().onChoose(); render();
+      const control = request({ kind: "thumbnail_clear" });
+      render({ control }); await flush(); render();
+      expect(doan.writeProjectImage).not.toHaveBeenCalled();
+      expect(control.finish).toHaveBeenCalledExactlyOnceWith({ status: "blocked", data: { reason: "config_changed_or_busy" } });
+    });
+
+    test("main refusing the write when it starts, such as for a file that became a link, writes nothing", async () => {
+      const control = request({ kind: "thumbnail_set", path: `${ROOT}/cover.png` }, "h1", vi.fn(async () => false));
+      await open({ entries: [withImage("h1")], control }); await flush(); render();
+      expect(doan.writeProjectImage).not.toHaveBeenCalled();
+      expect(control.finish).toHaveBeenCalledExactlyOnceWith({ status: "blocked", data: { reason: "request_expired_or_changed" } });
+      expect(wellProps().view).toMatchObject({ busy: false });
+    });
+
+    test("a refused image reports the CLI's reply and shows the well's failure line", async () => {
+      const reply = { kind: "error", code: "image_animated", message: "animated" };
+      doan.writeProjectImage = vi.fn(async () => reply);
+      const control = request({ kind: "thumbnail_set", path: `${ROOT}/cover.gif` });
+      await open({ entries: [withImage("h1")], control }); await flush(); render();
+      expect(control.finish).toHaveBeenCalledExactlyOnceWith({ status: "failed", data: reply });
+      expect(words(failure()!.props.children)).toContain("animated");
+    });
+
+    test("a well that cannot change the image refuses the request", async () => {
+      const control = request({ kind: "thumbnail_clear" }, null);
+      await open({ entries: [{ ...listed(), projectImage: { kind: "unavailable", reason: "mainNotSetUp", main: "/Users/alex/code/acme" } }], control }); await flush(); render();
+      expect(doan.writeProjectImage).not.toHaveBeenCalled();
+      expect(control.finish).toHaveBeenCalledExactlyOnceWith({ status: "blocked", data: { reason: "image_unavailable" } });
+    });
   });
 
   test("the menu closes when the file changes outside", async () => {
