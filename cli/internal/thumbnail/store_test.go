@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -173,9 +174,26 @@ func TestRenameRetriesPermissionErrorsOnWindows(t *testing.T) {
 			}
 		})
 	}
-	other := errors.New("other")
+	// ERROR_SHARING_VIOLATION is not a permission error, but a reader holding the file causes it too.
+	sharing := &os.LinkError{Op: "rename", Old: "a", New: "b", Err: syscall.Errno(32)}
 	calls := 0
-	err := renameRetrying(func(string, string) error { calls++; return other }, func(time.Duration) {}, true)("a", "b")
+	err := renameRetrying(func(string, string) error {
+		calls++
+		if calls < 3 {
+			return sharing
+		}
+		return nil
+	}, func(time.Duration) {}, true)("a", "b")
+	if err != nil || calls != 3 {
+		t.Fatal("did not retry a sharing violation on Windows", err, calls)
+	}
+	calls = 0
+	if err := renameRetrying(func(string, string) error { calls++; return sharing }, func(time.Duration) {}, false)("a", "b"); err != sharing || calls != 1 {
+		t.Fatal("errno 32 is EPIPE outside Windows; never retried there", err, calls)
+	}
+	other := errors.New("other")
+	calls = 0
+	err = renameRetrying(func(string, string) error { calls++; return other }, func(time.Duration) {}, true)("a", "b")
 	if err != other || calls != 1 {
 		t.Fatal("retried an error other than permission", err, calls)
 	}

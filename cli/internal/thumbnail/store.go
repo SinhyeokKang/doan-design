@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
@@ -80,11 +81,18 @@ func sweep(dir string) {
 	}
 }
 
-// On Windows a rename over a file another process has open fails with access denied for a moment.
+// busy is access denied, or ERROR_SHARING_VIOLATION (32) from a reader that did not share deletion; only meaningful on
+// Windows, where 32 is not EPIPE.
+func busy(err error) bool {
+	var errno syscall.Errno
+	return errors.Is(err, fs.ErrPermission) || (errors.As(err, &errno) && errno == 32)
+}
+
+// On Windows a rename over a file another process has open fails for a moment.
 func renameRetrying(rename func(string, string) error, sleep func(time.Duration), windows bool) func(string, string) error {
 	return func(from, to string) error {
 		err := rename(from, to)
-		for attempt := 1; windows && attempt < renameAttempts && errors.Is(err, fs.ErrPermission); attempt++ {
+		for attempt := 1; windows && attempt < renameAttempts && busy(err); attempt++ {
 			sleep(50 * time.Millisecond)
 			err = rename(from, to)
 		}
