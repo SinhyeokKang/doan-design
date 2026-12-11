@@ -83,5 +83,9 @@ export function runsFenced(platform: Platform = PLATFORM): boolean { return plat
 // conversation's server with its tree; the next send resumes the thread on a new one.
 export function stopEndsCodexServer(platform: Platform = PLATFORM): boolean { return platform === "win32"; }
 
+// Windows reports a toast moving into the Action Center as a close and still delivers its click there, so a closed
+// notification is held until its conversation moves on; macOS lets it go on close.
+export function holdsClosedNotifications(platform: Platform = PLATFORM): boolean { return platform === "win32"; }
+
 // The edit menu's Look Up opens macOS's dictionary panel (showDefinitionForSelection); Windows has none.
 export function hasLookUp(platform: Platform = PLATFORM): boolean { return platform === "darwin"; }

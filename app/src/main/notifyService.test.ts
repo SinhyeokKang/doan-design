@@ -31,12 +31,13 @@ beforeEach(() => {
   visibility = { focused: false, shown: true, minimized: false, appHidden: false };
   clicked.mockClear();
   log.mockClear();
-  service = createNotifyService({
-    preferences: () => preferences, visibility: () => visibility,
-    names: id => id === "unknown" ? null : { provider: "Codex", root: `/repo-${id}`, project: "acme-web", branch: "main" },
-    create: content => { const n = new FakeNotification(content); created.push(n); return n; },
-    clicked, log, testTimeoutMs: 1000,
-  });
+  service = createNotifyService(deps());
+});
+const deps = (): Parameters<typeof createNotifyService>[0] => ({
+  preferences: () => preferences, visibility: () => visibility,
+  names: id => id === "unknown" ? null : { provider: "Codex", root: `/repo-${id}`, project: "acme-web", branch: "main" },
+  create: content => { const n = new FakeNotification(content); created.push(n); return n; },
+  clicked, log, testTimeoutMs: 1000, platform: "darwin",
 });
 const last = () => { const n = created.at(-1); if (!n) throw new Error("no notification"); return n; };
 
@@ -104,7 +105,8 @@ test("a newer notification of the same conversation replaces the older one", () 
 });
 
 // Windows reports a toast moving into the Action Center as a close; a collected one no longer delivers its click there.
-test("a dismissed notification is still held: its later click shows the conversation, and its request's end removes it", () => {
+test("on Windows a dismissed notification is still held: its later click shows the conversation, and its request's end removes it", () => {
+  service = createNotifyService({ ...deps(), platform: "win32" });
   service.event(approval("c1", "r1"));
   last().emit("close", { reason: "timedOut" });
   last().emit("click");
@@ -113,6 +115,13 @@ test("a dismissed notification is still held: its later click shows the conversa
   last().emit("close", { reason: "timedOut" });
   service.event(resolved("c3", "r3"));
   expect(last().close).toHaveBeenCalledOnce();
+});
+
+test("on macOS a dismissed notification is let go", () => {
+  service.event(approval("c1", "r1"));
+  last().emit("close");
+  service.event(resolved("c1", "r1"));
+  expect(last().close).not.toHaveBeenCalled();
 });
 
 test("a clicked notification is let go", () => {
