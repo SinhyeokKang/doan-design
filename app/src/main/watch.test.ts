@@ -207,6 +207,19 @@ describe("watchFolder re-reads within a second", () => {
     const root = repo();
     await expectReread(await watch(root), () => writeFileSync(join(root, ".doan", "notes.txt"), ""));
   });
+
+  // projectImageWatch.ts reads the image; `doan ls` does not.
+  test("not when the project image or its temporary file is written, replaced or removed", async () => {
+    const root = repo();
+    const w = await watch(root);
+    writeFileSync(join(root, ".doan", ".thumbnail-1a2b.tmp"), "png");
+    renameSync(join(root, ".doan", ".thumbnail-1a2b.tmp"), join(root, ".doan", "thumbnail.png"));
+    writeFileSync(join(root, ".doan", "thumbnail.png"), "png2");
+    unlinkSync(join(root, ".doan", "thumbnail.png"));
+    await sleep(600);
+    expect(w.reads()).toBe(0);
+    await expectReread(w, () => writeFileSync(join(root, ".doan", "notes.txt"), ""));
+  });
 });
 
 // `doan ls` does not read `.doan/comments/`; a repo may still hold a leftover `.doan/comments/`, which Doan ignores.
