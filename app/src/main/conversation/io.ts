@@ -3,7 +3,7 @@ import { join, dirname, win32 } from "node:path";
 import { PLATFORM, type Platform } from "../platform";
 import { isOwnedProcess } from "./process";
 import { execFile } from "node:child_process";
-import { absolutePath, CODEX_ROLLOUT_FLOOR, mergeOccupancy, object, registryIdentity, registryRecordVerdict, type RegistryVerdict, storedVersionAtLeast } from "./sessions";
+import { absolutePath, CODEX_ROLLOUT_FLOOR, mergeOccupancy, object, recordedStartMs, registryIdentity, registryRecordVerdict, type RegistryVerdict, storedVersionAtLeast } from "./sessions";
 
 export const CONVERSATION_HISTORY_BYTES = 256 * 1024 * 1024;
 
@@ -85,8 +85,8 @@ export function windowsStartInspector(run: () => Promise<string> = runWindowsSta
 export function sameProcessStart(actual: string, recorded: string, platform: Platform = PLATFORM): boolean {
   if (platform !== "win32") return actual.replace(/\s+/g, " ").trim() === recorded.replace(/\s+/g, " ").trim();
   // A reused pid's process was created after the record was written; the CLI may record a time after its own creation.
-  const a = Date.parse(actual), b = Date.parse(recorded);
-  return Number.isFinite(a) && Number.isFinite(b) && a <= b + 1000;
+  const a = Date.parse(actual), b = recordedStartMs(recorded, platform);
+  return Number.isFinite(a) && b !== null && a <= b + 1000;
 }
 
 // owned: a pid that is Doan's own running child (Windows only) is live without the creation-time query.
