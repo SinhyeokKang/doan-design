@@ -204,7 +204,8 @@ describe("runPull with real git and a local bare remote", () => {
     const { local, push } = repos();
     push("b.txt", "2\n"); push("c.txt", "3\n");
     expect(await pull(local)).toEqual({ kind: "pulled", count: 2, upstream: "origin/main" });
-    expect(readFileSync(join(local, "c.txt"), "utf8")).toBe("3\n");
+    // A global core.autocrlf (Windows runners) checks files out with CRLF.
+    expect(readFileSync(join(local, "c.txt"), "utf8").replace(/\r\n/g, "\n")).toBe("3\n");
     expect(await pull(local)).toEqual({ kind: "upToDate", upstream: "origin/main" });
   });
 
