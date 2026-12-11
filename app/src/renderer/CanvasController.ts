@@ -13,7 +13,7 @@ import { sizeBubblePlay } from "./prototypePlay";
 import { focusThroughActivation } from "./activationFocus";
 import { acceptSelectionMessage, anchorRequests, canvasPx, editableTarget, escapeAction, lastSelection, mainSelection, SELECTION_CAP_TEXT, SELECTION_LOST, selectionAfter, selectionAfterReload, selectionLostSomeText, selectedRectsFromLayout, shouldGuardEscape, sizeLabel, skippedChipsToast, unionRect, type AnchorRequest, type SelectionTrigger, type SelectionView } from "./selection";
 import { clampToArea, edgePanStep, edgePanVelocity, stepToFrame, type Edges } from "./edgePan";
-import { boardRectToScreen, boardToScreen, screenToBoard, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, MAX_SCALE, MIN_SCALE, panBy, revealView, selectionView, wheelAction, ZOOM_LIMITS, ZOOM_STEP, zoomAt, type Point, type View, type WheelInput } from "./viewport";
+import { areaView, boardRectToScreen, captureRect, boardToScreen, screenToBoard, elementView, FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, fitFrame, fitWidth, MAX_SCALE, MIN_SCALE, panBy, revealView, selectionView, wheelAction, ZOOM_LIMITS, ZOOM_STEP, zoomAt, type Point, type View, type WheelInput } from "./viewport";
 import { scaleFactor } from "./zoomControl";
 import { canSelectMatch, clampMatch, findQuery, matchBounds, stepMatch } from "./canvasFind";
 import { currentFrame } from "./currentFrame";
@@ -21,7 +21,6 @@ import { pointAnchor, resolveChipTarget, targetAnchor } from "./canvasPicker";
 import { escapeStep, inFindBar, overlayOpen as pageOverlayOpen, toolShortcut, type CanvasTool, type ToolShortcut } from "./canvasTool";
 import { copyText } from "./copyText";
 import { textCopy } from "./canvasTextCopy";
-import { captureRect } from "./canvasCapture";
 import type { Rect } from "./canvasPicker";
 import { workFrameRect } from "./agentIndicator";
 import { measureLines } from "./measure";
@@ -314,6 +313,11 @@ export class CanvasController {
   private captureShown = false;
   private captureDrag: { pointerId: number; start: Point; end: Point; dropped: boolean } | null = null;
   private captureListener: CaptureListener | null = null;
+  // The held Z (Figma's zoom tool) shows on the capture layer, with its marquee; Space wins while both are held.
+  private zoomHeld = false;
+  private zoomOut = false;
+  private zoomDrag: { pointerId: number; start: Point; end: Point; dropped: boolean } | null = null;
+  private zoomCursor: "in" | "out" | null = null;
   // The root attribute stays until the last snapshot settles.
   private snapshots = 0;
   private snapshotFrames = new Set<number>();
@@ -589,6 +593,11 @@ export class CanvasController {
       this.captureLayer.removeEventListener("pointerup", this.captureUp);
       this.captureLayer.removeEventListener("pointercancel", this.captureDropped);
       this.captureLayer.removeEventListener("lostpointercapture", this.captureDropped);
+      this.captureLayer.removeEventListener("pointerdown", this.zoomDown);
+      this.captureLayer.removeEventListener("pointermove", this.zoomMove);
+      this.captureLayer.removeEventListener("pointerup", this.zoomUp);
+      this.captureLayer.removeEventListener("pointercancel", this.zoomDropped);
+      this.captureLayer.removeEventListener("lostpointercapture", this.zoomDropped);
     }
     this.stopEdgePan();
     for (const frame of this.snapshotFrames) cancelAnimationFrame(frame);
@@ -1088,6 +1097,8 @@ export class CanvasController {
     this.stopDrag();
     this.endSelectionDrag(false, false);
     this.spaceHeld = false;
+    this.zoomHeld = false;
+    this.stopZoomDrag();
     this.clearJump();
     // A reload of the same row before its first layout still owes the picked frame and element.
     if (fresh) { this.pendingFrame = null; this.pendingLocate = null; }
@@ -1200,6 +1211,8 @@ export class CanvasController {
     this.stopDrag();
     this.endSelectionDrag(false, false);
     this.spaceHeld = false;
+    this.zoomHeld = false;
+    this.stopZoomDrag();
     this.endPick({ kind: "cancelled" });
     this.endCaptureWithBoard();
     this.endFind();
@@ -1304,6 +1317,7 @@ export class CanvasController {
       // Only a canvas focused by an ⌥-click sends these. Space down counts only while the iframe has focus, so a canvas
       // cannot raise the layer over clicks by itself; its release always counts.
       else if (message.key === "Space") this.shortcut({ kind: "space", down: message.down }, !this.onCanvasPage() || document.activeElement !== this.frame);
+      else if (message.key === "Z") this.shortcut({ kind: "zoom", down: message.down, out: this.altHeld }, !this.onCanvasPage() || document.activeElement !== this.frame);
       else if (message.key === "V" || message.key === "H") this.shortcut({ kind: "tool", tool: message.key === "V" ? "select" : "hand" }, !this.onCanvasPage());
       else if (message.key === "Shift2") this.shortcut({ kind: "zoomSelection" }, !this.onCanvasPage());
       // Playing activates the prototype window, so a ⇧Space the canvas forged must not count, as for Space down.
@@ -1314,6 +1328,7 @@ export class CanvasController {
         this.hoverSeq = message.seq;
         this.altHeld = message.alt;
         this.drawMarks();
+        this.setZoomOut(message.alt);
       }
       return;
     }
@@ -1912,6 +1927,11 @@ export class CanvasController {
     layer.addEventListener("pointerup", this.captureUp);
     layer.addEventListener("pointercancel", this.captureDropped);
     layer.addEventListener("lostpointercapture", this.captureDropped);
+    layer.addEventListener("pointerdown", this.zoomDown);
+    layer.addEventListener("pointermove", this.zoomMove);
+    layer.addEventListener("pointerup", this.zoomUp);
+    layer.addEventListener("pointercancel", this.zoomDropped);
+    layer.addEventListener("lostpointercapture", this.zoomDropped);
     this.layer.after(layer);
     this.captureLayer = layer;
     this.marquee = marquee;
@@ -1966,9 +1986,60 @@ export class CanvasController {
     this.drawMarquee();
   }
 
+  private zoomDown = (event: PointerEvent): void => {
+    if (event.button !== 0 || this.zoomCursor === null || this.zoomDrag !== null || this.captureLayer === null) return;
+    this.captureLayer.setPointerCapture(event.pointerId);
+    const at = this.areaPoint(event);
+    this.zoomDrag = { pointerId: event.pointerId, start: at, end: at, dropped: false };
+    this.drawMarquee();
+  };
+
+  private zoomMove = (event: PointerEvent): void => {
+    const drag = this.zoomDrag;
+    if (drag === null || event.pointerId !== drag.pointerId) return;
+    drag.end = this.areaPoint(event);
+    this.drawMarquee();
+  };
+
+  private zoomUp = (event: PointerEvent): void => {
+    const drag = this.zoomDrag;
+    if (drag === null || event.pointerId !== drag.pointerId) return;
+    const at = this.areaPoint(event);
+    const size = this.viewportSize();
+    const area = captureRect(drag.start, at, size);
+    this.stopZoomDrag();
+    if (this.frame !== null) {
+      this.view = area === null ? zoomAt(this.view, event.altKey ? 1 / ZOOM_STEP : ZOOM_STEP, drag.start, ZOOM_LIMITS) : areaView(area, size, FIT_INSET, this.view);
+      this.applyView();
+    }
+    this.syncLayer();
+  };
+
+  private zoomDropped = (event: PointerEvent): void => {
+    if (this.zoomDrag === null || event.pointerId !== this.zoomDrag.pointerId) return;
+    this.stopZoomDrag();
+    this.syncLayer();
+  };
+
+  // Does not redraw the layers: callers do.
+  private stopZoomDrag(): void {
+    const drag = this.zoomDrag;
+    if (drag === null) return;
+    this.zoomDrag = null;
+    if (this.captureLayer?.hasPointerCapture(drag.pointerId)) this.captureLayer.releasePointerCapture(drag.pointerId);
+    this.drawMarquee();
+  }
+
+  // ⌥ pressed or released while Z is held turns the cursor; the click reads its own ⌥.
+  private setZoomOut(out: boolean): void {
+    if (!this.zoomHeld || this.zoomOut === out) return;
+    this.zoomOut = out;
+    this.syncLayer();
+  }
+
   private drawMarquee(): void {
     if (this.marquee === null) return;
-    const drag = this.captureDrag;
+    const drag = this.captureDrag ?? this.zoomDrag;
     const rect = drag === null || drag.dropped ? null : captureRect(drag.start, drag.end, this.viewportSize());
     this.marquee.hidden = rect === null;
     if (rect !== null) Object.assign(this.marquee.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` });
@@ -2072,6 +2143,7 @@ export class CanvasController {
       if (!this.altHeld) this.sendHoverCommand({ type: "hover-alt", alt: true });
       this.altHeld = true;
       this.drawMarks();
+      this.setZoomOut(true);
       return;
     }
     if (event.key === PRIMARY_KEY) {
@@ -2090,7 +2162,7 @@ export class CanvasController {
     const shortcut = toolShortcut(event, { canvasPage: this.canvasPage });
     if (shortcut !== null) { if (this.shortcut(shortcut, false)) event.preventDefault(); return; }
     // A held Space's repeats keep its default (scrolling, pressing) off too.
-    if (event.code === "Space" && event.repeat && this.spaceHeld) { event.preventDefault(); return; }
+    if ((event.code === "Space" && event.repeat && this.spaceHeld) || (event.code === "KeyZ" && event.repeat && this.zoomHeld)) { event.preventDefault(); return; }
     const tooltipOnly = this.tooltipEscape?.event === event && !this.tooltipEscape.handledAfter;
     this.tooltipEscape = null;
     if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || (event.defaultPrevented && !tooltipOnly)) return;
@@ -2145,14 +2217,26 @@ export class CanvasController {
       this.syncLayer();
       return held;
     }
+    if (shortcut.kind === "zoom" && !shortcut.down) {
+      const held = this.zoomHeld;
+      this.zoomHeld = false;
+      this.syncLayer();
+      return held;
+    }
     if (ignored || this.state.picking || this.state.capturing) return false;
     // The key is still the canvas's, so nothing else acts on it.
     if (this.textDragging || this.selectionDragging()) return true;
     if (shortcut.kind === "tool") { this.toolChosen = true; this.applyTool(shortcut.tool); return true; }
     if (shortcut.kind === "zoomSelection") return this.zoomToSelection();
     if (shortcut.kind === "play") { this.playKey?.(); return true; }
-    // A Space held from here does not pan the board that comes later.
+    // A Space or Z held from here does not act on the board that comes later.
     if (!this.boardDrawn()) return false;
+    if (shortcut.kind === "zoom") {
+      this.zoomHeld = true;
+      this.zoomOut = shortcut.out;
+      this.syncLayer();
+      return true;
+    }
     this.spaceHeld = true;
     this.syncLayer();
     return true;
@@ -2167,6 +2251,7 @@ export class CanvasController {
     this.altHeld = false;
     this.sendHoverCommand({ type: "hover-alt", alt: false });
     this.drawMarks();
+    this.setZoomOut(false);
   };
 
   // The hover channel: ⌘ and ⇧ change only what the canvas's hover shows, never a selection command's seq.
@@ -2222,6 +2307,8 @@ export class CanvasController {
   // stopDrag drops the drag before the lost capture reaches layerUp, so the canvas's drag is released here.
   private releaseInput(): void {
     this.spaceHeld = false;
+    this.zoomHeld = false;
+    this.stopZoomDrag();
     this.endSelectionDrag(true);
     this.stopCaptureDrag();
     const hand = this.drag?.mode === "asking" || this.drag?.mode === "text";
@@ -2267,6 +2354,7 @@ export class CanvasController {
       this.textReleasedHere();
     }
     this.altHeld = event.altKey;
+    this.setZoomOut(event.altKey);
     // ⌘ or ⇧ released inside a focused canvas never reaches the app as a keyup; a stale one would be resent to every reload.
     this.metaHeld = event[PRIMARY];
     this.shiftHeld = event.shiftKey;
@@ -2410,21 +2498,23 @@ export class CanvasController {
     const capture = this.captureHeld();
     const board = this.boardDrawn();
     // A drag and a held Space end with the board they were on; the tool stays.
-    if (!board) { this.stopDrag(); this.spaceHeld = false; }
-    const show = board && (this.tool === "hand" || this.spaceHeld || this.drag !== null);
+    if (!board) { this.stopDrag(); this.spaceHeld = false; this.stopZoomDrag(); this.zoomHeld = false; }
+    const zoom = board && (this.zoomDrag !== null || (this.zoomHeld && !this.spaceHeld && this.drag === null)) ? (this.zoomOut ? "out" : "in") : null;
+    const show = board && zoom === null && (this.tool === "hand" || this.spaceHeld || this.drag !== null);
     // Chromium recomputes the cursor over the iframe only when the iframe's own cursor value changes, and reliably only
     // after a frame without the layer has been drawn; a resting pointer keeps the canvas's cursor, so it shows the hand.
     if (show !== this.layerShown) {
       this.sendHoverCommand({ type: "hover-hand", hand: show });
-      const frame = this.frame;
-      if (!show && frame !== null) {
-        requestAnimationFrame(() => requestAnimationFrame(() => {
-          // The iframe's computed cursor starts as auto, so the first change is to default.
-          frame.style.cursor = frame.style.cursor === "default" ? "auto" : "default";
-        }));
-      }
+      if (!show) this.flipFrameCursor();
     }
-    if ((show && !this.layerShown) || (capture && !this.captureShown)) {
+    // A resting pointer keeps the canvas's cursor (POSTMORTEM 2026-11-13), so the canvas shows the zoom cursor too.
+    if (zoom !== this.zoomCursor) {
+      if (zoom !== null) this.makeCaptureLayer();
+      this.sendHoverCommand({ type: "hover-zoom", zoom: zoom ?? "none" });
+      if (zoom === null && !show) this.flipFrameCursor();
+    }
+    const covering = capture || zoom !== null;
+    if ((show && !this.layerShown) || (covering && !this.captureShown)) {
       // The iframe gets no pointermove under the layer, and an OOPIF's pointerout cannot be trusted.
       this.hoverRect = null;
       this.labelHover = null;
@@ -2432,14 +2522,28 @@ export class CanvasController {
     }
     this.layerShown = show;
     this.layer.hidden = !show;
-    this.captureShown = capture;
-    if (this.captureLayer !== null) this.captureLayer.hidden = !capture;
+    this.zoomCursor = zoom;
+    this.captureShown = covering;
+    if (this.captureLayer !== null) {
+      this.captureLayer.hidden = !covering;
+      if (zoom === null) delete this.captureLayer.dataset.zoom;
+      else this.captureLayer.dataset.zoom = zoom;
+    }
     if (!show || this.tool !== "hand" || this.spaceHeld) this.textHover = false;
     if (this.drag?.mode === "pan") this.layer.dataset.grabbing = "";
     else delete this.layer.dataset.grabbing;
     if (this.drag === null ? this.textHover : this.drag.mode === "text" || (this.drag.mode === "asking" && this.textHover)) this.layer.dataset.text = "";
     else delete this.layer.dataset.text;
     this.drawMarks();
+  }
+
+  private flipFrameCursor(): void {
+    const frame = this.frame;
+    if (frame === null) return;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      // The iframe's computed cursor starts as auto, so the first change is to default.
+      frame.style.cursor = frame.style.cursor === "default" ? "auto" : "default";
+    }));
   }
 
   // Does not publish or redraw: callers do, once the tool chosen during the drag is in.
@@ -2567,7 +2671,7 @@ export class CanvasController {
       // A held Space and a drag end with the document, even one the canvas replaced itself in the same iframe. Not on the
       // anchor document's change: the iframe's load event forgets that one while the document stays.
       this.endSelectionDrag(false, false);
-      if (this.spaceHeld || this.drag !== null) { this.spaceHeld = false; this.finishDrag(); }
+      if (this.spaceHeld || this.drag !== null || this.zoomHeld || this.zoomDrag !== null) { this.spaceHeld = false; this.zoomHeld = false; this.stopZoomDrag(); this.finishDrag(); }
       this.hoverResend = true;
     }
     const before = this.layoutDisplayKey();
@@ -2699,6 +2803,7 @@ export class CanvasController {
   private resendHover(): void {
     this.hoverResend = false;
     if (this.layerShown) this.sendHoverCommand({ type: "hover-hand", hand: true });
+    if (this.zoomCursor !== null) this.sendHoverCommand({ type: "hover-zoom", zoom: this.zoomCursor });
     if (this.altHeld) this.sendHoverCommand({ type: "hover-alt", alt: true });
     if (this.metaHeld) this.sendHoverCommand({ type: "hover-meta", meta: true });
     if (this.shiftHeld) this.sendHoverCommand({ type: "hover-shift", shift: true });

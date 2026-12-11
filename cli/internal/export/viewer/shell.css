@@ -469,6 +469,11 @@ html:not(.js) .doan-canvas-bottom { display: none; }
 /* Hand over canvas text and through its text drag. */
 .board[data-pan][data-text] { cursor: text; }
 .board[data-pan] .canvas { pointer-events: none; }
+.board[data-zoom] .canvas { pointer-events: none; }
+.board[data-zoom="in"] { cursor: zoom-in; }
+.board[data-zoom="out"] { cursor: zoom-out; }
+/* The held Z's area: the app's Capture area marquee, placed in the panel over the board. */
+.capture-marquee { position: absolute; border: 1px solid var(--border-focus); box-shadow: 0 0 0 1px var(--surface-panel); background: var(--affordance-backdrop-hover); pointer-events: none; }
 /* The canvas as the CSS alone shows it: its doan:width wide, one screen high. */
 .canvas { height: 100vh; }
 .vw-noscript { position: absolute; z-index: 1; top: var(--space-4); left: var(--space-4); right: var(--space-4); }
@@ -611,6 +616,7 @@ html:not(.js) .doan-canvas-bottom { display: none; }
 .frame-label[hidden] { display: none; }
 .frame-label:is(.hover, .selected) { color: var(--text-accent); }
 .board[data-pan] .frame-label { pointer-events: none; }
+.board[data-zoom] .frame-label { pointer-events: none; }
 @media (forced-colors: active) {
   .frame-label:is(.hover, .selected) { forced-color-adjust: none; color: Highlight; }
 }

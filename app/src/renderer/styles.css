@@ -66,6 +66,8 @@ code, kbd { font-family: var(--type-family); }
 /* Same layer as the drag layer, so the canvas chrome stays clickable. The controller toggles it and the marquee with
    `hidden`, so neither rule sets display. */
 .capture-layer { position: absolute; inset: 0; z-index: 0; cursor: crosshair; }
+.capture-layer[data-zoom="in"] { cursor: zoom-in; }
+.capture-layer[data-zoom="out"] { cursor: zoom-out; }
 .capture-marquee { position: absolute; border: 1px solid var(--border-focus); box-shadow: 0 0 0 1px var(--surface-panel); background: var(--affordance-backdrop-hover); pointer-events: none; }
 /* Capture snapshot, set by attribute because the CSP blocks inline styles. Opacity only, never visibility or display,
    so focus and layout stay; !important beats the agent glow's opacity animation. */
