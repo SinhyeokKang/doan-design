@@ -1,4 +1,5 @@
 import type { ResponseRecord } from "./document/bindings";
+import { statSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { projectKey } from "../renderer/homeCards";
@@ -110,6 +111,10 @@ export async function canvasMtimes(root: string, paths: readonly string[]): Prom
     }
   }));
   return mtimes;
+}
+
+function directory(path: string | undefined): boolean {
+  try { return path !== undefined && statSync(path).isDirectory(); } catch { return false; }
 }
 
 function sameScope(a: readonly string[], b: readonly string[]): boolean {
@@ -345,7 +350,11 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
   const withImage = (folder: Folder, entry: FolderEntry): FolderEntry => {
     if (folder.image === null) return entry;
     const candidate = thumbnailCandidate(folder.image);
-    const resolved = resolveRoot({ ...folder.image, mainSetUp: candidate !== null && images.state(candidate).setUp });
+    const state = candidate === null ? null : images.state(candidate);
+    // The main checkout deleted or moved since the listing reads as missing, as the CLI's FindRoot would; only its
+    // subfolder gone leaves it not set up.
+    const mainExists = folder.image.mainExists && (state === null || state.exists || directory(folder.image.checkout));
+    const resolved = resolveRoot({ ...folder.image, mainExists, mainSetUp: state?.setUp ?? false });
     return { ...entry, projectImage: projectImage(resolved, resolved.kind === "root" ? images.state(resolved.root).hash : null) };
   };
 

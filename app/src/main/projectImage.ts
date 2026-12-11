@@ -44,13 +44,14 @@ export function resolveRoot(facts: RootFacts): ThumbnailRoot {
 // the folder is missing in the main checkout and when the main checkout is gone, so the main checkout is the common
 // gitdir's parent when that gitdir is `<checkout>/.git`; with no git info, a linked worktree whose link points nowhere
 // names where its main checkout was.
-export type ListingFacts = Omit<RootFacts, "mainSetUp">;
+// checkout: the main checkout itself, when it existed at the listing, so a later republish can tell it was deleted.
+export type ListingFacts = Omit<RootFacts, "mainSetUp"> & { checkout?: string };
 
 export function listingFacts(root: string, git: GitInfo | undefined, storageReason: string | undefined): ListingFacts {
   if (storageReason === "not_git") return { root, git: false, mainExists: false };
   if (git) {
     const checkout = dirname(git.common);
-    if (sameDirectory(join(checkout, ".git"), git.common)) return { root, git: true, main: join(checkout, ...(git.rel ?? ".").split("/")), mainExists: true };
+    if (sameDirectory(join(checkout, ".git"), git.common)) return { root, git: true, main: join(checkout, ...(git.rel ?? ".").split("/")), mainExists: true, checkout };
     return { root, git: true, mainExists: false };
   }
   const main = brokenWorktreeMain(root);

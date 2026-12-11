@@ -69,7 +69,7 @@ test("a file there before the first track is read at once (written while the app
   const bytes = pngHeader(256, 256);
   const root = candidate(r => writeFileSync(join(r, ".doan/thumbnail.png"), bytes));
   const { images, changed } = await track(root);
-  expect(images.state(root)).toEqual({ setUp: true, hash: hash(bytes) });
+  expect(images.state(root)).toEqual({ exists: true, setUp: true, hash: hash(bytes) });
   expect(Buffer.from(images.read(root)!.bytes).equals(Buffer.from(bytes))).toBe(true);
   expect(changed).not.toHaveBeenCalled();
 });
@@ -77,7 +77,7 @@ test("a file there before the first track is read at once (written while the app
 test("writing, replacing through a temporary file and deleting the image each report the candidate", async () => {
   const root = candidate();
   const { images, changed } = await track(root);
-  expect(images.state(root)).toEqual({ setUp: true, hash: null });
+  expect(images.state(root)).toEqual({ exists: true, setUp: true, hash: null });
 
   const first = pngHeader(256, 256, 1);
   writeFileSync(join(root, ".doan/thumbnail.png"), first);
@@ -121,7 +121,7 @@ test(".doan deleted and created again is still watched", async () => {
   const root = candidate(r => writeFileSync(join(r, ".doan/thumbnail.png"), bytes));
   const { images } = await track(root);
   rmSync(join(root, ".doan"), { recursive: true });
-  await vi.waitFor(() => expect(images.state(root)).toEqual({ setUp: false, hash: null }), { timeout: 5_000, interval: 20 });
+  await vi.waitFor(() => expect(images.state(root)).toEqual({ exists: true, setUp: false, hash: null }), { timeout: 5_000, interval: 20 });
   // The re-arm closed watchers, which restarts the stream.
   await drain(root);
   mkdirSync(join(root, ".doan"));
@@ -137,7 +137,7 @@ test("the candidate folder itself deleted and created again is still watched", a
   const root = candidate(r => writeFileSync(join(r, ".doan/thumbnail.png"), pngHeader(256, 256)));
   const { images } = await track(root);
   rmSync(root, { recursive: true });
-  await vi.waitFor(() => expect(images.state(root)).toEqual({ setUp: false, hash: null }), { timeout: 5_000, interval: 20 });
+  await vi.waitFor(() => expect(images.state(root)).toEqual({ exists: false, setUp: false, hash: null }), { timeout: 5_000, interval: 20 });
   // The re-arm closed watchers, which restarts the stream.
   await drain(root);
   mkdirSync(join(root, ".doan"), { recursive: true });

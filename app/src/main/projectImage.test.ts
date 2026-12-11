@@ -52,7 +52,7 @@ describe("listingFacts", () => {
   test("another worktree: the main checkout at the root's place, whether or not that folder exists", () => {
     const { main, linked } = worktrees();
     const facts = listingFacts(join(linked, "apps/doan"), info(join(main, ".git"), "apps/doan"), undefined);
-    expect(facts).toEqual({ root: join(linked, "apps/doan"), git: true, main: join(main, "apps/doan"), mainExists: true });
+    expect(facts).toEqual({ root: join(linked, "apps/doan"), git: true, main: join(main, "apps/doan"), mainExists: true, checkout: main });
     expect(thumbnailCandidate(facts)).toBe(join(main, "apps/doan"));
   });
 

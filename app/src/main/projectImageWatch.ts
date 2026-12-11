@@ -5,6 +5,8 @@ import { hasDoanConfig, isProjectImageName, readProjectImage, type ProjectImageF
 const DEBOUNCE_MS = 200;
 
 export interface ProjectImageState {
+  // The candidate is a directory now; when it is gone, its main checkout may be gone too (mainMissing).
+  exists: boolean;
   // `.doan/config.json` is there: the folder is a thumbnail root (decides mainNotSetUp).
   setUp: boolean;
   // The valid file's hash, null for none.
@@ -32,7 +34,9 @@ interface Watched {
 }
 
 function readState(candidate: string): ProjectImageState {
-  return { setUp: hasDoanConfig(candidate), hash: readProjectImage(candidate)?.hash ?? null };
+  let exists = false;
+  try { exists = lstatSync(candidate).isDirectory(); } catch { /* gone */ }
+  return { exists, setUp: exists && hasDoanConfig(candidate), hash: exists ? readProjectImage(candidate)?.hash ?? null : null };
 }
 
 // `changed(candidate)` runs after a tracked candidate's state changed. Its own watch, apart from the folder watcher
@@ -50,7 +54,7 @@ export function createProjectImages(changed: (candidate: string) => void, delayM
     // A directory that came back within the debounce may have lost its own event to a re-arm (watchCandidate).
     entry.watch.rearm();
     const next = readState(candidate);
-    if (next.setUp === entry.state.setUp && next.hash === entry.state.hash) return;
+    if (next.exists === entry.state.exists && next.setUp === entry.state.setUp && next.hash === entry.state.hash) return;
     entry.state = next;
     changed(candidate);
   };
@@ -117,7 +121,7 @@ interface Armed { watcher: FSWatcher; ino: number }
 // Watches the candidate's `.doan/` for the image, its temporary files and config.json, the candidate for `.doan`, and
 // the candidate's parent for the candidate itself, each filtered by name. A watcher on a deleted directory keeps the
 // old inode, so every event re-arms the three by inode and a replaced directory counts as a change. Each watcher also
-// passes its own directory's name: deleting a watched directory can arrive named after it (postmortem 2026-10-22).
+// passes its own directory's name: deleting a watched directory can arrive named after it.
 export function watchCandidate(candidate: string, onChange: () => void): CandidateWatch {
   const doan = join(candidate, ".doan");
   const parent = dirname(candidate);

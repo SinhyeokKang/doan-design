@@ -1483,6 +1483,17 @@ describe("project image", () => {
     await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toEqual({ kind: "unavailable", reason: "mainMissing", main }), until);
   });
 
+  // The worktree's own `doan ls` does not run again: the image watcher's republish has to tell missing from not set up.
+  test("a main checkout deleted while its worktree is stored reads as missing", async () => {
+    const { main, worktree } = project();
+    writeFileSync(join(main, ".doan/thumbnail.png"), image(256));
+    const { shell } = await start();
+    await shell.store([worktree]);
+    await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toMatchObject({ kind: "available", root: main, hash: expect.any(String) }), until);
+    rmSync(main, { recursive: true, force: true });
+    await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toEqual({ kind: "unavailable", reason: "mainMissing", main }), slowRetry);
+  });
+
   test("a main checkout without the worktree's Doan subfolder reads as not set up", async () => {
     const { main, worktree } = project(false);
     const sub = writeRepo(join(worktree, "web"));
