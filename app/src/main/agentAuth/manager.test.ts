@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { createServer } from "node:http";
 import { FIFO_RESCUE_MS, PROMPT_MS, withFifo } from "../fifo.fixture";
 import { AGY_OPEN, AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
-import { AuthManager, authTempDir, hookLinks, prepareTempDir, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
+import { AuthManager, authTempDir, describeStatusRun, hookLinks, prepareTempDir, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
 import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
 import { createPreferencesStore } from "../preferences";
 import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL } from "../mcpConnectors/antigravityConfig";
@@ -87,6 +87,7 @@ let cipher: Cipher;
 function manager(over: Partial<ConstructorParameters<typeof AuthManager>[0]> = {}, useFence = true) {
   const adapters = { claude: keychainProvider(() => keychain), codex: keychainProvider(() => keychain), grok: fileProvider(tokenAccount), antigravity: fileProvider(tokenAccount), copilot: fileProvider(tokenAccount) };
   return new AuthManager({
+    fenceRule: "win32",
     ...(useFence && over.adapters?.antigravity.acpAuth ? { fence: { userData: dirname(root), exec: "/test/sandbox-exec" } } : {}),
     storage, spawn, adapters, appRuntime: "/data/runtime.json", statusTimeoutMs: 1000,
     inherited: { HOME: "/Users/ada", PATH: "/inherited", GH_TOKEN: "gho-external", ANTHROPIC_API_KEY: "sk-external", CODEX_HOME: "/Users/ada/.codex" },
@@ -171,7 +172,7 @@ describe("sign-in", () => {
   });
   it("starts no ACP process without a usable profile fence", async () => {
     for (const fence of [undefined, { userData: join(root, "missing") }]) {
-      const m = manager({ adapters: withAcp(), ...(fence && { fence }) }, false);
+      const m = manager({ adapters: withAcp(), fenceRule: "darwin", ...(fence && { fence }) }, false);
       await m.load();
       expect(await started(await m.signIn("antigravity", 7)).done).toMatchObject({ error: { code: "sign_in_failed" } });
     }
@@ -1253,6 +1254,19 @@ describe("stop before spawn", () => {
 });
 
 describe("check", () => {
+  it.each(["grok", "copilot"] as const)("on darwin starts no %s process without a fence", async provider => {
+    const darwin = manager({ fenceRule: "darwin" }); await darwin.load();
+    expect(await started(await darwin.signIn(provider, 7)).done).toMatchObject({ error: { code: "sign_in_failed" } });
+    expect(spawn).not.toHaveBeenCalled();
+  });
+  it("on darwin starts no fenced provider process without a fence, and Windows runs it without one", async () => {
+    const darwin = manager({ fenceRule: "darwin" }); await darwin.load();
+    expect(await started(await darwin.signIn("grok", 7)).done).toMatchObject({ error: { code: "sign_in_failed" } });
+    expect(spawn).not.toHaveBeenCalled();
+    const windows = manager({ fenceRule: "win32" }); await windows.load();
+    await signedInCursor(windows, "u1");
+    expect(spawn).toHaveBeenCalled();
+  });
   it("materializes the vault for the status process and absorbs a runtime refresh", async () => {
     const m = manager(); await m.load();
     await signedInCursor(m, "u1");
@@ -2262,6 +2276,18 @@ describe("MCP connector steps", () => {
     await finish("status", 0);
     expect(await out.done).toMatchObject({ phase: "disconnected" });
   });
+  it("on darwin runs no Claude MCP logout command without a fence, and still runs Claude's own logout", async () => {
+    const failures: unknown[] = [];
+    const m = manager({ fenceRule: "darwin", mcpLogout: async (_provider, request) => { await request.run(["mcp", "list"]).catch((error: unknown) => failures.push(error)); return { failed: [] }; } }); await m.load();
+    await signedInClaude(m, "a1");
+    const out = started(await m.signOut("claude"));
+    await finish("logout", 0);
+    keychain = { status: "disconnected" };
+    await finish("status", 0);
+    await out.done;
+    expect(failures).toHaveLength(1);
+    expect(spawn.mock.calls.some(call => call[1].includes("mcp"))).toBe(false);
+  });
   // Every Copilot process imports its profile's package cache and every Cursor process runs Node with a compile cache in
   // its profile, both writable by a fenced turn, so their sign-in and check run in the outer fence.
   it("runs Copilot's and Cursor's sign-in and check in the outer fence", async () => {
@@ -2346,6 +2372,7 @@ describe("MCP connector steps", () => {
     let stopTurn: (() => Promise<void>) | undefined;
     const auth = manager({ mcpLogout: logout, stopRuns: async () => { await stopTurn?.(); } });
     const connectors = (prefs = preferences) => new McpService({
+    fenceRule: "win32",
       auth, preferences: prefs, realHome, userDataDir, antigravityProfileDir: () => profileDir, store: new ConnectorStore(userDataDir),
       readiness: () => ({ ready: false, cause: "not_connected", action: "signIn" }), spawn, spawnPty: spawn, openExternal: async () => {}, publish: () => {},
     });
@@ -2495,6 +2522,17 @@ describe("MCP connector steps", () => {
   });
 });
 
+// Grok Build 2.0.15 on Windows: the login wrote auth.json, `grok models` exited normally, and the sign-in removed the
+// login without a line saying what the status showed.
+describe("the post-login status log", () => {
+  it("shows the exit and each stream's first line, with addresses and long tokens masked", () => {
+    expect(describeStatusRun({ code: 0, stdout: "\nYou are not authenticated.\r\n\r\nDefault model: default\r\n", stderr: "" }))
+      .toBe('exit=0 stdout="You are not authenticated." stderr=""');
+    expect(describeStatusRun({ code: 1, stdout: "Logged in as ada@example.com", stderr: `token ${"a".repeat(40)} refused` }))
+      .toBe('exit=1 stdout="Logged in as <address>" stderr="token <token> refused"');
+  });
+});
+
 // The link file sits in Doan's temporary directory under agent-auth, which the fence closes; the fence reopens the file
 // alone to the process it is for, and main polls it.
 describe("the sign-in link file", () => {
@@ -2514,6 +2552,17 @@ describe("the sign-in link file", () => {
       writeFileSync(hooked.env.DOAN_AUTH_LINK!, "https://a.example/1\nhttps://a.example/2\nhttps://a.exa");
       await settle();
       expect(links).toEqual(["https://a.example/1", "https://a.example/2"]);
+    } finally { hooked.close(); }
+  });
+  // Claude Code 2.1.341 on Windows: browser-hook.cmd's echo wrote this link with CRLF, and the CR got it refused.
+  it("delivers a line the Windows hook ended with CRLF without its CR", async () => {
+    const claude = "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=http%3A%2F%2Flocalhost%3A5759%2Fcallback&scope=org%3Acreate_api_key+user%3Aprofile+user%3Ainference&code_challenge=abc&code_challenge_method=S256&state=st-1";
+    const links: string[] = [], hooked = hookLinks(join(root, "tmp"), raw => links.push(raw));
+    try {
+      writeFileSync(hooked.env.DOAN_AUTH_LINK!, `${claude}\r\nhttps://a.example/2\r\n`);
+      await settle();
+      expect(links).toEqual([claude, "https://a.example/2"]);
+      expect(PROVIDER_AUTH.claude.hookLink!(links[0]!)).toBe(claude);
     } finally { hooked.close(); }
   });
   it("skips a FIFO there without blocking main, and still reads a file that replaces it", async () => {

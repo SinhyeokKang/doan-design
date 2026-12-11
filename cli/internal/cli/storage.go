@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
-	"golang.org/x/sys/unix"
 )
 
 const localGuidance = "Doan files stay in this checkout on this Mac; they do not follow other worktrees or devices. Git worktree removal or git clean -x can delete them; use Export to share a canvas. Existing .gitattributes lines remain. If you previously committed .doan/, those files remain tracked. To stop tracking them, run `git rm -r --cached .doan` in this project folder, then commit. The staged deletions enter your next commit; teammates who pull it lose their .doan/ files. Doan does not run this command or commit."
@@ -147,7 +146,7 @@ func writeAttributes(root string) (bool, error) {
 		return false, nil
 	}
 	// A rename would replace a file the team made read-only, which a write in place would refuse.
-	if info != nil && unix.Access(target, unix.W_OK) != nil {
+	if info != nil && !writable(target) {
 		return false, errors.New(".gitattributes is not writable")
 	}
 	original := bytes.Clone(data)
@@ -227,7 +226,7 @@ func initGit(ctx Context, root string) (repo.ClaimedGit, *Error) {
 	case errors.Is(err, repo.ErrGitExists):
 		return repo.ClaimedGit{}, &Error{Code: "git_init_failed", Message: "Could not create a Git repository here, so nothing was set up", NextSteps: []string{"A .git appeared in this folder meanwhile; run `doan ls` again and retry"}}
 	case failure.Code == "git_missing":
-		return repo.ClaimedGit{}, &Error{Code: "git_missing", Message: "Git is not installed, so Doan cannot create a repository here", NextSteps: []string{"Ask the user to install the Command Line Tools (`xcode-select --install`), then retry; or choose Include in Git (--storage repo)"}}
+		return repo.ClaimedGit{}, &Error{Code: "git_missing", Message: "Git is not installed, so Doan cannot create a repository here", NextSteps: []string{"Ask the user to " + installGit + ", then retry; or choose Include in Git (--storage repo)"}}
 	case failure.Code == "cleanup_failed":
 		return repo.ClaimedGit{}, gitCleanupFailure(failure.Path)
 	}

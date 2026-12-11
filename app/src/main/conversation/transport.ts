@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { pathFor, slashed } from "../platform";
 import { canvasDir } from "../../formats/canvasPath";
 import { object } from "./sessions";
 import { connectorLabels } from "../mcpConnectors/presets";
@@ -13,6 +13,9 @@ import { countStructuredPatch, countUnifiedDiff } from "./editLines";
 import { presetMemo } from "../designSkills";
 import { commandAction, type CommandAction } from "./commandAction";
 import type { ActivityAction, EditLines, EventPayload, FailureCode, FastUnused, FastUnusedReason, PendingPermission, PermissionChoice, TransportResult, TransportState, TurnStage } from "./types";
+
+// Agent-reported paths are file system paths, absolute or relative to the root.
+const fsPath = pathFor();
 
 export function initialTransport(): TransportState {
   return { terminal: false, stop: null, messageId: "assistant", textBlock: null, completedMessages: [], activities: [], fileSummaries: {} };
@@ -174,8 +177,8 @@ export function permissionReason(reason: string, summary: string): { reason?: st
 }
 type ActivityKind = keyof typeof GENERIC_SUMMARY;
 export function displayPath(path: string, root: string): string {
-  const relative = posix.relative(root, posix.resolve(root, path));
-  return relative && !relative.startsWith("..") && !posix.isAbsolute(relative) ? relative : path;
+  const relative = fsPath.relative(root, fsPath.resolve(root, path));
+  return relative && !relative.startsWith("..") && !fsPath.isAbsolute(relative) ? relative : path;
 }
 // Allow answers for `command` whole; Codex's `commandActions` is a display parse that can name only part of it. Only
 // Codex's login-shell wrapper (`/bin/zsh -lc <script>`) comes off, when the rest decodes as one shell word.
@@ -280,8 +283,8 @@ function activity(kind: ActivityKind, path: string, line: string, root: string, 
   const summary = storableText(line).slice(0, 512);
   const id = { ...(callId ? { callId } : {}), ...(typeof action === "string" ? { action } : action ?? {}) };
   if (!path || path.includes("\0")) return { type: "activity", kind, summary, ...id };
-  const resolved = posix.resolve(root, path);
-  return { type: "activity", kind, path, insideDesign: canvasDir(posix.relative(root, resolved)) !== null, summary, ...id };
+  const resolved = fsPath.resolve(root, path);
+  return { type: "activity", kind, path, insideDesign: canvasDir(slashed(fsPath.relative(root, resolved))) !== null, summary, ...id };
 }
 // An id the store would refuse ends the whole turn, while a dropped one only leaves the step without numbers.
 export function callIdOf(id: string): string | undefined {

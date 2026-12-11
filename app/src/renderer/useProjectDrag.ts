@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { IDLE, projectDrag, projectDropSlot, type DragEvent, type DragState, type DragStep } from "./projectOrder";
+import { isSecondaryPress } from "../platform/labels";
+import { PRIMARY, windowPlatform } from "./windowPlatform";
 
 // The ghost's place while the pointer moves is written straight to its node, so a move does not redraw the sidebar.
 export interface ProjectDragView { key: string; slot: number | null; left: number; top: number; width: number }
@@ -55,7 +57,7 @@ export function useProjectDrag(args: Args) {
     if (event.key === "Escape" && state.current.phase !== "idle") {
       if (state.current.phase === "dragging") event.preventDefault();
       dispatch({ type: "cancel", reason: "escape" });
-    } else if (event.metaKey && event.key.toLowerCase() === "b") dispatch({ type: "cancel", reason: "hideSidebar" });
+    } else if (event[PRIMARY] && event.key.toLowerCase() === "b") dispatch({ type: "cancel", reason: "hideSidebar" });
   };
   const onContextMenu = (event: MouseEvent) => { if (state.current.phase === "dragging") { event.preventDefault(); event.stopPropagation(); } };
   const onMove = (event: PointerEvent) => {
@@ -130,7 +132,7 @@ export function useProjectDrag(args: Args) {
     const target = event.target instanceof Element ? event.target : null;
     const onControl = !!target && target !== event.currentTarget && !!target.closest("button");
     const { keys, locked, settled, menuOpen } = live.current;
-    const step = dispatch({ type: "press", key, pointerId: event.pointerId, x: event.clientX, y: event.clientY, button: event.button, ctrlKey: event.ctrlKey, onControl, menuOpen, keys, locked, settled });
+    const step = dispatch({ type: "press", key, pointerId: event.pointerId, x: event.clientX, y: event.clientY, button: event.button, ctrlKey: isSecondaryPress({ button: 0, ctrlKey: event.ctrlKey }, windowPlatform()), onControl, menuOpen, keys, locked, settled });
     if (step.state.phase === "pressed") arm();
     else armed.current?.();
   };

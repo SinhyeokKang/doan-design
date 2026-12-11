@@ -4,6 +4,7 @@ import {
   constants,
   fstatSync,
   fsyncSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -22,6 +23,7 @@ import { validAuthId } from "../agentAuth/metadata";
 import { removePlaintextFile } from "../agentAuth/storage";
 import { readRegularFileNoFollowSync } from "../regularFile";
 import { relInside } from "../serve/path";
+import { PLATFORM, type Platform } from "../platform";
 
 export const ANTIGRAVITY_USER_CONFIG_REL = ".gemini/config/mcp_config.json";
 export const ANTIGRAVITY_PROFILE_CONFIG_REL = ".gemini/config/mcp_config.json";
@@ -30,8 +32,9 @@ export const ANTIGRAVITY_APP_TOKENS_REL = ".gemini/antigravity/mcp_oauth_tokens.
 export const ANTIGRAVITY_CLI_TOKENS_REL = ".gemini/antigravity-cli/mcp_oauth_tokens.json";
 
 const MAX_CONFIG_BYTES = 16 * 1024 * 1024;
-// macOS O_NOFOLLOW_ANY rejects symlinks at every path component, as in serve/server.ts.
-const O_NOFOLLOW_ANY = 0x20000000;
+// macOS O_NOFOLLOW_ANY rejects symlinks at every path component, as in serve/server.ts; libuv reads the bit as something
+// else on Windows, so it is 0 there.
+const O_NOFOLLOW_ANY = PLATFORM === "darwin" ? 0x20000000 : 0;
 
 export type AntigravityMcpConfigState = "ok" | "missing" | "empty" | "invalid";
 export type AntigravityMcpTransport = "http";
@@ -63,6 +66,7 @@ export interface SyncAntigravityMcpProfileOptions {
   realHome: string;
   userDataDir: string;
   enabled: boolean;
+  platform?: Platform;
 }
 
 export interface SyncAntigravityMcpProfileResult {
@@ -317,6 +321,22 @@ function replaceSymlinkAtomic(target: string, linkPath: string, authRoot: string
   }
 }
 
+function replaceHardLinkAtomic(target: string, linkPath: string, authRoot: string): void {
+  // bigint: a Windows file ID is 64-bit, past Number's exact range.
+  const existing = lstatSync(linkPath, { bigint: true, throwIfNoEntry: false }), wanted = statSync(target, { bigint: true });
+  if (existing?.isFile() && existing.dev === wanted.dev && existing.ino === wanted.ino) return;
+  mkdirSync(dirname(linkPath), { recursive: true, mode: 0o700 });
+  const temp = join(authRoot, `.mcp-tokens-${randomUUID()}.tmp`);
+  try {
+    linkSync(target, temp);
+    if (existing?.isDirectory()) removePlaintextFile(linkPath, authRoot);
+    renameSync(temp, linkPath);
+  } catch (error) {
+    try { rmSync(temp, { force: true }); } catch { /* Best-effort cleanup of temp link. */ }
+    throw error;
+  }
+}
+
 function resolveTokenCandidate(candidatePath: string, realUserData: string): string | null {
   try {
     const real = resolveOutsideUserData(candidatePath, realUserData);
@@ -368,6 +388,13 @@ export function syncAntigravityMcpProfile(options: SyncAntigravityMcpProfileOpti
   const target = appReal ?? cliReal;
 
   if (target === null) removePlaintextFile(tokensPath, authRoot);
+  // A Windows file symlink needs administrator rights or Developer Mode. A hard link behaves as the macOS symlink: agy's
+  // in-place writes reach the user's file, and a save by rename replaces the link, whose refreshed token the next turn
+  // start drops. Only where no hard link can be made (another volume) is the token copied each turn.
+  else if ((options.platform ?? PLATFORM) === "win32") {
+    try { replaceHardLinkAtomic(target, tokensPath, authRoot); }
+    catch { writeProfileFileAtomic(tokensPath, authRoot, readRegularFileNoFollowSync(target, MAX_CONFIG_BYTES).toString("utf8")); }
+  }
   else replaceSymlinkAtomic(target, tokensPath, authRoot);
   writeProfileFileAtomic(configPath, authRoot, buildProfileMcpConfig(parsed));
   return { parsed, tokenSource };

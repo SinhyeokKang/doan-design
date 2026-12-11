@@ -138,7 +138,8 @@ function askingKey(event: { type: string; requestId: string }): string { return 
 // finished turn's process for the next send. mechanism: a fenced Codex server's (agentAuth/fence.ts codexRestart).
 // close's stopped: closed for the person's Stop. inputOpen (Claude): a finished turn's input stays open for background work
 // or a report turn; holdInput keeps it open for the next send, until that send or releaseInput.
-export interface Runner { mechanism?: FenceMechanism; sessionId: string; send(prompt: string, turnId: string, attachments?: readonly AttachmentRecord[], choice?: TurnChoice): Promise<void>; answer(requestId: string, optionId: string): boolean; answerQuestion?(requestId: string, answer: QuestionAnswerInput): "ok" | "stale" | "bad_request"; stop(): Promise<void>; close(stopped?: boolean): Promise<void>; models?(): Promise<ModelList>; skills?(): Promise<SkillSummary[]>; steer?(prompt: string, turnId: string, messageId: string): Promise<void>; endAfterTurn?(): AfterTurnCleanup; inputOpen?(): boolean; holdInput?(): boolean; releaseInput?(): void }
+// endsOnStop: a Stop ends this server (stopEndsCodexServer), so the next send waits for its exit and opens a new one.
+export interface Runner { mechanism?: FenceMechanism; endsOnStop?: boolean; sessionId: string; send(prompt: string, turnId: string, attachments?: readonly AttachmentRecord[], choice?: TurnChoice): Promise<void>; answer(requestId: string, optionId: string): boolean; answerQuestion?(requestId: string, answer: QuestionAnswerInput): "ok" | "stale" | "bad_request"; stop(): Promise<void>; close(stopped?: boolean): Promise<void>; models?(): Promise<ModelList>; skills?(): Promise<SkillSummary[]>; steer?(prompt: string, turnId: string, messageId: string): Promise<void>; endAfterTurn?(): AfterTurnCleanup; inputOpen?(): boolean; holdInput?(): boolean; releaseInput?(): void }
 // A queued attachment's id with the record it was queued as (item.attachments and ids are in the same order).
 type Held = { id: string; record: AttachmentRecord | undefined };
 export type TakenDraft = ReturnedDraft & { ids?: (string | null)[] };
@@ -335,7 +336,7 @@ export class ConversationService {
   private taskSets = new Map<string, TasksSignal>();
   private tasksRev = 0;
   // A send going into a conversation's open Claude process, until accepted or refused: its live entry stays the done turn's
-  // (and its background line) until then. stopped: the line's Stop came meanwhile.
+  // (and its background line) until then. stopped: the composer slot's background Stop came meanwhile.
   private reusing = new Map<string, { cancelled: boolean; stopped: boolean; provider?: Provider }>();
   // Queued rows (itemId → conversation) that wait for the conversation's open Claude process to end: it could not take
   // them (queueBehind, flush). No flush puts them into that process; the rows behind them wait too.
@@ -1229,7 +1230,7 @@ export class ConversationService {
       // A send on its way into this process waits in the queue instead, and goes once the process is gone.
       const reusing = this.reusing.get(id); if (reusing) reusing.stopped = true;
       await current.runner?.stop();
-      // Still there once the stop's own wait is over: the line's Stop comes back with its failure.
+      // Still there once the stop's own wait is over: the slot's background Stop comes back with its failure.
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- the runner can clear this while the stop awaits
       if (this.live.get(id) === current && current.background && !current.exited) { current.background = background; this.changedOf(id); throw new Error("busy"); }
       return;
@@ -1250,6 +1251,7 @@ export class ConversationService {
     // A history that stopped taking writes takes no interrupted event: the Stop ends the closed run's group, and the
     // turn ends once it is gone (releaseFailed).
     if (!live.failedPersistence) { live.stopping = true; this.changedOf(id); }
+    if (!closingForRemoval && live.runner?.endsOnStop) live.closed = true;
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the runner's stop() can flip this synchronously
     const stop = closingForRemoval ? undefined : live.failedPersistence ? live.runner?.close() : live.runner?.stop(); if (live.busy) this.receive(id, { type: "interrupted", reason: "user" }); await stop;
   }
@@ -2492,7 +2494,7 @@ export class ConversationService {
     this.queueAfterEnd(id);
   }
   // Send now on a row waiting for a new process: the open process cannot take it, so Doan stops its background work (and
-  // a report turn running) as the line's Stop does, and the queue goes once the process is gone.
+  // a report turn running) as the slot's background Stop does, and the queue goes once the process is gone.
   private async sendFresh(id: string): Promise<void> {
     const live = this.live.get(id);
     if (!live?.runner || live.exited || live.closed) { this.flushDeferred(id); return; }

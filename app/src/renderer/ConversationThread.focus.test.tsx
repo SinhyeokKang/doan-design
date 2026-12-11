@@ -63,7 +63,7 @@ beforeEach(() => {
   props = {
     conversationId: "c1", items: [], provider: "claude", project: "acme", liveAfter: 0, canvasListed: () => true, visibility: { onWindowVisible: () => () => {} }, now: 0,
     onAnswer: () => new Promise(() => {}), onAnswerQuestion: () => new Promise(() => {}), onFocusComposer: composer,
-    onStop: vi.fn(), onEditAndResend: () => {}, onSignIn: () => {}, onRetry: () => {}, onOpenCanvas: () => {}, onOpenLink: () => {}, onCopy: async () => true,
+    onEditAndResend: () => {}, onSignIn: () => {}, onRetry: () => {}, onOpenCanvas: () => {}, onOpenLink: () => {}, onCopy: async () => true,
     popoverCollapsed: () => fold.collapsed, onCollapse: vi.fn(() => { fold.collapsed = true; }), onExpand: vi.fn(() => { fold.collapsed = false; }),
   };
 });
@@ -102,11 +102,6 @@ function draw(items: ThreadItem[], commit?: () => void): void {
 }
 const permissionButton = (requestId: string, label: string) => tree.find(element => element.type === "button" && element.props["data-request"] === requestId && [element.props.children].flat().includes(label))!;
 const popover = () => tree.find(element => element.type === AnswerPopover);
-const stopOf = (requestId: string) => {
-  const shown = popover()!;
-  expect((shown.props.item as { requestId: string }).requestId).toBe(requestId);
-  return shown.props.onStop as () => void;
-};
 // The pressed button is gone once its card folds, so the page body holds focus by then.
 const press = (run: () => void) => { active = { pressed: true }; run(); active = body; };
 const focusedOption = () => [...controls].filter(([, control]) => control.focus.mock.calls.length > 0).map(([key]) => key);
@@ -133,20 +128,6 @@ test("a permission answer leaves focus alone when the person moved it elsewhere 
   draw([permission("a", "answered")]);
   expect(composer).not.toHaveBeenCalled();
   expect(focusedOption()).toEqual([]);
-});
-
-test("Stop on a permission request or a question moves focus to the composer once it ends, with or without another request", () => {
-  for (const [stopped, other] of [["a", true], ["a", false], ["q", true], ["q", false]] as const) {
-    hooks.slots = []; hooks.layout = []; controls = new Map(); composer.mockClear(); active = body;
-    const card = (status: "pending" | "expired") => stopped === "a" ? permission("a", status) : asked("q", status);
-    const rest = other ? [stopped === "a" ? asked("q") : permission("a")] : [];
-    draw([card("pending"), ...rest]);
-    press(stopOf(stopped));
-    expect(props.onStop).toHaveBeenCalled();
-    draw([card("expired"), ...rest]);
-    expect(composer, `${stopped} other=${other}`).toHaveBeenCalledOnce();
-    expect(focusedOption(), `${stopped} other=${other}`).toEqual([]);
-  }
 });
 
 test("a question's Skip moves focus to the next waiting request once it ends", () => {

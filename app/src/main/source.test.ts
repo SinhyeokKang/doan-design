@@ -43,14 +43,20 @@ test("refuses a listing whose sources cannot be served apart", () => {
   expect(list([web, { remote: "github.com/acme/v2", state: "not_mapped", scope: [] }])).toBe("cliError");
   for (const name of ["Web", "-web", "..", "a/b", "", "x".repeat(65)]) expect(list([{ ...web, name }])).toBe("cliError");
   expect(list([{ ...web, path: "relative" }])).toBe("cliError");
+  // macOS takes only a /-path, as before.
+  expect(list([{ ...web, path: "C:\\Users\\홍길동\\web app" }])).toBe("cliError");
 });
 
 test("reads sources leniently only for well-formed entries", async () => {
   const { projectSources, sourcePrefix } = await import("./source");
   const web = { name: "web", remote: "github.com/acme/web", state: "missing", path: "/code/web", scope: [] };
-  expect(projectSources([web])).toEqual([web]);
-  expect(projectSources([])).toEqual([]);
-  expect(projectSources([{ ...web, state: "lost" }])).toBeUndefined();
+  expect(projectSources([web], "darwin")).toEqual([web]);
+  expect(projectSources([], "darwin")).toEqual([]);
+  expect(projectSources([{ ...web, state: "lost" }], "darwin")).toBeUndefined();
+  // The CLI prints a drive path on Windows; a POSIX, drive-relative or UNC spelling is not one there.
+  const windows = { ...web, path: "C:\\Users\\홍길동\\web app" };
+  expect(projectSources([windows], "win32")).toEqual([windows]);
+  for (const path of ["/code/web", "C:web", "\\web", "\\\\server\\share"]) expect(projectSources([{ ...web, path }], "win32")).toBeUndefined();
   expect(sourcePrefix(web)).toBe(".doan/sources/web/");
   expect(sourcePrefix({})).toBe(".doan/source/");
 });

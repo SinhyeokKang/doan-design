@@ -2,6 +2,7 @@ import { validateControlRequest } from "../formats/validate";
 import { createServer, type Socket } from "node:net";
 import { unlinkSync } from "node:fs";
 import { chmod } from "node:fs/promises";
+import { PLATFORM } from "./platform";
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio, StdioServerTransport, type StdioServerHandle } from "@modelcontextprotocol/server/stdio";
 import type { ControlAuthority, ControlCaller } from "./controlAuthority";
@@ -51,7 +52,9 @@ export async function startControlTransport(socketPath: string, authority: Contr
     socket.on("data", opening);
   });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(socketPath, () => { server.off("error", reject); resolve(); }); });
-  await chmod(socketPath, 0o600);
+  // A named pipe has no file mode or file to remove.
+  const file = PLATFORM !== "win32";
+  if (file) await chmod(socketPath, 0o600);
   return {
     socket: socketPath,
     // Quitting cancels outstanding MCP work and releases this instance's owned socket. The file goes before the first
@@ -60,7 +63,7 @@ export async function startControlTransport(socketPath: string, authority: Contr
       for (const socket of connections.keys()) socket.destroy();
       const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
       let unlinked: unknown;
-      try { unlinkSync(socketPath); } catch (error) { if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) unlinked = error; }
+      if (file) try { unlinkSync(socketPath); } catch (error) { if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) unlinked = error; }
       for (const handle of connections.values()) await handle?.close();
       await closed;
       if (unlinked !== undefined) throw unlinked;

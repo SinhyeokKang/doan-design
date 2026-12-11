@@ -177,7 +177,7 @@ export function codexTaskFrame(state: TaskState, raw: unknown, at: TaskContext &
 function endAll(state: TaskState, done: TaskEnded[]): TaskStep {
   return step(state, { rows: [], level: [], owned: state.owned, ended: [...state.ended, ...state.rows.map(r => r.taskId)] }, done);
 }
-// Doan stopped the run (a turn's Stop, the background line's Stop) and the provider sent no end: every shown open task
+// Doan stopped the run (a turn's Stop, the composer slot's background Stop) and the provider sent no end: every shown open task
 // is recorded as stopped, with the numbers it had and, given now, its time to the stop. A row only a 2.1.284 level entry opened is left out: that version
 // tells work inside a subagent only on its task_started.
 export function stopOpenTasks(state: TaskState, now?: number): TaskStep {

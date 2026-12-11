@@ -191,6 +191,25 @@ test("a copy that doesn’t set up agents: a neutral notice with the same icon, 
   expect(words(inside.find(element => element.props.className === "ob-notice-body")!.props.children)).toBe("It isn’t directly in the Applications folder. Open the Doan in Applications so your agents can use it.");
 });
 
+// Windows: a run that put Doan on the user Path says, in the doan command row, that open terminals keep the old one.
+const newTerminal = () => all(row("cli").props.children as ReactNode).find(element => element.props["data-about"] === "new-terminal");
+test("a run that added the user Path: the doan command row says to open a new terminal, beside any notice", async () => {
+  render(); reply({ ...READ, setup: { home: "C:\\Users\\you", items: [], pathAdded: true } }); await flush(); render();
+  expect(notice()).toBeUndefined();
+  const line = newTerminal()!;
+  expect(words(line.props.children)).toBe("To use doan in a terminal that was already open, open a new one.");
+  expect(all(line.props.children as ReactNode).filter(element => element.type === "code").map(element => words(element.props.children))).toEqual(["doan"]);
+  expect(line.props.role).toBeUndefined();
+  windowListeners.focus!(); reply({ ...READ, setup: { home: "C:\\Users\\you", items: [{ target: "codex-rule", path: "C:\\Users\\you\\.codex\\rules\\doan.rules", providers: ["codex"], reason: "write-failed", cause: "permission", at: "C:\\Users\\you\\.codex\\rules", code: "EACCES" }], pathAdded: true } }); await flush(); render();
+  expect(notice()).toBeDefined();
+  expect(newTerminal()).toBeDefined();
+});
+
+test("a run that left the user Path alone has no new-terminal line", async () => {
+  render(); reply(READ); await flush(); render();
+  expect(newTerminal()).toBeUndefined();
+});
+
 test("while About is read (setup may still be running), the row shows Checking and no notice", () => {
   render();
   expect(words(row("cli").props.children)).toContain("Checking");

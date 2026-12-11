@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  WINDOWS_ASSETS,
   checkLatestMacYml,
+  checkLatestYml,
   checkReleaseVersion,
   checkSignedEntitlements,
   entitledHelpers,
@@ -349,5 +351,56 @@ describe("committed electron-builder fuses", () => {
       enableEmbeddedAsarIntegrityValidation: true,
       onlyLoadAppFromAsar: true,
     });
+  });
+});
+
+describe("WINDOWS_ASSETS", () => {
+  // releases/latest/download/<installer> must stay one link across versions, so no name carries the version.
+  it("names the installer, its blockmap and the feed without a version", () => {
+    expect(WINDOWS_ASSETS).toEqual({ installer: "Doan-windows-x64-setup.exe", blockmap: "Doan-windows-x64-setup.exe.blockmap", feed: "latest.yml" });
+  });
+
+  it("matches the installer name electron-builder is configured to write", () => {
+    const build = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).build;
+    expect(build.nsis.artifactName.replace("${ext}", "exe")).toBe(WINDOWS_ASSETS.installer);
+  });
+});
+
+describe("checkLatestYml", () => {
+  // Shape of electron-builder 26's latest.yml for the NSIS target; the hash is made up.
+  const yml = `version: 0.1.44
+files:
+  - url: Doan-windows-x64-setup.exe
+    sha512: exeHash==
+    size: 168980700
+path: Doan-windows-x64-setup.exe
+sha512: exeHash==
+releaseDate: '2026-12-10T15:46:25.301Z'
+`;
+  const installer = { version: "0.1.44", installerSha512: "exeHash==" };
+
+  it("accepts a feed whose installer entry and path match the installer", () => {
+    expect(checkLatestYml(yml, installer)).toEqual({ ok: true });
+  });
+
+  it("rejects another version", () => {
+    expect(checkLatestYml(yml, { ...installer, version: "0.1.45" })).toMatchObject({ ok: false, code: "yml_version_mismatch" });
+  });
+
+  it("rejects an installer hash mismatch, in the entry or the top-level sha512", () => {
+    expect(checkLatestYml(yml, { ...installer, installerSha512: "other==" })).toMatchObject({ ok: false, code: "yml_sha512_mismatch" });
+    expect(checkLatestYml(yml.replace("sha512: exeHash==\nreleaseDate", "sha512: other==\nreleaseDate"), installer)).toMatchObject({ ok: false, code: "yml_sha512_mismatch" });
+  });
+
+  // A versioned name would break the releases/latest/download link, and the updater would download that name.
+  it("rejects a feed whose installer is not exactly Doan-windows-x64-setup.exe", () => {
+    const versioned = yml.replaceAll("Doan-windows-x64-setup.exe", "Doan-windows-x64-0.1.44-setup.exe");
+    expect(checkLatestYml(versioned, installer)).toMatchObject({ ok: false, code: "yml_missing_installer" });
+    expect(checkLatestYml(yml.replace("path: Doan-windows-x64-setup.exe", "path: Doan Setup 0.1.44.exe"), installer)).toMatchObject({ ok: false, code: "yml_path_mismatch" });
+  });
+
+  it("rejects a feed that lists another file beside the installer", () => {
+    const extra = yml.replace("path:", "  - url: Doan-windows-arm64-setup.exe\n    sha512: exeHash==\n    size: 1\npath:");
+    expect(checkLatestYml(extra, installer)).toMatchObject({ ok: false, code: "yml_extra_file" });
   });
 });

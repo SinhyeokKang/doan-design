@@ -1,4 +1,5 @@
 import { getCACertificates, setDefaultCACertificates } from "node:tls";
+import { PLATFORM, type Platform } from "./platform";
 
 // What a Dock (LaunchServices) launch gives the app. Other launches pass the terminal's whole environment, which must
 // reach neither the login-shell probe nor an agent; an allowlist, since any terminal can add keys.
@@ -12,8 +13,21 @@ const kept = (name: string) => LAUNCHD_KEYS.has(name) || NETWORK_LOCALE_KEYS.has
 // launchd's default PATH; a terminal's PATH would otherwise change what the login shell builds on top of it.
 export const LAUNCHD_PATH = "/usr/bin:/bin:/usr/sbin:/sbin";
 
-export function launchEnv(inherited: Record<string, string | undefined>): Record<string, string> {
+// What a Windows program needs to start, and what every Windows session sets (child_process gives a plain object, not
+// the case-insensitive process.env). None names a terminal, so the reason for the macOS allowlist does not apply to them.
+export const WINDOWS_KEYS = new Set(["SYSTEMROOT", "COMSPEC", "PATHEXT", "TEMP", "TMP", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "USERNAME",
+  "SYSTEMDRIVE", "WINDIR", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "PROGRAMDATA", "COMMONPROGRAMFILES", "COMMONPROGRAMFILES(X86)",
+  "COMMONPROGRAMW6432", "ALLUSERSPROFILE", "PUBLIC", "HOMEDRIVE", "HOMEPATH", "COMPUTERNAME", "USERDOMAIN", "PROCESSOR_ARCHITECTURE",
+  "NUMBER_OF_PROCESSORS", "OS"]);
+
+export function launchEnv(inherited: Record<string, string | undefined>, platform: Platform = PLATFORM): Record<string, string> {
   const env: Record<string, string> = {};
+  if (platform === "win32") {
+    for (const [name, value] of Object.entries(inherited)) if ((WINDOWS_KEYS.has(name.toUpperCase()) || NETWORK_LOCALE_KEYS.has(name) || name.startsWith("LC_")) && value !== undefined) env[name] = value;
+    // The system folders a new Windows session starts with; the agent PATH is merged from the registry (onboarding/machine.ts).
+    const root = Object.entries(env).find(([name]) => name.toUpperCase() === "SYSTEMROOT")?.[1];
+    return { ...env, PATH: root ? [`${root}\\System32`, root, `${root}\\System32\\Wbem`, `${root}\\System32\\WindowsPowerShell\\v1.0`].join(";") : "" };
+  }
   for (const [name, value] of Object.entries(inherited)) if (kept(name) && value !== undefined) env[name] = value;
   return { ...env, PATH: LAUNCHD_PATH };
 }

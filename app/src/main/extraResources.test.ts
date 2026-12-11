@@ -4,11 +4,13 @@ import { expect, test } from "vitest";
 import { plannedTargets } from "./agentSetup/plan";
 import { cliCommand } from "./cli";
 
-// The packaged layout is what `build.extraResources` copies; the app and agent setup spell the same paths.
+// The macOS packaged layout is what `build.extraResources` and `build.mac.extraResources` copy; the app and agent
+// setup spell the same paths.
+type Resource = { from: string; to: string };
 const APP = join(__dirname, "../..");
-const manifest = JSON.parse(readFileSync(join(APP, "package.json"), "utf8")) as { build: { extraResources: { from: string; to: string }[] } };
-const packagedPath = (from: string) => {
-  const entry = manifest.build.extraResources.find(resource => resource.from === from);
+const manifest = JSON.parse(readFileSync(join(APP, "package.json"), "utf8")) as { build: { extraResources: Resource[]; mac: { extraResources: Resource[] }; win: { extraResources: Resource[] } } };
+const packagedPath = (from: string, platform: "mac" | "win" = "mac") => {
+  const entry = [...manifest.build.extraResources, ...manifest.build[platform].extraResources].find(resource => resource.from === from);
   if (!entry) throw new Error(`extraResources does not copy ${from}`);
   return entry.to;
 };
@@ -43,4 +45,11 @@ test("the CLI looks for itself where the package puts it", () => {
   const joined = ["Contents", "Resources", ...segments].map(segment => `"${segment}"`).join(", ");
   expect(source("skill.go")).toContain(`filepath.Join(bundle, ${joined})`);
   expect(source("onboarding.go")).toContain(`filepath.Base(real) != "${name}" || filepath.Base(bin) != "${dir}" || filepath.Base(resources) != "Resources"`);
+});
+
+// Each platform ships only its own CLI, in the same folder.
+test("the Windows package puts doan.exe where the macOS one puts doan, and neither ships the other's", () => {
+  expect(packagedPath("build/bin/doan.exe", "win")).toBe("bin/doan.exe");
+  expect(() => packagedPath("build/bin/doan.exe", "mac")).toThrow();
+  expect(() => packagedPath("build/bin/doan", "win")).toThrow();
 });

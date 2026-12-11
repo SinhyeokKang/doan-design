@@ -92,6 +92,19 @@ test("a picker that finishes after the project changed keeps no choice", async (
   }
 });
 
+// Where one dialog cannot pick both (Windows), the page asks for a file or a folder; only a shared path takes the pick.
+test("a shared path's pick reaches the dialog; any other pick is refused before one opens", async () => {
+  for (const serve of ["file", "folder"] as const) {
+    expect(await bridge.choose({ root: ROOT, kind: "serve", pick: serve })).toMatchObject({ kind: "selected" });
+    expect(pick).toHaveBeenLastCalledWith(ROOT, "serve", serve);
+  }
+  pick.mockClear();
+  for (const request of [{ root: ROOT, kind: "serve", pick: "both" }, { root: ROOT, kind: "tokenCss", pick: "file" }, { root: ROOT, kind: "source", pick: "folder" }, { root: ROOT, kind: "serve", pick: undefined }]) {
+    expect(await bridge.choose(request)).toEqual({ kind: "unavailable" });
+  }
+  expect(pick).not.toHaveBeenCalled();
+});
+
 test("adds a serve entry and clears token CSS", async () => {
   pick.mockResolvedValueOnce("/repo/assets");
   const chosen = await bridge.choose({ root: ROOT, kind: "serve" });

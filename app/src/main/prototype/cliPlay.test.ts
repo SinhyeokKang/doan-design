@@ -35,6 +35,13 @@ describe("cliPlayDecision", () => {
     expect(code(decide({ request: { ...request, path: ".doan/canvases/gone.html" }, firstRun: true }))).toBe("busy");
   });
 
+  test("on Windows a drive letter in the other case plays the registered root", () => {
+    const stored: FolderEntry[] = [{ ...entries[0]!, path: "c:\\r" } as FolderEntry];
+    expect(decide({ entries: stored, request: { ...request, root: "C:\\r" }, platform: "win32" }))
+      .toEqual({ kind: "play", target: { root: "c:\\r", canvas: { id: "proto" }, frame: "phone" }, size: { width: 390, height: 844 } });
+    expect(code(decide({ entries: stored, request: { ...request, root: "C:\\r" }, platform: "darwin" }))).toBe("project_not_open");
+  });
+
   test("a root that left the list since the socket checked it is not open", () => {
     expect(code(decide({ request: { ...request, root: "/gone" } }))).toBe("project_not_open");
   });

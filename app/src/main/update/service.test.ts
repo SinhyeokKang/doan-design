@@ -43,28 +43,37 @@ vi.mock("electron-updater", async () => {
       if (stable === undefined) throw new HttpError(404);
       return JSON.stringify({ tag_name: `v${stable}` });
     }
-    // The release workflow publishes latest-mac.yml in every release, a release candidate's included.
-    const yml = new RegExp(`^${BASE}/download/v([^/]+)/latest-mac\\.yml$`).exec(path)?.[1];
+    // The release workflow publishes latest-mac.yml (macOS) and latest.yml (Windows) in every release, a release
+    // candidate's included.
+    const yml = new RegExp(`^${BASE}/download/v([^/]+)/latest(-mac)?\\.yml$`).exec(path)?.[1];
     if (yml === undefined || !electron.releases.includes(yml) || electron.missing.includes(yml)) throw new HttpError(404);
-    return `version: ${yml}\nfiles:\n  - url: Doan-${yml}-arm64-mac.zip\n    sha512: x\n    size: 1\npath: Doan-${yml}-arm64-mac.zip\nsha512: x\nreleaseDate: '2026-11-08T00:00:00.000Z'\n`;
+    const file = path.endsWith("-mac.yml") ? `Doan-${yml}-arm64-mac.zip` : "Doan-windows-x64-setup.exe";
+    return `version: ${yml}\nfiles:\n  - url: ${file}\n    sha512: x\n    size: 1\npath: ${file}\nsha512: x\nreleaseDate: '2026-11-08T00:00:00.000Z'\n`;
   };
   const executor = { request: async (options: { path?: string | null }) => respond(options.path ?? "") };
-  class MacUpdater {
+  const updater = (platform: "darwin" | "win32") => class {
     allowPrerelease = false;
     channel: string | null = null;
     fullChangelog = false;
     currentVersion = "0.1.0";
+    readonly platform = platform;
+    // What quitAndInstall was asked with, and the update-downloaded listeners, for the Windows wiring.
+    installed: unknown[][] = [];
+    listeners: Record<string, (() => void)[]> = {};
     constructor() { electron.created++; }
     protected async getUpdateInfoAndProvider() {
-      const provider = new GitHubProvider({ provider: "github", owner: "SinhyeokKang", repo: "doan-design" }, this as never, { executor: executor as never, platform: "darwin", isUseMultipleRangeRequest: false });
+      const provider = new GitHubProvider({ provider: "github", owner: "SinhyeokKang", repo: "doan-design" }, this as never, { executor: executor as never, platform, isUseMultipleRangeRequest: false });
       return { info: await provider.getLatestVersion(), provider };
     }
     async checkForUpdates() { return { updateInfo: (await this.getUpdateInfoAndProvider()).info }; }
-  }
-  return { MacUpdater };
+    on(event: string, listener: () => void) { (this.listeners[event] ??= []).push(listener); return this; }
+    emit(event: string) { for (const listener of this.listeners[event] ?? []) listener(); }
+    quitAndInstall(...args: unknown[]) { this.installed.push(args); }
+  };
+  return { MacUpdater: updater("darwin"), NsisUpdater: updater("win32") };
 });
 
-const { INSTALL_QUIT_WAIT_MS, RESTART_STAGE_WAIT_MS, UpdateService, electronUpdater, hasFeedConfig, releaseNotesUrl } = await import("./service");
+const { INSTALL_QUIT_WAIT_MS, RESTART_STAGE_WAIT_MS, UpdateService, electronUpdater, hasFeedConfig, releaseNotesUrl, windowsUpdater } = await import("./service");
 
 // electron-updater's updater as the service drives it: events, the three calls, and the settings it sets.
 class FakeUpdater extends EventEmitter {
@@ -520,6 +529,44 @@ describe("Electron wiring", () => {
     expect(staged).toHaveBeenCalledOnce();
   });
 
+  // NsisUpdater installs the downloaded setup file as it is: nothing stages it, so its own update-downloaded is when a
+  // restart can install. The install is silent and opens Doan again.
+  test("on Windows the updater is NsisUpdater, ready to install at its own update-downloaded, installing silently and relaunching", () => {
+    const before = electron.created;
+    const wiring = windowsUpdater();
+    expect(electron.created).toBe(before);
+    const updater = wiring.createUpdater() as unknown as { platform: string; emit(event: string): void; installed: unknown[][] } & Updater;
+    expect(electron.created).toBe(before + 1);
+    expect(updater.platform).toBe("win32");
+    const staged = vi.fn();
+    wiring.onStaged(staged);
+    electron.native.emit("update-downloaded");
+    expect(staged).not.toHaveBeenCalled();
+    updater.emit("update-downloaded");
+    expect(staged).toHaveBeenCalledOnce();
+    updater.quitAndInstall();
+    expect(updater.installed).toEqual([[true, true]]);
+  });
+
+  // The service's own update-downloaded listener is added before onStaged's, so the download is staged after it is
+  // marked unstaged, and Restart to Update quits at once instead of waiting for Squirrel.Mac.
+  test("on Windows a downloaded update restarts at once, with no staging wait", () => {
+    const h = fixture();
+    let made: FakeUpdater | undefined;
+    const service = new UpdateService({
+      ...h.deps,
+      createUpdater: () => { made = new FakeUpdater(); return made; },
+      onStaged: listener => { made?.on("update-downloaded", listener); },
+    });
+    service.start();
+    made!.emit("update-available", { version: "0.2.0" });
+    made!.emit("update-downloaded", { version: "0.2.0" });
+    expect(service.snapshot().state).toEqual({ kind: "ready", version: "0.2.0" });
+    expect(service.install()).toEqual(ALLOWED);
+    expect(service.installPending).toBe(true);
+    expect(h.deps.quit).toHaveBeenCalledOnce();
+  });
+
   test("the feed is the bundle's app-update.yml", () => {
     const dir = mkdtempSync(join(tmpdir(), "doan-feed-"));
     try {
@@ -532,13 +579,14 @@ describe("Electron wiring", () => {
 });
 
 // electron-updater only follows a prerelease copy's own channel ("rc" takes only rc tags), so the wiring also asks
-// for the newest stable release and takes whichever is newer. A stable copy never asks for a prerelease.
-describe("which release the feed offers", () => {
+// for the newest stable release and takes whichever is newer. A stable copy never asks for a prerelease. macOS and
+// Windows share the judgment; each reads its own feed file.
+describe.each([["macOS", electronUpdater, "latest-mac.yml"], ["Windows", windowsUpdater, "latest.yml"]] as const)("which release the feed offers on %s", (_, wiring, feedFile) => {
   beforeEach(() => { vi.useRealTimers(); electron.requests = []; electron.offline = false; electron.missing = []; });
 
   async function offered(version: string, releases: string[]) {
     electron.releases = releases;
-    const updater = electronUpdater().createUpdater() as unknown as Updater & { currentVersion: string };
+    const updater = wiring().createUpdater() as unknown as Updater & { currentVersion: string };
     updater.currentVersion = version;
     // As UpdateService.start sets it from the running version.
     updater.allowPrerelease = version.includes("-");
@@ -550,6 +598,11 @@ describe("which release the feed offers", () => {
 
   test("a release candidate takes the stable release it led to", async () => {
     expect(await offered("0.1.0-rc.2", ["0.1.0", "0.1.0-rc.2", "0.1.0-rc.1"])).toMatchObject({ version: "0.1.0", tag: "v0.1.0" });
+  });
+
+  test(`a stable copy reads its platform's ${feedFile}`, async () => {
+    await offered("0.1.0", ["0.1.1", "0.1.0"]);
+    expect(electron.requests.filter(path => path.endsWith(".yml"))).toEqual([`/SinhyeokKang/doan-design/releases/download/v0.1.1/${feedFile}`]);
   });
 
   test("a release candidate takes the next release candidate", async () => {
@@ -574,11 +627,11 @@ describe("which release the feed offers", () => {
   test("a release candidate's tag pushed before its release is published still fails the check", async () => {
     electron.releases = ["0.1.1-rc.2", "0.1.1-rc.1", "0.1.0"];
     // The feed lists the new tag, but its latest-mac.yml does not exist yet.
-    const updater = electronUpdater().createUpdater() as unknown as Updater & { currentVersion: string };
+    const updater = wiring().createUpdater() as unknown as Updater & { currentVersion: string };
     updater.currentVersion = "0.1.1-rc.1";
     updater.allowPrerelease = true;
     electron.missing = ["0.1.1-rc.2"];
-    await expect(updater.checkForUpdates()).rejects.toThrow(/Cannot find latest-mac\.yml/);
+    await expect(updater.checkForUpdates()).rejects.toThrow(/Cannot find latest(-mac)?\.yml/);
   });
 
   test("a stable copy never takes a prerelease and asks only for the stable release", async () => {

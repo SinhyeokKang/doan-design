@@ -19,6 +19,15 @@ describe("addPageRequest", () => {
     expect(addPageRequest("inspect", { ...ids, url: URL, destination: "/work/studio" })).toEqual({ v: 2, token: "", op: "project_inspect", ...ids, url: URL, destination: "/work/studio" });
   });
 
+  test("Windows drive paths from the folder sheet and the default clone destination", () => {
+    const folder = "C:\\Users\\ox501\\Documents\\proj";
+    expect(addPageRequest("inspect", { ...ids, path: folder })).toMatchObject({ op: "project_inspect", path: folder });
+    expect(addPageRequest("inspect", { ...ids, url: URL, destination: "C:\\Users\\ox501/studio" })).toMatchObject({ op: "project_inspect", destination: "C:\\Users\\ox501/studio" });
+    expect(addPageRequest("select", { ...ids, inspectionId: "i-1", path: folder })).toMatchObject({ op: "project_select", path: folder });
+    expect(addPageRequest("clone", { ...ids, inspectionId: "i-1", destination: folder })).toMatchObject({ op: "project_clone", destination: folder });
+    for (const path of ["//srv/share/proj", "/\\srv\\share\\proj", "\\\\srv\\share\\proj", "\\\\?\\C:\\proj", "C:proj", "C:/Users/ox501/proj"]) expect(addPageRequest("inspect", { ...ids, path }), path).toBeNull();
+  });
+
   test("select, clone and cancel", () => {
     expect(addPageRequest("select", { ...ids, inspectionId: "i-1", path: "/work/studio" })).toEqual({ v: 2, token: "", op: "project_select", ...ids, inspectionId: "i-1", path: "/work/studio" });
     expect(addPageRequest("select", { ...ids, inspectionId: "i-1", path: "/work/studio", initialize: true })).toMatchObject({ op: "project_select", initialize: true });

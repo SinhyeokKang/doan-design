@@ -2,8 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 import { constants, type BigIntStats } from "node:fs";
 import { open, realpath, type FileHandle } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname } from "node:path";
+import { extname, win32 } from "node:path";
 import type { ResponseRecord } from "../document/bindings";
+import { PLATFORM } from "../platform";
 import { fingerprintOf } from "../seenFingerprint";
 import { sourcePrefix, type ProjectSource } from "../source";
 import { sourceMetadata, withheld, inScope, parseServePath, relInside } from "./path";
@@ -27,7 +28,8 @@ export interface LocalServer {
 const HOST = "127.0.0.1";
 
 // macOS `O_NOFOLLOW_ANY` (<sys/fcntl.h>): fail with ELOOP if any path component is a symlink. Node does not export it.
-const O_NOFOLLOW_ANY = 0x20000000;
+// The bit means something else to libuv on Windows, so it is macOS-only, as in seenRecords.ts.
+const O_NOFOLLOW_ANY = PLATFORM === "darwin" ? 0x20000000 : 0;
 
 // The server opens only realpath results, so a directory swapped for a link after the realpath check fails the open.
 // O_NONBLOCK: a FIFO would otherwise hold a libuv thread until a writer appears.
@@ -90,8 +92,9 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
     let realFile: string;
     try {
       realRoot = await realpath(source?.path ?? folder.root);
-      if (source && realRoot !== source.path) return notFound(res);
-      realFile = await realpath(`${realRoot}/${requested}`);
+      // Windows: Go and Node may spell the same real folder in another letter case.
+      if (source && (PLATFORM === "win32" ? relInside(source.path ?? "", realRoot) !== "" : realRoot !== source.path)) return notFound(res);
+      realFile = await realpath(PLATFORM === "win32" ? win32.join(realRoot, requested) : `${realRoot}/${requested}`);
     } catch {
       return notFound(res);
     }

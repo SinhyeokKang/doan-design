@@ -8,6 +8,7 @@ import { dockedBuddy } from "./dockedBuddyShell";
 import { FrameListBody } from "./FrameListBody";
 import type { DrawerGroup, DrawerRow } from "./frameDrawerList";
 import { moveBetweenTools } from "./toolbarKeys";
+import { ariaKeys, keyLabel } from "./windowPlatform";
 
 const TOOLS: readonly { tool: CanvasTool; label: string; key: string; Icon: typeof Hand }[] = [
   { tool: "select", label: "Select", key: "V", Icon: MousePointer2 },
@@ -50,11 +51,11 @@ export function CanvasTools({ tool, picking, capturing, onTool, picker, capture,
         tabIndex={pressed(own) ? 0 : -1} onClick={() => onTool(own)}><Icon aria-hidden="true" /></button>
     </TooltipTrigger><TooltipContent className="has-key" onEscapeKeyDown={onEscape}>{label}<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">{key}</span></TooltipContent></Tooltip>)}
     <Tooltip><TooltipTrigger asChild>
-      <button onMouseDown={keepFocus} ref={picker.button} type="button" className="doan-icon-button doan-canvas-tool" data-ui-size="md" aria-pressed={picking} aria-label="Pick from canvas" aria-keyshortcuts="Meta+L"
+      <button onMouseDown={keepFocus} ref={picker.button} type="button" className="doan-icon-button doan-canvas-tool" data-ui-size="md" aria-pressed={picking} aria-label="Pick from canvas" aria-keyshortcuts={ariaKeys("Meta+L")}
         aria-disabled={!picker.enabled || undefined} aria-describedby={!picker.enabled && picker.description ? PICKER_REASON_ID : undefined}
         tabIndex={picking ? 0 : -1} onClick={() => { if (picker.enabled) picker.onToggle(); }}><Crosshair aria-hidden="true" /></button>
     </TooltipTrigger>{picker.enabled
-      ? <TooltipContent className="has-key" onEscapeKeyDown={onEscape}>Pick from canvas<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">⌘L</span></TooltipContent>
+      ? <TooltipContent className="has-key" onEscapeKeyDown={onEscape}>Pick from canvas<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">{keyLabel("⌘L")}</span></TooltipContent>
       : <TooltipContent onEscapeKeyDown={onEscape}>{picker.reason ?? "Pick from canvas"}</TooltipContent>}</Tooltip>
     {!picker.enabled && picker.description && <span className="sr-only" id={PICKER_REASON_ID}>{picker.description}</span>}
     <Tooltip><TooltipTrigger asChild>

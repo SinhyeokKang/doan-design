@@ -18,7 +18,7 @@ const roots = (registered: boolean[]): InspectedRoot[] => ["b2e", "b2m", "backof
 const group = (over: Record<string, unknown> = {}) => ({ path: `${CHECKOUT}/apps/b2e`, changes: [], worktreeRoot: CHECKOUT, roots: roots([false, false, false]), ...over });
 const inspected = (candidates: unknown[], clone?: string) => ok(op("project_inspect", { inspection: { inspectionId: `i-${Math.random()}`, candidates: candidates as never, ...(clone ? { clone: { destination: clone, changes: [] } } : {}) } }));
 
-function harness(use: ProjectUse = "addPage", projects: string[] = ["/Users/ada/code/acme-web"], mains: string[] = []) {
+function harness(use: ProjectUse = "addPage", projects: string[] = ["/Users/ada/code/acme-web"], mains: string[] = [], home = "/Users/ada") {
   let listener: ((state: OnboardingState) => void) | null = null;
   const queue: Record<string, Reply[]> = { inspect: [], select: [], clone: [], cancel: [], complete: [] };
   const next = (name: string) => queue[name]!.shift() ?? refused("bad_request");
@@ -38,7 +38,7 @@ function harness(use: ProjectUse = "addPage", projects: string[] = ["/Users/ada/
   };
   let ids = 0, revision = 0;
   const completed = vi.fn();
-  const session = new ProjectStepSession({ api, use, sessionId: "s1", projects: () => projects, homeDirectory: () => "/Users/ada", mainCheckout: path => mains.includes(path), requestId: () => `req-${++ids}`, changed: () => {}, completed });
+  const session = new ProjectStepSession({ api, use, sessionId: "s1", projects: () => projects, homeDirectory: () => home, mainCheckout: path => mains.includes(path), requestId: () => `req-${++ids}`, changed: () => {}, completed });
   session.start();
   return {
     session, api, queue, completed,
@@ -294,4 +294,19 @@ test("a destination problem stays in the dialog; a failed download closes it and
   expect(h.session.state.error).toMatchObject({ code: "clone_failed" });
   expect(cloneDialog(h.session.state)).toBeNull();
   expect(projectNoticeSlot(h.session.state)).toBe("url");
+});
+
+test("Windows: the default clone destination and a picked parent are joined with a backslash", async () => {
+  vi.stubGlobal("window", { doan: { platform: "win32" } });
+  try {
+    const h = harness("onboarding", [], [], "C:\\Users\\ox501");
+    h.session.setUrl(URL);
+    h.queue.inspect!.push(inspected([]), inspected([], "C:\\Users\\ox501\\platform"));
+    await h.session.findRepository();
+    expect(inspectArgs(h)[1]).toMatchObject({ url: URL, destination: "C:\\Users\\ox501\\platform" });
+    h.api.chooseOnboardingFolder.mockResolvedValueOnce("D:\\work\\");
+    h.queue.inspect!.push(inspected([], "D:\\work\\platform"));
+    await h.session.changeDestination();
+    expect(inspectArgs(h).at(-1)).toMatchObject({ url: URL, destination: "D:\\work\\platform" });
+  } finally { vi.unstubAllGlobals(); }
 });

@@ -94,7 +94,7 @@ const noop = () => {};
 const visibility = { onWindowVisible: () => () => {} };
 const props = (items: readonly ThreadItem[], patch: Partial<ConversationThreadProps> = {}): ConversationThreadProps => ({
   items, conversationId: "c1", provider: "claude", project: "acme", liveAfter: 0, canvasListed: () => true, turn: null, visibility, now: 0,
-  onAnswer: noop, onStop: noop, onEditAndResend: noop, onSignIn: noop, onRetry: noop, onOpenCanvas: noop, onOpenLink: noop, onCopy: async () => true, ...patch,
+  onAnswer: noop, onEditAndResend: noop, onSignIn: noop, onRetry: noop, onOpenCanvas: noop, onOpenLink: noop, onCopy: async () => true, ...patch,
 });
 const html = (items: readonly ThreadItem[], patch: Partial<ConversationThreadProps> = {}) => renderToStaticMarkup(<TooltipProvider><ConversationThread {...props(items, patch)} /></TooltipProvider>);
 function body(p: ConversationThreadProps): () => ReactNode {

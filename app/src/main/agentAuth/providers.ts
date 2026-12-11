@@ -7,6 +7,7 @@ import { mergeProfileMcpConfig } from "../mcpConnectors/antigravityConfig";
 import { validLabel } from "./metadata";
 import type { SettingMerge } from "./storage";
 import type { AccountIdentity, CheckResult, Provider } from "./types";
+import { PLATFORM, type Platform } from "../platform";
 
 export interface StatusRun { code: number | null; stdout: string; stderr: string; profileDir: string }
 export interface ProviderAuth {
@@ -77,23 +78,29 @@ function claudeLink(raw: string): string | null {
       !Number.isInteger(port) || port < 1024 || port > 65535 || redirect.pathname !== "/callback" || redirect.username || redirect.password) return null;
   return raw;
 }
-const GROK_OIDC_ENTRY = "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828";
+// Grok Build 1.x keeps its sign-in under the xAI OIDC entry; 2.x (the unified build) under cursor::session.
+const GROK_AUTH_ENTRIES = ["https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828", "cursor::session"];
 function grokAuthEntry(profileDir: string): Record<string, unknown> | null {
   try {
     const dir = join(profileDir, ".grok");
     if (!lstatSync(dir).isDirectory()) return null;
-    const entry: unknown = json(readRegularFileNoFollowSync(join(dir, "auth.json"), 1024 * 1024).toString("utf8"))?.[GROK_OIDC_ENTRY];
-    return typeof entry === "object" && entry !== null && !Array.isArray(entry) ? entry as Record<string, unknown> : null;
+    const doc = json(readRegularFileNoFollowSync(join(dir, "auth.json"), 1024 * 1024).toString("utf8"));
+    for (const key of GROK_AUTH_ENTRIES) {
+      const entry: unknown = doc?.[key];
+      if (typeof entry === "object" && entry !== null && !Array.isArray(entry)) return entry as Record<string, unknown>;
+    }
+    return null;
   } catch { return null; }
 }
-// `grok models` reports login state on stdout; ~/.grok/auth.json holds the OIDC user_id, team_id, name and email.
+// `grok models` reports login state on stdout (1.x signs in with grok.com, 2.x through cursor.com); ~/.grok/auth.json
+// holds the user_id, and 1.x also the team_id, name and email.
 function grokStatus(run: StatusRun): CheckResult {
   if (run.code !== 0) return failed;
   if (/^You are not authenticated\.[ \t]*\r?$/m.test(run.stdout)) {
     const entry = grokAuthEntry(run.profileDir);
     return { status: typeof entry?.refresh_token === "string" && entry.refresh_token.length > 0 ? "expired" : "disconnected" };
   }
-  if (!/^You are logged in with grok\.com\.[ \t]*\r?$/m.test(run.stdout)) return failed;
+  if (!/^You are logged in with (?:grok|cursor)\.com\.[ \t]*\r?$/m.test(run.stdout)) return failed;
   const entry = grokAuthEntry(run.profileDir) ?? {};
   const name = [entry.first_name, entry.last_name].filter(part => typeof part === "string" && part).join(" ");
   return { status: "connected", account: account(entry.user_id, entry.team_id, name, entry.email) };
@@ -141,7 +148,7 @@ const HOME_STUB = (dir: string) => ({ [`${dir}/skills/doan/SKILL.md`]: stub });
 // Profile files an earlier build wrote and none writes now, removed when the profile is prepared (manager.ts).
 export const CODEX_RETIRED_SETTINGS = ["rules/doan-handoff.rules"] as const;
 const CLI_RUN = { acpAuth: null, acp: null, verifyByRun: false, hookLink: null, loginClears: false, identity: null };
-export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
+const MAC_AUTH: Record<Provider, ProviderAuth> = {
   // A non-default CLAUDE_CONFIG_DIR gets its own Keychain item; .credentials.json would be the plaintext fallback.
   claude: { command: "claude", args: [], env: {}, login: ["auth", "login"], status: ["auth", "status", "--json"], logout: ["auth", "logout"],
     vault: null, plaintext: [".credentials.json"], settings: { ...SKILL_STUB, "settings.json": CLAUDE_PROFILE_ALLOW }, ...CLI_RUN, hookLink: claudeLink, parseStatus: claudeStatus },
@@ -172,3 +179,14 @@ export const PROVIDER_AUTH: Record<Provider, ProviderAuth> = {
     vault: [".copilot/config.json"], plaintext: [], settings: { ".copilot/settings.json": '{\n  "storeTokenPlaintext": true\n}\n', ...HOME_STUB(".copilot") }, acpAuth: null,
     acp: { args: ["--acp", "--stdio"], authenticate: null, sessions: ".copilot/session-state" }, verifyByRun: true, hookLink: null, loginClears: false, identity: null, parseStatus: copilotStatus },
 };
+// Windows has no Keychain these CLIs use: Claude Code's normal store there is the profile's .credentials.json, and Codex
+// is pinned to its file store (auth.json in CODEX_HOME), so neither file is a fallback to remove.
+export function providerAuthFor(platform: Platform): Record<Provider, ProviderAuth> {
+  if (platform !== "win32") return MAC_AUTH;
+  return {
+    ...MAC_AUTH,
+    claude: { ...MAC_AUTH.claude, plaintext: [] },
+    codex: { ...MAC_AUTH.codex, args: ["-c", 'cli_auth_credentials_store="file"', "-c", 'mcp_oauth_credentials_store="file"'], plaintext: [] },
+  };
+}
+export const PROVIDER_AUTH = providerAuthFor(PLATFORM);

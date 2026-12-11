@@ -24,6 +24,10 @@ const mainOnly = new Set([
   "window:visible",
   // The header drops the traffic-light space in fullscreen.
   "window:fullscreen",
+  // Windows: the caption buttons' colour follows the shown screen's surface.
+  "window:chrome-surface",
+  // Both windows' header menu button (Windows); main opens the application menu, which it builds itself.
+  "app-menu:popup",
   // The first-run session the CLI shares; the prototype window has no first run.
   "onboarding:start", "onboarding:status", "onboarding:cancel", "onboarding:inspect", "onboarding:select", "onboarding:clone", "onboarding:complete",
   // Preset reads for the home (the prototype window's composer has its own entry below).
@@ -82,7 +86,7 @@ const prototypeComposer = [
   "thumbnails:get", "thumbnails:visible",
 ];
 
-const prototypeOnly: ReadonlySet<string> = new Set([...PROTOTYPE_WINDOW_REQUESTS, ...prototypeComposer]);
+const prototypeOnly: ReadonlySet<string> = new Set([...PROTOTYPE_WINDOW_REQUESTS, ...prototypeComposer, "app-menu:popup"]);
 
 // The caller must first identify a registered window and check its main frame.
 export function senderAllowed(channel: string, windowKind: unknown): boolean {

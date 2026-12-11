@@ -124,7 +124,7 @@ export type OnboardingRecoveryAction = "install" | "update" | "retry" | "wait" |
 export interface OnboardingAgentStatus {
   provider: OnboardingProvider;
   phase: "disconnected" | "checking" | "signingIn" | "connected" | "reauthRequired" | "signingOut" | "error";
-  readiness: { ready: true } | { ready: false; cause: OnboardingReadinessCause; action: OnboardingRecoveryAction };
+  readiness: { ready: true } | { ready: false; cause: OnboardingReadinessCause; action: OnboardingRecoveryAction; npmOnly?: true };
   error: {
     code: "sign_in_failed" | "network" | "storage_failed" | "check_failed" | "account_mismatch" | "sign_out_failed" | "cli_install_failed";
     retryable: boolean;

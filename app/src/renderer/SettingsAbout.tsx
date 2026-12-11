@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Check, Copy } from "lucide-react";
 import { aboutView, type AboutRead, type AboutRow } from "../main/aboutView";
-import { aboutNotice, type AboutNotice, type NoticeLine } from "../main/agentSetup/notice";
+import { aboutNotice, NEW_TERMINAL_LINE, type AboutNotice, type NoticeLine } from "../main/agentSetup/notice";
 import { validProvider } from "../main/agentAuth/types";
 import type { PreferencesPatch, PreferencesSnapshot, PreferencesWriteReply } from "../main/preferences";
 import type { UpdateSnapshot } from "../main/update/types";
@@ -55,8 +55,8 @@ function updateVersion(snapshot: UpdateSnapshot): string | null {
 
 // This launch's agent setup result. Static text, not a live region: it reports
 // what happened when Doan opened and does not change while the page is shown. Copy details carries the same lines.
+const parts = (line: NoticeLine) => line.parts.map((part, i) => "code" in part ? <code key={i}>{part.code}</code> : part.text);
 function setupNotice(notice: AboutNotice) {
-  const parts = (line: NoticeLine) => line.parts.map((part, i) => "code" in part ? <code key={i}>{part.code}</code> : part.text);
   return <div className={notice.tone === "warning" ? "doan-notice warning setup-notice" : "doan-notice setup-notice"}>
     <AlertIcon />
     <div className="setup-notice-body selectable"><span className="ob-notice-title">{notice.title}</span>
@@ -157,6 +157,7 @@ export function SettingsAbout({ actions, preferences, save }: {
       {item.error !== null && <div className="doan-preference-row-extra settings-msg-row"><p className="settings-msg error selectable" role="alert"><AlertIcon /><span id={`settings-about-${item.id}-error`}>{item.error}</span></p>
         {retryButton({ running: versionsRetry.running, variant: "subtle", describedBy: `settings-about-${item.id}-error`, onRetry: retryVersions })}</div>}
       {item.id === "cli" && notice !== null && <div className="doan-preference-row-extra">{setupNotice(notice)}</div>}
+      {item.id === "cli" && read?.setup.pathAdded && <div className="doan-preference-row-extra"><p className="settings-msg selectable" data-about="new-terminal">{parts(NEW_TERMINAL_LINE)}</p></div>}
     </div>;
   };
   const shown = update === null ? null : updateView(update, Date.now());

@@ -162,14 +162,10 @@ function unquote(value) {
   return value.trim().replace(/^(['"])(.*)\1$/, "$2");
 }
 
-// Checks electron-builder's latest-mac.yml against the zip it describes. The dmg entry is ignored:
-// its hash is taken before the dmg is stapled, and the macOS updater downloads only the zip.
-export function checkLatestMacYml(ymlText, { version, zipName, zipSha512 }) {
-  const feedVersion = /^version:\s*(.+)$/m.exec(ymlText);
-  if (!feedVersion || unquote(feedVersion[1]) !== version) {
-    return fail("yml_version_mismatch", `latest-mac.yml version is not ${version}`);
-  }
-
+function readFeed(ymlText) {
+  const version = /^version:\s*(.+)$/m.exec(ymlText);
+  const path = /^path:\s*(.+)$/m.exec(ymlText);
+  const sha512 = /^sha512:\s*(.+)$/m.exec(ymlText);
   const entries = [];
   for (const line of ymlText.split("\n")) {
     const url = /^\s*-\s*url:\s*(.+)$/.exec(line);
@@ -185,9 +181,45 @@ export function checkLatestMacYml(ymlText, { version, zipName, zipSha512 }) {
     const current = entries.at(-1);
     if (sha && current) current.sha512 = unquote(sha[1]);
   }
+  return {
+    version: version ? unquote(version[1]) : null,
+    path: path ? unquote(path[1]) : null,
+    sha512: sha512 ? unquote(sha512[1]) : null,
+    files: entries.filter(Boolean),
+  };
+}
 
-  const entry = entries.find((candidate) => candidate && candidate.url === zipName);
+// Checks electron-builder's latest-mac.yml against the zip it describes. The dmg entry is ignored:
+// its hash is taken before the dmg is stapled, and the macOS updater downloads only the zip.
+export function checkLatestMacYml(ymlText, { version, zipName, zipSha512 }) {
+  const feed = readFeed(ymlText);
+  if (feed.version !== version) return fail("yml_version_mismatch", `latest-mac.yml version is not ${version}`);
+  const entry = feed.files.find((candidate) => candidate.url === zipName);
   if (!entry) return fail("yml_missing_zip", `latest-mac.yml has no entry for ${zipName}`);
   if (entry.sha512 !== zipSha512) return fail("yml_sha512_mismatch", `latest-mac.yml sha512 for ${zipName} does not match the zip`);
+  return { ok: true };
+}
+
+// The Windows release assets. The installer name carries no version, so releases/latest/download/<installer> is one
+// link across releases; the updater downloads the file latest.yml names.
+export const WINDOWS_ASSETS = {
+  installer: "Doan-windows-x64-setup.exe",
+  blockmap: "Doan-windows-x64-setup.exe.blockmap",
+  feed: "latest.yml",
+};
+
+// Checks electron-builder's latest.yml against the NSIS installer: the one file, by its fixed name, and its sha512,
+// which is all NsisUpdater verifies in an unsigned build.
+export function checkLatestYml(ymlText, { version, installerSha512 }) {
+  const { installer, feed: name } = WINDOWS_ASSETS;
+  const feed = readFeed(ymlText);
+  if (feed.version !== version) return fail("yml_version_mismatch", `${name} version is not ${version}`);
+  const entry = feed.files.find((candidate) => candidate.url === installer);
+  if (!entry) return fail("yml_missing_installer", `${name} has no entry for ${installer}`);
+  if (feed.files.length !== 1) return fail("yml_extra_file", `${name} lists files other than ${installer}`);
+  if (feed.path !== installer) return fail("yml_path_mismatch", `${name} path is not ${installer}`);
+  if (entry.sha512 !== installerSha512 || feed.sha512 !== installerSha512) {
+    return fail("yml_sha512_mismatch", `${name} sha512 does not match ${installer}`);
+  }
   return { ok: true };
 }

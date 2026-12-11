@@ -1,6 +1,7 @@
 // Kept free of Electron so the rules are tested without a window; index.ts turns the result into a native menu.
 
 import { isTopFrame } from "./canvasFrame";
+import { hasLookUp, PLATFORM, type Platform } from "./platform";
 
 export type EditHistoryRoute = "chip" | "native" | "selection";
 
@@ -53,7 +54,7 @@ export function lookUpLabel(selection: string): string {
 
 // macOS order (NSTextView.menu(for:)), then Select All as the Edit menu has it; empty sections are dropped. `frameFields`:
 // the prototype window's frame fields are typed into while playing, so they get the menu; the rest of the frame none.
-export function editMenuItems(input: EditMenuInput, { frameFields = false }: { frameFields?: boolean } = {}): EditMenuItem[] {
+export function editMenuItems(input: EditMenuInput, { frameFields = false, platform = PLATFORM }: { frameFields?: boolean; platform?: Platform } = {}): EditMenuItem[] {
   // The canvas iframe is never edited by hand (PRODUCT §3), so no edit commands are offered into it.
   if (!input.mainFrame && !(frameFields && input.editable)) return [];
   if (!input.editable && input.selection === "") return [];
@@ -61,7 +62,7 @@ export function editMenuItems(input: EditMenuInput, { frameFields = false }: { f
   const suggestions: EditMenuItem[] = input.editable && !input.password && input.misspelled !== ""
     ? input.suggestions.map(word => ({ kind: "suggestion", word }))
     : [];
-  const lookUp: EditMenuItem[] = !input.password && visibleText(input.selection) !== "" ? [{ kind: "lookUp", label: lookUpLabel(input.selection) }] : [];
+  const lookUp: EditMenuItem[] = hasLookUp(platform) && !input.password && visibleText(input.selection) !== "" ? [{ kind: "lookUp", label: lookUpLabel(input.selection) }] : [];
   const sections: EditMenuItem[][] = input.editable
     ? [suggestions, lookUp, [role("cut", input.flags.canCut), role("copy", input.flags.canCopy), role("paste", input.flags.canPaste)], [role("selectAll", input.flags.canSelectAll)]]
     : [lookUp, [role("copy", input.flags.canCopy)]];
@@ -124,7 +125,7 @@ export function fieldCheckScript(point: { x: number; y: number }): string | null
 
 // Edit commands act on whatever is focused when chosen; a field that went away while the menu was open could leave
 // focus in another one. So an editable menu's writing items first ask the page whether focus is still on that field.
-export function editMenuTemplate(input: EditMenuInput, contents: EditMenuContents, options: { frameFields?: boolean } = {}): EditMenuTemplateItem[] {
+export function editMenuTemplate(input: EditMenuInput, contents: EditMenuContents, options: { frameFields?: boolean; platform?: Platform } = {}): EditMenuTemplateItem[] {
   const script = fieldCheckScript(input.point);
   const checked = (run: () => void) => () => {
     if (contents.isDestroyed()) return;

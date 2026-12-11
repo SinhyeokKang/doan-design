@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { composerAction, composerShape, steerAllPlan, focusAfter } from "./composerRules";
+import { backgroundStopping, composerAction, composerShape, releasedPress, slotStop, steerAllPlan, focusAfter } from "./composerRules";
 
 describe("composerShape", () => {
   test("chips or a wrapped line make a box", () => {
@@ -27,14 +27,19 @@ describe("composerAction", () => {
     expect(composerAction("idle", "", 0)).toBe("send");
     expect(composerAction("idle", "Draw it", 0)).toBe("send");
   });
-  test("while a turn runs or waits: Stop with an empty field, Queue with text; queued rows change nothing", () => {
-    for (const turn of ["running", "waiting"] as const) {
-      expect(composerAction(turn, "", 0)).toBe("stop");
-      expect(composerAction(turn, "  \n", 0)).toBe("stop");
-      expect(composerAction(turn, "Also the caption", 0)).toBe("queue");
-      expect(composerAction(turn, "", 2)).toBe("stop");
-      expect(composerAction(turn, "Also the caption", 2)).toBe("queue");
-    }
+  test("while a turn runs: Stop with an empty field, Queue with text; queued rows change nothing", () => {
+    expect(composerAction("running", "", 0)).toBe("stop");
+    expect(composerAction("running", "  \n", 0)).toBe("stop");
+    expect(composerAction("running", "Also the caption", 0)).toBe("queue");
+    expect(composerAction("running", "", 2)).toBe("stop");
+    expect(composerAction("running", "Also the caption", 2)).toBe("queue");
+  });
+  // Nothing can be sent or queued while a request waits, so the slot is the answer popover's only way to stop.
+  test("while a request waits: Stop whatever the field holds", () => {
+    expect(composerAction("waiting", "", 0)).toBe("stop");
+    expect(composerAction("waiting", "Also the caption", 0)).toBe("stop");
+    expect(composerAction("waiting", "Also the caption", 2)).toBe("stop");
+    expect(composerAction("waiting", "Also the caption", 0, true, true)).toBe("stop");
   });
   // The turn ended and main still works on the conversation (a judgement, a queue going out): nothing runs to stop.
   test("holding: Send (disabled by the host) with an empty field, Queue with text, Stop only while queue rows wait", () => {
@@ -94,5 +99,92 @@ describe("composerAction at the usage limit", () => {
   test("a running turn keeps its own slot", () => {
     expect(composerAction("running", "", 0, true)).toBe("stop");
     expect(composerAction("running", "Also", 0, true)).toBe("queue");
+  });
+});
+
+// Background work a done turn left running (the background line): the slot stops it when there is nothing to send.
+describe("composerAction with background work", () => {
+  test("nothing to send: Stop, with queued rows, while main holds and at the usage limit too", () => {
+    expect(composerAction("idle", "", 0, false, true)).toBe("stop");
+    expect(composerAction("idle", "  \n", 0, false, true)).toBe("stop");
+    expect(composerAction("idle", "", 2, false, true)).toBe("stop");
+    expect(composerAction("idle", "", 0, true, true)).toBe("stop");
+    expect(composerAction("holding", "", 0, false, true)).toBe("stop");
+    expect(composerAction("holding", "", 1, true, true)).toBe("stop");
+  });
+  test("something to send: the slot as without background work", () => {
+    expect(composerAction("idle", "Also the caption", 0, false, true)).toBe("send");
+    expect(composerAction("idle", "Also the caption", 2, false, true)).toBe("send");
+    expect(composerAction("idle", "Also the caption", 0, true, true)).toBe("queue");
+    expect(composerAction("holding", "Also the caption", 0, false, true)).toBe("queue");
+    expect(composerAction("holding", "Also the caption", 1, false, true)).toBe("queue");
+  });
+  test("a running turn's slot is the turn's", () => {
+    expect(composerAction("running", "", 0, false, true)).toBe("stop");
+    expect(composerAction("running", "Also", 0, false, true)).toBe("queue");
+  });
+});
+
+describe("slotStop", () => {
+  const work = (stopping = false) => ({ turnId: "t1", stopping });
+  test("without background work, or while a turn runs or waits: the turn's Stop", () => {
+    const turnStop = { background: null, stopping: false, label: "Stop", tip: "Stop" };
+    expect(slotStop("running", null, 0)).toEqual(turnStop);
+    expect(slotStop("holding", null, 2)).toEqual(turnStop);
+    // A report turn opened while the work's Stop was under way: the slot is the turn's Stop again.
+    expect(slotStop("running", work(true), 0)).toEqual(turnStop);
+    expect(slotStop("waiting", work(), 1)).toEqual(turnStop);
+  });
+  test("background work: stops that turn's work, named for it", () => {
+    for (const turn of ["idle", "holding"] as const) {
+      expect(slotStop(turn, work(), 0)).toEqual({ background: "t1", stopping: false, label: "Stop background work", tip: "Stop background work" });
+    }
+  });
+  test("with queued messages the process can't take, the tooltip and description say they go once it stops", () => {
+    expect(slotStop("idle", work(), 1)).toEqual({ background: "t1", stopping: false, label: "Stop background work",
+      tip: "Stop background work — then sends the queued message", description: "Sends the queued message once the background work stops." });
+    expect(slotStop("idle", work(), 3)).toMatchObject({ tip: "Stop background work — then sends the queued messages", description: "Sends the queued messages once the background work stops." });
+  });
+  // At the usage limit the queued rows wait for its reset whether or not the work stops, so the slot promises nothing.
+  test("at the usage limit, queued messages add nothing: the slot keeps its plain name", () => {
+    expect(slotStop("idle", work(), 2, true)).toEqual({ background: "t1", stopping: false, label: "Stop background work", tip: "Stop background work" });
+    expect(slotStop("holding", work(), 1, true)).toEqual({ background: "t1", stopping: false, label: "Stop background work", tip: "Stop background work" });
+  });
+  test("stopping: named so, with no description", () => {
+    expect(slotStop("idle", work(true), 0)).toEqual({ background: "t1", stopping: true, label: "Stopping background work", tip: "Stopping background work" });
+    expect(slotStop("holding", work(true), 2)).toEqual({ background: "t1", stopping: true, label: "Stopping background work", tip: "Stopping background work" });
+  });
+});
+
+describe("backgroundStopping", () => {
+  const press = { conversationId: "c1", turnId: "t1" };
+  test("main's own stopping, from a press in any window", () => {
+    expect(backgroundStopping("c1", { turnId: "t1", stopping: true }, null)).toBe(true);
+  });
+  test("this window's press only for the shown conversation's same work", () => {
+    expect(backgroundStopping("c1", { turnId: "t1" }, press)).toBe(true);
+    expect(backgroundStopping("c2", { turnId: "t1" }, press)).toBe(false);
+    expect(backgroundStopping("c1", { turnId: "t2" }, press)).toBe(false);
+    expect(backgroundStopping("c1", { turnId: "t1" }, null)).toBe(false);
+  });
+  test("nothing stops without background work", () => {
+    expect(backgroundStopping("c1", null, press)).toBe(false);
+    expect(backgroundStopping(null, undefined, null)).toBe(false);
+  });
+});
+
+// Main answers this window's Stop at once while another window's Stop of the same work is under way; should that one
+// fail, main shows the work without `stopping` again, and this press must not hold Stopping while the work runs on.
+describe("releasedPress", () => {
+  const press = { conversationId: "c1", turnId: "t1" };
+  test("goes once main's stopping of the same work ends", () => {
+    expect(releasedPress(press, "c1", { turnId: "t1" }, true)).toBeNull();
+  });
+  test("stays while main still stops it, before main took it, or for other work", () => {
+    expect(releasedPress(press, "c1", { turnId: "t1", stopping: true }, true)).toBe(press);
+    expect(releasedPress(press, "c1", { turnId: "t1" }, false)).toBe(press);
+    expect(releasedPress(press, "c2", { turnId: "t1" }, true)).toBe(press);
+    expect(releasedPress(press, "c1", { turnId: "t2" }, true)).toBe(press);
+    expect(releasedPress(null, "c1", { turnId: "t1" }, true)).toBeNull();
   });
 });

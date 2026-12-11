@@ -111,6 +111,13 @@ describe.runIf(usable)("the outer fence's writes in the agent's folder", () => {
       ".grok/.tmp", ".grok/.22751.tmp", ".grok/.a.0.tmp", ".grok/.22751.0.tmpx", ".grok/x.22751.0.tmp", ".grok/22751.0.tmp",
     ]);
   });
+  // Grok Build 2.0.15 unpacks its background service under runtime/ on every start and caches under agent-host/;
+  // without them its status, sign-in and ACP server fail. Names beside the two folders stay closed.
+  it("lets Grok Build 2 write its runtime and agent-host folders and nothing beside them", () => {
+    expectWrites("grok", [
+      ".grok/runtime/2ed5/grok-host-server.node", ".grok/runtime/.lock-2ed5", ".grok/agent-host/models_cache.json",
+    ], [".grok/runtimex", ".grok/runtime.toml", ".grok/agent-hostx/a", ".grok/agent-host.json", ".grok/leader.sock"]);
+  });
   // grok 1.0.98 replaces auth.json (sign-in, sign-out) through .<pid>.<n>.tmp beside it; only that name directly in .grok.
   it("lets Grok replace its login through its temporary file and nothing else in its folder", () => {
     const w = world("grok");

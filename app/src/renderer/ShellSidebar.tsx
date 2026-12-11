@@ -40,6 +40,8 @@ import { refocusOnActivation } from "./activationFocus";
 import { useProjectDrag } from "./useProjectDrag";
 import { canvasArrow, canvasDisclosure, canvasRowMark, conversationArrow, conversationRowKey, deleteFocus, listPlace, viewedCanvasConversations, type SidebarConversation } from "./sidebarConversations";
 import { ariaPosition, keptOrder, pinnedRows, rowOffsets, sameLayout, visibleRange, type VirtualRow } from "./sidebarVirtual";
+import { FILE_MANAGER, keyLabel, TRASH, windowPlatform } from "./windowPlatform";
+import { isSecondaryPress } from "../platform/labels";
 
 interface Props {
   // What the header's sidebar button points at with aria-controls.
@@ -149,8 +151,9 @@ export function staleMenu(menu: OpenMenu | null, cards: readonly HomeCard[], men
 function selectedRoot(card: HomeCard, project: ShellProject | undefined, loaded: string | null): string | undefined {
   return (card.rows.some(row => row.path === loaded) ? loaded : card.rows.some(row => row.path === project?.selectedRoot) ? project?.selectedRoot : undefined) ?? card.rows[0]?.path;
 }
-// On macOS a Ctrl-click is the right-click: the row's menu opens from `contextmenu`, and its click is no press.
-const contextClick = (event: MouseEvent | undefined) => event?.ctrlKey === true;
+// On macOS a Ctrl-click is the right-click: the row's menu opens from `contextmenu`, and its click is no press. On Windows
+// it is a press with Ctrl.
+const contextClick = (event: MouseEvent | undefined) => event !== undefined && isSecondaryPress({ button: 0, ctrlKey: event.ctrlKey }, windowPlatform());
 // When the focused row leaves the tree: a canvas row hands focus to the next row of its folder or group, else the previous,
 // else its nearest parent still shown (a folder closed over it, else the head); a conversation row does the same within its
 // list, else goes to its canvas row. A folder row goes to the row before it, a group head to its project row while shown.
@@ -261,7 +264,7 @@ function canvasRowMenu(args: RowMenu): ReactElement {
       }, true)}
       {item("Copy path", Copy, null, `${args.reasonId}-copy`, current => menu.copyPath(root, current))}
       {item("Export…", Download, exportReason, `${args.reasonId}-export`, current => menu.exportCanvas(root, current))}
-      {item("Move to Trash", Trash2, trashReason, `${args.reasonId}-trash`, current => menu.trash(root, current, args.rowNode()?.querySelector<HTMLElement>(".shell-more") ?? null))}
+      {item(`Move to ${TRASH}`, Trash2, trashReason, `${args.reasonId}-trash`, current => menu.trash(root, current, args.rowNode()?.querySelector<HTMLElement>(".shell-more") ?? null))}
     </> });
 }
 // A group head's or folder row's menu: Sort by, the order in effect checked, inherited or not. Like the canvas row's
@@ -894,7 +897,7 @@ export function ShellSidebar(props: Props) {
                 <DropdownMenu.Separator className="doan-menu-sep" />
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.overview(menuEntry.path))}><LayoutGrid />Overview</DropdownMenu.Item>
                 {props.markRead && projectMenu && markReadItem(props.markRead, menuEntry.path, readState(menuEntry, props.markRead.saving(menuEntry.path)), `${descriptionPrefix}-${index}-read`)}
-                <DropdownMenu.Item className="doan-menu-item" onSelect={() => run(() => void props.action("showInFinder", menuEntry.path))}><FolderOpen />Show in Finder</DropdownMenu.Item>
+                <DropdownMenu.Item className="doan-menu-item" onSelect={() => run(() => void props.action("showInFinder", menuEntry.path))}><FolderOpen />Show in {FILE_MANAGER}</DropdownMenu.Item>
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.projectSettings(menuEntry.path))}><Settings />Project Settings</DropdownMenu.Item>
                 <DropdownMenu.Separator className="doan-menu-sep" />
                 {([["Move Up", ArrowUp, index === 0, index - 1], ["Move Down", ArrowDown, index === cards.length - 1, index + 2]] as const).map(([label, Icon, end, slot]) =>
@@ -1003,7 +1006,7 @@ export function ShellSidebar(props: Props) {
         <h2 className="shell-projects-heading">Projects</h2>
         {props.collapseAll?.collapsible && <Tooltip><TooltipTrigger asChild>
           <button ref={collapseButton} type="button" className="doan-icon-button shell-projects-action" data-ui-size="xs" aria-label="Collapse all projects" onClick={() => props.collapseAll?.run()}><ChevronsDownUp aria-hidden="true" /></button>
-        </TooltipTrigger><TooltipContent className="has-key">Collapse all projects<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">⌥L</span></TooltipContent></Tooltip>}
+        </TooltipTrigger><TooltipContent className="has-key">Collapse all projects<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">{keyLabel("⌥L")}</span></TooltipContent></Tooltip>}
         {props.addProjects && <Tooltip><TooltipTrigger asChild>
           <button ref={addButton} type="button" className="doan-icon-button shell-projects-action" data-ui-size="xs" aria-label="Add Projects" aria-disabled={locked} aria-describedby={locked && lock ? lock.id : undefined} onClick={() => { if (!props.locked) props.addProjects?.(); }}><Plus aria-hidden="true" /></button>
         </TooltipTrigger><TooltipContent>{locked && lock ? lock.reason : "Add Projects"}</TooltipContent></Tooltip>}

@@ -1,7 +1,9 @@
 import { constants, closeSync, fstatSync, lstatSync, openSync, readSync, realpathSync, readdirSync, statSync, type Stats } from "node:fs";
-import { join, dirname } from "node:path";
+import { join, dirname, win32 } from "node:path";
+import { PLATFORM, type Platform } from "../platform";
+import { isOwnedProcess } from "./process";
 import { execFile } from "node:child_process";
-import { absolutePath, CODEX_ROLLOUT_FLOOR, mergeOccupancy, object, registryIdentity, registryRecordVerdict, type RegistryVerdict, storedVersionAtLeast } from "./sessions";
+import { absolutePath, CODEX_ROLLOUT_FLOOR, mergeOccupancy, object, recordedStartMs, registryIdentity, registryRecordVerdict, type RegistryVerdict, storedVersionAtLeast } from "./sessions";
 
 export const CONVERSATION_HISTORY_BYTES = 256 * 1024 * 1024;
 
@@ -48,7 +50,48 @@ export function processStart(pid: number): Promise<string | null> {
     });
   });
 }
-export async function claudeOccupancy(config: string, sessionId: string, inspect = processStart): Promise<"free" | "occupied" | "unknown"> {
+// Windows: one CIM query lists every process's creation time (about 1 s, too slow per pid), as UTF-8 with the
+// progress stream off so no CLIXML reaches stderr.
+const WINDOWS_STARTS = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; " +
+  "Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { 'DOAN_START ' + $_.ProcessId + ' ' + $_.CreationDate.ToUniversalTime().ToString('o') } }";
+
+export function parseProcessStarts(stdout: string): Map<number, string> {
+  const starts = new Map<number, string>();
+  for (const line of stdout.split(/\r?\n/)) {
+    const match = /^DOAN_START ([1-9][0-9]*) (\S+)$/.exec(line.trim());
+    if (match && Number.isFinite(Date.parse(match[2]!))) starts.set(Number(match[1]), match[2]!);
+  }
+  return starts;
+}
+
+function runWindowsStarts(): Promise<string> {
+  const powershell = win32.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return new Promise((resolve, reject) => {
+    execFile(powershell, ["-NoProfile", "-NonInteractive", "-Command", WINDOWS_STARTS], { windowsHide: true, timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => { if (error) reject(error); else resolve(stdout); });
+  });
+}
+
+// One query per inspector, made at the first pid asked: an occupancy check lists the records first, so every process a
+// listed record names had started by then.
+export function windowsStartInspector(run: () => Promise<string> = runWindowsStarts): (pid: number) => Promise<string | null> {
+  let table: Promise<Map<number, string>> | undefined;
+  // A failure stays "unknown" (the resume is refused), so the log says why.
+  return async pid => (await (table ??= run().then(parseProcessStarts, (error: unknown) => {
+    console.error("doan: could not read process creation times for the Claude session check", error); throw error;
+  }))).get(pid) ?? null;
+}
+
+// macOS compares ps's lstart text as written; Windows compares times, since the record's spelling is Claude Code's.
+export function sameProcessStart(actual: string, recorded: string, platform: Platform = PLATFORM): boolean {
+  if (platform !== "win32") return actual.replace(/\s+/g, " ").trim() === recorded.replace(/\s+/g, " ").trim();
+  // A reused pid's process was created after the record was written; the CLI may record a time after its own creation.
+  const a = Date.parse(actual), b = recordedStartMs(recorded, platform);
+  return Number.isFinite(a) && b !== null && a <= b + 1000;
+}
+
+// owned: a pid that is Doan's own running child (Windows only) is live without the creation-time query.
+export async function claudeOccupancy(config: string, sessionId: string, inspect = PLATFORM === "win32" ? windowsStartInspector() : processStart,
+  owned: (pid: number) => boolean = PLATFORM === "win32" ? isOwnedProcess : () => false): Promise<"free" | "occupied" | "unknown"> {
   let directory: string, listed: Stats, names: string[];
   try {
     directory = join(canonicalDirectory(config), "sessions");
@@ -57,10 +100,10 @@ export async function claudeOccupancy(config: string, sessionId: string, inspect
     names = readdirSync(directory); if (names.length > 4096) return "unknown";
   } catch { return "unknown"; }
   const verdicts: RegistryVerdict[] = [];
-  for (const name of names) verdicts.push(await claudeRecordVerdict(directory, listed, name, sessionId, inspect));
+  for (const name of names) verdicts.push(await claudeRecordVerdict(directory, listed, name, sessionId, inspect, owned));
   return mergeOccupancy(verdicts);
 }
-async function claudeRecordVerdict(directory: string, listed: Stats, name: string, sessionId: string, inspect: typeof processStart): Promise<RegistryVerdict> {
+async function claudeRecordVerdict(directory: string, listed: Stats, name: string, sessionId: string, inspect: typeof processStart, owned: (pid: number) => boolean): Promise<RegistryVerdict> {
   // Claude Code keeps a per-process <pid>.<sha256>.key beside each record; it is not a registry record and is never read.
   if (/^[1-9][0-9]*\.[0-9a-f]{64}\.key$/.test(name)) return "skip";
   // An unknown name may be a new record format that holds the target, so it is not skipped.
@@ -80,10 +123,11 @@ async function claudeRecordVerdict(directory: string, listed: Stats, name: strin
     const raw: unknown = JSON.parse(text);
     const identity = registryIdentity(name, raw); if (!identity) return "unknown";
     if (!identity.host) return registryRecordVerdict(raw, sessionId, "foreign");
+    if (owned(identity.pid)) return registryRecordVerdict(raw, sessionId, "live");
     const actual = await inspect(identity.pid);
     // Without procStart a reused pid cannot be told apart: a live one is judged by its sessionId, which only refuses the
     // resume of the session it names.
-    const live = actual !== null && (identity.procStart === undefined || actual.replace(/\s+/g, " ").trim() === identity.procStart.replace(/\s+/g, " ").trim());
+    const live = actual !== null && (identity.procStart === undefined || sameProcessStart(actual, identity.procStart));
     return registryRecordVerdict(raw, sessionId, live ? "live" : "dead");
   } catch { return "unknown"; }
 }

@@ -12,9 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
@@ -82,7 +80,7 @@ func onboardingFailure(code, message string) *Error {
 		"no_ready_agent":        {"Sign in to an agent first (`doan onboarding sign-in`)"},
 		"local_not_git":         {"Choose Include in Git (--storage repo), or select a Git repository and inspect again"},
 		"local_exclude_failed":  {"Ask the user to make the repository Git metadata and exclude file readable and writable, then inspect and retry"},
-		"git_missing":           {"Ask the user to install the Command Line Tools (`xcode-select --install`), then retry; when selecting a folder, Include in Git (--storage repo) needs no Git"},
+		"git_missing":           {"Ask the user to " + installGit + ", then retry; when selecting a folder, Include in Git (--storage repo) needs no Git"},
 		"cleanup_failed":        {"Tell the user the path in the message; ask them to remove it or keep it, then inspect again"},
 		"no_project":            {"Select or clone a project first (`doan onboarding project select` or `clone`)"},
 		"inspection_stale": {
@@ -176,7 +174,8 @@ func onboardingRequest(name string, cmd onboardingCommand, f Flags) (map[string]
 			if !filepath.IsAbs(values[flag]) {
 				return nil, usageError("--" + flag + " must be an absolute path")
 			}
-			request[onboardingFlags[flag]] = values[flag]
+			// The app-socket schema takes a Windows drive path only with backslashes; a no-op on macOS.
+			request[onboardingFlags[flag]] = filepath.FromSlash(values[flag])
 		default:
 			request[onboardingFlags[flag]] = values[flag]
 		}
@@ -306,7 +305,7 @@ func exchange(ctx Context, request map[string]any, deadline time.Time, fail func
 	conn, e := ctx.Dial(rt.Socket, deadline)
 	if e != nil {
 		// A left-over runtime file points at a removed or unbound socket; a denied one may be a sandbox around a running app.
-		gone := errors.Is(e, syscall.ENOENT) || errors.Is(e, syscall.ECONNREFUSED)
+		gone := appGone(e)
 		return nil, "", fail("app_not_running", "Cannot connect to Doan"), gone
 	}
 	defer conn.Close()
@@ -426,9 +425,9 @@ func readOnboardingReply(line []byte, op, token, runtimePath string) (map[string
 	return obj, nil, false
 }
 
-// ownBundle finds the Doan app containing this CLI by layout, Info.plist bundle id and contained executable. It is membership,
+// macBundle finds the Doan app containing this CLI by layout, Info.plist bundle id and contained executable. It is membership,
 // not authenticity (no signature is checked); no argument or environment can point it elsewhere.
-func ownBundle(executable func() (string, error)) (string, bool) {
+func macBundle(executable func() (string, error)) (string, bool) {
 	if executable == nil {
 		return "", false
 	}
@@ -541,17 +540,6 @@ func launchCommand(ctx context.Context, bundle string, background bool) *exec.Cm
 	cmd := exec.CommandContext(ctx, "/usr/bin/open", launchArgs(bundle, background)...)
 	cmd.Env = launchEnv(os.Getenv)
 	return cmd
-}
-
-// launchBundle opens the app through LaunchServices without this shell's environment. Foreground brings it to the
-// front; background leaves the app in use in front.
-func launchBundle(bundle string, background bool) error {
-	if runtime.GOOS != "darwin" {
-		return errors.New("opening Doan is supported only on macOS")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), bootstrapTimeout)
-	defer cancel()
-	return launchCommand(ctx, bundle, background).Run()
 }
 
 var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./@%+=:,-]+$`)

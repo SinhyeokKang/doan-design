@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { createFingerprints } from "./seenFingerprint";
 import { lstat, realpath } from "node:fs/promises";
-import { join, relative, isAbsolute } from "node:path";
+import { join, relative, isAbsolute, sep } from "node:path";
 import { canvasKind } from "../formats/canvasPath";
 import type { ConversationSummary } from "./conversation/summary";
 import { sameCanvas } from "./conversation/sessions";
@@ -70,7 +70,7 @@ export async function checkCanvasFile(root: string, path: string): Promise<"ok" 
     }
     const [realRoot, realCanvas] = await Promise.all([realpath(root), realpath(join(root, path))]);
     const inside = relative(realRoot, realCanvas);
-    return inside !== "" && !isAbsolute(inside) && inside.split("/")[0] !== ".." ? "ok" : "notFile";
+    return inside !== "" && !isAbsolute(inside) && inside.split(sep)[0] !== ".." ? "ok" : "notFile";
   } catch (error) {
     return code(error) === "ENOENT" || code(error) === "ENOTDIR" ? "notListed" : "failed";
   }

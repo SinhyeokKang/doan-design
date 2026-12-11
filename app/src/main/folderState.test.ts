@@ -355,6 +355,12 @@ describe("homeOrAbove", () => {
     expect(homeOrAbove("/Users/ada", "")).toBe(false);
   });
 
+  test("Windows: the profile folder and every folder above it, whatever the letter case or separator", () => {
+    const home = "C:\\Users\\홍길동";
+    for (const path of [home, `${home}\\`, "c:\\users\\홍길동", "C:/Users/홍길동", "C:\\Users", "C:\\", "C:"]) expect(homeOrAbove(path, home), path).toBe(true);
+    for (const path of [`${home}\\studio`, "C:\\Users\\홍길동2", "C:\\User", "D:\\", "D:\\Users\\홍길동"]) expect(homeOrAbove(path, home), path).toBe(false);
+  });
+
   // Saved roots are real paths, so HOME is compared as its real path: a HOME reached through a symlink (macOS's temp
   // folders under /var, which is /private/var) still refuses a repository in itself and above it.
   test("realHome reads HOME through symlinks, and keeps the spelled value when it cannot be read", () => {

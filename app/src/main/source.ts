@@ -1,3 +1,4 @@
+import type { Platform } from "../platform/labels";
 import type { Provider } from "./agentAuth/types";
 import type { PermissionModeId } from "./conversation/permissionMode";
 
@@ -16,20 +17,23 @@ export interface LinkedSource { name?: string; path: string }
 // Same rule as the CLI's `ValidateSourceName`.
 export const SOURCE_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
-export function projectSource(value: unknown): ProjectSource | undefined {
+// The renderer imports this module, so main passes its platform (main/platform.ts) rather than this module reading it.
+const absoluteSpelling = (path: string, platform: Platform) => platform === "win32" ? /^[A-Za-z]:[\\/]/.test(path) : path.startsWith("/");
+
+export function projectSource(value: unknown, platform: Platform): ProjectSource | undefined {
   if (!value || typeof value !== "object") return undefined;
   const { name, remote, state, path, scope } = value as Record<string, unknown>;
   if ((name !== undefined && (typeof name !== "string" || !SOURCE_NAME.test(name))) ||
     typeof remote !== "string" || (state !== "mapped" && state !== "not_mapped" && state !== "missing" && state !== "mismatch") ||
-    (path !== undefined && (typeof path !== "string" || !path.startsWith("/"))) || (state !== "not_mapped" && path === undefined) ||
+    (path !== undefined && (typeof path !== "string" || !absoluteSpelling(path, platform))) || (state !== "not_mapped" && path === undefined) ||
     !Array.isArray(scope) || !scope.every((p): p is string => typeof p === "string" && p !== "" && !p.split("/").some(segment => !segment || segment === "." || segment === ".."))) return undefined;
   return { ...(name === undefined ? {} : { name }), remote, state, ...(path ? { path } : {}), scope };
 }
 
 // `doan ls`'s `sources`. The server routes by name, so an unnamed source must be the only one and names are unique.
-export function projectSources(value: unknown): ProjectSource[] | undefined {
+export function projectSources(value: unknown, platform: Platform): ProjectSource[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const sources = value.map(projectSource);
+  const sources = value.map(item => projectSource(item, platform));
   if (!sources.every((source): source is ProjectSource => source !== undefined)) return undefined;
   const names = sources.map(source => source.name);
   if (names.includes(undefined) ? sources.length !== 1 : new Set(names).size !== names.length) return undefined;

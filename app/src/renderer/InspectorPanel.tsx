@@ -15,6 +15,7 @@ import { isCut, NameTip } from "./NameTip";
 import { LOADING_DELAY_MS } from "./ConversationThread";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 import { useActivationFocus } from "./activationFocus";
+import { OTHER_MODIFIER, PRIMARY } from "./windowPlatform";
 
 // The id the Show and Hide inspector buttons point at with aria-controls.
 export const INSPECTOR_PANEL_ID = "doan-inspector-panel";
@@ -262,7 +263,7 @@ export function RowList({ view, busy, onNotice, onEscape }: { view: RowsView; bu
       if (key !== null) { setActive(key); nodes.current.get(key)?.focus(); }
       return;
     }
-    const meta = event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "c";
+    const meta = event[PRIMARY] && !event[OTHER_MODIFIER] && !event.altKey && event.key.toLowerCase() === "c";
     if (event.key === "Enter" || event.key === " " || meta) {
       if (row.copy === undefined) {
         if (!meta) event.preventDefault();

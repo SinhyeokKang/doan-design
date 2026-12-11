@@ -1,6 +1,7 @@
 import type { TrashPlanReply, TrashRefused } from "../main/canvasTrash";
 import { AlertIcon } from "./AlertIcon";
 import { trashToast } from "./canvasRowMessages";
+import { FILE_MANAGER, TRASH, TRASH_TARGET } from "./windowPlatform";
 
 // busy: the confirm shows its spinner (main's plan or the move is out); cancellable: false while the move is out;
 // error: the refusal of a move that was confirmed, inside the dialog, where Move to Trash is the retry.
@@ -10,7 +11,7 @@ export interface TrashMove { pending: boolean; failed: TrashRefused | null }
 const MOVE_IDLE: TrashMove = { pending: false, failed: null };
 
 const WORKING = "An agent started working on this canvas. Try again when it finishes.";
-const PLAN_FAILED = "Doan couldn’t get this canvas ready to move. Close and try again, or move the file to the Trash in Finder.";
+const PLAN_FAILED = `Doan couldn’t get this canvas ready to move. Close and try again, or move the file to the ${TRASH} in ${FILE_MANAGER}.`;
 
 // `plan` is main's `canvas:trashPlan` answer, null until it comes. `working` is the live trashBlock, which holds the
 // confirm as main's `busy` plan does; main judges again on confirm. `move`: once confirmed it stays busy (DESIGN 'Busy action').
@@ -20,8 +21,8 @@ export function trashDialogView(stem: string, path: string, plan: TrashPlanReply
   // A refusal that is about the working agent is already said by the reason line.
   const error = move.failed && !held ? trashToast(stem, move.failed) : null;
   return {
-    title: `Move “${stem}” to Trash?`,
-    body: `This removes ${path} from the repository. You can restore it from the Trash. Doan doesn’t commit this change.`,
+    title: `Move “${stem}” to ${TRASH_TARGET}?`,
+    body: `This removes ${path} from the repository. You can restore it from the ${TRASH}. Doan doesn’t commit this change.`,
     reason, error,
     confirmable: plan?.kind === "ready" && !held && !move.pending,
     busy: plan === null || move.pending,
@@ -46,7 +47,7 @@ export function CanvasTrashDialog({ view, cancel, confirm }: { view: TrashDialog
       <button type="button" className="doan-button" data-ui-variant="subtle" autoFocus aria-disabled={view.cancellable ? undefined : true} data-disabled={view.cancellable ? undefined : ""} onClick={dismiss}>Cancel</button>
       <button type="button" className="doan-button" data-ui-variant="prominent" aria-disabled={view.confirmable ? undefined : true} aria-busy={view.busy || undefined}
         data-disabled={view.confirmable || view.busy ? undefined : ""} aria-describedby={describedBy} onClick={() => { if (view.confirmable) confirm(); }}>
-        {view.busy ? <><span className="doan-spinner" aria-hidden="true" />Move to Trash</> : "Move to Trash"}</button>
+        {view.busy ? <><span className="doan-spinner" aria-hidden="true" />Move to {TRASH}</> : `Move to ${TRASH}`}</button>
     </div>
   </dialog>;
 }

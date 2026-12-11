@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UsageEntry, UsageWindow } from "../main/agentAuth/usageTypes";
-import { foldedRing, readText, ringViews, rowView, shownUsage, usageBusy, usageFolds, USAGE_FOLD } from "./agentUsageView";
+import { foldedRing, readText, ringViews, rowView, shownUsage, usageBusy, updateIconOnly, usageFoldedWidth, usageFolds, USAGE_FOLD } from "./agentUsageView";
 
 const NOW = Date.UTC(2026, 10, 5, 12, 0, 0);
 const MIN = 60_000, HOUR = 60 * MIN;
@@ -144,5 +144,34 @@ describe("usageBusy", () => {
   it("is busy while any shown provider reads", () => {
     expect(usageBusy([{ provider: "claude", inFlight: false }, { provider: "codex", inFlight: true }])).toBe(true);
     expect(usageBusy([{ provider: "claude", inFlight: false }, { provider: "antigravity", inFlight: true }])).toBe(true);
+  });
+});
+
+// The full button is 168.9 wide, and usage folds to 60 with two or more providers.
+describe("the update button's fold (Windows)", () => {
+  it("assumes usage at its folded width", () => {
+    expect([0, 1, 2, 4].map(usageFoldedWidth)).toEqual([0, 32, 60, 60]);
+  });
+  it("folds to the icon below 8 + folded usage + 8 + the full button", () => {
+    expect(updateIconOnly(140.4, 4, 168.9)).toBe(true);   // 960
+    expect(updateIconOnly(242.4, 4, 168.9)).toBe(true);   // 1168: 6.5 would stay before the tabs
+    expect(updateIconOnly(245.4, 4, 168.9)).toBe(false);  // 1170: 8.5 stays
+    expect(updateIconOnly(190, 0, 168.9)).toBe(false);
+    // No usage button: only the anchor's 8 before the tabs.
+    expect(updateIconOnly(177.9, 0, 168.9)).toBe(false);
+    expect(updateIconOnly(176.8, 0, 168.9)).toBe(true);
+    expect(updateIconOnly(Number.NaN, 4, 168.9)).toBe(false);
+  });
+  // The tabs are centred, so the free width is half the window less 338 (half the tabs, the
+  // header's right padding and the caption buttons), and the full button is 169.3. Nothing in it is the button's own
+  // width, so each width has one answer whichever way the button is drawn.
+  const free = (width: number) => width / 2 - 338;
+  it("decides by the window width and the provider count alone, at 1166 to 1169", () => {
+    const at = (width: number, count: number) => updateIconOnly(free(width), count, 169.3);
+    for (const count of [2, 3, 4, 5]) expect([1166, 1167, 1168, 1169].map(width => at(width, count))).toEqual([true, false, false, false]);
+    // One ring: 28 narrower when folded, so the full button holds 28 px further down.
+    expect([1110, 1111, 1112].map(width => at(width, 1))).toEqual([true, false, false]);
+    // No usage button: only the anchor's 8 before the tabs.
+    expect([1030, 1031, 1166].map(width => at(width, 0))).toEqual([true, false, false]);
   });
 });

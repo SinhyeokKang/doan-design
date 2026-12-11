@@ -26,6 +26,19 @@ export function usageFolds(free: number, count: number): boolean {
   if (count < 2 || Number.isNaN(free)) return false;
   return free < USAGE_FOLD.gap + count * USAGE_FOLD.ring + (count - 1) * USAGE_FOLD.between + 2 * USAGE_FOLD.inset;
 }
+// The button's width once folded (one ring and +n), or with its single ring: what the update button's own fold assumes.
+export function usageFoldedWidth(count: number): number {
+  if (count === 0) return 0;
+  return 2 * USAGE_FOLD.inset + USAGE_FOLD.ring + (count > 1 ? USAGE_FOLD.between + USAGE_FOLD.ring : 0);
+}
+// Windows: the update button shows only its icon when its full width and Agent usage at its folded width would leave
+// less than 8 px before the tabs (8: the update anchor's margin). Decided before usage folds, so the two never chase.
+// With no usage button there is no gap for it either.
+export function updateIconOnly(free: number, usageCount: number, fullWidth: number): boolean {
+  if (Number.isNaN(free) || Number.isNaN(fullWidth)) return false;
+  const usage = usageFoldedWidth(usageCount);
+  return free < USAGE_FOLD.gap + (usage === 0 ? 0 : usage + USAGE_FOLD.gap) + fullWidth;
+}
 // A reported limit first, since it is used up whatever its share; ties keep the provider order.
 export function foldedRing(rings: readonly RingView[]): { ring: RingView; more: number } {
   const rank = (ring: RingView) => ring.limited ? Infinity : ring.value ?? -1;

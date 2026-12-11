@@ -29,7 +29,7 @@ it("lets a Doan Claude send reuse its own open process, whose live registry reco
     session: { runtime: "claude" as const, origin: "new" as const, sessionId, configDir: realpathSync(profile), cwd: root },
   };
   const acquire = vi.fn(async (): Promise<Lease> => ({ command: "/bin/claude", env: { PATH: "/shell/bin" }, profileDir: profile, release: async () => {} }));
-  const prepare = createAccountPrepare({ state: () => state, check: vi.fn(), checked: vi.fn(async () => {}), confirm: vi.fn(), acquire }, "/Applications/doan.app/Contents/Resources/bin/doan");
+  const prepare = createAccountPrepare({ state: () => state, check: vi.fn(), checked: vi.fn(async () => {}), confirm: vi.fn(), acquire }, "/Applications/doan.app/Contents/Resources/bin/doan", undefined, undefined, undefined, undefined, "win32");
   await expect(prepare({ root, mode: "send", text: "x", anchors: [] }, stored)).rejects.toThrow("session_in_use");
   await expect(prepare({ root, mode: "send", text: "x", anchors: [] }, stored, "run", true)).resolves.toMatchObject({ sessionId });
 });
@@ -87,7 +87,7 @@ it.each([
     state: () => state, check: vi.fn(), checked: vi.fn(async () => {}), confirm: vi.fn(),
     acquire: vi.fn(async (): Promise<Lease> => ({ command: `/bin/${provider}`, env: { PATH: "/shell/bin" }, profileDir: profile, release: async () => {} })),
   };
-  const ready = await createAccountPrepare(runtime, "/Applications/doan.app/Contents/Resources/bin/doan")({ root, mode: "new", runtime: provider, text: "hello", anchors: [] });
+  const ready = await createAccountPrepare(runtime, "/Applications/doan.app/Contents/Resources/bin/doan", undefined, undefined, undefined, undefined, "win32")({ root, mode: "new", runtime: provider, text: "hello", anchors: [] });
   expect(ready.cwd).toBe(real);
 });
 
@@ -141,7 +141,7 @@ it("keeps a send on a login state with an account_mismatch error as not_logged_i
     session: { runtime: "claude" as const, origin: "new" as const, sessionId, configDir: profile, cwd: root },
   };
   const lease = async (): Promise<Lease> => ({ command: "/bin/claude", env: { PATH: "/shell/bin" }, profileDir: profile, release: async () => {} });
-  const prepare = (acquire: AccountRuntime["acquire"]) => createAccountPrepare({ state: () => state, check: vi.fn(), checked: vi.fn(async () => {}), confirm: vi.fn(), acquire }, "/Applications/doan.app/Contents/Resources/bin/doan");
+  const prepare = (acquire: AccountRuntime["acquire"]) => createAccountPrepare({ state: () => state, check: vi.fn(), checked: vi.fn(async () => {}), confirm: vi.fn(), acquire }, "/Applications/doan.app/Contents/Resources/bin/doan", undefined, undefined, undefined, undefined, "win32");
   // The manager's own lease refuses first, with the cause its readiness reports.
   await expect(prepare(vi.fn(async () => { throw new Error("account_mismatch"); }))({ root, mode: "send", text: "x", anchors: [] }, stored)).rejects.toThrow("not_logged_in");
   // A lease that was already held still fails the recheck.

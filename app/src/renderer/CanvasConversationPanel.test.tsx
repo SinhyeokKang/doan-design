@@ -338,7 +338,9 @@ test("a taken Stop hides the indicator at once; a done turn's background work sh
   const ended = (run: CanvasRun) => void flush().then(() => run.store.event(at(3, { type: "turn.done" })));
   const out = await shown([summary("now", { background: { turnId: "t1" } })], ended);
   expect(out).toContain("Background work is still running. Claude Code reports when it finishes.");
-  expect(out).toContain('aria-label="Stop background work"');
+  // The composer's slot stops the work; the line has no button of its own.
+  expect(out).toMatch(/class="composer-send doan-icon-button composer-stop" data-ui-variant="accent" aria-label="Stop background work"/);
+  expect(out).not.toContain("bg-stop");
   const next = (run: CanvasRun) => void flush().then(() => { run.store.event(at(3, { type: "turn.done" })); run.store.event(at(4, { type: "user.message", text: "Next", anchors: [] }, "t2")); });
   expect(await shown([summary("now", { background: { turnId: "t1" } })], next)).not.toContain("Background work is still running");
 });

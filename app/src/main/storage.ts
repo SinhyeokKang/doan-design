@@ -44,6 +44,12 @@ export function groupRoots(entries: readonly FolderEntry[], root: string): strin
 // and refuses --git-init there). Both paths must be real paths (main's realHome), as the CLI compares them.
 export function homeOrAbove(path: string, home: string): boolean {
   if (!home) return false;
+  // The renderer imports this module too, so the platform is read from the spelling: Windows paths start with a drive.
+  if (/^[A-Za-z]:[\\/]/.test(home)) {
+    const trim = (value: string) => value.replace(/[\\/]+$/, "").replace(/\//g, "\\").toLowerCase();
+    const folder = trim(path), user = trim(home);
+    return folder === user || user.startsWith(`${folder}\\`);
+  }
   const folder = path.replace(/\/+$/, "") || "/";
   return folder === "/" || home.replace(/\/+$/, "") === folder || home.startsWith(`${folder}/`);
 }

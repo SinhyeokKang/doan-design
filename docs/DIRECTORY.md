@@ -56,6 +56,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 - `app/src/preload/`: the main window's `window.doan` API and the prototype window's `window.doanPrototype`.
 - `app/src/renderer/`: the React renderer (`main.ts` is the entry, `App.tsx` the root) — screens, the canvas controller, the conversation UI, pure view rules with their tests; `prototype/` the prototype window's UI (its page is `prototype.html`, beside `index.html`), `ds/` the design-system CSS and checks, `components/ui/` shadcn components, `public/` static assets (fonts, provider and MCP preset marks, `doany/` and `buddies/` buddy files).
 - `app/src/formats/`, `app/src/restore/`: pure modules shared by main and renderer (TypeScript format validation, UI-state restore planning).
+- `app/src/platform/`: the platform labels and key rules main and renderer share (`labels.ts`: shortcut labels, primary modifier, word delete, device and file-manager names, path basenames); with `app/src/main/platform.ts` and `app/src/main/windowsPath.ts` it is the platform layer (ARCHITECTURE §7 'Windows platform layer').
 - `app/src/brand/`: test-only product-name checks (Go counterpart in `cli/internal/cli/brand_test.go`).
 - `app/runtime/`: reusable support for focused real-Electron probes (isolation, cleanup, real-state fingerprints, native helpers) and the real-DOM Electron harness app Vitest's injected-script drift tests run in, with Node tests in the shared gate.
 

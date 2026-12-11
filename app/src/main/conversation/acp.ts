@@ -1,4 +1,4 @@
-import { posix } from "node:path";
+import { pathFor, slashed } from "../platform";
 import { canvasDir } from "../../formats/canvasPath";
 import { object } from "./sessions";
 import { QUESTION_LIMITS, type Question } from "./question";
@@ -8,6 +8,9 @@ import { commandAction, type CommandAction } from "./commandAction";
 import { callIdOf, contextBefore, contextValue, displayPath, editResult, GENERAL_STAGE, GENERIC_SUMMARY, permissionReason, storableText, transportError } from "./transport";
 import { clip, mcpRunSummary, PERMISSION_SUMMARY_MAX, quoted } from "./cardText";
 import type { EventPayload, FailureCode, PermissionOption, TransportResult, TransportState, TurnStage } from "./types";
+
+// Agent-reported paths are file system paths, absolute or relative to the root.
+const fsPath = pathFor();
 
 // Agent Client Protocol (https://agentclientprotocol.com) over newline-delimited JSON-RPC 2.0 on stdio.
 export const ACP_PROTOCOL_VERSION = 1;
@@ -275,7 +278,7 @@ export function normalizeAcp(state: AcpTransport, update: Record<string, unknown
   const callId = activityKind === "edit" ? callIdOf(id) : undefined;
   const call = { ...(callId ? { callId } : {}), ...toolAction(activityKind, tool) };
   const event: EventPayload = tool.path
-    ? { type: "activity", kind: activityKind, path: tool.path, insideDesign: canvasDir(posix.relative(root, posix.resolve(root, tool.path))) !== null, summary, ...call }
+    ? { type: "activity", kind: activityKind, path: tool.path, insideDesign: canvasDir(slashed(fsPath.relative(root, fsPath.resolve(root, tool.path)))) !== null, summary, ...call }
     : { type: "activity", kind: activityKind, summary, ...call };
   // A multi-file call is one step named by one path, so only that path's diff items count (all when it has none).
   const counted = (diffs ?? []).filter(diff => !tool.path || diff.path === tool.path);

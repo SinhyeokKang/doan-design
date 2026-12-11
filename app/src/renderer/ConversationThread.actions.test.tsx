@@ -150,7 +150,7 @@ function renderThread(items: ThreadItem[], patch: Partial<ConversationThreadProp
     visibility: { onWindowVisible: () => () => {} },
     now: Date.parse("2026-11-01T15:00:00Z"),
     onAnswer: () => {},
-    onStop: () => {},
+   
     onEditAndResend: () => {},
     onSignIn: () => {},
     onRetry: () => {},

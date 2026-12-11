@@ -4,6 +4,7 @@ import { CANVAS_DIRS } from "../formats/canvasPath";
 import { readGitRemotes } from "./onboarding/gitConfig";
 import type { ProjectSource } from "./source";
 import { gitDirOf } from "./gitSignal";
+import { slashed } from "./platform";
 
 const DEBOUNCE_MS = 200;
 
@@ -162,7 +163,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
   const classifyTarget = (target: Target, filename: string | null): Change | undefined => {
     if (target.names && filename !== null && !target.names.has(filename)) return undefined;
     // Names are judged only here, never on the root watcher: the root's own deletion arrives there under the root's name.
-    if (target.canvasDir !== undefined) return { ...REREAD, names: filename === null ? null : [`${target.canvasDir}/${filename}`] };
+    if (target.canvasDir !== undefined) return { ...REREAD, names: filename === null ? null : [`${target.canvasDir}/${slashed(filename)}`] };
     if (target.rereadNames && (filename === null || target.rereadNames.has(filename))) return BOTH;
     return target.change;
   };

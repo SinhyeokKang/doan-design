@@ -28,8 +28,8 @@ export function updateErrorCode(error: unknown): UpdateErrorCode {
   if (domain === "SQRLCodeSignatureErrorDomain" || code === "ERR_UPDATER_INVALID_SIGNATURE") return "signatureMismatch";
   if (code === "ERR_CHECKSUM_MISMATCH") return "checksumMismatch";
   if (code === "ENOSPC") return "diskFull";
-  // Only the release's latest-mac.yml answering 404 (or empty): the release exists without update information. No
-  // release at all, or a release the copy cannot read, would make that line false, so those stay other.
+  // Only the release's latest-mac.yml or latest.yml answering 404 (or empty): the release exists without update
+  // information. No release at all, or a release the copy cannot read, would make that line false, so those stay other.
   if (code === "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND") return "feedMissing";
   if ((domain !== null && INSTALL_DOMAINS.has(domain)) || (domain === "SQRLUpdaterErrorDomain" && code === SQRL_UPDATER_READ_ONLY_VOLUME)) return "installFailed";
   // Electron's own message when quitAndInstall finds nothing staged.

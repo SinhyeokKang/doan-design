@@ -90,7 +90,7 @@ func validateRenderBase(base string) error {
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() || !ownedBy(info, os.Geteuid()) || info.Mode().Perm()&0022 != 0 {
+	if !info.IsDir() || !privateToUser(base, info) {
 		return errors.New("The render output directory must belong to this user and allow only its owner to write")
 	}
 	return nil
@@ -115,7 +115,7 @@ func pruneRenderDirs(base string, now time.Time) error {
 		if e != nil {
 			return e
 		}
-		if ownedBy(info, os.Geteuid()) && now.Sub(info.ModTime()) > time.Hour {
+		if ownedByUser(filepath.Join(base, entry.Name()), info) && now.Sub(info.ModTime()) > time.Hour {
 			if e = os.RemoveAll(filepath.Join(base, entry.Name())); e != nil {
 				return e
 			}
@@ -129,7 +129,7 @@ func withRenderDir(base string, write func(string) *Error) *Error {
 	if e := validateRenderBase(base); e != nil {
 		return internal(e)
 	}
-	if e := os.Mkdir(base, 0700); e != nil && !os.IsExist(e) {
+	if e := mkdirPrivate(base); e != nil && !os.IsExist(e) {
 		return renderOutputError(e)
 	}
 	if e := validateRenderBase(base); e != nil {

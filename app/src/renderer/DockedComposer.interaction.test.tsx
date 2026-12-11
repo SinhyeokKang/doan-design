@@ -238,6 +238,130 @@ test("focus on Stop moves to the field when Stop becomes a disabled Send; focus 
   }
 });
 
+// The background line's Stop is the composer's slot; the host holds the press until main answers (useBackgroundStop).
+describe("the slot's Stop of background work a done turn left running", () => {
+  const work = (stopping = false) => ({ turnId: "t1", stopping });
+  const fieldFocus = () => { const focus = vi.fn(); hooks.refs[2]!.current = { focus, element: () => null, composing: () => false }; return focus; };
+
+  test("stops that turn's work, not the turn, and leaves focus on the slot", () => {
+    for (const turn of ["idle", "holding"] as const) {
+      hooks.states = []; hooks.refs = [];
+      const onStopBackground = vi.fn();
+      const { props, render } = setup({ turn, background: work(), onStopBackground, queued: turn === "holding" ? [{ id: "q1", text: "x" }] : [] });
+      render();
+      const focus = fieldFocus();
+      const slot = button(render(), "Stop background work");
+      expect(slot.disabled).toBe(false);
+      (slot.onClick as () => void)();
+      expect(onStopBackground).toHaveBeenCalledExactlyOnceWith("t1");
+      expect(props.onStop).not.toHaveBeenCalled();
+      expect(focus).not.toHaveBeenCalled();
+    }
+  });
+
+  test("while stopping, a press does nothing", () => {
+    const onStopBackground = vi.fn();
+    const { props, render } = setup({ background: work(true), onStopBackground });
+    const slot = button(render(), "Stopping background work");
+    expect(slot["aria-disabled"]).toBe(true);
+    expect(slot.disabled).toBeUndefined();
+    (slot.onClick as () => void)();
+    expect(onStopBackground).not.toHaveBeenCalled(); expect(props.onStop).not.toHaveBeenCalled();
+  });
+
+  test("typing while stopping makes the slot Send, which sends; Enter never stops", async () => {
+    const onStopBackground = vi.fn();
+    const { send, props, render, store } = setup({ background: work(true), onStopBackground });
+    (field(render()).onKeyDown as (event: unknown) => void)(enter());
+    store.current = new Map([["conversation:a", draft("Now the cart")]]); props.drafts = store.current;
+    (button(render(), "Send").onClick as () => void)();
+    await flush();
+    expect(send).toHaveBeenCalledOnce();
+    expect(onStopBackground).not.toHaveBeenCalled();
+  });
+
+  test("a report turn opening while stopping makes the slot the turn's Stop", () => {
+    const onStopBackground = vi.fn();
+    const { props, render } = setup({ background: work(true), onStopBackground });
+    render();
+    props.turn = "running";
+    (button(render(), "Stop").onClick as () => void)();
+    expect(props.onStop).toHaveBeenCalledOnce();
+    expect(onStopBackground).not.toHaveBeenCalled();
+  });
+
+  // POSTMORTEM 2026-10-24 and 2026-11-17: the work ends and the slot becomes a disabled Send under focus.
+  test("focus on the slot moves to the field when the work ends and the slot becomes a disabled Send", () => {
+    const { props, render } = setup({ background: work(true), onStopBackground: vi.fn() });
+    render();
+    const slot = { tagName: "BUTTON" }, focus = fieldFocus();
+    hooks.refs[4]!.current = { querySelector: (selector: string) => selector === ".composer-send" ? slot : null };
+    vi.stubGlobal("document", { activeElement: slot, hasFocus: () => true });
+    props.background = null;
+    render();
+    for (const effect of hooks.effects) effect();
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  // At the usage limit the idle slot is Queue, disabled on an empty field: a button that drops focus all the same.
+  test("at the usage limit, focus on the slot moves to the field when the slot becomes a disabled Queue", () => {
+    const { props, render } = setup({ background: work(true), onStopBackground: vi.fn(), limitResetsAt: new Date(Date.now() + 3_600_000).toISOString() });
+    render();
+    const slot = { tagName: "BUTTON" }, focus = fieldFocus();
+    hooks.refs[4]!.current = { querySelector: (selector: string) => selector === ".composer-send" ? slot : null };
+    vi.stubGlobal("document", { activeElement: slot, hasFocus: () => true });
+    props.background = null;
+    const tree = render();
+    expect(button(tree, "Queue").disabled).toBe(true);
+    for (const effect of hooks.effects) effect();
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  // Tab takes a shown suggestion, so Control+Tab (fieldTabKey) is the keyboard path from the field to the slot.
+  test("with a suggestion shown, Tab takes it while Control+Tab moves focus from the field to the slot", () => {
+    const tab = suggestionSetup({ background: work(), onStopBackground: vi.fn() });
+    expect(button(tab.render(), "Stop background work").disabled).toBe(false);
+    press(tab.render(), tabKey());
+    expect(tab.handle.insertText).toHaveBeenCalledWith(SUGGESTION);
+
+    hooks.states = []; hooks.refs = [];
+    const onStopBackground = vi.fn();
+    const ctrl = suggestionSetup({ background: work(), onStopBackground });
+    expect(button(ctrl.render(), "Stop background work").disabled).toBe(false);
+    const document: { activeElement: unknown; querySelectorAll: () => unknown[] } = { activeElement: null, querySelectorAll: () => [from, slot] };
+    const from = { ownerDocument: document, tabIndex: 0 };
+    const slot = { tabIndex: 0, closest: () => null, checkVisibility: () => true, focus: vi.fn(() => { document.activeElement = slot; }) };
+    document.activeElement = from;
+    const event = press(ctrl.render(), tabKey({ ctrlKey: true, currentTarget: from }));
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(ctrl.handle.insertText).not.toHaveBeenCalled();
+    expect(slot.focus).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(slot);
+    expect(onStopBackground).not.toHaveBeenCalled();
+  });
+
+  // The work can end with the window in the background; activation then focuses the field again (POSTMORTEM 2026-11-17).
+  test("with the window in the background, the field takes focus again on activation", async () => {
+    for (const limited of [false, true]) {
+      hooks.states = []; hooks.refs = [];
+      const { props, render } = setup({ background: work(true), onStopBackground: vi.fn(), ...limited ? { limitResetsAt: new Date(Date.now() + 3_600_000).toISOString() } : {} });
+      render();
+      const slot = { tagName: "BUTTON" }, focus = fieldFocus();
+      hooks.refs[4]!.current = { querySelector: (selector: string) => selector === ".composer-send" ? slot : null };
+      const win = new EventTarget();
+      vi.stubGlobal("window", win);
+      vi.stubGlobal("document", { activeElement: slot, hasFocus: () => false, querySelectorAll: () => [] });
+      props.background = null;
+      render();
+      for (const effect of hooks.effects) effect();
+      expect(focus, `limited=${limited}`).toHaveBeenCalledTimes(1);
+      win.dispatchEvent(new Event("focus"));
+      await flush();
+      expect(focus, `limited=${limited}`).toHaveBeenCalledTimes(3);
+    }
+  });
+});
+
 // a queued message's files are drawn in the thread once Send now moves it there.
 test("a queued message carries its files' names, sizes and kinds for the thread, apart from the ids main takes", async () => {
   const { queue, render, store, props } = setup({ turn: "running" });
@@ -371,8 +495,8 @@ test("a live blocking reason and its action show over an old error notice, and t
   expect(tree.some(item => item.children === "Open Agents settings")).toBe(true);
   props.auth = AUTH; props.turn = "waiting";
   tree = render();
-  // The wait's reason is Queue's tooltip and description, not a line the field names.
-  expect(tree.some(item => item.children === "Answer the permission request first")).toBe(true);
+  // While the request waits the slot is Stop, and the field names no reason line.
+  expect(button(tree, "Stop")).toBeDefined();
   expect(field(tree)["aria-describedby"]).toBeUndefined();
 });
 
@@ -1386,12 +1510,13 @@ test("a queued or sent pasted text carries its lines and excerpt and renders a q
 });
 
 // The agent reads a queued or sent-now message only after the answer, so nothing goes out while a request waits.
-test.each(["Enter", "Control+Enter", "Queue", "Send now"])("while a question waits, %s sends, queues and steers nothing, and the text stays", async how => {
+// Neither key presses the slot's Stop, which a request's wait makes of it whatever the field holds.
+test.each(["Enter", "Control+Enter", "Send now"])("while a question waits, %s sends, queues, steers and stops nothing, and the text stays", async how => {
   const { render, props, send, queue, store } = shortcutSetup({ turn: "waiting", asks: "question" }, "Reply");
   const tree = render();
+  expect(tree.some(item => item["aria-label"] === "Queue")).toBe(false);
   if (how === "Enter") (field(tree).onKeyDown as (event: unknown) => void)(enter());
   else if (how === "Control+Enter") pressControl(tree);
-  else if (how === "Queue") (button(tree, "Queue").onClick as () => void)();
   else for (const row of tree.filter(item => item.children === "Send now")) (row.onClick as () => void)();
   await flush();
   expect(send).not.toHaveBeenCalled(); expect(queue).not.toHaveBeenCalled();

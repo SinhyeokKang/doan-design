@@ -9,6 +9,8 @@ import type { CanvasFrameRect, LayoutMessage } from "./canvasMessage";
 import { frameName, frameTitle } from "./canvasTree";
 import { groupProjects } from "./homeCards";
 import { followTurnKey } from "./workFollow";
+import { baseName } from "../platform/labels";
+import { windowPlatform } from "./windowPlatform";
 
 // Loading, failed and no-width canvases count. The root is part of the identity: worktrees of one repository share
 // canvas ids and paths.
@@ -100,7 +102,7 @@ export function siblingWork(work: readonly WorkItem[], target: WorkingCanvas | n
     if (item.path !== path || item.root === target.root) continue;
     const entry = group?.rows.find(row => row.path === item.root);
     if (entry?.kind !== "list" || !entry.canvases.some(row => row.path === path)) continue;
-    return { root: entry.path, label: entry.git?.branch ?? entry.path.split("/").filter(Boolean).at(-1) ?? entry.path };
+    return { root: entry.path, label: entry.git?.branch ?? baseName(entry.path, windowPlatform()) };
   }
   return null;
 }

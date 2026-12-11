@@ -66,3 +66,37 @@ jobs:
       - run: test "$RESULT" = success || { echo "::error::A gate shard ended with $RESULT"; exit 1; }
         env:
           RESULT: ${{ needs.shard.result }}
+
+  # Windows-only tests, outside the gate (ARCHITECTURE §9); skipped when another
+  # workflow calls this one, whose name github.workflow then carries.
+  windows:
+    if: github.workflow == 'CI'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Go tests in *_windows_test.go
+        run: |
+          files=$(git ls-files 'cli/*_windows_test.go')
+          names=$(sed -n 's/^func \(Test[A-Za-z0-9_]*\)(.*/\1/p' $files | paste -sd '|' -)
+          packages=$(for file in $files; do echo "./$(dirname "$file")"; done | sort -u)
+          test -n "$names" || { echo "::error::no Windows Go tests found"; exit 1; }
+          go test -count=1 -run "^($names)\$" $packages
+      - run: npm --prefix app ci
+      - name: Windows path function tests
+        working-directory: app
+        run: |
+          npx vitest run src/platform/labels.test.ts src/main/platform.test.ts src/main/windowsPath.test.ts src/main/update/eligibility.test.ts
+          # The rest of this file checks the macOS rule through the default platform.
+          npx vitest run src/main/serve/path.test.ts -t 'on Windows'

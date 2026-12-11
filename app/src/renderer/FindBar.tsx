@@ -5,6 +5,7 @@ import type { CanvasFrameRect, CanvasRect } from "./canvasMessage";
 import type { FindView } from "./CanvasController";
 import { findCount, findFrameName, findQuery, findStatus } from "./canvasFind";
 import { findKey, findSafeArea, findStepReason, type FindAsk } from "./findRules";
+import { ariaKeys, keyLabel } from "./windowPlatform";
 
 // The controller's find API (CanvasController).
 export interface FindHost {
@@ -173,8 +174,8 @@ export function FindBar({ host, initial, ask, frames, remember, close, ended, bo
       {shown !== null && <span className="doan-input-label" aria-hidden="true">{findCount(shown.current, shown.matches.length)}</span>}
     </span></span>
     <span className="doan-find-steps">
-      {stepButton(-1, "Previous match", "⇧⌘G", "Shift+Meta+G", ArrowUp)}
-      {stepButton(1, "Next match", "⌘G", "Meta+G", ArrowDown)}
+      {stepButton(-1, "Previous match", keyLabel("⇧⌘G"), ariaKeys("Shift+Meta+G"), ArrowUp)}
+      {stepButton(1, "Next match", keyLabel("⌘G"), ariaKeys("Meta+G"), ArrowDown)}
       <Tooltip><TooltipTrigger asChild>
         <button type="button" onMouseDown={keepFocus} className="doan-icon-button" aria-label="Close find" aria-keyshortcuts="Escape" onClick={finish}><X aria-hidden="true" /></button>
       </TooltipTrigger><TooltipContent className="has-key" onEscapeKeyDown={tooltipEscape}>Close find<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">Esc</span></TooltipContent></Tooltip>

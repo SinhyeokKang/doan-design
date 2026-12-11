@@ -58,12 +58,13 @@ export type AuthRejection = "busy" | "stale" | "not_owner" | "stop_required" | "
 export type AuthTransition = { ok: true; outcome: "applied" | "unchanged"; state: AuthState } | { ok: false; reason: AuthRejection; state: AuthState };
 // unsupported: below the minimum. incompatible: a run's handshake recorded this installed version as one doan cannot
 // read. installed is the --version core plus suffix, main-only and never in a DTO.
-export interface ToolFacts { cli: "found" | "missing"; version: "supported" | "unsupported" | "unknown" | "incompatible"; installed?: string; tools: "ready" | "missing" | "failed" }
+// npmOnly: Windows Claude Code exists only as the npm claude.cmd, which the Agent SDK cannot launch (windowsAuth.ts).
+export interface ToolFacts { cli: "found" | "missing"; version: "supported" | "unsupported" | "unknown" | "incompatible"; installed?: string; tools: "ready" | "missing" | "failed"; npmOnly?: true }
 export type ReadinessCause =
   | "cli_missing" | "version_unsupported" | "version_unknown" | "version_incompatible" | "busy" | "sign_out_failed" | "not_connected"
   | "account_mismatch" | "reauth_required" | "unverified" | "tools_missing" | "tools_failed";
 export type RecoveryAction = "install" | "update" | "retry" | "wait" | "signOut" | "signIn" | "reauth" | "repair";
-export type Readiness = { ready: true } | { ready: false; cause: ReadinessCause; action: RecoveryAction };
+export type Readiness = { ready: true } | { ready: false; cause: ReadinessCause; action: RecoveryAction; npmOnly?: true };
 export type AuthAction = "signIn" | "cancel" | "retry" | "reauth" | "signOut";
 // generation: the state's, raised by every stored sign-in and sign-out. What a window read for a connection (a model
 // list) belongs to that generation only: a replacement keeps the provider and may keep the email shown.

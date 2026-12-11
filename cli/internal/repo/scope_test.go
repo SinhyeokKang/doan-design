@@ -200,6 +200,11 @@ func TestWithheld(t *testing.T) {
 			Path     string
 			Withheld bool
 		}
+		// windows holds the answers on Windows only; cases are the macOS ones. Both run on every OS.
+		Windows []struct {
+			Path     string
+			Withheld bool
+		}
 	}
 	data, err := os.ReadFile("../../../schema/fixtures/serve-withheld/cases.json")
 	if err != nil {
@@ -212,8 +217,13 @@ func TestWithheld(t *testing.T) {
 		t.Fatal("no fixtures")
 	}
 	for _, tt := range fixture.Cases {
-		if got := Withheld(tt.Path); got != tt.Withheld {
-			t.Errorf("Withheld(%q) = %v, want %v", tt.Path, got, tt.Withheld)
+		if got := withheldOn(tt.Path, false); got != tt.Withheld {
+			t.Errorf("withheldOn(%q, macOS) = %v, want %v", tt.Path, got, tt.Withheld)
+		}
+	}
+	for _, tt := range fixture.Windows {
+		if got := withheldOn(tt.Path, true); got != tt.Withheld {
+			t.Errorf("withheldOn(%q, windows) = %v, want %v", tt.Path, got, tt.Withheld)
 		}
 	}
 }

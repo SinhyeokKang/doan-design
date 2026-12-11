@@ -6,7 +6,8 @@ import { PROVIDERS, type Provider } from "../agentAuth/types";
 export const PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH"';
 
 export type SetupTarget = "current" | "skill" | "cli" | "system-cli" | "agents-skill" | "claude-skill" | "gemini-skill" | "codex-rule" | "claude-allow";
-export type Ineligible = "dev" | "outside-applications" | "translocated";
+// not-installed: Windows, not run from the per-user install folder.
+export type Ineligible = "dev" | "outside-applications" | "translocated" | "not-installed";
 // Consumers switch on `reason`.
 export type SetupItem =
   | ({ target: SetupTarget; path: string; providers: Provider[] } & (
@@ -15,6 +16,8 @@ export type SetupItem =
     // displaced: something Doan didn't create was moved aside mid-replacement and could not go back; `at` is where it is.
     | { reason: "write-failed"; cause: "permission" | "blocked-parent" | "displaced" | "other"; at: string; code: string }
     | { reason: "admin-cancelled"; rcFile: string | null }
+    // Windows: the user Path could not be written; `command` is the PowerShell line that adds `path` itself.
+    | { reason: "path-failed"; command: string }
     // ~/.claude/settings.json is the person's: a link Doan never writes through, or content it cannot merge into.
     | { reason: "claude-settings"; problem: "link" | "json" | "object" | "permissions" | "allow" }))
   | { target: "copy"; path: string; providers: Provider[]; reason: "not-eligible"; eligibility: Ineligible }
@@ -33,6 +36,7 @@ const NOT_ELIGIBLE: Record<Ineligible, string> = {
   "outside-applications": "It isn’t directly in the Applications folder. Open the Doan in Applications so your agents can use it.",
   dev: "Development builds never set up agents. Open the Doan in Applications so your agents can use it.",
   translocated: "macOS is running it from a temporary location. Move Doan to the Applications folder, then open it again.",
+  "not-installed": "Install Doan with the setup file, then open it from the Start menu.",
 };
 
 export function rcFileFor(shell: string): string | null {
@@ -78,6 +82,7 @@ function parts(item: Skipped, tilde: (path: string) => string): Pick<NoticeLine,
       : { parts: [...settingsProblem(item.problem, path), { text: ", so Doan couldn’t add the rules that let Claude Code run " }, { code: "doan work" }, { text: ", " }, { code: "doan open" }, { text: ", " }, { code: "doan render" }, { text: " and " }, { code: "doan play" }, { text: ` without asking. Fix the file${REOPEN}` }] };
     // The PATH line takes effect in a new terminal; Doan need not reopen. The lone `doan` part is the command, as plain text:
     // brand/appText.test.ts reads a bare `doan` literal as a code token.
+    case "path-failed": return { parts: [{ text: "Doan couldn’t add " }, path, { text: " to your user PATH. Run this in PowerShell, then open a new terminal:" }], command: item.command };
     case "admin-cancelled": return {
       parts: [{ code: "~/.local/bin" }, { text: " isn’t on your shell’s PATH, and adding " }, { text: "doan" }, { text: " to " }, { code: "/usr/local/bin" }, { text: " was cancelled. Add this line to " },
         ...(item.rcFile ? [{ code: item.rcFile }, { text: ", then open a new terminal:" }] : [{ text: "your shell’s startup file, then open a new terminal:" }])],
@@ -85,6 +90,9 @@ function parts(item: Skipped, tilde: (path: string) => string): Pick<NoticeLine,
     };
   }
 }
+
+// Windows About line for a run that put Doan on the user Path (AgentSetupResult.pathAdded): open terminals keep the old one.
+export const NEW_TERMINAL_LINE: NoticeLine = { agents: null, parts: [{ text: "To use " }, { code: "doan" }, { text: " in a terminal that was already open, open a new one." }] };
 
 // null: nothing to show, every item was set up.
 export function aboutNotice(items: SetupItem[], home: string): AboutNotice | null {

@@ -189,7 +189,11 @@ func readWorkResponse(line []byte) (bool, []workOther) {
 
 func canvasLink(root, path string) string {
 	encode := func(value string) string { return strings.ReplaceAll(url.QueryEscape(value), "+", "%20") }
-	return "doan://open?root=" + encode(root) + "&canvas=" + encode(path)
+	// A Windows root goes as C:/…, the shape the app's deep link reads; cmd's `cd c:\…` gives a lower-case drive.
+	if volume := filepath.VolumeName(root); len(volume) == 2 && volume[1] == ':' {
+		root = strings.ToUpper(volume) + root[2:]
+	}
+	return "doan://open?root=" + encode(filepath.ToSlash(root)) + "&canvas=" + encode(path)
 }
 
 // workNoteMax and the excluded characters below are the note limits of app-socket.v3.schema.json,

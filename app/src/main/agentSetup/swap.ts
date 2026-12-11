@@ -1,10 +1,13 @@
 import { readRegularFileNoFollowSync } from "../regularFile";
+import { win32 } from "node:path";
+import { PLATFORM } from "../platform";
 
 // A replacement never renames onto the target: it moves it aside, verifies what it moved, then creates exclusively.
 // Rules and accepted residuals: ARCHITECTURE §7 'Agent setup'.
 
-// `parent` is the folder's "dev:ino" when Doan read the target; null skips the folder check.
-export interface SwapArgs { path: string; want: string; old: string; aside: string; parent: string | null }
+// `parent` is the folder's "dev:ino" when Doan read the target; null skips the folder check. `type` is "junction" on
+// Windows, where an untyped symlinkSync makes a directory symlink that needs administrator rights (EPERM).
+export interface SwapArgs { path: string; want: string; old: string; aside: string; parent: string | null; type?: "junction" }
 export type SwapResult = { kind: "ok" | "changed" } | { kind: "displaced"; at: string } | { kind: "failed"; code: string };
 // The node:fs calls a swap makes; the runner passes its imports so tests can wrap them.
 export type SwapFs = Pick<typeof import("node:fs"), "lstatSync" | "readlinkSync" | "renameSync" | "symlinkSync" | "linkSync" | "unlinkSync">;
@@ -13,15 +16,15 @@ export type SwapFs = Pick<typeof import("node:fs"), "lstatSync" | "readlinkSync"
 export interface FileSwapArgs { path: string; staged: string; id: string; bytes: Uint8Array; aside: string; parent: string | null }
 
 function code(error: unknown): string { return typeof error === "object" && error !== null && "code" in error ? String(error.code) : "UNKNOWN"; }
-function parentOf(path: string): string { return path.slice(0, path.lastIndexOf("/")) || "/"; }
+function parentOf(path: string): string { return PLATFORM === "win32" ? win32.dirname(path) : path.slice(0, path.lastIndexOf("/")) || "/"; }
 function parentId(fs: SwapFs, path: string): string | null {
   try { const s = fs.lstatSync(parentOf(path)); return s.isDirectory() ? `${s.dev}:${s.ino}` : null; } catch { return null; }
 }
 
-function restore(fs: SwapFs, path: string, aside: string): SwapResult {
+function restore(fs: SwapFs, path: string, aside: string, type?: "junction"): SwapResult {
   try {
     const s = fs.lstatSync(aside);
-    if (s.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(aside), path);
+    if (s.isSymbolicLink()) fs.symlinkSync(fs.readlinkSync(aside), path, type);
     else if (s.isFile()) fs.linkSync(aside, path);
     // A folder stays aside: renaming it back could replace an empty folder that arrived meanwhile.
     else return { kind: "displaced", at: aside };
@@ -36,9 +39,9 @@ export function swapLink(fs: SwapFs, a: SwapArgs): SwapResult {
   try { fs.renameSync(a.path, a.aside); } catch (error) { return code(error) === "ENOENT" ? { kind: "changed" } : { kind: "failed", code: code(error) }; }
   let ours = false;
   try { ours = fs.lstatSync(a.aside).isSymbolicLink() && fs.readlinkSync(a.aside) === a.old; } catch { ours = false; }
-  if (!ours || (a.parent !== null && parentId(fs, a.path) !== a.parent)) return restore(fs, a.path, a.aside);
-  try { fs.symlinkSync(a.want, a.path); } catch (error) {
-    if (code(error) !== "EEXIST") { const back = restore(fs, a.path, a.aside); return back.kind === "displaced" ? back : { kind: "failed", code: code(error) }; }
+  if (!ours || (a.parent !== null && parentId(fs, a.path) !== a.parent)) return restore(fs, a.path, a.aside, a.type);
+  try { fs.symlinkSync(a.want, a.path, a.type); } catch (error) {
+    if (code(error) !== "EEXIST") { const back = restore(fs, a.path, a.aside, a.type); return back.kind === "displaced" ? back : { kind: "failed", code: code(error) }; }
     // Something arrived at the empty name: it stays, and Doan's old link goes.
     try { fs.unlinkSync(a.aside); } catch { return { kind: "displaced", at: a.aside }; }
     return { kind: "changed" };

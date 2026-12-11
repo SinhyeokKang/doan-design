@@ -739,7 +739,7 @@ describe("the conversation button and panel", () => {
     const tips = all(tree({ conversation: conv({ button: { label: "Show conversation", badge: "unseen", name: "Show conversation, conversation finished unread" } }) }))
       .filter(element => element.type === TooltipContent).map(element => element.props.children);
     expect(tips).toContain("Show conversation, conversation finished unread");
-    expect(readFileSync(new URL("../styles.css", import.meta.url), "utf8")).toMatch(/:is\(\.doan-canvas-head \.doan-panel-show, \.pw-conv\)\.doan-icon-button\[data-badge="unseen"\]::after \{ content: ""; position: absolute; top: var\(--space-1\); right: var\(--space-1\); width: var\(--space-2\); height: var\(--space-2\); border-radius: 50%; background: var\(--text-accent\);/);
+    expect(readFileSync(new URL("../styles.css", import.meta.url), "utf8")).toMatch(/:is\(\.doan-canvas-head \.doan-panel-show, \.pw-conv, \.pw-more\)\.doan-icon-button\[data-badge="unseen"\]::after \{ content: ""; position: absolute; top: var\(--space-1\); right: var\(--space-1\); width: var\(--space-2\); height: var\(--space-2\); border-radius: 50%; background: var\(--text-accent\);/);
   });
 
   // POSTMORTEM 2026-11-13: a control that changes state is the same element, so focus on it survives.
@@ -845,5 +845,46 @@ describe("the conversation panel's styles", () => {
       expect(readFileSync(new URL(file, import.meta.url), "utf8"), file).not.toMatch(/WebkitAppRegion|app-region/i);
     }
     expect(css).not.toMatch(/doan-conv-(head|panel|column)[^{]*\{[^}]*app-region/);
+  });
+});
+
+// On Windows, below 360 + the caption buttons Reload and the right group become More.
+describe("WindowShell on Windows", () => {
+  const windows = { appMenu: { platform: "win32" as const, popup: noop } };
+  const conv = (badge: ShellConversation["button"]["badge"], name: string): ShellConversation => ({ button: { label: "Show conversation", badge, name }, open: false, width: 0, bounds: { min: 0, max: 0 }, onToggle: noop, onResize: noop, preview: noop });
+  test("from 498 the header keeps Reload and the right group, right of the menu button", () => {
+    const html = markup({ ...windows, width: 498 });
+    expect(html).toContain('aria-label="Menu"');
+    expect(html).toContain('aria-label="Reload prototype"');
+    expect(html).toContain('aria-label="Export prototype"');
+    expect(html).not.toContain("pw-more");
+  });
+  test("below 498 they move into More, which takes the 32 px right group", () => {
+    const html = markup({ ...windows, width: 497 });
+    expect(html).not.toContain('aria-label="Reload prototype"');
+    expect(html).not.toContain('aria-label="Export prototype"');
+    expect(tag(html, 'class="doan-icon-button pw-more"')).toContain('aria-label="More"');
+    expect(tag(html, 'class="pw')).toContain("--pw-right:32px");
+  });
+  test("More carries Show conversation's badge and says it", () => {
+    for (const [badge, name, said, mark] of [
+      ["permission", "Show conversation, needs your answer", "More, needs your answer", 'data-badge="true"'],
+      ["working", "Show conversation, agent is working", "More, agent is working", 'data-badge="working"'],
+      ["unseen", "Show conversation, conversation finished unread", "More, conversation finished unread", 'data-badge="unseen"'],
+    ] as const) {
+      const html = markup({ ...windows, width: 400, conversation: conv(badge, name) });
+      expect(tag(html, "pw-more")).toContain(`aria-label="${said}"`);
+      expect(tag(html, "pw-more")).toContain(mark);
+    }
+  });
+  // Where the menu reaches over the header, the header's drag region would take its presses.
+  test("the More menu is out of the drag region", () => {
+    expect(readFileSync(new URL("../styles.css", import.meta.url), "utf8")).toMatch(/^\.pw-more-menu \{ -webkit-app-region: no-drag; \}/m);
+  });
+  test("macOS keeps its shipped header at 360", () => {
+    const html = markup({ width: 360 });
+    expect(html).toContain('aria-label="Reload prototype"');
+    expect(html).not.toContain("pw-more");
+    expect(html).not.toContain('aria-label="Menu"');
   });
 });

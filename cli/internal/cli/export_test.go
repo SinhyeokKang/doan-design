@@ -122,8 +122,7 @@ func TestExportWritesTheViewerPageAndReportsTheResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	umask := syscall.Umask(0)
-	syscall.Umask(umask)
+	umask := currentUmask()
 	if info.Mode().Perm() != os.FileMode(0o644)&^os.FileMode(umask) {
 		t.Errorf("mode %v, want 0644 under umask %o", info.Mode().Perm(), umask)
 	}

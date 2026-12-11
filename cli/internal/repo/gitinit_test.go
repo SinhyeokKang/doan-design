@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -328,4 +329,31 @@ func TestInitGitFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// A file in info/'s place holds no exclude an init could have written, so the claimed .git is rolled back.
+func TestRollbackGitRemovesAClaimWhoseInfoIsAFile(t *testing.T) {
+	root := real(t, t.TempDir())
+	claimed, err := ClaimGitDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	put(t, root, ".git/info", "not a folder")
+	if removed, err := RollbackGit(claimed); !removed || err != nil {
+		t.Fatalf("rollback: %v %v", removed, err)
+	}
+}
+
+func TestNotDirectoryReadsAPathThroughAFile(t *testing.T) {
+	if !notDirectory(&os.PathError{Op: "lstat", Path: "x", Err: syscall.ENOTDIR}) {
+		t.Error("ENOTDIR is not a path through a file")
+	}
+	for _, code := range platformNotDir {
+		if !notDirectory(&os.PathError{Op: "lstat", Path: "x", Err: code}) {
+			t.Errorf("%v is not a path through a file", code)
+		}
+	}
+	if notDirectory(nil) || notDirectory(&os.PathError{Op: "lstat", Path: "x", Err: syscall.EACCES}) {
+		t.Error("a denied or successful stat counts as a path through a file")
+	}
 }

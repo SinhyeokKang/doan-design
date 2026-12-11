@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 )
 
 type SourceInfo struct {
@@ -129,30 +128,18 @@ func ReadSourceMappings(root, home string) SourceMappingFile {
 	return mappings
 }
 
-// LockDirectory serializes writers without creating a lock file. Close the handle to release it.
+// LockDirectory serializes writers; on macOS it locks the directory itself and creates no lock file (Windows:
+// sys_windows.go). Close the handle to release it.
 func LockDirectory(path string) (*os.File, error) {
-	lock, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY, 0)
+	lock, opened, err := openLockedDirectory(path)
 	if err != nil {
-		return nil, err
-	}
-	for {
-		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX)
-		if !errors.Is(err, syscall.EINTR) {
-			break
-		}
-	}
-	if err != nil {
-		lock.Close()
 		return nil, err
 	}
 	// A Git rollback can remove this directory while the writer is waiting.
-	opened, err := lock.Stat()
-	if err == nil {
-		var current os.FileInfo
-		current, err = os.Stat(path)
-		if err == nil && !os.SameFile(opened, current) {
-			err = errors.New("Directory changed while waiting to write")
-		}
+	var current os.FileInfo
+	current, err = os.Stat(path)
+	if err == nil && !os.SameFile(opened, current) {
+		err = errors.New("Directory changed while waiting to write")
 	}
 	if err != nil {
 		lock.Close()

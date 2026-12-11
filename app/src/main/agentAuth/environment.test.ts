@@ -66,3 +66,32 @@ describe("provider child environment", () => {
     for (const path of ["", "/bin\0x"]) expect(providerEnv(input("claude", { path }))).toEqual({ ok: false, code: "invalid_path" });
   });
 });
+
+describe("provider child environment on Windows", () => {
+  const HOME = "C:\\Users\\홍길동";
+  const windows = {
+    SystemRoot: "C:\\Windows", ComSpec: "C:\\Windows\\system32\\cmd.exe", PATHEXT: ".COM;.EXE;.BAT;.CMD", TEMP: `${HOME}\\AppData\\Local\\Temp`, TMP: `${HOME}\\AppData\\Local\\Temp`,
+    APPDATA: `${HOME}\\AppData\\Roaming`, LOCALAPPDATA: `${HOME}\\AppData\\Local`, USERPROFILE: HOME, USERNAME: "홍길동",
+  };
+  const winInput = (provider: Provider, over: Record<string, unknown> = {}) => ({
+    provider, inherited: { ...windows, Path: "C:\\terminal", HOME, ANTHROPIC_API_KEY: "sk-ant-x", CLAUDE_CONFIG_DIR: `${HOME}\\.claude`, HTTPS_PROXY: "http://proxy:8080" },
+    path: `C:\\Program Files\\Doan\\resources\\bin;${HOME}\\.local\\bin`, profileDir: `${HOME}\\AppData\\Roaming\\Doan\\agent-auth\\profiles\\${provider}`,
+    appRuntime: `${HOME}\\AppData\\Roaming\\Doan\\conversation-runtime.json`, ...over,
+  });
+  it("keeps the Windows variables and one PATH key, and drops credentials", () => {
+    const result = providerEnv(winInput("claude"), "win32");
+    expect(result).toEqual({ ok: true, env: {
+      ...windows, HTTPS_PROXY: "http://proxy:8080", PATH: `C:\\Program Files\\Doan\\resources\\bin;${HOME}\\.local\\bin`,
+      DOAN_RUNTIME: `${HOME}\\AppData\\Roaming\\Doan\\conversation-runtime.json`, DOAN_APP_CONVERSATION: "1", CLAUDE_CONFIG_DIR: `${HOME}\\AppData\\Roaming\\Doan\\agent-auth\\profiles\\claude`,
+    } });
+  });
+  it("accepts drive paths and refuses POSIX, relative and UNC ones", () => {
+    expect(providerEnv(winInput("codex"), "win32").ok).toBe(true);
+    for (const profileDir of ["/data/profiles/codex", "profiles\\codex", "\\\\server\\share\\codex"]) expect(providerEnv(winInput("codex", { profileDir }), "win32")).toEqual({ ok: false, code: "invalid_profile_dir" });
+    expect(providerEnv(winInput("codex", { appRuntime: "runtime.json" }), "win32")).toEqual({ ok: false, code: "invalid_runtime" });
+  });
+  it("points a dedicated HOME's git config at the user's own in USERPROFILE, since Windows sets no HOME", () => {
+    const result = providerEnv(winInput("grok", { inherited: windows }), "win32");
+    expect(result.ok && result.env.GIT_CONFIG_GLOBAL).toBe(`${HOME}\\.gitconfig`);
+  });
+});

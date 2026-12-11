@@ -1,0 +1,10 @@
+{
+  "v": 11,
+  "token": "secret",
+  "op": "play-open",
+  "root": "/\\srv\\share\\proj",
+  "path": ".doan/canvases/home.html",
+  "frame": "home",
+  "width": 390,
+  "height": 844
+}

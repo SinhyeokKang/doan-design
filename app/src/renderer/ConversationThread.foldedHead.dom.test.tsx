@@ -33,7 +33,7 @@ beforeAll(async () => {
         const noop = () => {};
         window.draw = (steps, total) => root.render(<TooltipProvider><ConversationThread items={[{ kind: "activity", key: "a1", running: false, head: "", steps, ...(total ? { total } : {}) }]}
           conversationId="c1" provider="claude" project="p" liveAfter={0} canvasListed={() => true} visibility={{ onWindowVisible: () => () => {} }} now={0}
-          onAnswer={noop} onStop={noop} onEditAndResend={noop} onSignIn={noop} onRetry={noop} onOpenCanvas={noop} onOpenHandoff={noop} onOpenLink={noop} onCopy={async () => true} /></TooltipProvider>);
+          onAnswer={noop} onEditAndResend={noop} onSignIn={noop} onRetry={noop} onOpenCanvas={noop} onOpenHandoff={noop} onOpenLink={noop} onCopy={async () => true} /></TooltipProvider>);
       `;
     },
   }], build: { write: false, lib: { entry, formats: ["iife"], name: "Probe" } } });

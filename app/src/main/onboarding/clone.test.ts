@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, test, vi } from "vitest";
@@ -7,6 +7,11 @@ import { afterEach, describe, expect, it, test, vi } from "vitest";
 const after: { chmod?: () => void; mkdir?: () => void; rename?: () => void } = {};
 // A filesystem step that fails with this errno instead of running.
 const failing: { rmdir?: string; rename?: string } = {};
+// Windows rename (libuv MoveFileExW with MOVEFILE_REPLACE_EXISTING, measured on Node 22): an existing directory refuses
+// with EPERM, an existing file is replaced. `held` errnos are thrown first, one per call, as a tree still open elsewhere
+// refuses the move; the rename numbered `failAt` (from 1) fails with EIO.
+const windows: { on?: boolean; held: string[]; waits: number[]; onWait?: () => void; failAt?: number; renames: number } = { held: [], waits: [], renames: 0 };
+const present = (path: string) => { try { lstatSync(path); return true; } catch { return false; } };
 // Every recursive removal's target, to see where a tree is removed.
 const removed: string[] = [];
 const denied = (code: string) => Object.assign(new Error(code), { code });
@@ -16,17 +21,29 @@ vi.mock("node:fs/promises", async original => {
     ...real,
     chmod: async (...args: Parameters<typeof real.chmod>) => { await real.chmod(...args); after.chmod?.(); },
     mkdir: async (...args: Parameters<typeof real.mkdir>) => { const made = await real.mkdir(...args); after.mkdir?.(); return made; },
-    rename: async (...args: Parameters<typeof real.rename>) => { if (failing.rename) throw denied(failing.rename); await real.rename(...args); after.rename?.(); },
+    rename: async (...args: Parameters<typeof real.rename>) => {
+      if (failing.rename) throw denied(failing.rename);
+      if (windows.on) {
+        windows.renames++;
+        if (windows.renames === windows.failAt) throw denied("EIO");
+        const held = windows.held.shift(); if (held) throw denied(held);
+        const to = String(args[1]);
+        if (present(to)) { if (lstatSync(to).isDirectory()) throw denied("EPERM"); rmSync(to); }
+      }
+      await real.rename(...args); after.rename?.();
+    },
     rmdir: async (...args: Parameters<typeof real.rmdir>) => { if (failing.rmdir) throw denied(failing.rmdir); return real.rmdir(...args); },
     rm: async (...args: Parameters<typeof real.rm>) => { if (args[1]?.recursive) removed.push(String(args[0])); return real.rm(...args); },
   };
 });
+vi.mock("node:timers/promises", () => ({ setTimeout: async (ms: number) => { windows.waits.push(ms); windows.onWait?.(); } }));
 import { DOCK, NETWORK_LOCALE, TERMINAL } from "../launchEnv.fixture";
 import { cloneArgs, cloneEnv, cloneFailure, locateGit, runClone, type CloneProcess } from "./clone";
 
 const dirs: string[] = [];
 afterEach(() => {
   delete after.chmod; delete after.mkdir; delete after.rename; delete failing.rmdir; delete failing.rename; removed.length = 0;
+  delete windows.on; delete windows.onWait; delete windows.failAt; windows.renames = 0; windows.held.length = 0; windows.waits.length = 0;
   for (const dir of dirs.splice(0)) { try { execFileSync("chmod", ["-R", "u+rwx", dir]); } catch { /* gone */ } rmSync(dir, { recursive: true, force: true }); }
 });
 function temp(): string { const dir = mkdtempSync(join(tmpdir(), "doan-clone-test-")); dirs.push(dir); return dir; }
@@ -222,6 +239,96 @@ describe("runClone", () => {
     const other = join(parent, "other");
     expect(await runClone({ git: "git", url: "u", destination: other, env, signal: signal().signal, spawn: fake(t => writeFileSync(join(t, "README.md"), "x"), Promise.resolve(0)).spawn, commit: () => false })).toEqual({ kind: "cancelled" });
     expect(readdirSync(parent)).toEqual(["studio"]);
+  });
+});
+
+describe("runClone on Windows", () => {
+  const platform = "win32" as const;
+  const files = (target: string) => { writeFileSync(join(target, "README.md"), "x"); mkdirSync(join(target, ".git")); writeFileSync(join(target, ".git", "HEAD"), "ref"); };
+  const clone = (destination: string, onStart: (target: string) => void = files, controller = signal()) =>
+    runClone({ git: "git", url: "u", destination, env, signal: controller.signal, spawn: fake(onStart, Promise.resolve(0)).spawn, platform });
+
+  it("publishes to a destination that does not exist, though a directory cannot be renamed over an empty claim", async () => {
+    windows.on = true;
+    const parent = temp(), destination = join(parent, "studio");
+    expect(await clone(destination)).toEqual({ kind: "cloned", destination });
+    expect(readdirSync(parent)).toEqual(["studio"]);
+    expect(readdirSync(destination).sort()).toEqual([".git", "README.md"]);
+    expect(readFileSync(join(destination, ".git", "HEAD"), "utf8")).toBe("ref");
+  });
+
+  it("keeps a clone whose emptied temporary folder cannot go, and logs only the error code", async () => {
+    windows.on = true; failing.rmdir = "EBUSY";
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const parent = temp(), destination = join(parent, "studio");
+    expect(await clone(destination)).toEqual({ kind: "cloned", destination });
+    expect(error).toHaveBeenCalledExactlyOnceWith("doan: cannot remove the clone's emptied temporary folder (EBUSY)");
+    error.mockRestore();
+  });
+
+  it("refuses a folder made while it cloned, and keeps what is there", async () => {
+    windows.on = true;
+    const parent = temp(), destination = join(parent, "studio");
+    expect(await clone(destination, target => { files(target); mkdirSync(destination); writeFileSync(join(destination, "mine.txt"), "keep"); })).toEqual({ kind: "failed", code: "destination_exists" });
+    expect(readdirSync(destination)).toEqual(["mine.txt"]);
+    expect(readdirSync(parent)).toEqual(["studio"]);
+  });
+
+  it("refuses a file made while it cloned, though a Windows rename would replace it", async () => {
+    windows.on = true;
+    const parent = temp(), destination = join(parent, "studio");
+    expect(await clone(destination, target => { files(target); writeFileSync(destination, "theirs"); })).toEqual({ kind: "failed", code: "destination_exists" });
+    expect(readFileSync(destination, "utf8")).toBe("theirs");
+    expect(readdirSync(parent)).toEqual(["studio"]);
+  });
+
+  it("refuses a file that appears just before the claim", async () => {
+    windows.on = true;
+    const parent = temp(), destination = join(parent, "studio");
+    after.chmod = () => writeFileSync(destination, "theirs");
+    expect(await clone(destination)).toEqual({ kind: "failed", code: "destination_exists" });
+    expect(readFileSync(destination, "utf8")).toBe("theirs");
+    expect(windows.renames).toBe(0);
+  });
+
+  it("retries a move refused while the fresh tree is still held open", async () => {
+    windows.on = true; windows.held.push("EBUSY", "EPERM", "EACCES");
+    const parent = temp(), destination = join(parent, "studio");
+    expect(await clone(destination)).toEqual({ kind: "cloned", destination });
+    expect(windows.waits).toEqual([100, 200, 400]);
+    expect(readdirSync(parent)).toEqual(["studio"]);
+  });
+
+  it("gives up as a clone failure, not an existing destination, and releases its claim when the tree stays held", async () => {
+    windows.on = true; windows.held.push(...Array<string>(8).fill("EBUSY"));
+    const parent = temp(), destination = join(parent, "studio");
+    expect(await clone(destination)).toEqual({ kind: "failed", code: "clone_failed" });
+    expect(windows.waits).toHaveLength(7);
+    expect(readdirSync(parent)).toEqual([]);
+  });
+
+  it("moves back what it moved and releases its claim when a later entry fails", async () => {
+    windows.on = true; windows.failAt = 2;
+    const parent = temp(), destination = join(parent, "studio");
+    expect(await clone(destination)).toEqual({ kind: "failed", code: "clone_failed" });
+    expect(readdirSync(parent)).toEqual([]);
+  });
+
+  it("keeps a competitor's files put into the claim when a move fails, and removes only its own", async () => {
+    windows.on = true; windows.failAt = 2;
+    const parent = temp(), destination = join(parent, "studio");
+    after.mkdir = () => writeFileSync(join(destination, "theirs.txt"), "keep");
+    expect(await clone(destination)).toEqual({ kind: "failed", code: "clone_failed" });
+    expect(readdirSync(destination)).toEqual(["theirs.txt"]);
+    expect(readdirSync(parent)).toEqual(["studio"]);
+  });
+
+  it("ends cancelled with nothing left when the cancel lands during a retry", async () => {
+    windows.on = true; windows.held.push("EBUSY");
+    const parent = temp(), destination = join(parent, "studio"), controller = signal();
+    windows.onWait = () => controller.abort();
+    expect(await clone(destination, undefined, controller)).toEqual({ kind: "cancelled" });
+    expect(readdirSync(parent)).toEqual([]);
   });
 });
 

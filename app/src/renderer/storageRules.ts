@@ -1,11 +1,12 @@
 import type { OnboardingChange } from "../formats/types";
 import type { StorageMode, StorageReason } from "../main/storage";
+import { DEVICE } from "./windowPlatform";
 
 // The descriptions carry code chips, so the components spell them; this module holds what the choice and the section
 // decide (PRODUCT §5 item 0 'Doan files').
 
 export type StorageChoice = "repo" | "local";
-export const STORAGE_LABELS: Record<StorageChoice, string> = { repo: "Include in Git", local: "Keep out of Git (this Mac only)" };
+export const STORAGE_LABELS: Record<StorageChoice, string> = { repo: "Include in Git", local: `Keep out of Git (this ${DEVICE} only)` };
 // Setup follows it and never turns the other worktrees back into Git.
 export const KEPT_LOCAL_FACT = "This project already keeps its Doan files out of Git in every worktree. Change it in Project Settings.";
 export const EXCLUDE_CHANGE: OnboardingChange = ".git/info/exclude";

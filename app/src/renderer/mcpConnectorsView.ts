@@ -5,6 +5,7 @@ import type { ConnectorAction, ConnectorStatus } from "../main/mcpConnectors/sta
 import { MCP_PROVIDERS, PRESETS, type McpProvider } from "../main/mcpConnectors/presets";
 import type { PreferencesNotice, PreferencesSnapshot } from "../main/preferences";
 import { PROVIDER_NAMES, type Button, type Notice } from "./agentAuthView";
+import { windowPlatform } from "./windowPlatform";
 
 // States come from main (service.ts, state.ts connectorState), never re-judged here; this only words them.
 
@@ -78,7 +79,7 @@ export function mcpFailureText(failure: McpFailure, provider: McpProvider, label
     case "no_link": return provider === "grok" ? `${agent} didn’t give a sign-in link. Try again.`
       : `${agent} didn’t send a sign-in link. If a browser is set in ${agent}’s settings, remove it, then try again.`;
     case "approval_timeout": return `${agent} stopped waiting for ${label} to allow access. Try again, and allow access in the browser tab that opens.`;
-    case "storage_failed": return provider === "grok" ? "Couldn’t save this connection securely. Try again."
+    case "storage_failed": return provider === "grok" || windowPlatform() === "win32" ? "Couldn’t save this connection securely. Try again."
       : `Couldn’t save this connection securely. Allow ${agent} to use your Keychain, then try again.`;
     case "disconnect_failed": return `Couldn’t disconnect ${label} from ${agent}. Try again.`;
     case "failed": return `${agent} couldn’t connect to ${label}. Check your connection and try again.`;
