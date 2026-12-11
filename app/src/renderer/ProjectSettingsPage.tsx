@@ -421,7 +421,8 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     } catch (failure) { if (live.current && stale === generation.current) setImageFailure(projectImageFailure("set", { kind: "error", message: failure instanceof Error ? failure.message : String(failure) })); }
     finally { if (live.current) setImageWork(null); }
   }
-  // A drop and Remove Image write at once, with no confirmation (design.md 'Remove').
+  // A drop and Remove Image write at once, with no confirmation: the file is a 256 px copy, and adding the image again
+  // restores it.
   async function changeImage(request: ProjectImageWrite) {
     if (imageBlocked) return;
     const stale = generation.current;
@@ -466,7 +467,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
       event.preventDefault();
       const accepted = imageDragAccepted(dragItems(event), imageBlocked);
       event.dataTransfer.dropEffect = accepted ? "copy" : "none";
-      if (!accepted) setImageDrop(false);
+      setImageDrop(accepted);
     },
     onDragLeave: (event: DragEvent) => { if (draggingFiles(event) && --dragDepth.current <= 0) { dragDepth.current = 0; setImageDrop(false); } },
     onDrop: (event: DragEvent) => {

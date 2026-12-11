@@ -40,7 +40,7 @@ export function createProjectImageStore(deps: ProjectImageDeps) {
       const now = wanted.get(root);
       if (now !== undefined && now !== (file?.hash ?? null) && now !== hash) read(root, now);
     };
-    deps.get(root).then(settle, () => settle(null));
+    deps.get(root).then(settle, (error: unknown) => { console.error("projectImage:get failed", error); settle(null); });
   }
 
   return {

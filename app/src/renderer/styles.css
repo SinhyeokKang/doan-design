@@ -1199,7 +1199,6 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .project-settings-title-row > .settings-title { min-width: 0; }
 .project-settings-title-row > .project-image-well.shell-thumbnail { position: relative; width: var(--size-control-sm); height: var(--size-control-sm); font-size: var(--type-body-sm-size); line-height: var(--size-control-sm); letter-spacing: var(--type-body-sm-letter-spacing); }
 .project-image-well:is([aria-disabled="true"], .is-static) { cursor: default; }
-/* Hover, keyboard focus, an accepted drag and an open menu dim the tile and show the Pencil, with or without an image. */
 .project-image-cover { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: var(--bg-scrim); color: var(--text-on-prominent); visibility: hidden; }
 .project-image-cover svg { width: var(--size-icon); height: var(--size-icon); }
 .project-image-well:is(:hover, :focus-visible, .is-drop, [aria-expanded="true"]):not([aria-disabled="true"]) .project-image-cover { visibility: visible; }
