@@ -20,6 +20,7 @@
 | DS canvas 이미지 변형·`docs/design/project.md` 측정값(task 14 일부) | C가 `/design-sync`와 함께 한다 — conductor 판단 |
 | NOTICE 범위 | 새 Third-party software 절에 CLI가 링크하는 Go 모듈 전부를 적는다(`go version -m`). PR 본문에 기존 누락도 닫는다고 적는다 — lead 결정 |
 | `mainEmpty` 비활성 문구 | 경로 없는 "Doan can't find the main checkout, so you can't add a project image." design.md·PRODUCT 승격에 적는다 — lead 결정 |
+| 실행 때 빈 타일(R-C 🟡2) | (a) 받아들이고 design.md 한계에 적는다. T가 냉시동·프로젝트 5개로 빈 칸 시간을 재고, 200 ms 넘으면 이 PR에서 (b)(main이 마지막 이미지 유무를 userData에 기억)로 바꾼다. 아니면 PR 본문에 수치 — lead 결정 |
 | task 14의 "디렉터리 삭제 확인" | `test ! -d docs/features/project-thumbnail` — conductor 판단 |
 
 ## Batch
