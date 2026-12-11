@@ -133,7 +133,8 @@ const prototypeChange = z.union([
 const errorOutput = z.object({ status: z.literal("blocked"), error: z.object({ code: z.string() }) });
 const pageOutput = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
 const operationOutput = z.object({ operationId: z.string(), status: z.enum(["accepted", "waiting_for_user", "running", "completed", "partial", "cancelled", "blocked", "failed"]), targetCount: z.number().optional(), requiresSourceTurnCompletion: z.literal(true).optional(), data: z.unknown().optional(), next: z.string().optional() });
-const failureCodes = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "doc_not_attached", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project", "result_limit", "not_ready", "not_listed"]);
+// The refusal codes a tool answers, the renderer's blocked reasons its descriptions name included (canvas_page_unavailable).
+export const CONTROL_FAILURE_CODES: ReadonlySet<string> = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "doc_not_attached", "canvas_page_unavailable", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project", "result_limit", "not_ready", "not_listed"]);
 
 // Agents read a bare accepted receipt as done, so an unfinished operation says what is left in the result itself.
 function unfinishedNext(value: Record<string, unknown>): string | undefined {
@@ -146,7 +147,7 @@ function unfinishedNext(value: Record<string, unknown>): string | undefined {
 
 // Domain refusals stay distinct from MCP protocol failures and never echo exception details or credentials.
 function refused(error: unknown): { status: "blocked"; error: { code: string } } {
-  return { status: "blocked", error: { code: error instanceof Error && failureCodes.has(error.message) ? error.message : "failed" } };
+  return { status: "blocked", error: { code: error instanceof Error && CONTROL_FAILURE_CODES.has(error.message) ? error.message : "failed" } };
 }
 
 // Which path a message tool call takes, by its arguments alone. A canvas path goes through the canvas handoff and send

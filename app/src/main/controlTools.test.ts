@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { AppControl, canvasRefused, contextView, messageForm, shownCanvasAfter, type ControlHost } from "./controlTools";
+import { AppControl, CONTROL_FAILURE_CODES, canvasRefused, contextView, messageForm, shownCanvasAfter, type ControlHost } from "./controlTools";
 import { HANDOFF_TEXT_LIMIT } from "./conversation/handoff";
 import type { ControlCaller } from "./controlAuthority";
 import { parsePreferences } from "./preferences";
@@ -738,6 +738,16 @@ describe("documents panel control", () => {
     expect(tools.get("doan_list_canvases")!.config.description).toContain("docs");
     for (const name of ["doan_change_view", "doan_change_selection", "doan_copy_selection_text", "doan_read_selection_text", "doan_locate"]) {
       expect(tools.get(name)!.config.description, name).not.toMatch(/shown document\b/);
+    }
+  });
+});
+
+describe("doan_change_panels refusal codes", () => {
+  it("declares every refusal its description names", () => {
+    const description = registered().tools.get("doan_change_panels")!.config.description;
+    for (const code of ["doc_not_attached", "canvas_page_unavailable"]) {
+      expect(description).toContain(code);
+      expect(CONTROL_FAILURE_CODES.has(code), code).toBe(true);
     }
   });
 });
