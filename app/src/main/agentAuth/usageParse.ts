@@ -52,7 +52,8 @@ export function antigravityUsage(response: unknown, readAt: number): UsageReadin
         if (typeof bucket.window !== "string") throw new Shape();
         if (bucket.window !== "weekly" && bucket.window !== "5h") continue;
         if (typeof bucket.id !== "string" || !bucket.id || windows.some(w => w.id === bucket.id) || groupWindows.some(w => w.id === bucket.id)) throw new Shape();
-        const remaining = num(bucket.remaining_fraction), reset = isoTime(bucket.reset_time);
+        // An absent reset_time (agy omits it) has no reset time; a present one must be readable.
+        const remaining = num(bucket.remaining_fraction), reset = bucket.reset_time === undefined ? undefined : isoTime(bucket.reset_time);
         // The epoch denotes a window that has not started, not an expired reading.
         groupWindows.push({ ...window(bucket.id, bucket.window === "weekly" ? "Weekly" : "5-hour", bucket.window === "weekly" ? WEEK_MINS : 300,
           reset === 0 ? 0 : (1 - remaining) * 100, reset === 0 ? undefined : reset), group: name });

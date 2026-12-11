@@ -60,7 +60,9 @@ export async function readUsage(provider: UsageProvider, lease: Pick<Lease, "com
         read: ["account.getQuota", {}],
       })
       : await antigravityRead(lease, options, signal);
-    return parseUsage(provider, response, now());
+    const reading = parseUsage(provider, response, now());
+    if (provider === "antigravity" && reading.status === "unavailable" && reading.reason === "read_failed") console.error(`doan: antigravity usage read failed: the answer had an unexpected shape (${antigravityShape(response)})`);
+    return reading;
   } catch (error) {
     if (!(error instanceof ReadFailure) && usageNotSupported(error)) return { status: "unavailable", reason: "not_supported", readAt: now() };
     if (!(error instanceof Stopped) && !signal?.aborted) console.error(`doan: ${provider} usage read failed: ${error instanceof ReadFailure ? error.message : "the read could not be completed"}`);
@@ -87,11 +89,55 @@ async function antigravityRead(lease: Pick<Lease, "command" | "env" | "profileDi
   try {
     // gone includes the output pipes: an exit can precede its final stdout chunk.
     const read = Promise.all([child.exit, child.gone]).then(([code]) => {
-      if (code !== 0) throw new ReadFailure("the process exited unsuccessfully");
-      try { return JSON.parse(stdout) as unknown; } catch { throw new ReadFailure("the answer was not JSON"); }
+      // The code and the stdout size tell a crash, a refusal and a stray answer apart; agy's output is never logged.
+      const size = bytes ? `stdout ${bytes} bytes` : "stdout empty";
+      if (code !== 0) throw new ReadFailure(`the process exited unsuccessfully (exit code ${code ?? "none"}, ${size})`);
+      if (!stdout.trim()) throw new ReadFailure("the answer was empty");
+      try { return JSON.parse(stdout) as unknown; } catch { throw new ReadFailure(`the answer was not JSON (${bytes} bytes)`); }
     });
     return await within(Promise.race([read, stop.promise, oversized]), options.readMs ?? USAGE_READ_MS, "the usage command");
   } finally { stop.dispose(); child.stop(); await child.gone; }
+}
+
+// The structure of an answer antigravityUsage refused, in Doan's words: only token-shaped status and command names, counts
+// and the names of bucket fields that are missing or of the wrong type, never a value the account or provider wrote.
+// reset_time's shape: a string as its length and a mask (digit 9, letter a, separators kept), a number as its digit count.
+function resetShape(value: unknown): string {
+  if (value === undefined) return "absent";
+  if (value === null) return "null";
+  if (Array.isArray(value)) return `array ${value.length}`;
+  if (typeof value === "string") return `string ${value.length} "${value.replace(/[^-:TZ.+ ]/gu, c => /\p{Nd}/u.test(c) ? "9" : /\p{L}/u.test(c) ? "a" : "?")}"`;
+  if (typeof value === "number") return `number ${String(Math.abs(value)).replace(/\D/g, "").length} digits ${Number.isInteger(value) ? "integer" : "fraction"}`;
+  if (typeof value === "object") return `object keys ${Object.keys(value).map(key => /^[A-Za-z_]{1,32}$/.test(key) ? key : "?").join(" ")}`;
+  return typeof value;
+}
+function antigravityShape(response: unknown): string {
+  const object = (value: unknown): Record<string, unknown> | null => typeof value === "object" && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : null;
+  const token = (value: unknown) => typeof value === "string" && /^[A-Za-z_]{1,32}$/.test(value) ? value : value === undefined ? "missing" : "other";
+  const root = object(response);
+  if (!root) return "not an object";
+  const command = object(root.command), parts = [`status ${token(root.status)}`];
+  if (!command) return [...parts, "command missing"].join(", ");
+  parts.push(`command ${token(command.name)}`);
+  const groups = object(command.data)?.groups;
+  if (!Array.isArray(groups)) return [...parts, "groups missing"].join(", ");
+  parts.push(`${groups.length} groups`);
+  const wrong = new Set<string>(), resets = new Set<string>();
+  for (const group of groups) {
+    const buckets = object(group)?.buckets;
+    if (typeof object(group)?.name !== "string") wrong.add("group name");
+    if (!Array.isArray(buckets)) { wrong.add("group buckets"); continue; }
+    for (const value of buckets) {
+      const bucket = object(value) ?? {};
+      if (typeof bucket.id !== "string") wrong.add("id");
+      if (typeof bucket.window !== "string") wrong.add("window");
+      if (typeof bucket.remaining_fraction !== "number") wrong.add("remaining_fraction");
+      if (bucket.reset_time !== undefined && (typeof bucket.reset_time !== "string" || !Number.isFinite(Date.parse(bucket.reset_time)))) wrong.add("reset_time");
+      if (resets.size < 8) resets.add(resetShape(bucket.reset_time));
+    }
+  }
+  const fields = wrong.size ? `bucket fields wrong: ${[...wrong].join(", ")}` : "bucket fields well-typed";
+  return [...parts, wrong.has("reset_time") ? `${fields}; reset_time shapes: ${[...resets].join(", ")}` : fields].join(", ");
 }
 
 // armed: the running deadline joins it, so a process exit can clear it.
