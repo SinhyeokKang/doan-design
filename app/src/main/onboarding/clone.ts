@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { chmod, mkdir, mkdtemp, rename, rm, rmdir } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rename, rm, rmdir } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { drainOutput, OwnedGroup } from "../conversation/process";
 import { launchEnv } from "../launchEnv";
 import { findOnPath } from "./states";
-import { spawnOptions } from "../platform";
+import { PLATFORM, spawnOptions, type Platform } from "../platform";
 
 // The one git run onboarding makes: the clone the user approved.
 // Remotes are read from .git/config elsewhere; nothing here runs inside a repository that already exists.
@@ -97,6 +98,7 @@ export interface CloneRequest {
   commit?: () => boolean;
   // A directory no fenced agent can write (agent-auth/tmp): a tree to remove is moved there first.
   aside?: string;
+  platform?: Platform;
 }
 
 // A Full-access agent can write in the destination's parent and swap a folder of the tree for a link while a removal walks
@@ -111,8 +113,55 @@ async function remove(path: string, aside: string | undefined): Promise<string[]
   return rm(path, { recursive: true, force: true }).then(() => [], () => [path]);
 }
 
-// Clones beside the destination, then claims it with an exclusive mkdir and renames over that empty directory. The rename
-// publishes the clone: a cancel before it removes this run's files; after the commit the clone is never deleted.
+// Windows rename never replaces a directory, not even an empty claim, but replaces a file (MoveFileEx with
+// MOVEFILE_REPLACE_EXISTING). So there the exclusive mkdir claim stays, and the clone's top-level entries move into it,
+// each to a name in a directory this run just made; nothing at the destination is ever a rename target.
+// A fresh tree held open for a moment (Defender, a git helper) refuses a move with a sharing or access error: retried.
+const MOVE_RETRY_MS = [100, 200, 400, 800, 1000, 1000, 1000];
+const HELD = new Set(["EPERM", "EACCES", "EBUSY"]);
+async function moveHeld(from: string, to: string, signal: AbortSignal): Promise<"moved" | "failed" | "cancelled"> {
+  for (let attempt = 0; ; attempt++) {
+    try { await rename(from, to); return "moved"; }
+    catch (error) { if (!HELD.has(errno(error)) || attempt >= MOVE_RETRY_MS.length) return "failed"; }
+    await delay(MOVE_RETRY_MS[attempt]);
+    if (signal.aborted) return "cancelled";
+  }
+}
+
+type WindowsPublish = { kind: "moved" } | { kind: "exists" | "failed" | "cancelled"; left: string[] };
+async function publishWindows(temp: string, destination: string, signal: AbortSignal, aside: string | undefined): Promise<WindowsPublish> {
+  try { await mkdir(destination); }
+  catch (error) { return { kind: errno(error) === "EEXIST" ? "exists" : "failed", left: [] }; }
+  const moved: string[] = [];
+  let failure: "failed" | "cancelled" | null = signal.aborted ? "cancelled" : null;
+  if (failure === null) {
+    let names: string[] = [];
+    try { names = await readdir(temp); } catch { failure = "failed"; }
+    for (const name of names) {
+      const result = await moveHeld(join(temp, name), join(destination, name), signal);
+      if (result !== "moved") { failure = result; break; }
+      moved.push(name);
+    }
+  }
+  if (failure === null) {
+    // The emptied temporary directory; one that cannot go yet stays for the user, the clone is already in place.
+    await rmdir(temp).catch(() => {});
+    return { kind: "moved" };
+  }
+  // Undo: what this run moved goes back for the temporary directory's cleanup, or is removed where it is. The claim goes
+  // only while empty; a competitor's files in it (ENOTEMPTY) stay.
+  const left: string[] = [];
+  for (const name of moved) {
+    if (await rename(join(destination, name), join(temp, name)).then(() => false, () => true)) left.push(...await remove(join(destination, name), aside));
+  }
+  try { await rmdir(destination); }
+  catch (error) { const code = errno(error); if (code !== "ENOENT" && code !== "ENOTEMPTY" && code !== "EEXIST") left.push(destination); }
+  return { kind: failure, left };
+}
+
+// Clones beside the destination, then claims it with an exclusive mkdir and renames over that empty directory (Windows:
+// moves the entries into it, see publishWindows). The move publishes the clone: a cancel before it removes this
+// run's files; after the commit the clone is never deleted.
 export async function runClone(request: CloneRequest): Promise<CloneResult> {
   const parent = dirname(request.destination);
   let temp: string;
@@ -140,6 +189,14 @@ export async function runClone(request: CloneRequest): Promise<CloneResult> {
   try { await chmod(temp, 0o755); } catch { return cleanup({ kind: "failed", code: "clone_failed" }); }
   // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while the awaited step runs
   if (request.signal.aborted) return cleanup(cancelled);
+  if ((request.platform ?? PLATFORM) === "win32") {
+    const published = await publishWindows(temp, request.destination, request.signal, request.aside);
+    if (published.kind === "cancelled") return cleanup(cancelled, temp, published.left);
+    if (published.kind !== "moved") return cleanup({ kind: "failed", code: published.kind === "exists" ? "destination_exists" : "clone_failed" }, temp, published.left);
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- the signal can abort while the awaited step runs
+    if (request.signal.aborted || (request.commit && !request.commit())) return cleanup(cancelled, request.destination);
+    return { kind: "cloned", destination: request.destination };
+  }
   try { await mkdir(request.destination); }
   catch (error) { return cleanup({ kind: "failed", code: errno(error) === "EEXIST" ? "destination_exists" : "clone_failed" }); }
   // Only the empty directory this run made. A competitor's files in it make rmdir fail (ENOTEMPTY) and stay, and the
