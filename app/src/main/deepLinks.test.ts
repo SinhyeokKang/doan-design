@@ -110,7 +110,7 @@ test("on Windows reads a drive root with slashes and returns it as stored", () =
     .toEqual({ kind: "navigate", root: "C:\\Users\\repo", canvas: ".doan/canvases/a.html" });
 });
 
-// F-LINK-1/2/4: the protocol launch's `doan://open/?…` and a drive letter in either case reach the registered root.
+// The protocol launch's `doan://open/?…` and a drive letter in either case reach the registered root.
 test("on Windows resolves a launch link to the registered root whatever the drive letter's case", () => {
   const listed = (path: string) => [{ path, kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }];
   for (const stored of ["C:\\Users\\repo", "c:\\Users\\repo"]) {

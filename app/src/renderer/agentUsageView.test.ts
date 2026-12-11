@@ -162,7 +162,7 @@ describe("the update button's fold (Windows)", () => {
     expect(updateIconOnly(176.8, 0, 168.9)).toBe(true);
     expect(updateIconOnly(Number.NaN, 4, 168.9)).toBe(false);
   });
-  // F-DS-8, r10 geometry: the tabs are centred, so the free width is half the window less 338 (half the tabs, the
+  // The tabs are centred, so the free width is half the window less 338 (half the tabs, the
   // header's right padding and the caption buttons), and the full button is 169.3. Nothing in it is the button's own
   // width, so each width has one answer whichever way the button is drawn.
   const free = (width: number) => width / 2 - 338;

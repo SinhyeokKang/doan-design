@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { claudeOccupancy, parseProcessStarts, sameProcessStart, windowsStartInspector } from "./io";
 import { recordedStartMs, registryIdentity } from "./sessions";
 
-// One CIM query reads every process's creation time (PoC 2: about 1 s for any number of pids, too slow per pid).
+// One CIM query reads every process's creation time (about 1 s for any number of pids, too slow per pid).
 it("reads pid and UTC creation time pairs, ignoring noise lines", () => {
   const out = "#< CLIXML\r\nDOAN_START 4242 2026-12-10T01:02:03.4560000Z\r\nDOAN_START 7 2026-12-09T23:00:00.0000000Z\r\nDOAN_START x 2026\r\nDOAN_START 8 not-a-date\r\n";
   expect(parseProcessStarts(out)).toEqual(new Map([[4242, "2026-12-10T01:02:03.4560000Z"], [7, "2026-12-09T23:00:00.0000000Z"]]));
@@ -63,7 +63,7 @@ it("a Windows record is this host's when its pid domain is win32 or absent", () 
   expect(registryIdentity("4242.json", { ...raw, pidDomain: "win32" }, "darwin")?.host).toBe(false);
 });
 
-// Claude Code 2.1.341 on Windows (PC report F-PRV-9): pidDomain "win32:<lowercase hostname>", procStart the process's
+// Claude Code 2.1.341 on Windows: pidDomain "win32:<lowercase hostname>", procStart the process's
 // creation FILETIME as a digit string; CIM's CreationDate for that process was 2026-12-11T05:25:35.8553460Z.
 const windowsRecord = { pid: 8852, sessionId: "s", cwd: "C:\\work", kind: "sdk-ts", version: "2.1.341", pidDomain: "win32:desktop-sfeugcm", procStart: "134414403358553468" };
 

@@ -12,7 +12,7 @@ import { windowsSignal } from "../conversation/process";
 
 // A login shell answers in well under 100 ms; leave room for cold startup.
 export const SHELL_TIMEOUT_MS = 5000;
-// A PowerShell child took 0.9–2.1 s in the Windows PoC, and a cold start (after boot, under a Defender scan) takes more.
+// A PowerShell child takes 0.9–2.1 s on Windows, and a cold start (after boot, under a Defender scan) takes more.
 export const WINDOWS_PROBE_TIMEOUT_MS = 15_000;
 const OUTPUT_LIMIT = 1024 * 1024;
 const OUTPUT_GRACE_MS = 500;

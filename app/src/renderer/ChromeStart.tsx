@@ -3,9 +3,8 @@ import { Menu } from "lucide-react";
 import type { Platform } from "../platform/labels";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip";
 
-// The header's start, where macOS draws the traffic lights. Windows has none there, so the application menu's button
-// takes the place at x16 (main/windowChrome.ts); F10 opens the same menu. The slot then holds a control, so it is not
-// aria-hidden. popupMenu settles when the native menu closes; the button keeps its pressed fill until then.
+// On Windows the slot holds the menu button, a control, so it is not aria-hidden. popupMenu settles when the native
+// menu closes; the button keeps its pressed fill until then.
 export function ChromeStart({ platform, popupMenu }: { platform: Platform | undefined; popupMenu(at: { x: number; y: number }): unknown }) {
   if (platform !== "win32") return <span className="traffic-space" aria-hidden="true" />;
   return <span className="traffic-space menu-space"><MenuButton popupMenu={popupMenu} /></span>;

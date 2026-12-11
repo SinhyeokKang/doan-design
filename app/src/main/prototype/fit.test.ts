@@ -41,8 +41,8 @@ describe("prototypeSideLayout on Windows", () => {
     expect(prototypeSideLayout(1024, 320, "win32")).toEqual({ left: 696, right: 104, rows: 1, overflow: false });
     expect(prototypeSideLayout(640, 280, "win32")).toEqual({ left: 352, right: 32, rows: 2, overflow: true });
   });
-  // F-DS-9: the group still ends 16 before the caption inset with the panel open, so with the default 320 panel the
-  // window keeps it from 790 (360 + 138 + 320 - 36 + 8); r10 measured the flip between 789.3 and 788.7.
+  // The group still ends 16 before the caption inset with the panel open, so with the default 320 panel the window
+  // keeps it from 790 (360 + 138 + 320 - 36 + 8); the flip measured between 789.3 and 788.7.
   test("with the default panel open the group stays from 790, and the capture's header follows the same rows", () => {
     expect(prototypePanelBounds(790).default).toBe(320);
     expect(prototypeSideLayout(790, 320, "win32")).toMatchObject({ left: 462, right: 104, overflow: false });

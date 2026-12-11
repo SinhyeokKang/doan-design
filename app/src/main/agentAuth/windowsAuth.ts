@@ -42,7 +42,7 @@ export function agentLaunch(command: string, args: readonly string[], env: Recor
 }
 
 // A $BROWSER value with no space or non-ASCII character: Claude may split it or pass it to cmd.exe unquoted. The 8.3
-// short form (as batch A's onboarding line) has neither; a volume with short names off keeps the long path (a limit).
+// short form has neither; a volume with short names off keeps the long path (a limit).
 export function shortPathAnswer(stdout: string, long: string): string | null {
   const line = stdout.trim();
   return /^[A-Za-z]:\\[\x21-\x7e]*$/.test(line) && line.toLowerCase().endsWith(win32.extname(long).toLowerCase()) ? line : null;

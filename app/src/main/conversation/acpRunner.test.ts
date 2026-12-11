@@ -139,7 +139,7 @@ it("interrupts with session/cancel and expires a pending permission so a late an
   expect(runner.answer(request.requestId, "allow")).toBe(false);
 });
 
-// F-PRV-6: a provider that ends its own shell on the cancel orphans the shell's children, which only a tree read before
+// A provider that ends its own shell on the cancel orphans the shell's children, which only a tree read before
 // the cancel still links to the server (Windows; elsewhere the read is a no-op).
 it("reads the process tree before it sends session/cancel", async () => {
   const log = logFile();

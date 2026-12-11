@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { OwnedGroup } from "./process";
-// F-PRV-6: whether a Codex Stop ends the conversation's server (Windows); off unless a test turns it on.
+// Whether a Codex Stop ends the conversation's server (Windows); off unless a test turns it on.
 const codexStop = vi.hoisted(() => ({ endsServer: false }));
 vi.mock("../platform", async original => ({ ...await original<typeof import("../platform")>(), stopEndsCodexServer: () => codexStop.endsServer }));
 import { doanOwner } from "./owner.fixture";
@@ -1255,7 +1255,7 @@ it("the service's next send after a Stop of an unanswered turn/start keeps its o
     await vi.waitFor(() => expect(interrupts()).toEqual(["native-1", "native-2"]));
   } finally { service.quit(); h.cleanup(); }
 }, 15000);
-// F-PRV-6: Windows Codex leaves the interrupted turn's shell and commands under its server, so there the Stop ends the
+// Windows Codex leaves the interrupted turn's shell and commands under its server, so there the Stop ends the
 // server too and the next send resumes the same thread on a new one; elsewhere the server stays for the next turn.
 it.each([true, false])("a Stop of a running Codex turn ends the server and the next send resumes the thread (ends server: %s)", async endsServer => {
   codexStop.endsServer = endsServer;

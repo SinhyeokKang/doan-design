@@ -30,13 +30,13 @@ test("the prototype header's right group and name keep clear of the caption butt
   expect(rule(':root[data-platform="win32"] .pw:not(.name-row) .pw-name')).toBe("right: calc(var(--space-2) + var(--space-10) + var(--pw-right) + var(--titlebar-inset));");
 });
 
-// F-DS-8: the hidden full copy keeps its width while folded, or the width the fold is decided by flips with the fold.
+// The hidden full copy keeps its width while folded, or the width the fold is decided by flips with the fold.
 test("folding leaves the hidden full copy at its full width", () => {
   expect(css).not.toContain('.shell-top .update-anchor.icon-only .update-indicator[data-ui-variant="subtle"] {');
   expect(css).not.toMatch(/\.icon-only[^{}]*\.update-ghost(?!\))/);
 });
 
-// F-DS-9: at the 639 minimum, New conversation and Hide conversation sat under the caption buttons.
+// At the 639 minimum, New conversation and Hide conversation sat under the caption buttons.
 test("the prototype window's open conversation panel head keeps clear of the caption buttons", () => {
   expect(rule(':root[data-platform="win32"] .pw > .doan-conv-column .doan-conv-head')).toBe("padding-right: calc(var(--space-2) + var(--titlebar-inset));");
   // The shared head keeps its 8 on macOS; the inset is 0 in full screen by the :root rule above.

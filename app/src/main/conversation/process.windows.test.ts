@@ -67,7 +67,7 @@ it("Windows reads each process's parent and creation time, and skips lines it ca
     .toEqual([{ pid: 10, ppid: 4, pgid: 0, created: 1000 }, { pid: 12, ppid: 10, pgid: 0, created: 1001 }]);
 });
 
-// F-PRV-6: a Grok or Copilot command's PING.EXE outlived the stop orphaned, because its shell ended first.
+// A Grok or Copilot command's PING.EXE outlived the stop orphaned, because its shell ended first.
 const row = (pid: number, ppid: number, created: number) => ({ pid, ppid, pgid: 0, created });
 it("Windows: the tree is read by parent and creation time while its shells still link it to the leader", () => {
   const table = [row(100, 4, 1000), row(200, 100, 1100), row(400, 300, 1300), row(300, 200, 1200), row(250, 999, 1250)];

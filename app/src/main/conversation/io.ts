@@ -50,7 +50,7 @@ export function processStart(pid: number): Promise<string | null> {
     });
   });
 }
-// Windows: one CIM query lists every process's creation time (PoC 2: about 1 s, too slow per pid), as UTF-8 with the
+// Windows: one CIM query lists every process's creation time (about 1 s, too slow per pid), as UTF-8 with the
 // progress stream off so no CLIXML reaches stderr.
 const WINDOWS_STARTS = "$ProgressPreference='SilentlyContinue'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; " +
   "Get-CimInstance Win32_Process | ForEach-Object { if ($_.CreationDate) { 'DOAN_START ' + $_.ProcessId + ' ' + $_.CreationDate.ToUniversalTime().ToString('o') } }";
