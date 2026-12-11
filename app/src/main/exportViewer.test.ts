@@ -15,7 +15,7 @@ import { closeElectron, launchElectronDom, type ElectronDom } from "../../runtim
 import { bounded, rememberApp } from "../../runtime/harness";
 import { MAX_FRAMES, MAX_HREF, MAX_STRING, parseCanvasMessage } from "../renderer/canvasMessage";
 import { INITIAL_HEIGHT, layoutHeight as appLayoutHeight, MAX_HEIGHT } from "../renderer/canvasView";
-import { frameLabel } from "../renderer/canvasTree";
+import { frameShownName } from "../renderer/canvasTree";
 import { currentFrame as appCurrentFrame } from "../renderer/currentFrame";
 import {
   FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, FIT_SCALE_MAX, fitFrame as appFitFrame, fitWidth as appFitWidth, LINE_PX, MAX_SCALE, MIN_SCALE, PAGE_PX,
@@ -483,7 +483,7 @@ describe("frame drawer view", () => {
     expect(shown.rows.map((row: { current: boolean }) => row.current)).toEqual([false, false, false, true]);
     expect(shown).toMatchObject({ enabled: true, buttonLabel: "4. Payment", ariaLabel: "Frame 4: Payment", note: null });
     // The same names the app's drawer shows.
-    for (const [index, row] of shown.rows.entries()) expect(row.name).toBe(frameLabel(frames[index]!, index).name);
+    for (const [index, row] of shown.rows.entries()) expect(row.name).toBe(frameShownName(frames[index]!));
   });
 
   test("the assembled shell script keeps (no id) for a frame with an empty id", () => {
@@ -3561,11 +3561,11 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     // 4 above the button itself, as the app's popover (side top, sideOffset 4), not above the tools row's ring.
     expect(await frame.evaluate(() => document.getElementById("play")!.getBoundingClientRect().top - document.getElementById("play-drawer")!.getBoundingClientRect().bottom)).toBeCloseTo(4, 1);
     expect(await list.getByRole("group").evaluateAll(groups => groups.map(group => [group.getAttribute("aria-label"), Array.from(group.querySelectorAll('[role="option"]'), row => row.textContent)]))).toEqual([
-      ["Cart and 1 more", ["1Cart", "3Payment"]], ["Frames without links", ["6Card"]],
+      ["Cart and 1 more", ["1Cart", "2Payment"]], ["Frames without links", ["4.1Card"]],
     ]);
     expect(await frame.evaluate(() => document.activeElement?.textContent)).toBe("1Cart");
     await frame.page().keyboard.press("ArrowDown");
-    expect(await frame.evaluate(() => document.activeElement?.textContent)).toBe("3Payment");
+    expect(await frame.evaluate(() => document.activeElement?.textContent)).toBe("2Payment");
     await frame.page().keyboard.press("Escape");
     expect(await list.isHidden()).toBe(true);
     expect(await frame.evaluate(() => document.activeElement?.id)).toBe("play");
@@ -3842,9 +3842,9 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
 
   test("each top-level frame has its drawer row's words in a label just above its top-left corner, and a press selects that frame", async () => {
     const frame = await openCanvas(`${playBoard}<section data-doan-frame="narrow" style="width:40px;height:40px"></section>`, 320);
-    // Nested Row and Card have none but keep their numbers; Cart and Payment carry the drawer's Play mark; a frame narrower than 56 px on screen has none.
-    expect(await shownLabels(frame)).toEqual([["1. Cart", true], ["3. Payment", true], ["4. Bad", false], ["5. Screen", false], ["7. Plain", false]]);
-    expect(await frameLabelOf(frame, "8. narrow").isHidden()).toBe(true);
+    // Nested Row and Card have none, and top-level frames take the board's hierarchical numbers; Cart and Payment carry the drawer's Play mark; a frame narrower than 56 px on screen has none.
+    expect(await shownLabels(frame)).toEqual([["1. Cart", true], ["2. Payment", true], ["3. Bad", false], ["4. Screen", false], ["5. Plain", false]]);
+    expect(await frameLabelOf(frame, "6. narrow").isHidden()).toBe(true);
     expect(await frame.locator("#frame-labels").getAttribute("aria-hidden")).toBe("true");
     expect(await frame.locator("#frame-labels [tabindex]").count()).toBe(0);
     // Cart is at the canvas's top left, Payment 200 canvas px below it. Read in the page: a box Playwright reads inside the
@@ -3869,22 +3869,22 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     await placed();
     await frame.locator("#board").press("Shift+Digit0");
     const view = await scrollOf(frame);
-    await frameLabelOf(frame, "3. Payment").click();
+    await frameLabelOf(frame, "2. Payment").click();
     await expect.poll(() => reason(frame)).toBe("Play “Payment”");
     expect(await frame.locator("#size-label").textContent()).toBe("320 × 200");
     // The pointer is still on it, so it shows the hover too.
-    await expect.poll(() => labelClass(frame, "3. Payment")).toBe("selected hover");
+    await expect.poll(() => labelClass(frame, "2. Payment")).toBe("selected hover");
     expect(await frame.evaluate(() => document.activeElement?.id)).toBe("board");
     expect(await scrollOf(frame)).toEqual(view);
     // Esc once leaves a top-level frame.
     await frame.page().keyboard.press("Escape");
     await frame.locator("#selection-box").waitFor({ state: "hidden" });
-    expect(await labelClass(frame, "3. Payment")).toBe("hover");
+    expect(await labelClass(frame, "2. Payment")).toBe("hover");
     // ⌘ and Shift press as a plain press does; an element inside a frame does not select its label.
     await frameLabelOf(frame, "1. Cart").click({ modifiers: ["Meta"] });
     await expect.poll(() => labelClass(frame, "1. Cart")).toBe("selected hover");
-    await frameLabelOf(frame, "4. Bad").click({ modifiers: ["Shift"] });
-    await expect.poll(() => labelClass(frame, "4. Bad")).toBe("selected hover");
+    await frameLabelOf(frame, "3. Bad").click({ modifiers: ["Shift"] });
+    await expect.poll(() => labelClass(frame, "3. Bad")).toBe("selected hover");
     await selectDirect(frame, '[data-doan-id="buy"]');
     await expect.poll(() => frame.locator("#size-label").textContent()).toBe("120 × 40");
     expect(await frame.locator("#frame-labels .frame-label.selected").count()).toBe(0);
@@ -4016,7 +4016,7 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     await frame.locator("#selection-box").waitFor();
     await frame.page().keyboard.down("Alt");
     try {
-      await frameLabelOf(frame, "3. Payment").hover();
+      await frameLabelOf(frame, "2. Payment").hover();
       await frame.locator("#measure").waitFor();
       const lines = appMeasureLines({ x: 20, y: 20, width: 120, height: 40 }, { x: 0, y: 200, width: 320, height: 200 }).filter(line => !line.dashed);
       expect(await frame.locator("#measure .measure-label:not([hidden])").allTextContents()).toEqual(lines.map(line => String(line.to - line.from)));
@@ -4216,8 +4216,8 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
   });
 
   test("at 56 px a four-digit number and the Play icon stay whole; only the name is cut", async () => {
-    const nested = Array.from({ length: 998 }, (_, i) => `<i data-doan-frame="n${i}" style="display:block;height:0"></i>`).join("");
-    const frame = await openCanvas(`<section data-doan-frame="host" style="height:40px">${nested}</section><section data-doan-frame="last" data-doan-title="A long frame name" data-doan-prototype="56x40" style="width:56px;height:40px"></section>`, 320);
+    const before = Array.from({ length: 999 }, (_, i) => `<i data-doan-frame="n${i}" style="display:block;width:0;height:0"></i>`).join("");
+    const frame = await openCanvas(`${before}<section data-doan-frame="last" data-doan-title="A long frame name" data-doan-prototype="56x40" style="width:56px;height:40px"></section>`, 320);
     const tag = frameLabelOf(frame, "1000. A long frame name");
     await tag.waitFor();
     const parts = await tag.evaluate(el => {
