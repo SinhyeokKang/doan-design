@@ -1,7 +1,7 @@
 import { canvasKind } from "../formats/canvasPath";
 import type { OpenFrameResult, OpenRequest, OpenResponse } from "../formats/types";
 import { groupProjects } from "../renderer/homeCards";
-import { isAbsolutePath, PLATFORM, type Platform } from "./platform";
+import { isAbsolutePath, PLATFORM, sameRoot, type Platform } from "./platform";
 import type { FolderEntry } from "./view";
 
 export interface OpenLink { root: string; canvas: string; frame?: string }
@@ -13,11 +13,11 @@ export function linksInArgv(argv: readonly string[]): string[] {
   return argv.filter(arg => /^doan:/i.test(arg));
 }
 
-// The root as the CLI writes it: macOS `/…`; Windows `C:/…` (work_rules.go canvasLink), returned with `\` as roots
-// are stored. Neither takes a `\` or a `..` segment.
+// The root as the CLI writes it: macOS `/…`; Windows `C:/…` (work_rules.go canvasLink), returned with `\` and an
+// uppercase drive letter. Neither takes a `\` or a `..` segment.
 function linkRoot(root: string | null, platform: Platform): string | null {
   if (root === null || root.split("/").includes("..") || /[\u0000-\u001f\u007f\\]/.test(root)) return null;
-  if (platform === "win32") return /^[A-Za-z]:\//.test(root) ? root.replace(/\//g, "\\") : null;
+  if (platform === "win32") return /^[A-Za-z]:\//.test(root) ? root[0]!.toUpperCase() + root.slice(1).replace(/\//g, "\\") : null;
   return isAbsolutePath(root, platform) ? root : null;
 }
 
@@ -29,7 +29,8 @@ export function parseOpenLink(text: string, platform: Platform = PLATFORM): Open
     decodeURIComponent(text);
     url = new URL(text);
   } catch { return null; }
-  if (url.protocol !== "doan:" || url.host !== "open" || url.pathname !== "" || url.username || url.password || url.hash) return null;
+  // Windows' protocol launch hands Doan `doan://open/?…`, with a `/` path the CLI never wrote.
+  if (url.protocol !== "doan:" || url.host !== "open" || (url.pathname !== "" && !(platform === "win32" && url.pathname === "/")) || url.username || url.password || url.hash) return null;
   const keys = [...url.searchParams.keys()];
   if (keys.join(",") !== "root,canvas" && keys.join(",") !== "root,canvas,frame") return null;
   const root = linkRoot(url.searchParams.get("root"), platform), canvas = url.searchParams.get("canvas"), frame = url.searchParams.get("frame");
@@ -47,10 +48,11 @@ interface LinkFolder {
 // The checks a doan:// link and a `doan open` request share (ARCHITECTURE §7 'Deep links' 'Security boundary'). A root
 // still loading is not a list refusal; the caller decides. `project` is the sidebar card name.
 export type OpenTarget = ({ kind: "listed" } & OpenLink) | { kind: "unregistered-root" } | { kind: "loading"; project: string } | { kind: "canvas-not-listed"; project: string };
-export function resolveOpenTarget(link: OpenLink, entries: readonly LinkFolder[]): OpenTarget {
-  const entry = entries.find(entry => entry.path === link.root);
+export function resolveOpenTarget(link: OpenLink, entries: readonly LinkFolder[], platform: Platform = PLATFORM): OpenTarget {
+  const entry = entries.find(entry => sameRoot(entry.path, link.root, platform));
   if (!entry) return { kind: "unregistered-root" };
-  if (entry.kind === "list" && entry.canvases?.some(row => row.path === link.canvas)) return { kind: "listed", ...link };
+  // The stored spelling, which the renderer looks the root up by.
+  if (entry.kind === "list" && entry.canvases?.some(row => row.path === link.canvas)) return { kind: "listed", ...link, root: entry.path };
   return { kind: entry.kind === "loading" ? "loading" : "canvas-not-listed", project: projectName(entry, entries) };
 }
 function projectName(entry: LinkFolder, entries: readonly LinkFolder[]): string {
@@ -63,7 +65,7 @@ function projectName(entry: LinkFolder, entries: readonly LinkFolder[]): string 
 export function resolveOpenLink(text: string, entries: readonly LinkFolder[], platform: Platform = PLATFORM): OpenLinkResult {
   const link = parseOpenLink(text, platform);
   if (!link) return { kind: "malformed" };
-  const target = resolveOpenTarget(link, entries);
+  const target = resolveOpenTarget(link, entries, platform);
   if (target.kind === "listed") return { ...target, kind: "navigate" };
   if (target.kind === "loading") return { kind: "canvas-not-listed", project: target.project };
   return target;

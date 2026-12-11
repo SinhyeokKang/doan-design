@@ -617,8 +617,8 @@ func TestOpenLinkCasesFollowEncodingRule(t *testing.T) {
 	for _, entry := range cases.Build {
 		root := entry.Root
 		if entry.Platform == "win32" {
-			// A Windows root travels with forward slashes.
-			root = strings.ReplaceAll(root, `\`, "/")
+			// A Windows root travels with forward slashes and an upper-case drive letter.
+			root = strings.ToUpper(root[:1]) + strings.ReplaceAll(root[1:], `\`, "/")
 		}
 		got := "doan://open?root=" + encode(root) + "&canvas=" + encode(entry.Path)
 		if entry.Frame != nil {

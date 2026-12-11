@@ -36,6 +36,12 @@ export function isAbsolutePath(value: string, platform: Platform = PLATFORM): bo
   return platform === "win32" ? /^[A-Za-z]:[\\/]/.test(value) : value.startsWith("/");
 }
 
+// Two spellings of one registered root: Windows drive letters differ in case (`c:\` from cmd, `C:\` from Go).
+export function sameRoot(a: string, b: string, platform: Platform = PLATFORM): boolean {
+  if (platform !== "win32" || !/^[A-Za-z]:/.test(a) || !/^[A-Za-z]:/.test(b)) return a === b;
+  return a[0]!.toUpperCase() === b[0]!.toUpperCase() && a.slice(1) === b.slice(1);
+}
+
 export function pathFor(platform: Platform = PLATFORM): typeof posix {
   return platform === "win32" ? win32 : posix;
 }

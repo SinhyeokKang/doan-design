@@ -7,7 +7,10 @@ import type { FolderEntry } from "./view";
 // A case without a platform is a macOS one.
 const platformOf = (item: object) => "platform" in item && item.platform === "win32" ? "win32" : "darwin";
 for (const item of cases.build) test(`reads shared link: ${item.name}`, () => {
-  expect(parseOpenLink(item.expected, platformOf(item))).toEqual({ root: item.root, canvas: item.path, ...("frame" in item ? { frame: item.frame } : {}) });
+  expect(parseOpenLink(item.expected, platformOf(item))).toEqual({ root: "readRoot" in item ? item.readRoot : item.root, canvas: item.path, ...("frame" in item ? { frame: item.frame } : {}) });
+});
+for (const item of cases.accept) test(`reads shared accepted link: ${item.name}`, () => {
+  expect(parseOpenLink(item.url, platformOf(item))).toEqual({ root: item.root, canvas: item.path, ...("frame" in item ? { frame: item.frame } : {}) });
 });
 for (const item of cases.refuse) test(`refuses shared link: ${item.name}`, () => {
   expect(parseOpenLink(item.url, platformOf(item))).toBeNull();
@@ -105,6 +108,22 @@ test("on Windows reads a drive root with slashes and returns it as stored", () =
   expect(parseOpenLink(link("C:/Users/repo"), "darwin")).toBeNull();
   expect(resolveOpenLink(link("C:/Users/repo"), [{ path: "C:\\Users\\repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }], "win32"))
     .toEqual({ kind: "navigate", root: "C:\\Users\\repo", canvas: ".doan/canvases/a.html" });
+});
+
+// F-LINK-1/2/4: the protocol launch's `doan://open/?…` and a drive letter in either case reach the registered root.
+test("on Windows resolves a launch link to the registered root whatever the drive letter's case", () => {
+  const listed = (path: string) => [{ path, kind: "list", canvases: [{ path: ".doan/canvases/a.html" }] }];
+  for (const stored of ["C:\\Users\\repo", "c:\\Users\\repo"]) {
+    for (const url of ["doan://open/?root=C%3A%2FUsers%2Frepo&canvas=.doan%2Fcanvases%2Fa.html", "doan://open?root=c%3A%2FUsers%2Frepo&canvas=.doan%2Fcanvases%2Fa.html"]) {
+      expect(resolveOpenLink(url, listed(stored), "win32")).toEqual({ kind: "navigate", root: stored, canvas: ".doan/canvases/a.html" });
+    }
+    // `doan open` sends the root as given; the navigation names the stored one.
+    expect(resolveOpenTarget({ root: "C:\\Users\\repo", canvas: ".doan/canvases/a.html" }, listed(stored), "win32")).toEqual({ kind: "listed", root: stored, canvas: ".doan/canvases/a.html" });
+  }
+  // Only the drive letter: another folder's case is another root, and macOS compares literally.
+  expect(resolveOpenLink("doan://open?root=C%3A%2FUSERS%2Frepo&canvas=.doan%2Fcanvases%2Fa.html", listed("C:\\Users\\repo"), "win32")).toEqual({ kind: "unregistered-root" });
+  expect(resolveOpenTarget({ root: "/Users/Repo", canvas: ".doan/canvases/a.html" }, listed("/Users/repo"), "darwin")).toEqual({ kind: "unregistered-root" });
+  expect(resolveOpenLink("doan://open/?root=%2FUsers%2Frepo&canvas=.doan%2Fcanvases%2Fa.html", listed("/Users/repo"), "darwin")).toEqual({ kind: "malformed" });
 });
 
 test("finds links among a launch's arguments", () => {

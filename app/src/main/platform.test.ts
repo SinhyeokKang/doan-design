@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { cliFileName, envPath, INSTALL_FOLDER_NAME, insidePath, isAbsolutePath, isInstalledLocation, PLATFORM, slashed, spawnOptions, withPath } from "./platform";
+import { cliFileName, envPath, INSTALL_FOLDER_NAME, insidePath, isAbsolutePath, isInstalledLocation, PLATFORM, sameRoot, slashed, spawnOptions, withPath } from "./platform";
 
 describe("PLATFORM", () => {
   test("is darwin on this Mac, where the app's tests run", () => {
@@ -70,6 +70,14 @@ describe("isAbsolutePath", () => {
     expect(isAbsolutePath("\\\\.\\pipe\\x", "win32")).toBe(false);
     expect(isAbsolutePath("C:\\a\0b", "win32")).toBe(false);
   });
+});
+
+test("sameRoot ignores only a Windows drive letter's case", () => {
+  expect(sameRoot("c:\\Users\\repo", "C:\\Users\\repo", "win32")).toBe(true);
+  expect(sameRoot("C:\\Users\\repo", "C:\\users\\repo", "win32")).toBe(false);
+  expect(sameRoot("C:\\repo", "D:\\repo", "win32")).toBe(false);
+  expect(sameRoot("/Users/repo", "/users/repo", "darwin")).toBe(false);
+  expect(sameRoot("c:/repo", "C:/repo", "darwin")).toBe(false);
 });
 
 describe("insidePath", () => {
