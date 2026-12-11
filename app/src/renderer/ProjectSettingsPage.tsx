@@ -26,7 +26,7 @@ import {
 } from "./sourcePresentation";
 import type { MenuPoint } from "./contextMenu";
 import { ProjectImageWell } from "./ProjectImageWell";
-import { imageDragAccepted, imageDropFile, imageWellView, projectImageFailure } from "./projectImageRules";
+import { imageDragAccepted, imageDropFile, imageRow, imageWellView, projectImageFailure } from "./projectImageRules";
 import { StorageDescription } from "./StorageChoice";
 import { STORAGE_LABELS, storageSectionView, storedNote, switchNote, type StorageChoice, type SwitchNote } from "./storageRules";
 import { DEVICE, FILE_MANAGER, picksFileOrFolder } from "./windowPlatform";
@@ -406,8 +406,12 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     onAction(action, root, text => { if (live.current) setNotice(text); });
   }
 
-  // The image is the main checkout's file, so it shows on a problem worktree too, but only a listed one changes it.
-  const imageView = imageWellView({ image: entry?.projectImage, readonly: entry?.kind !== "list", locked: !!busy || picking || reading || confirming, working: imageWork !== null, home: homeDirectory });
+  const lastCommon = new Map(entries.flatMap(item => item.lastCommon ? [[item.path, item.lastCommon] as const] : []));
+  const projectCard = groupProjects(entries, lastCommon).find(card => card.rows.some(row => row.path === root));
+  // The image is the main checkout's file, so it shows on a problem worktree too (from another worktree when this one
+  // was never listed), but only a listed one changes it.
+  const imageEntry = entry?.projectImage ? entry : (projectCard && imageRow(projectCard.rows)) ?? entry;
+  const imageView = imageWellView({ image: imageEntry?.projectImage, readonly: entry?.kind !== "list", locked: !!busy || picking || reading || confirming, working: imageWork !== null, home: homeDirectory });
   const imageBlocked = imageView.kind !== "button" || imageView.disabled;
   async function chooseImage() {
     if (imageBlocked) return;
@@ -415,7 +419,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     imageFocus.current = true; setImageFailure(null); setImageMenu({ open: false, at: null }); setImageWork("pick");
     try {
       const selected = await window.doan.chooseConfigPath(root, "thumbnail");
-      if (!live.current || stale !== generation.current) return;
+      if (!live.current || stale !== generation.current) { imageFocus.current = false; return; }
       if (selected.kind === "selected") await writeImage({ root, op: "setThumbnail", choiceId: selected.choiceId }, stale);
       else if (selected.kind === "unavailable") setImageFailure(projectImageFailure("set", selected));
     } catch (failure) { if (live.current && stale === generation.current) setImageFailure(projectImageFailure("set", { kind: "error", message: failure instanceof Error ? failure.message : String(failure) })); }
@@ -434,6 +438,8 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   async function writeImage(request: ProjectImageWrite, stale: number) {
     setImageWork("write");
     const reply = await window.doan.writeProjectImage(request);
+    // The page moved to another worktree meanwhile: its well is not the one pressed.
+    if (stale !== generation.current) imageFocus.current = false;
     if (!live.current || stale !== generation.current || reply.kind === "thumbnail") return;
     setImageFailure(projectImageFailure(request.op === "clearThumbnail" ? "clear" : "set", reply));
   }
@@ -485,8 +491,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     setImageMenu({ open, at: open ? at : null });
   }
 
-  const lastCommon = new Map(entries.flatMap(item => item.lastCommon ? [[item.path, item.lastCommon] as const] : []));
-  const title = groupProjects(entries, lastCommon).find(card => card.rows.some(row => row.path === root))?.name ?? root.split("/").filter(Boolean).at(-1) ?? root;
+  const title = projectCard?.name ?? root.split("/").filter(Boolean).at(-1) ?? root;
   const branch = entry ? cardRow(entry, null, null).summary?.branch : undefined;
   const status = (section: Section) => busy === section ? <span className="settings-saved pending" role="status">Saving</span>
     : saved === section ? <span className="settings-saved" role="status"><Check aria-hidden="true" />Saved</span> : null;
@@ -620,7 +625,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
         <header className="settings-header" {...imageDropHandlers}>
           <div className="settings-header-copy">
             <div className="project-settings-title-row">
-              <ProjectImageWell name={title} root={root} view={imageView} dropping={imageDrop} menu={imageMenu} onMenu={openImageMenu}
+              <ProjectImageWell name={title} root={imageEntry?.path ?? root} view={imageView} dropping={imageDrop} menu={imageMenu} onMenu={openImageMenu}
                 onChoose={() => void chooseImage()} onRemove={() => void changeImage({ root, op: "clearThumbnail" })} wellRef={node => { imageWell.current = node; }} />
               <h1 className="settings-title project-settings-title" id="project-settings-title" tabIndex={-1} ref={node => { heading.current = node; }}>
                 {title}

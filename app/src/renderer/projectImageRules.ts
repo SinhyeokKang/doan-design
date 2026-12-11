@@ -1,5 +1,6 @@
 import type { ProjectImageWriteReply } from "../main/configBridge";
 import type { ProjectImage } from "../main/projectImage";
+import type { FolderEntry } from "../main/view";
 import { displayPath } from "./projectDisplay";
 
 // What a `.shell-thumbnail` draws for a folder: the hue and initial, an empty tile while bytes it knows of are on their
@@ -17,6 +18,12 @@ export function thumbnailView(image: ProjectImage | undefined, firstRead: boolea
   if (image.kind !== "available" || image.hash === undefined) return INITIAL;
   if (!blob) return PENDING;
   return blob.url === null ? INITIAL : { kind: "image", url: blob.url };
+}
+
+// A project's worktrees share one thumbnail root, but a row never listed since launch carries no image state, so a
+// project reads its first row that does.
+export function imageRow(rows: readonly FolderEntry[]): FolderEntry | undefined {
+  return rows.find(row => row.projectImage !== undefined) ?? rows[0];
 }
 
 export type WellView =

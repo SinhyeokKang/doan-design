@@ -1872,6 +1872,26 @@ describe("the project image well", () => {
     expect(wellProps().view).toMatchObject({ disabled: false });
   });
 
+  test("a problem worktree never listed since launch shows the project's image from another worktree", async () => {
+    const other = "/Users/alex/code/acme-web-login";
+    await open({ entries: [{ ...missing(), lastCommon: `${ROOT}/.git` }, { ...listed(other), projectImage: { ...IMAGE, hash: "h1" } }] });
+    expect(wellProps().view).toEqual({ kind: "static" });
+    expect(wellProps().root).toBe(other);
+  });
+
+  test("a pick that ends after the page moved to another worktree leaves no focus to steal", async () => {
+    let pick!: (value: unknown) => void;
+    doan.chooseConfigPath = vi.fn(() => new Promise(resolve => { pick = resolve; }));
+    const other = "/Users/alex/code/acme-web-login";
+    const focus = vi.fn();
+    await open({ entries: [withImage(), listed(other)] });
+    wellProps().wellRef(Object.assign(new HTMLButtonElement(), { focus }) as unknown as HTMLButtonElement);
+    wellProps().onChoose(); render();
+    render({ entries: [withImage(), listed(other)], reroot: { from: ROOT, root: other, seq: 1 } }); render();
+    pick({ kind: "cancelled" }); await flush(); render(); render();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   test("a problem worktree shows the image as a plain thumbnail", async () => {
     await open({ entries: [{ ...missing(), projectImage: { ...IMAGE, hash: "h1" } }] });
     expect(wellProps().view).toEqual({ kind: "static" });

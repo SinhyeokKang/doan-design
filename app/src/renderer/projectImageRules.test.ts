@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ProjectImage } from "../main/projectImage";
-import { IMAGE_MENU_ITEMS, imageDragAccepted, imageDropFile, imageWellView, projectImageFailure, thumbnailView, type DragItem } from "./projectImageRules";
+import { IMAGE_MENU_ITEMS, imageDragAccepted, imageRow, imageDropFile, imageWellView, projectImageFailure, thumbnailView, type DragItem } from "./projectImageRules";
 
 const HOME = "/Users/ada";
 const available: ProjectImage = { kind: "available", root: "/Users/ada/code/acme-web", path: "/Users/ada/code/acme-web/.doan/thumbnail.png" };
@@ -131,5 +131,18 @@ describe("thumbnailView: what a thumbnail draws for a folder", () => {
   test("a folder still on its first read is pending; one never listed otherwise draws the hue and initial", () => {
     expect(thumbnailView(undefined, true, undefined)).toEqual({ kind: "pending" });
     expect(thumbnailView(undefined, false, undefined)).toEqual({ kind: "initial" });
+  });
+});
+
+describe("imageRow: the row a project card's thumbnail reads", () => {
+  const ROW_IMAGE: ProjectImage = { ...withImage };
+  test("the first row that carries an image state, since a project's worktrees share one thumbnail root", () => {
+    const rows = [{ path: "/w", kind: "notFound" as const }, { path: "/m", kind: "list" as const, servedRev: 0, canvases: [], projectImage: ROW_IMAGE }];
+    expect(imageRow(rows)).toBe(rows[1]);
+  });
+  test("no row with one: the first row, which draws the hue and initial", () => {
+    const rows = [{ path: "/w", kind: "notFound" as const }, { path: "/m", kind: "loading" as const }];
+    expect(imageRow(rows)).toBe(rows[0]);
+    expect(imageRow([])).toBeUndefined();
   });
 });

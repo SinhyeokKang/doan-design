@@ -1004,3 +1004,18 @@ it("gives a project row's image thumbnail the chevron's place on hover, as the h
     expect(render(null)).toContain('<span class="shell-lead"><span class="shell-thumbnail has-image" aria-hidden="true"><img src="blob:demo" alt="" draggable="false"/></span><button type="button" class="shell-disclosure"');
   } finally { projectImages.setFolders([]); vi.unstubAllGlobals(); }
 });
+
+// A row never listed since launch carries no image state; the card reads the first row that does.
+it("draws a project's image on its row and drag source even when the first worktree is missing", async () => {
+  const { projectImages } = await import("./projectImageStore");
+  vi.stubGlobal("window", { doan: { getProjectImage: vi.fn(async () => ({ hash: "h1", bytes: new Uint8Array([1]) })) } });
+  vi.stubGlobal("URL", Object.assign(Object.create(URL) as typeof URL, { createObjectURL: vi.fn(() => "blob:demo"), revokeObjectURL: vi.fn() }));
+  try {
+    const listed: FolderEntry = { ...entry, path: "/other", canvases: [], projectImage: { kind: "available", root: "/repo", path: "/repo/.doan/thumbnail.png", hash: "h1" } };
+    const gone: FolderEntry = { path: "/repo", kind: "notFound" };
+    projectImages.setFolders([gone, listed]);
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    const html = renderToStaticMarkup(<ShellSidebar cards={[{ key: "common", name: "demo", rows: [gone, listed] }]} projects={{ common: { roots: ["/repo", "/other"], selectedRoot: "/repo", expanded: false } }} loaded={null} canvas={undefined} homeDirectory={null} search={vi.fn()} toggle={vi.fn()} disclose={vi.fn()} toggleGroup={vi.fn()} setFolders={vi.fn()} sort={vi.fn()} worktree={vi.fn()} open={vi.fn()} overview={vi.fn()} action={vi.fn()} remove={async () => {}} projectSettings={vi.fn()} canvasMenu={NO_CANVAS_MENU} />);
+    expect(html).toContain('<span class="shell-lead"><span class="shell-thumbnail has-image" aria-hidden="true"><img src="blob:demo"');
+  } finally { projectImages.setFolders([]); vi.unstubAllGlobals(); }
+});
