@@ -48,11 +48,11 @@ export function gitArgs(top: string, step: PullStep): string[] {
 // Settings git or Git LFS documents as naming a program to run, and those that move where the fast-forward writes.
 // Allowed: a credential helper by bare name (git-credential-<name> from the person's PATH) and the standard Git LFS
 // filter lines exactly as `git lfs install` writes them.
-const LFS_FILTERS: Record<string, readonly string[]> = {
-  clean: ["git-lfs clean -- %f"],
-  smudge: ["git-lfs smudge -- %f", "git-lfs smudge --skip -- %f"],
-  process: ["git-lfs filter-process", "git-lfs filter-process --skip"],
-};
+const LFS_FILTERS = new Map<string, readonly string[]>([
+  ["clean", ["git-lfs clean -- %f"]],
+  ["smudge", ["git-lfs smudge -- %f", "git-lfs smudge --skip -- %f"]],
+  ["process", ["git-lfs filter-process", "git-lfs filter-process --skip"]],
+]);
 const GIT_TRUE = ["true", "yes", "on", "1"];
 export function unsafeRepoConfig(entries: readonly ConfigEntry[]): string | null {
   for (const { section, subsection, key, value, name } of entries) {
@@ -61,7 +61,7 @@ export function unsafeRepoConfig(entries: readonly ConfigEntry[]): string | null
       (section === "core" && subsection === null && ["sshcommand", "gitproxy", "askpass", "alternaterefscommand", "worktree"].includes(key)) ||
       (section === "core" && subsection === null && key === "bare" && GIT_TRUE.includes(value.toLowerCase())) ||
       (section === "remote" && subsection !== null && ["uploadpack", "receivepack", "vcs"].includes(key)) ||
-      (section === "filter" && subsection !== null && key in LFS_FILTERS && !LFS_FILTERS[key]!.includes(value.trim())) ||
+      (section === "filter" && subsection !== null && LFS_FILTERS.has(key) && !LFS_FILTERS.get(key)!.includes(value.trim())) ||
       (section === "gpg" && key === "program") ||
       (section === "credential" && key === "helper" && value !== "" && !/^[A-Za-z0-9][\w.-]*$/.test(value)) ||
       (section === "lfs" && subsection === null && key === "standalonetransferagent" && value !== "") ||

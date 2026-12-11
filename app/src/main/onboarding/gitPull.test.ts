@@ -80,6 +80,10 @@ describe("unsafeRepoConfig", () => {
     expect(unsafeRepoConfig([])).toBeNull();
   });
 
+  it("reads a filter key named like an object property as a setting that runs nothing", () => {
+    expect(unsafeRepoConfig(entries("[filter \"x\"]\n\tconstructor = y\n\thasOwnProperty = z"))).toBeNull();
+  });
+
   it("refuses a filter that only starts like git-lfs", () => {
     expect(unsafeRepoConfig(entries("[filter \"lfs\"]\n\tsmudge = git-lfs-evil smudge"))).toBe("filter.lfs.smudge");
   });
