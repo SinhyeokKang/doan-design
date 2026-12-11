@@ -1,6 +1,6 @@
 # canvas-docs — tasks
 
-한 feature를 두 단계로 나눠 진행한다. 단계마다 PR을 하나씩 낸다. `/deliver bypass`는 한 번에 한 단계만 돈다.
+한 feature를 두 단계로 나눠 진행한다. `/orchestrate` 한 번이 두 단계를 모두 맡고 `feat/canvas-docs` PR 하나를 낸다. 1단계 batch를 통합하고 확인(14–16)한 뒤 2단계를 시작한다.
 - 1단계는 문서 패널, GFM 렌더, 링크, 보던 문서 맥락, CLI와 앱 제어, guide와 eval이다.
 - 2단계는 mermaid, export, 문서 안 찾기, unseen 표시다.
 
