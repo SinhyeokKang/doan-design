@@ -17,6 +17,7 @@
 | markdown 변환기 | conductor 판단 — S1-TS가 240k 조작 입력에서 가장 덜 느린 markdown-it 15.0.3 + markdown-it-footnote 4.0.0을 골랐다. main은 돌리지 않고 문서 페이지에서만 돈다 |
 | NOTICE 갱신 | conductor 판단 — 루트 NOTICE는 제3자 패키지를 적지 않는 것이 지금 규약이다(react-markdown도 없다, ARCHITECTURE §9 'Notices'). 새 패키지로 NOTICE를 바꾸지 않는다 |
 | 문서 fingerprint 출처(task 19) | 2단계 `/tdd` 전에 S2-APP가 제안하고 conductor가 정한다. 제품 동작이 바뀌면 사용자에게 묻는다 |
+| `active`의 `doc`에 문제 있는 문서 | conductor 판단 — spec은 오류 상태 문서도 에이전트에게 알린다. v15 `docPath`는 `.md`를 요구하지 않는 깨끗한 레포 기준 경로로 넓히고, 그 모양이 아닌 경로(절대, URL, 빈 값)를 보일 때만 앱이 `doc: null`을 보낸다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
 
 ## Batch
@@ -47,7 +48,6 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 
 (batch를 통합할 때마다 여기에 적는다.)
 
-- 중단 시점 상태(사용량 한도로 멈췄다, 아직 아무 batch도 통합하지 않았다):
-  - S1-TS: `133f6817a`·`79d90e416`·`d15135624`(수정 라운드 1). 독립 리뷰 🔴 0. 남은 것: `doc-ref` fixture 테스트(S1-GO 통합 뒤).
-  - S1-GO: `dfafd1090..86d405b54`(7커밋). go test·vet·windows vet·typecheck 통과. 남은 것: `npm --prefix app test` 미완료, 독립 리뷰 전.
-  - 다음 순서: S1-GO 독립 리뷰 → 두 batch cherry-pick → S1-TS에 fixture 테스트 → S1-APP.
+- S1-TS 통합: `b0675cf18`·`4110977fc`·`10b7ef35a`. 리뷰 1회(🔴 0, 🟡 2 → 수정 라운드 1에서 고침).
+- S1-GO 통합: `559982975`..`8398a7dd1`(9커밋). 리뷰 1회(🔴 0, 🟡 3 → 🟡1·2 수정 라운드 1에서 고침, 🟡3은 S1-APP로 넘김).
+- 리뷰가 남긴 한계(BACKLOG 후보): 960 창에서 문서 패널 0–36px, NFC/NFD 이름이 다른 `.md` 링크는 거절, 문서 경로의 폴더를 읽을 수 없으면 `doan check` 전체 실패, macOS 이름에 `:`가 든 문서는 `active`에서 `doc: null`.
