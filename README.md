@@ -7,17 +7,16 @@
   <a href="https://github.com/SinhyeokKang/doan-design/releases/latest"><img src="https://img.shields.io/github/v/release/SinhyeokKang/doan-design?style=flat-square&color=7c3aed&label=release" alt="Latest release" /></a>
   <img src="https://img.shields.io/badge/license-Apache--2.0-7c3aed?style=flat" alt="License: Apache-2.0" />
   <img src="https://img.shields.io/badge/macOS-Apple%20silicon-7c3aed?style=flat-square" alt="Supported platform: macOS on Apple silicon" />
+  <img src="https://img.shields.io/badge/Windows-x64-7c3aed?style=flat-square" alt="Supported platform: Windows x64" />
   <img src="https://img.shields.io/badge/Claude%20Code%20%C2%B7%20Codex%20%C2%B7%20Grok%20Build%20%C2%B7%20Antigravity%20%C2%B7%20Copilot-supported-7c3aed?style=flat-square" alt="Supported agent CLIs: Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot" />
 </p>
 
 <p align="center">
   <strong>The agent draws; you view and point.</strong><br/>
-  A Mac app and CLI where Claude Code, Codex, Grok Build, Antigravity or GitHub Copilot writes design drafts as HTML canvases inside your code repo, and you talk to the agent about them, pointing at frames and elements.
+  An app and CLI for macOS and Windows where Claude Code, Codex, Grok Build, Antigravity or GitHub Copilot writes design drafts as HTML canvases inside your code repo, and you talk to the agent about them, pointing at frames and elements.
 </p>
 
-<h3 align="center"><a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><ins>Download for macOS (Apple silicon)</ins></a></h3>
-
-<p align="center"><a href="https://doan.design">doan.design</a></p>
+<h3 align="center"><a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><ins>Download for macOS (Apple silicon)</ins></a> · <a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-windows-x64-setup.exe"><ins>Download for Windows (x64)</ins></a></h3>
 
 <p align="center">
   <img src="docs/assets/readme/hero.png" alt="Doan: a canvas in the repo, open beside its conversation" width="960" />
@@ -196,10 +195,21 @@ Every agent runs through its installed CLI (Antigravity through `agy`), which fi
 
 ## Install
 
+### Install on macOS
+
 - macOS on Apple silicon.
 - Download [`Doan-macos-arm64.dmg`](https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg) from the [latest release](https://github.com/SinhyeokKang/doan-design/releases/latest), move Doan to Applications and open it. Each launch from Applications links the `doan` command and the skill for the five agents, with no setup screen; Settings > About shows anything that could not be set up.
+
+### Install on Windows
+
+- Windows x64.
+- Download [`Doan-windows-x64-setup.exe`](https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-windows-x64-setup.exe) from the [latest release](https://github.com/SinhyeokKang/doan-design/releases/latest) and run it. The installer isn't code-signed yet, so Windows SmartScreen may stop it: choose **More info**, then **Run anyway**. Doan installs for your user account, with no administrator prompt, and opens from the Start menu.
+- Each launch of the installed copy adds the `doan` command to your user PATH and links the skill for the five agents. Terminals that were already open don't see the new PATH, so open a new one to use `doan`.
+
+### First run and updates
+
 - First run picks your buddy, signs in to your agents and adds a project: a local folder or a GitHub repository URL. Doan's files can live in the code repo or in a separate repository that links the code's checkouts.
-- Doan updates itself. A copy in Applications checks GitHub Releases at launch and every 6 hours, downloads a new version in the background, and installs it when you press Restart to Update or quit Doan. Settings > About shows the version, checks on demand and can turn automatic checks off.
+- Doan updates itself. An installed copy (on macOS, the one in Applications) checks GitHub Releases at launch and every 6 hours, downloads a new version in the background, and installs it when you press Restart to Update or quit Doan. Settings > About shows the version, checks on demand and can turn automatic checks off.
 
 ## Example prompts
 
@@ -220,7 +230,7 @@ Pull requests are paused for now; issues are welcome. Report bugs and suggest fe
 
 ### Build from source
 
-Requirements: macOS on Apple silicon, Node.js with npm (see `.node-version`), Go (see `go.mod`), and Xcode 26 or later for packaging (its `actool` compiles the app icon).
+Requirements: macOS on Apple silicon, Node.js with npm (see `.node-version`), Go (see `go.mod`), and Xcode 26 or later for packaging (its `actool` compiles the app icon). The Windows installer is cross-built on a Mac too; there is no build on Windows.
 
 ```sh
 npm --prefix app ci
