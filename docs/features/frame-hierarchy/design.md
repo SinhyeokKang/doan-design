@@ -15,6 +15,8 @@
 | Quick Open 검색 | 상위 frame 이름도 찾는다. 자기 이름보다 낮은 순위 |
 | `ls` 번호 | frame에 `number` 문자열 |
 | eval | 그룹 frame 사용을 보는 `/agent-eval` 시나리오 하나 추가 |
+| drawer 모양 | 단계 24 px, 조상마다 세로선(24 px 칸의 가운데, 인스펙터 element 메뉴와 같은 규칙), 깊이별 고정 번호 열(오른쪽 정렬). 프로토타입 drawer는 평평함 |
+| Quick Open 상위 일치 | 설명 줄의 일치한 상위 이름에 밑줄 |
 
 ## 범위 게이트
 
@@ -40,7 +42,7 @@ PRODUCT §3 Out of scope 2(최소 규약)에 닿지 않는다. 계층은 이미 
   - `frameDrawer.ts:73`과 `prototypePlay.ts:97`: `canvasView.frameLabel`(번호 없음)과 함께 자리에서 `index + 1`을 만든다. `prototypePlay.ts`는 메인 창 툴바의 Play drawer다.
   - 번호 타입: `FrameDrawerRow.number`(`frameDrawer.ts:27`), `frameDrawerList.ts`의 `DrawerFrame.number`·`DrawerRow.number`. 정수에서 문자열로 바뀐다.
   - `FrameListBody.tsx`, `CanvasHeader.tsx`는 `row.number`를 보여 줄 뿐이다. 행의 접근성 이름에서 번호와 이름이 붙어 읽히지 않게 한다(`CanvasHeader.tsx:157`은 span 둘이 공백 없이 붙어 있다).
-- drawer 행: 단계마다 들여쓴다. 들여쓰기는 번호까지 포함해 행 전체를 민다. 단계 폭, 최대 들여쓰기, 번호 열 폭(지금 최소 24 px는 `12.10.3`을 담지 못한다)은 draft에서 정한다. 행은 `listbox`의 `option`이다(`option`은 `aria-level`을 받지 않으므로 단계는 번호로 읽힌다).
+- drawer 행: 단계마다 24 px 들여쓰고, 인스펙터 element 메뉴처럼 조상마다 1 px `--border-standard` 세로선을 긋는다(각 24 px 들여쓰기 칸의 가운데 12 px, 최대 3개). 번호 열은 깊이마다 고정 폭이고 번호를 오른쪽에 붙인다. 프로토타입 drawer와 Play drawer는 들여쓰기와 선이 없다. 들여쓰기는 번호까지 포함해 행 전체를 민다. 단계 폭, 최대 들여쓰기, 번호 열 폭(지금 최소 24 px는 `12.10.3`을 담지 못한다)은 draft에서 정한다. 행은 `listbox`의 `option`이다(`option`은 `aria-level`을 받지 않으므로 단계는 번호로 읽힌다).
 - 보고 있는 frame: `currentFrame.ts`가 화면 가운데를 담은 가장 안쪽 frame을 고른다(지금 동작). spec에 적고 바꾸지 않는다.
 - frame 라벨(`frameLabels.ts`, `CanvasController.ts`):
   - 대상이 최상위만(`parent === undefined`)에서 모든 frame으로 바뀐다. 이름 `topFrames`(`CanvasController.ts:29`, `:3329`)도 바꾼다.
