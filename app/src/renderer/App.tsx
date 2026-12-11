@@ -66,7 +66,11 @@ import { problemView, resolvedFocus, workspaceBody, type ProblemKind, type Shown
 import { focusConversation, LOADING_DELAY_MS } from "./ConversationThread";
 import { ProjectSetupDialog } from "./ProjectSetupDialog";
 import { ProjectSettingsPage } from "./ProjectSettingsPage";
-import { useToast } from "./Toast";
+import { useToast, type ToastStep } from "./Toast";
+import { pullAgentState, type PullState } from "../main/worktreePull";
+import type { PullOutcome } from "../main/onboarding/gitPull";
+import { pullAvailability, worktreeMates } from "./sidebarRowActions";
+import { pullingMessage, pullLine, pullReasonLine, pullToast } from "./pullToast";
 import { StarPrompt } from "./StarPrompt";
 import { AddProjectsPage, type AddPageReport } from "./AddProjectsPage";
 import { addPageReturn, pageEnter, pageEscape, projectSettingsReentry, workspaceRemoved, type AddPageEvent, type AddPageOrigin, type PageName, type ShellScreen } from "./addProjectsNav";
@@ -1958,6 +1962,64 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Mark all as read: main marks what is still unread of the targets; what it could not save stays unread and Retry
   // sends those again at the versions main judged, so a later change or ending stays unread. A failure without those
   // versions (no reply, or a target main could not judge) is never sent again: the menu judges afresh.
+  // The project menu's Pull: the roots a running pull holds up (main's), and the upstream each root's last Pull named in
+  // this run. Refs, because a toast's Retry judges again long after its render.
+  const [pulling, setPulling] = useState<readonly PullState[]>([]);
+  const pullingRef = useRef(pulling);
+  pullingRef.current = pulling;
+  const workRef = useRef(work);
+  workRef.current = work;
+  const [upstreams, setUpstreams] = useState<ReadonlyMap<string, string>>(new Map());
+  const upstreamsRef = useRef(upstreams);
+  upstreamsRef.current = upstreams;
+  useEffect(() => {
+    let current = true, changed = false;
+    const stop = window.doan.onPullChanged(items => { changed = true; setPulling(items); });
+    void window.doan.getPulling().then(items => { if (current && !changed) setPulling(items); }).catch(console.error);
+    return () => { current = false; stop(); };
+  }, []);
+  // Judged from what the renderer holds; main judges the press again with the starts it alone sees.
+  function pullAvailabilityOf(root: string, lockedNow: boolean) {
+    const all = allEntriesRef.current, entry = all.find(item => item.path === root);
+    const lists = (at: string) => { const list = homeRun.current.listState(at); return typeof list === "string" ? [] : list; };
+    return pullAvailability({
+      isGit: entry?.kind === "list" ? entry.git !== undefined : entry?.lastCommon !== undefined,
+      detached: entry?.kind === "list" && entry.git?.detached !== undefined,
+      rootState: !entry || entry.kind === "notFound" ? "missing" : entry.kind === "loading" ? "loading" : entry.kind === "list" ? "list" : "other",
+      agentState: pullAgentState(worktreeMates(all, root), { pending: new Set(), conversations: lists, work: workRef.current }),
+      inFlight: pullingRef.current.find(item => item.root === root)?.state ?? null,
+      locked: lockedNow,
+    });
+  }
+  function pullItem(root: string, lockedNow: boolean): { disabled: boolean; line: string | null } | null {
+    const availability = pullAvailabilityOf(root, lockedNow);
+    if (!availability) return null;
+    if (!availability.enabled) return { disabled: true, line: pullReasonLine(availability.reason) };
+    const entry = allEntriesRef.current.find(item => item.path === root);
+    return { disabled: false, line: pullLine(upstreams.get(root), entry?.kind === "list" && !!entry.sources?.length) };
+  }
+  function pullStep(root: string): Promise<ToastStep> {
+    return window.doan.pull(root).catch((): PullOutcome => ({ kind: "failed", code: "pull_failed" })).then(outcome => {
+      const upstream = outcome.kind === "refused" ? undefined : outcome.upstream;
+      if (upstream && upstreamsRef.current.get(root) !== upstream) setUpstreams(previous => new Map(previous).set(root, upstream));
+      const shown = pullToast(live.current.projectLabel(root), outcome, homeDirectory);
+      return { message: shown.message, ...(shown.retry ? { retry: { label: "Retry", running: "Retrying", again: () => retryPull(root) } } : {}) };
+    });
+  }
+  // Retry pressed while Pull is unavailable runs nothing and says why; the page lock does not hold a toast's Retry.
+  function retryPull(root: string): ToastStep | { busy: string; result: Promise<ToastStep> } {
+    const name = live.current.projectLabel(root), availability = pullAvailabilityOf(root, false);
+    if (availability && !availability.enabled && availability.reason !== "locked") return { message: pullToast(name, { kind: "refused", reason: availability.reason }, homeDirectory).message };
+    return { busy: pullingMessage(name, upstreamsRef.current.get(root)), result: pullStep(root) };
+  }
+  // null when the pull started (the menu closes), else the reason it cannot, which the menu shows in place.
+  function pressPull(root: string): string | null {
+    const availability = pullAvailabilityOf(root, pageLocked);
+    if (availability && !availability.enabled) return pullReasonLine(availability.reason) ?? "";
+    if (!availability) return null;
+    live.current.toast.pending(pullingMessage(live.current.projectLabel(root), upstreamsRef.current.get(root)), pullStep(root));
+    return null;
+  }
   const [markingRoots, setMarkingRoots] = useState<ReadonlySet<string>>(new Set());
   async function sendMarkRead(request: MarkReadRequest): Promise<MarkReadRequest | "unjudged" | null> {
     const { root } = request;
@@ -3533,6 +3595,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     projectSettings={root => openProjectSettings(root)}
     canvasMenu={{ blocked: trashWorking, exporting: (root, path) => exporting.has(`${root}\n${path}`), exportCanvas, copyPath: copyCanvasPath, trash: openTrash }}
     markRead={{ saving: root => markingRoots.has(root), mark: (root, canvases, conversations) => void markAllRead(root, canvases, conversations) }}
+    pull={{ item: root => pullItem(root, pageLocked), press: pressPull }}
     chipDrag={{ reason: (root, row) => chipTarget(root, row), judge: chipTarget, add: addCanvasChip }}
     collapseAll={{ collapsible, collapsed: collapsedCount, run: collapseAllProjects }} addProjects={openAddProjects}
     home={home} homeCurrent={screen === "home"} goHome={() => live.current.home()} slots={shellSlots} highlight={highlight} locked={pageLocked} lockReason={lockReason} {...(onSettings ? { settings: { section: settings.section, select: selectSection, mcp: mcpShown !== false } } : {})}

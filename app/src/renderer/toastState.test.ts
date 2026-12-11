@@ -191,3 +191,17 @@ test("an expired, acted-on or dismissed toast leaves; a replaced one does not; a
   expect(run([{ type: "tick", elapsedMs: 100 }], settled)).toBe(settled);
   expect(settled.leaving).toEqual(one);
 });
+
+test("an action-less busy toast holds without a timer until an update without an action settles it in place", () => {
+  const pulling: Toast = { id: "p", message: "Pulling atlas…", busy: true };
+  let state = run([{ type: "show", toast: pulling }, { type: "tick", elapsedMs: 60_000 }]);
+  expect(isToastPaused(state)).toBe(true);
+  expect(state.toast).toEqual(pulling);
+  expect(run([{ type: "action" }], state).toast).toEqual(pulling);
+  const slot = state.slot;
+  state = toastState(state, { type: "update", id: "p", message: "Pulled 1 commit into atlas from origin/main.", busy: false });
+  expect(state).toMatchObject({ toast: { id: "p", message: "Pulled 1 commit into atlas from origin/main." }, remainingMs: TOAST_MS, slot });
+  expect(state.toast).not.toHaveProperty("action");
+  expect(state.toast).not.toHaveProperty("busy");
+  expect(run([{ type: "tick", elapsedMs: TOAST_MS }], state).toast).toBeNull();
+});

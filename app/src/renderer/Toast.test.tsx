@@ -2,6 +2,7 @@
 // independently from document visibility and from the toast's own deadline timer.
 import { afterEach, expect, test, vi } from "vitest";
 import type { ToastEvent, ToastState } from "./toastState";
+import type { ToastStep } from "./Toast";
 
 const hooks = vi.hoisted(() => ({
   state: null as ToastState | null,
@@ -222,6 +223,49 @@ test("Retry runs in place with a busy, unavailable button and a spinner, and goe
   settle(null);
   await Promise.resolve(); await Promise.resolve();
   expect(hooks.state?.toast).toBeNull();
+});
+
+test("a pending toast is busy without an action until its result replaces the words, and Retry follows each result's own rule", async () => {
+  vi.stubGlobal("window", { doan: { onWindowVisible: () => () => {} } });
+  vi.stubGlobal("document", { hidden: false, querySelector: () => null, addEventListener: () => {}, removeEventListener: () => {} });
+  vi.stubGlobal("crypto", { randomUUID: () => "p1" });
+  const refs: { current: unknown }[] = [];
+  let cursor = 0;
+  const useRef = hooks.useRef;
+  hooks.useRef = <T,>(initial: T) => (refs[cursor++] ??= { current: initial }) as { current: T };
+  cleanups.push(() => { hooks.useRef = useRef; });
+  const render = () => { cursor = 0; return useToast(); };
+  const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
+  let settle: (step: ToastStep) => void = () => {};
+  const again = vi.fn((): ToastStep | { busy: string; result: Promise<ToastStep> } => ({ busy: "Pulling atlas from origin/main…", result: new Promise<ToastStep>(resolve => { settle = resolve; }) }));
+  const failed: ToastStep = { message: "Couldn’t reach origin to pull atlas.", retry: { label: "Retry", running: "Retrying", again } };
+  render().pending("Pulling atlas…", Promise.resolve(failed));
+  expect(hooks.state?.toast).toEqual({ id: "p1", message: "Pulling atlas…", busy: true });
+  expect(render().element!.props.children[1]).toBeFalsy();
+  await flush();
+  expect(hooks.state?.toast).toEqual({ id: "p1", message: "Couldn’t reach origin to pull atlas.", action: "Retry" });
+  render().element!.props.children[1].props.onClick();
+  expect(hooks.state?.toast).toEqual({ id: "p1", message: "Pulling atlas from origin/main…", action: "Retrying", busy: true });
+  settle({ message: "Pulled 1 commit into atlas from origin/main." });
+  await flush();
+  expect(hooks.state?.toast).toEqual({ id: "p1", message: "Pulled 1 commit into atlas from origin/main." });
+  expect(again).toHaveBeenCalledTimes(1);
+});
+
+test("a Retry that cannot run shows its refusal at once, without Retry", async () => {
+  vi.stubGlobal("window", { doan: { onWindowVisible: () => () => {} } });
+  vi.stubGlobal("document", { hidden: false, querySelector: () => null, addEventListener: () => {}, removeEventListener: () => {} });
+  vi.stubGlobal("crypto", { randomUUID: () => "p2" });
+  const refs: { current: unknown }[] = [];
+  let cursor = 0;
+  const useRef = hooks.useRef;
+  hooks.useRef = <T,>(initial: T) => (refs[cursor++] ??= { current: initial }) as { current: T };
+  cleanups.push(() => { hooks.useRef = useRef; });
+  const render = () => { cursor = 0; return useToast(); };
+  render().pending("Pulling atlas…", Promise.resolve({ message: "Pulling atlas from origin took over 2 minutes.", retry: { label: "Retry", running: "Retrying", again: () => ({ message: "Couldn’t pull atlas. An agent is working in this worktree." }) } }));
+  for (let i = 0; i < 4; i++) await Promise.resolve();
+  render().element!.props.children[1].props.onClick();
+  expect(hooks.state?.toast).toEqual({ id: "p2", message: "Couldn’t pull atlas. An agent is working in this worktree." });
 });
 
 // useReducer runs App again for every dispatch, even one whose state does not change: a shown toast dispatches nothing

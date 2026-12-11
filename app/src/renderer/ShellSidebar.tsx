@@ -3,7 +3,7 @@ export { projectSlot } from "./canvasNotice";
 import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactElement } from "react";
 import { DropdownMenu } from "radix-ui";
 import { createPortal } from "react-dom";
-import { ArrowDown, ArrowDownAZ, ArrowDownZA, ArrowUp, Bell, Bot, CalendarArrowDown, Check, CheckCheck, ChevronDown, ChevronsDownUp, CircleMinus, Copy, Download, Ellipsis, Folder, FolderOpen, GitBranch, House, Info, LayoutGrid, MessageSquarePlus, PanelsTopLeft, Plug, Plus, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowDownAZ, ArrowDownToLine, ArrowDownZA, ArrowUp, Bell, Bot, CalendarArrowDown, Check, CheckCheck, ChevronDown, ChevronsDownUp, CircleMinus, Copy, Download, Ellipsis, Folder, FolderOpen, GitBranch, House, Info, LayoutGrid, MessageSquarePlus, PanelsTopLeft, Plug, Plus, Search, Settings, SlidersHorizontal, SwatchBook, Trash2 } from "lucide-react";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import type { ShellProject, SortOrder } from "../restore/uiState";
@@ -105,6 +105,9 @@ interface Props {
   // The project menu's Mark all as read: `saving` while a mark for the root is on its way; `mark` gets the targets fixed
   // when the item was chosen.
   markRead?: { saving(root: string): boolean; mark(root: string, canvases: string[], conversations: string[]): void };
+  // The project menu's Pull of the worktree the menu shows: `item` is null where it is not drawn, else whether it is
+  // unavailable and its line (the upstream, or why not); `press` answers null once the pull started, else why it cannot.
+  pull?: { item(root: string): { disabled: boolean; line: string | null } | null; press(root: string): string | null };
   // The Projects heading's actions. `collapsible`: a shown row outside the kept path is unfolded; `collapsed` counts the
   // collapses App ran (button, ⌥L, View menu), each announced in the status line. Allowed while the page is locked.
   collapseAll?: { collapsible: boolean; collapsed: number; run(): void };
@@ -336,6 +339,8 @@ export function ShellSidebar(props: Props) {
   const [focused, setFocused] = useState("");
   const [menu, setMenu] = useState<OpenMenu | null>(null);
   const [repairRoot, setRepairRoot] = useState<string | null>(null);
+  // A Pull press main or the renderer refused since the menu opened: the menu stays open and the item says why.
+  const [pullRefused, setPullRefused] = useState<{ root: string; reason: string } | null>(null);
   const menuIndex = useRef(0);
   const menuRoot = useRef<string | null>(null);
   // The selected worktree when the project menu opened.
@@ -812,6 +817,18 @@ export function ShellSidebar(props: Props) {
       if (targets?.kind === "ready" && !current.markRead?.saving(root)) markRead.mark(root, targets.canvases, targets.conversations);
     }}><CheckCheck aria-hidden="true" />{reason ? <span className="shell-menu-text"><span>Mark all as read</span><small id={id} className="shell-menu-reason">{reason}</small></span> : "Mark all as read"}</DropdownMenu.Item>;
   };
+  // The line is the item's description whether it names the upstream or a reason; only a reason wraps.
+  const pullMenuItem = (pull: NonNullable<Props["pull"]>, root: string, id: string) => {
+    const item = pull.item(root);
+    if (!item) return null;
+    const refused = pullRefused?.root === root ? pullRefused.reason : null;
+    const disabled = item.disabled || refused !== null, line = refused || item.line;
+    return <DropdownMenu.Item className={`doan-menu-item${line ? " shell-menu-reasoned" : ""}`} aria-label={line ? "Pull" : undefined} aria-disabled={disabled || undefined} aria-describedby={line ? id : undefined} onSelect={event => {
+      if (disabled || root !== menuRoot.current) { event.preventDefault(); return; }
+      const reason = live.current.pull?.press(root) ?? null;
+      if (reason !== null) { event.preventDefault(); setPullRefused({ root, reason }); }
+    }}><ArrowDownToLine aria-hidden="true" />{line ? <span className="shell-menu-text"><span>Pull</span><small id={id} className={`shell-menu-reason${disabled ? "" : " pull-upstream"}`}>{line}</small></span> : "Pull"}</DropdownMenu.Item>;
+  };
   // A group head's or folder row's Sort by menu, for the group directory or folder at `path`.
   const rowSort = (kind: "head" | "folder", project: string, key: string, path: string, sort: ShellProject["sort"]) => ({
     order: effectiveOrder(path, sort), open: menu?.kind === kind && menu.key === key, at: menu?.kind === kind && menu.key === key ? menu.at ?? null : null,
@@ -858,7 +875,7 @@ export function ShellSidebar(props: Props) {
     const menuInfo = cardRow(menuEntry, loaded, null);
     const target = () => live.current.cards.find(item => item.key === card.key)?.rows.find(row => row.path === menuEntry.path);
     const run = (action: () => void) => { if (target()) action(); };
-    const openingProject = () => { setRepairRoot(null); menuIndex.current = index; menuRoot.current = entry.path; menuSelected.current = entry.path; };
+    const openingProject = () => { setRepairRoot(null); setPullRefused(null); menuIndex.current = index; menuRoot.current = entry.path; menuSelected.current = entry.path; };
     projectItems.push(items.length);
     add(card.key, "project", index, false, 32, () =>
           <div ref={rowRef(card.key)} onPointerDown={event => drag.onPointerDown(event, card.key)} className={`shell-project-row row${card.rows.some(row => props.highlight?.includes(row.path)) ? " flash" : ""}`} role="treeitem" data-key={card.key} aria-label={card.name} aria-describedby={layout.state ? stateId : undefined} aria-disabled={locked} aria-level={1} aria-expanded={listed ? expanded : undefined} aria-current={current && !canvas && !props.unlisted ? "location" : undefined} tabIndex={active === card.key ? 0 : -1} {...place(card.key)} onFocus={event => { if (event.target === event.currentTarget) setFocused(card.key); }} onKeyDown={event => keyboard(event, card.key)} onClick={event => { if (!drag.consumeClick() && !contextClick(event)) props.toggle(card.key); }}
@@ -897,6 +914,7 @@ export function ShellSidebar(props: Props) {
                 <DropdownMenu.Separator className="doan-menu-sep" />
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.overview(menuEntry.path))}><LayoutGrid />Overview</DropdownMenu.Item>
                 {props.markRead && projectMenu && markReadItem(props.markRead, menuEntry.path, readState(menuEntry, props.markRead.saving(menuEntry.path)), `${descriptionPrefix}-${index}-read`)}
+                {props.pull && projectMenu && pullMenuItem(props.pull, menuEntry.path, `${descriptionPrefix}-${index}-pull`)}
                 <DropdownMenu.Item className="doan-menu-item" onSelect={() => run(() => void props.action("showInFinder", menuEntry.path))}><FolderOpen />Show in {FILE_MANAGER}</DropdownMenu.Item>
                 <DropdownMenu.Item className="doan-menu-item" aria-disabled={locked} onSelect={() => run(() => props.projectSettings(menuEntry.path))}><Settings />Project Settings</DropdownMenu.Item>
                 <DropdownMenu.Separator className="doan-menu-sep" />
@@ -974,7 +992,7 @@ export function ShellSidebar(props: Props) {
   const pinned = pinnedRows({ roving: active && itemOf(active), focused: within && itemOf(within), menu: menu && itemOf(menu.key), dragged: drag.view?.key, viewed: [viewedKey, listAt, listItem].filter((key): key is string => key !== null) });
   const drawnIndexes = [...new Set([...Array.from({ length: range.end - range.start }, (_, index) => range.start + index), ...[...pinned].flatMap(key => { const at = itemIndex.get(key); return at === undefined ? [] : [at]; })])].sort((a, b) => a - b);
   const draggedCard = drag.view ? cards.findIndex(card => card.key === drag.view!.key) : -1;
-  const contentInputs = [props, focused, menu, repairRoot, sidebarPointer, listPointer, listFocus, within, status, drag.view, slowRoots, listAt];
+  const contentInputs = [props, focused, menu, repairRoot, pullRefused, sidebarPointer, listPointer, listFocus, within, status, drag.view, slowRoots, listAt];
   if (contentInputs.some((input, index) => !Object.is(input, contentVersion.current.inputs[index]))) contentVersion.current = { inputs: contentInputs, count: contentVersion.current.count + 1 };
   const drawnItems: ReactElement[] = [];
   let drawnEnd = 0;
