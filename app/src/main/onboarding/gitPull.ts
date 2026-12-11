@@ -31,9 +31,10 @@ export type PullStep =
   | { kind: "fetch"; remote: string; ref: string }
   | { kind: "count"; before: string | null };
 
-// The same overrides as cloneArgs. The worktree goes only through -C, and the remote after `--`, so neither is an option.
+// cloneArgs' overrides, and no submodule update from the fast-forward's checkout. The worktree goes only through -C, and
+// the remote after `--`, so neither is an option.
 export function gitArgs(top: string, step: PullStep): string[] {
-  const base = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-C", top];
+  const base = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-c", "submodule.recurse=false", "-C", top];
   switch (step.kind) {
     case "head": return [...base, "rev-parse", "--verify", "-q", "HEAD"];
     case "upstream": return [...base, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"];
@@ -44,16 +45,17 @@ export function gitArgs(top: string, step: PullStep): string[] {
   }
 }
 
-// Settings git documents as naming a program to run. A credential helper by bare name runs git-credential-<name> from
-// the person's PATH and stays allowed, as do Git LFS filters.
+// Settings git documents as naming a program to run. A credential helper by bare name with plain arguments runs
+// git-credential-<name> from the person's PATH and stays allowed, as do Git LFS filters; git runs that line through the
+// shell, so anything a shell would read as more than words is refused.
 export function unsafeRepoConfig(entries: readonly ConfigEntry[]): string | null {
   for (const { section, subsection, key, value, name } of entries) {
     const unsafe =
       (section === "core" && subsection === null && ["sshcommand", "gitproxy", "askpass", "alternaterefscommand"].includes(key)) ||
-      (section === "remote" && subsection !== null && (key === "uploadpack" || key === "receivepack")) ||
+      (section === "remote" && subsection !== null && ["uploadpack", "receivepack", "vcs"].includes(key)) ||
       (section === "filter" && subsection !== null && ["clean", "smudge", "process"].includes(key) && !/^git-lfs(\s|$)/.test(value)) ||
       (section === "gpg" && key === "program") ||
-      (section === "credential" && key === "helper" && (value.startsWith("!") || /[/\\]/.test(value)));
+      (section === "credential" && key === "helper" && value !== "" && !/^[A-Za-z0-9][\w.-]*( +[\w.=:@+-]+)*$/.test(value));
     if (unsafe) return name;
   }
   return null;

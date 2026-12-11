@@ -10,7 +10,7 @@ import { FETCH_TIMEOUT_MS, gitArgs, PullRunner, pullFailure, readRepoConfig, run
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 function temp(): string { const dir = mkdtempSync(join(tmpdir(), "doan-pull-test-")); dirs.push(dir); return dir; }
-const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never"];
+const SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never", "-c", "submodule.recurse=false"];
 const entries = (text: string) => configEntries(text)!;
 
 describe("gitArgs", () => {
@@ -49,12 +49,17 @@ describe("unsafeRepoConfig", () => {
       ["[credential]\n\thelper = /usr/local/bin/helper", "credential.helper"],
       ["[credential \"https://example.com\"]\n\thelper = ./helper", "credential.https://example.com.helper"],
       ["[credential]\n\thelper = C:\\\\tools\\\\helper.exe", "credential.helper"],
+      // git runs a helper by name through the shell as `git credential-<value>`.
+      ["[credential]\n\thelper = \"x; touch /tmp/p\"", "credential.helper"],
+      ["[credential]\n\thelper = \"x $(touch p)\"", "credential.helper"],
+      ["[credential]\n\thelper = x | sh", "credential.helper"],
+      ["[remote \"origin\"]\n\tvcs = evil", "remote.origin.vcs"],
     ] as const) expect(unsafeRepoConfig(entries(text)), text).toBe(name);
   });
 
   it("allows Git LFS filters, credential helpers by name, a helper reset and keys that run nothing", () => {
     const text = "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n" +
-      "[credential]\n\thelper =\n\thelper = osxkeychain\n[remote \"origin\"]\n\turl = git@example.com:a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[core]\n\tbare = false\n";
+      "[credential]\n\thelper =\n\thelper = osxkeychain\n\thelper = cache --timeout=3600\n[remote \"origin\"]\n\turl = git@example.com:a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[core]\n\tbare = false\n";
     expect(unsafeRepoConfig(entries(text))).toBeNull();
     expect(unsafeRepoConfig([])).toBeNull();
   });
