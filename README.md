@@ -18,9 +18,7 @@
 
 <h3 align="center"><a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><ins>Download for macOS (Apple silicon)</ins></a> · <a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-windows-x64-setup.exe"><ins>Download for Windows (x64)</ins></a></h3>
 
-<p align="center">
-  <img src="docs/assets/readme/hero.png" alt="Doan: a canvas in the repo, open beside its conversation" width="960" />
-</p>
+https://github.com/user-attachments/assets/dee0506d-f5f9-4aa3-a03c-8ade67d2bf9f
 
 ## Why Doan
 
