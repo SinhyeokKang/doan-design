@@ -56,8 +56,10 @@ export type CanvasResult = CanvasTarget & (
 export type SearchResult = CanvasResult | ConversationResult;
 
 // `inherited`: the enclosing frames' titles and ids, which find a frame below every match of its own fields.
-export type SearchEntry = SearchResult & { fields: readonly string[]; inherited?: readonly string[] };
-type CanvasEntry = CanvasResult & { fields: readonly string[]; inherited?: readonly string[] };
+export type SearchEntry = SearchResult & { fields: readonly string[]; inherited?: readonly string[] | undefined };
+type CanvasEntry = CanvasResult & { fields: readonly string[]; inherited?: readonly string[] | undefined };
+
+const TOP_LEVEL: readonly string[] = [];
 type ConversationEntry = ConversationResult & { fields: readonly string[] };
 
 export type SearchKind = "all" | SearchResult["kind"];
@@ -81,11 +83,12 @@ export function searchIndex(entries: readonly SearchFolder[], rendered?: Rendere
       const frames = (rendered?.root === entry.path && rendered.path === row.path ? rendered.frames : row.frames ?? []).slice(0, 1000);
       const numbers = frameNumbers(frames);
       for (const [frameIndex, frame] of frames.entries()) {
-        const ancestors = frameAncestors(frames, frameIndex).map(at => frames[at]!);
+        const ancestors = frame.parent === undefined ? [] : frameAncestors(frames, frameIndex).map(at => frames[at]!);
+        // Every frame entry has the same keys, so the search loops read one object shape.
         index.push({ ...target, kind: "frame", label: frameShownName(frame),
-          frameId: frame.id, frameIndex, number: numbers[frameIndex]!, ancestors: ancestors.map(frameShownName),
+          frameId: frame.id, frameIndex, number: numbers[frameIndex]!, ancestors: ancestors.length === 0 ? TOP_LEVEL : ancestors.map(frameShownName),
           fields: [frame.title ?? "", frame.id].map(searchText),
-          ...(ancestors.length === 0 ? {} : { inherited: ancestors.flatMap(ancestor => [ancestor.title ?? "", ancestor.id]).map(searchText) }) });
+          inherited: ancestors.length === 0 ? undefined : ancestors.flatMap(ancestor => [ancestor.title ?? "", ancestor.id]).map(searchText) });
       }
     }
   }

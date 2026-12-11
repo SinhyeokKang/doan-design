@@ -808,7 +808,7 @@ describe("quick open nested frames", () => {
   it("leaves a flat canvas's frames exactly as before: numbered by place, found by their own fields only", () => {
     const flat = [{ id: "cart", title: "Cart" }, { id: "pay", title: "Payment" }, { id: "done" }];
     const index = searchIndex([folder("/repo", [canvas(".doan/canvases/checkout.html", { frames: flat })])]);
-    expect(index.filter(entry => entry.kind === "frame").map(entry => [parts(entry).detail, "inherited" in entry])).toEqual([
+    expect(index.filter(entry => entry.kind === "frame").map(entry => [parts(entry).detail, entry.inherited !== undefined])).toEqual([
       ["checkout › 1", false], ["checkout › 2", false], ["checkout › 3", false],
     ]);
   });
