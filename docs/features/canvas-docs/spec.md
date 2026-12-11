@@ -70,7 +70,6 @@
 - 앱에서 문서를 편집하기(Out of scope 7, 앱은 내용을 쓰지 않는다).
 - 문서 안의 일부(제목, 문단)를 chip으로 메시지에 넣기, 문서 선택.
 - 캔버스에 묶이지 않은 독립 문서, 사이드바에 문서 행 두기.
-- 문서가 바뀌어도 캔버스의 new·changed 점은 그대로다(점은 캔버스 파일 기준).
 - prototype window의 문서 보기, prototype export에 문서 넣기.
 - `docs/` 등 서빙 범위 밖 파일을 묶기. guide는 `.doan/` 아래로 옮기라고 안내한다. linked source의 serve 경로 안 문서는 범위 안이다.
 - mermaid 외의 다이어그램 문법, 수식(LaTeX).
