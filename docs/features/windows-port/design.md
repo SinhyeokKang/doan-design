@@ -181,6 +181,8 @@
 - **기타 OS 연결**:
   - dock bounce는 `flashFrame`으로 바꾼다. dock icon은 Windows에서 생략한다.
   - 알림: `app.setAppUserModelId("design.doan.app")`. NSIS 바로가기의 `build.appId`와 같은 상수를 쓴다. 값이 다르면 toast가 조용히 실패하고, 5초 무응답이라 "sent"로 보인다.
+  - 알림 클릭(F-ATT-7): Windows는 toast가 Action Center로 넘어갈 때(`timedOut`)도 `close`를 보낸다. 그때 참조를 놓으면 Notification이 수거되고, Electron이 toast의 `Activated` 처리기를 떼어 Action Center 클릭이 `click`을 내지 못한다. 그래서 대화당 알림 하나를 `close` 뒤에도 붙잡는다(`notifyService.ts`). 클릭은 Windows 포커스 경로(`focusOnLaunch`: focus, 1초 뒤 못 받으면 `flashFrame`)로 창을 올린다.
+  - 한계: 객체가 없는 toast(이전 실행이 띄운 것 등)는 `Notification.handleActivation`만 받는다. 기본 toast는 본문 클릭 인자가 비어 있어 대화를 알 수 없으므로 창만 앞으로 온다. Doan이 꺼진 뒤 누른 toast는 Electron의 COM activator가 앱을 띄우는 경로이고, 대화 열기는 범위 밖이다(Windows에서 미확인). 버튼(`actions`)이 없는 알림이라 `action`은 오지 않는다.
   - 24시간제 판단은 Windows에서 locale 기본값을 쓴다. `NSApplicationDidHide` 같은 macOS 이벤트는 Windows에서 등록하지 않는다.
 - **첨부와 추가 대화상자**: Windows에서 첨부 버튼은 `openFile` + `multiSelections` 대화상자를 연다. 폴더는 끌어다 놓아 첨부한다. `index.ts:2033` "Add File or Folder"도 같다. `openFile`과 `openDirectory`를 함께 주면 Windows에서는 폴더 선택기만 뜬다(Electron dialog 문서, P2에서 확인). New Folder 버튼 끄기 옵션은 macOS 전용이다.
 - **deep link**: Windows에서는 첫 실행 argv와 `second-instance` argv에서 `doan://`을 읽는다. NSIS가 protocol을 등록하는지 PoC 2에서 확인하고, 등록하지 않으면 런타임에 `setAsDefaultProtocolClient`를 부른다.
