@@ -149,6 +149,9 @@ PRODUCT·ARCHITECTURE 변경(마지막 문서 task):
 
 ## 디자인 draft
 
+사용자가 확정했다(draft 커밋 `ad5caad23`). 구현은 이 draft를 따르고 `/design-sync`로 맞춘다.
+
+
 `/design-draft worktree-pull`로 그린다. 파일은 `.doan/canvases/00-upcoming/worktree-pull.html`(canvas id `worktree-pull`)이고, 구현 뒤 `01-shell/`로 옮긴다. frame은 다음과 같다.
 - **메뉴**:
   - 쓸 수 있음(보조 줄에 upstream 또는 Doan folder)
