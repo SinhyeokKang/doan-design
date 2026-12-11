@@ -119,10 +119,10 @@ func TestConfigThumbnailMainNotSetUp(t *testing.T) {
 	}
 }
 
-func TestConfigThumbnailMainEmpty(t *testing.T) {
+func TestConfigThumbnailMainWithoutTheFolder(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	_, linked := gitWorktrees(t, "apps/doan")
-	// The main checkout has no apps/doan folder, so Git names no main checkout for this root.
+	// The main checkout has no apps/doan folder: it is not set up there.
 	failure(t, linked, "thumbnail_unavailable", "config", "--thumbnail", thumbnailSource(t))
 	noThumbnail(t, linked)
 }
@@ -251,4 +251,16 @@ func TestConfigThumbnailReplacesASymlink(t *testing.T) {
 		t.Fatal("wrote through the link")
 	}
 	storedThumbnail(t, root)
+}
+
+// Image and main-checkout refusals are the caller's to fix (exit 2); a failed write is a local output failure (exit 1).
+func TestConfigThumbnailExitCodes(t *testing.T) {
+	for code, want := range map[string]int{
+		"image_unsupported": 2, "image_too_large": 2, "image_too_many_pixels": 2, "image_animated": 2, "image_unreadable": 2,
+		"thumbnail_unavailable": 2, "thumbnail_write_failed": 1,
+	} {
+		if got := ExitCode(code); got != want {
+			t.Errorf("%s exits %d, want %d", code, got, want)
+		}
+	}
 }
