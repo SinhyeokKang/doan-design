@@ -55,3 +55,5 @@
 - A 정리: 작업자 release, `pt-a` worktree·branch 삭제. handoff는 `.scratch/handoff-A.md`
 - B 완료: `7680c48d1`·`9ff497e76`. 계획과 다른 점: 썸네일 root마다 감시 하나(메인 등록 여부와 무관), `watch.ts`가 썸네일 이름을 무시, 쓰기는 `config:write` 위 `writeProjectImage`. 남은 것: `mainEmpty` 문구(lead에 질문), 부모 폴더까지 없는 하위 root는 다음 다시 읽기 때 감지. R-B: dispatch `ctx_bc00dffcb295`
 - R-B: 🔴0 🟡2 ⚪6(`.scratch/review-B.md`). 🟡 둘 고침(fix round 1), 하위 root 부모 없음·Windows 핸들은 design.md 한계에 적음, 끌어놓은 UNC 경로는 받는다(design.md '끌어놓기')
+- B 통합: `4515d2dc6`·`39772b346`·`99f2f5eb8`(fix 1회). 작업자 release, `pt-b` worktree·branch 삭제. handoff는 `.scratch/handoff-B.md`
+- C 시작: dispatch `ctx_5dabebaa61f8`, worktree `pt-c`, Opus medium, base `99f2f5eb8`
