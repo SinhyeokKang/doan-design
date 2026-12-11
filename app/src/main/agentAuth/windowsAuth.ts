@@ -13,8 +13,10 @@ const HOME_ISOLATED = new Set<Provider>(["grok", "antigravity", "copilot"]);
 export function isolatedHome(provider: Provider, env: Record<string, string>, profileDir: string, platform: Platform): Record<string, string> {
   if (platform !== "win32" || !HOME_ISOLATED.has(provider)) return env;
   const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(env)) if (name.toUpperCase() !== "USERPROFILE" && name.toUpperCase() !== "COPILOT_HOME") out[name] = value;
+  for (const [name, value] of Object.entries(env)) if (!["USERPROFILE", "COPILOT_HOME", "GH_CONFIG_DIR"].includes(name.toUpperCase())) out[name] = value;
   out.USERPROFILE = profileDir;
+  // gh reads %APPDATA%\GitHub CLI on Windows, and Copilot falls back to `gh auth token`: this hides the user's gh as HOME does on macOS.
+  out.GH_CONFIG_DIR = win32.join(profileDir, ".config", "gh");
   if (provider === "copilot") out.COPILOT_HOME = win32.join(profileDir, ".copilot");
   return out;
 }
