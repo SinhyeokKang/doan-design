@@ -21,7 +21,7 @@ PRODUCT §3 Out of scope 2(Enforcing a canvas format)는 Doan이 읽는 최소 �
 
 - **export(사용자 결정)**: export는 Go `cli/internal/export/`가 앱 없이 만든다. 앱의 Export도 CLI를 부른다. 앱과 같은 번들 renderer(markdown, mermaid)를 export 파일에 싣고, 문서는 캔버스처럼 sandbox srcdoc iframe 안에서 그린다. 그래서 `doan export`는 지금처럼 앱 없이 돈다. 상대 이미지는 Go가 data URL로 넣는다. offscreen render로 SVG를 만드는 안은 버린다(`--webp`는 frame과 element만 그린다). viewer는 버전 없이 `TestExportOutputIsPinned`가 고정하므로 그 고정값을 갱신한다. 파일 크기가 커지는 것은 한계로 둔다.
 - **선택(사용자 결정)**: 문서 탭에서도 보드 선택은 유지된다. `active`는 선택과 `view`를 함께 돌려주고, guide는 `view`가 문서이면 "이거"를 문서로 읽게 한다.
-- **⌘F(사용자 결정)**: 문서 탭에서는 문서 안에서 찾는다. 보드 Find와 같은 찾기 막대를 쓰고, 문서 iframe에 찾기를 보낸다(구현은 PoC에서 확인).
+- **⌘F(사용자 결정, 패널 결정으로 바뀜)**: ⌘F는 보드만 찾는다. 문서 검색은 패널 머리의 Find in document 버튼으로 열고, 보드 Find와 같은 찾기 막대가 패널 안에 뜬다. 찾기는 문서 iframe 안에서 한다(PoC: CSS Custom Highlight).
 - **문서 목록의 출처**: 앱은 `ls`의 `docs`를 쓴다. TS `resolveDoc`은 두지 않는다. 서버는 기존 `inScope`와 realpath로 요청마다 다시 검증한다.
 - **링크**: 새 통로를 만든다. 지금 있는 "기존 링크 처리 경로"는 없다. 메인 창은 `setWindowOpenHandler`로 창 열기를 막고, `data-doan-goto`는 prototype에서만 쓴다.
   - 문서 페이지는 클릭을 main에 알린다. main은 그 frame의 committed URL이 이 문서 페이지인지 확인한다.
@@ -181,7 +181,7 @@ PoC 기록은 `.scratch/canvas-docs/poc-sandbox/RESULTS.md`와 `poc-export/RESUL
   - 폭은 끌어서 조절하고, 이 실행 동안 기억한다. 패널은 사이드바와 보드 사이의 열이다.
   - 좁은 창(사용자 결정): 따로 규칙을 두지 않는다. 보드 위에 띄우기, 다른 열 자동 양보 같은 규칙은 없다. 패널을 다 열어 보드가 좁아지면 사람이 패널을 닫는다. 패널은 다른 열처럼 최소 폭만 지킨다.
   - 캔버스 헤더는 지금 그대로다. 보드 전용 도구도 그대로 쓸 수 있다. 문서를 보면서 frame을 고르고 chip을 만들 수 있다.
-  - 이 결정으로 바뀌는 것: '문서 탭에서 보드 도구 비활성', '탭 전환 시 보드 유지' 같은 탭 전제 규칙은 더 이상 필요 없다. ⌘F는 포커스가 문서 패널에 있으면 문서 안을, 아니면 보드를 찾는다. `viewing`은 "패널이 열려 있고 그 탭의 문서가 보일 때"로 바뀐다. `doan open --doc`은 패널을 열고 그 탭을 고른다.
+  - 이 결정으로 바뀌는 것: '문서 탭에서 보드 도구 비활성', '탭 전환 시 보드 유지' 같은 탭 전제 규칙은 더 이상 필요 없다. ⌘F는 늘 보드만 찾는다(지금과 같다). 문서 검색은 패널 머리의 접기 버튼 왼쪽에 있는 Find in document 버튼으로 열고, 찾기 막대는 패널 안에 뜬다(사용자 결정). `viewing`은 "패널이 열려 있고 그 탭의 문서가 보일 때"로 바뀐다. `doan open --doc`은 패널을 열고 그 탭을 고른다.
 - **문서 탭 본문**: 표, 체크리스트, 코드, mermaid, 이미지, 긴 문서
 - **보드 도구**: 문서 탭에서 숨기거나 비활성
 - **오류 탭**: 없음, 범위 밖, 렌더 실패
