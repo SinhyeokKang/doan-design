@@ -1,5 +1,5 @@
 import { canvasKind } from "../formats/canvasPath";
-import type { OpenFrameResult, OpenRequest, OpenResponse } from "../formats/types";
+import type { OpenDocRequest, OpenDocResponse, OpenDocResult, OpenFrameResult, OpenRequest, OpenResponse } from "../formats/types";
 import { groupProjects } from "../renderer/homeCards";
 import { isAbsolutePath, PLATFORM, sameRoot, type Platform } from "./platform";
 import type { FolderEntry } from "./view";
@@ -42,7 +42,7 @@ export function parseOpenLink(text: string, platform: Platform = PLATFORM): Open
 
 interface LinkFolder {
   path: string; kind: string; lastCommon?: string;
-  canvases?: readonly { path: string }[];
+  canvases?: readonly { path: string; docs?: readonly { path: string }[] }[];
   git?: { common: string; rel?: string; main?: string };
 }
 // The checks a doan:// link and a `doan open` request share (ARCHITECTURE §7 'Deep links' 'Security boundary'). A root
@@ -89,8 +89,11 @@ export function openLinkQueue(deliver: (url: string) => void): { receive(url: st
 // `doan open` after schema, token and registered root passed (ARCHITECTURE §4 'Opening a canvas over app-socket v4').
 // Past `expires` the renderer touches nothing and main drops a late answer; only an opened canvas brings the window up.
 export type OpenBlock = "add_projects" | "settings" | "project_settings" | "first_run" | "dialog";
-export interface OpenAsk { id: string; root: string; canvas: string; frame?: string; expires: number }
-export type OpenResult = { kind: "opened"; frame: OpenFrameResult } | { kind: "busy"; reason: OpenBlock } | { kind: "canvas_not_found" };
+// `doc` (app-socket v16): a document main's listing binds to the canvas. The renderer opens the canvas, unfolds the
+// document panel on it (ending Hide UI and saving the panel open) and answers `doc: "shown"`, or "missing" when its own
+// listing no longer binds it; an ask without `doc` is answered without it.
+export interface OpenAsk { id: string; root: string; canvas: string; frame?: string; doc?: string; expires: number }
+export type OpenResult = { kind: "opened"; frame: OpenFrameResult; doc?: OpenDocResult } | { kind: "busy"; reason: OpenBlock } | { kind: "canvas_not_found" };
 export type OpenAnswer = { id: string } & OpenResult;
 // Well inside the 2 s deadlines on both ends: the app's from connect (runtime.ts LINE_WAIT_MS) and the CLI's per attempt
 // from before its dial, so a late main event loop still leaves time for the line read and the reply.
@@ -107,7 +110,8 @@ const BLOCKED: Record<OpenBlock, string> = {
 export function openBlockedMessage(reason: OpenBlock): string {
   return BLOCKED[reason];
 }
-function openError(code: "project_not_open" | "canvas_not_found" | "busy" | "not_ready", message: string): OpenResponse {
+type OpenFailure = "project_not_open" | "canvas_not_found" | "busy" | "not_ready";
+function openError(code: OpenFailure, message: string): OpenResponse {
   return { v: 4, ok: false, error: { code, message } };
 }
 
@@ -120,43 +124,60 @@ export interface OpenRequestsHost {
   opened(): void;
 }
 // Resolves a listed canvas request only from its current main-renderer navigation answer.
-export function openRequests(host: OpenRequestsHost, timeoutMs = OPEN_ANSWER_TIMEOUT_MS): { open(request: Pick<OpenRequest, "root" | "path" | "frame">): Promise<OpenResponse>; answer(value: unknown): void } {
-  const pending = new Map<string, { frame: boolean; settle(answer: OpenAnswer | null): void }>();
+export function openRequests(host: OpenRequestsHost, timeoutMs = OPEN_ANSWER_TIMEOUT_MS): {
+  open(request: Pick<OpenRequest, "root" | "path" | "frame">): Promise<OpenResponse>;
+  openDoc(request: Pick<OpenDocRequest, "root" | "path" | "frame" | "doc">): Promise<OpenDocResponse>;
+  answer(value: unknown): void;
+} {
+  const pending = new Map<string, { frame: boolean; doc: boolean; settle(answer: OpenAnswer | null): void }>();
   let next = 0;
+  // The v4 answer; v16 adds its document result to an opened one.
+  const ask = (request: Pick<OpenRequest, "root" | "path" | "frame">, doc: (canvas: { path: string; docs?: readonly { path: string }[] }) => string | undefined): Promise<{ response: OpenResponse; doc?: OpenDocResult }> => {
+    if (!host.ready()) return Promise.resolve({ response: openError("not_ready", "Doan is still starting. Try again shortly.") });
+    const target = resolveOpenTarget({ root: request.root, canvas: request.path, ...(request.frame === undefined ? {} : { frame: request.frame }) }, host.entries());
+    if (target.kind === "unregistered-root") return Promise.resolve({ response: openError("project_not_open", "The project is not open in Doan.") });
+    if (target.kind === "loading") return Promise.resolve({ response: openError("not_ready", "Doan is still reading this project. Try again shortly.") });
+    if (target.kind === "canvas-not-listed") return Promise.resolve({ response: openError("canvas_not_found", "The canvas is not in the project's canvas list in Doan.") });
+    const row = host.entries().find(entry => entry.path === target.root)?.canvases?.find(canvas => canvas.path === target.canvas);
+    const shown = row ? doc(row) : undefined;
+    const id = String(++next);
+    return new Promise(resolve => {
+      // Taken before the timer is armed, so the renderer's cutoff is never later than main's.
+      const expires = Date.now() + timeoutMs;
+      let asked = true;
+      const timer = setTimeout(() => settle(null), timeoutMs);
+      function settle(answer: OpenAnswer | null) {
+        clearTimeout(timer);
+        pending.delete(id);
+        if (answer === null) { resolve({ response: openError("busy", asked ? "Doan did not answer in time. Try again shortly." : "Doan has no window open. Open Doan, then try again.") }); return; }
+        if (answer.kind === "opened") {
+          try { host.opened(); } catch (error) { console.error("doan: cannot bring the window forward", error); }
+          resolve({ response: { v: 4, ok: true, opened: true, frame: answer.frame }, ...(answer.doc ? { doc: answer.doc } : {}) });
+        } else if (answer.kind === "busy") resolve({ response: openError("busy", BLOCKED[answer.reason]) });
+        else resolve({ response: openError("canvas_not_found", "The canvas is not in the project's canvas list in Doan.") });
+      }
+      pending.set(id, { frame: request.frame !== undefined, doc: shown !== undefined, settle });
+      const question = { id, root: target.root, canvas: target.canvas, ...(target.frame === undefined ? {} : { frame: target.frame }), ...(shown === undefined ? {} : { doc: shown }), expires };
+      if (!host.ask(question)) { asked = false; settle(null); }
+    });
+  };
   return {
-    open(request) {
-      if (!host.ready()) return Promise.resolve(openError("not_ready", "Doan is still starting. Try again shortly."));
-      const target = resolveOpenTarget({ root: request.root, canvas: request.path, ...(request.frame === undefined ? {} : { frame: request.frame }) }, host.entries());
-      if (target.kind === "unregistered-root") return Promise.resolve(openError("project_not_open", "The project is not open in Doan."));
-      if (target.kind === "loading") return Promise.resolve(openError("not_ready", "Doan is still reading this project. Try again shortly."));
-      if (target.kind === "canvas-not-listed") return Promise.resolve(openError("canvas_not_found", "The canvas is not in the project's canvas list in Doan."));
-      const id = String(++next);
-      return new Promise<OpenResponse>(resolve => {
-        // Taken before the timer is armed, so the renderer's cutoff is never later than main's.
-        const expires = Date.now() + timeoutMs;
-        let asked = true;
-        const timer = setTimeout(() => settle(null), timeoutMs);
-        function settle(answer: OpenAnswer | null) {
-          clearTimeout(timer);
-          pending.delete(id);
-          if (answer === null) { resolve(openError("busy", asked ? "Doan did not answer in time. Try again shortly." : "Doan has no window open. Open Doan, then try again.")); return; }
-          if (answer.kind === "opened") {
-            try { host.opened(); } catch (error) { console.error("doan: cannot bring the window forward", error); }
-            resolve({ v: 4, ok: true, opened: true, frame: answer.frame });
-          } else if (answer.kind === "busy") resolve(openError("busy", BLOCKED[answer.reason]));
-          else resolve(openError("canvas_not_found", "The canvas is not in the project's canvas list in Doan."));
-        }
-        pending.set(id, { frame: request.frame !== undefined, settle });
-        const ask = { id, root: target.root, canvas: target.canvas, ...(target.frame === undefined ? {} : { frame: target.frame }), expires };
-        if (!host.ask(ask)) { asked = false; settle(null); }
-      });
+    async open(request) {
+      return (await ask(request, () => undefined)).response;
+    },
+    // A document main's listing does not bind to the canvas opens the canvas alone and answers "missing".
+    async openDoc(request) {
+      const { response, doc } = await ask(request, row => row.docs?.some(item => item.path === request.doc) ? request.doc : undefined);
+      if (!response.ok) return { v: 16, ok: false, error: response.error };
+      return { v: 16, ok: true, opened: true, frame: response.frame, doc: doc ?? "missing" };
     },
     answer(value) {
       const answer = openAnswer(value);
       const request = answer && pending.get(answer.id);
       if (!answer || !request) return;
-      // A frame result must match what was asked: none without a frame, found or missing with one.
-      if (answer.kind === "opened" && (answer.frame === "none") === request.frame) return;
+      // A frame result must match what was asked: none without a frame, found or missing with one; a document result
+      // comes with a document ask only.
+      if (answer.kind === "opened" && ((answer.frame === "none") === request.frame || (answer.doc !== undefined) !== request.doc)) return;
       request.settle(answer);
     },
   };
@@ -166,9 +187,11 @@ function openAnswer(value: unknown): OpenAnswer | null {
   const id: unknown = Reflect.get(value, "id"), kind: unknown = Reflect.get(value, "kind");
   const keys = Object.keys(value).sort().join(",");
   if (typeof id !== "string") return null;
-  if (kind === "opened" && keys === "frame,id,kind") {
-    const frame: unknown = Reflect.get(value, "frame");
-    return frame === "found" || frame === "missing" || frame === "none" ? { id, kind, frame } : null;
+  if (kind === "opened" && (keys === "frame,id,kind" || keys === "doc,frame,id,kind")) {
+    const frame: unknown = Reflect.get(value, "frame"), doc: unknown = Reflect.get(value, "doc");
+    if (frame !== "found" && frame !== "missing" && frame !== "none") return null;
+    if (keys === "frame,id,kind") return { id, kind, frame };
+    return doc === "shown" || doc === "missing" ? { id, kind, frame, doc } : null;
   }
   if (kind === "busy" && keys === "id,kind,reason") {
     const reason: unknown = Reflect.get(value, "reason");

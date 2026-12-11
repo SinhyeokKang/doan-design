@@ -57,6 +57,17 @@ export function viewingContext(viewing: Viewing | undefined): { doc: Viewing } |
   }
   return { doc: { path: viewing.path, title: title || viewing.path.slice(viewing.path.lastIndexOf("/") + 1) } };
 }
+// The user message record keeps what the prompt carried, so the thread shows it after a restart or a resume.
+export function recordedViewing(viewing: Viewing | undefined): Viewing | undefined {
+  return viewingContext(viewing)?.doc;
+}
+// A stored record (history or queued draft) holds only a value recordedViewing would have written.
+export function validViewing(value: unknown): value is Viewing {
+  if (typeof value !== "object" || value === null || Array.isArray(value) || Object.keys(value).sort().join(",") !== "path,title") return false;
+  const viewing = value as Viewing;
+  const recorded = recordedViewing(viewing);
+  return recorded !== undefined && recorded.path === viewing.path && recorded.title === viewing.title;
+}
 // handoff: the turn's guidance (handoff.ts handoffGuidanceFor). previousConversation: continuation.ts's excerpt.
 // viewing: promptViewing at Send, kept for a queued or scheduled send.
 export interface PromptExtras { home?: boolean; attachments?: readonly AttachmentRecord[]; handoff?: HandoffGuidance; previousConversation?: string; viewing?: Viewing }

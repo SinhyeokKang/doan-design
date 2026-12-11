@@ -51,7 +51,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nati
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants as fsConstants, lstatSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, open, readFile, type FileHandle } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { MAX_SELECTIONS, type PrototypeRequest, type PrototypeResponse, type Selection } from "../formats/types";
@@ -111,6 +111,7 @@ import { INSTALL_URLS, notificationSettingsUrl, parseExternalTarget, type Settin
 import { createInstallOpener } from "./installCommand";
 import { startShell, type Shell, type ProjectInitResult } from "./shell";
 import { guardLoopback } from "./serve/loopback";
+import { underDocSegment } from "./serve/docPage";
 import { refusesRemoteDebugging } from "./remoteDebugging";
 import { createThrottle } from "./throttle";
 import { createThumbnails, type ThumbnailReply, type Thumbnails } from "./thumbnails";
@@ -122,6 +123,12 @@ import { renderRequests } from "./renderRequests";
 import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
 import { linkTarget } from "./openLink";
+import { DOC_BUNDLE } from "./docBundle";
+import { docFrameProven, docLinkDecision, docLinkRequest, docOfLink, type DocLinkAnswer } from "./docChannel";
+import { activeDoc, sendViewing, shownDocReport, type ShownDocReport } from "./shownDoc";
+import { promptViewing } from "./conversation/prompt";
+import { docFile } from "./shell";
+import { DOC_MAX_BYTES, docTextProblem } from "./serve/docPage";
 import { linksInArgv, openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
 import { sidebarSection } from "./sidebarSnapshot";
 import { applyWork, expireWork, nextWorkExpiry, retainWorkRoots, workItems, workItemsChanged, type WorkState } from "./workState";
@@ -311,6 +318,8 @@ let inspector: Inspector | undefined;
 // One selection list app-wide; the socket answers it only for
 // its own project. Memory only, never written to disk.
 let selections: Selection[] = [];
+// The canvas page's shown document (shownDoc.ts), for `doan active`, the turn prompt's `viewing` and the link channel.
+let shownDocState: ShownDocReport = null;
 const clearSelection = (): void => { selections = []; };
 // The canvas page's canvas as read state accepted it (read-state:showing).
 let shownCanvas: { root: string; path: string } | null = null;
@@ -795,8 +804,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
-  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); canvasFramesSent = null; documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
+  window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; shownDocState = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
+  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; shownDocState = null; sidebarState = null; readState?.showing(null); canvasFramesSent = null; documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -1053,7 +1062,7 @@ async function start(): Promise<void> {
   readState = seen;
   documents.onChange(() => seen.documentsChanged());
   documents.onChange(() => void windowDebugger?.mainFrame().then(main => {
-    const urls = main ? canvasFrameUrls(documents.frames(), main) : [], text = JSON.stringify(urls);
+    const base = shell?.tokenBase, urls = main ? canvasFrameUrls(documents.frames(), main, url => base !== undefined && underDocSegment(url, base)) : [], text = JSON.stringify(urls);
     if (text !== canvasFramesSent) { canvasFramesSent = text; send("canvas:frames", urls); }
   }));
   // One login-shell probe at a time, shared by agent facts, clone and the CLI's git (read only when first needed).
@@ -1117,6 +1126,7 @@ async function start(): Promise<void> {
     migrate: async aliases => seenStore.copyRoots(aliases) && await moveUiStateRoots(join(userData, "ui-state.json"), aliases),
     home: realHomeDirectory(),
     cliEnv: gitEnv,
+    docBundle: DOC_BUNDLE,
   });
   shell = ready;
   shellEntries = () => ready.entries();
@@ -1256,6 +1266,8 @@ async function start(): Promise<void> {
   // reports that the app is not running.
   runtime = await startRuntime(userData, {
     isOpen, selection: () => selections.at(-1) ?? null, selections: () => selections,
+    doc: root => activeDoc(shownDocState, ready.entries(), root),
+    openDoc: request => openCanvasRequests.openDoc(request),
     work(request) { updateWork(applyWork(workState, request, Date.now())); },
     // Before the conversation service exists no turn runs, so every update is dropped.
     conversationWork(request) {
@@ -1662,6 +1674,11 @@ async function start(): Promise<void> {
   modelCatalog = new ModelCatalog((root, runtime) => conversationService.prepareListing(root, runtime), input => conversationService.readListing(input, listModels));
   const skillCatalog = new SkillCatalog((root, provider) => conversationService.prepareListing(root, provider), input => conversationService.readListing(input, listSkills));
   const conversationRequest = conversationHandler(conversationService, () => ready.entries(), { models: modelCatalog, skills: skillCatalog, attachments });
+  // The main window's panel at Send, for a send in the shown canvas's project (shownDoc.ts).
+  const mainViewing = (root: string) => {
+    const doc = sendViewing(shownDocState, ready.entries(), root);
+    return promptViewing({ window: "main", documentsOpen: doc !== undefined, doc: doc ?? null });
+  };
   control = new AppControl({ attachments: new ControlAttachments(attachments, root => {
       const entry = ready.entries().find(item => item.path === root); if (entry?.kind !== "list") return null;
       return [entry.path, ...(entry.sources ?? []).flatMap(source => source.state === "mapped" && source.path ? [source.path] : [])];
@@ -1704,8 +1721,8 @@ async function start(): Promise<void> {
       const kind = senderKind(event);
       if (kind !== "prototype") {
         const reply = carriesAttachments(method) && kind === "main"
-          ? await attachmentHandlers.conversation("main", value, () => conversationRequest(true, method, value))
-          : await conversationRequest(kind === "main", method, value);
+          ? await attachmentHandlers.conversation("main", value, () => conversationRequest(true, method, value, undefined, mainViewing))
+          : await conversationRequest(kind === "main", method, value, undefined, mainViewing);
         if (kind === "main" && method === "takeDraft") draftTaken("main", reply);
         return reply;
       }
@@ -2073,6 +2090,26 @@ async function start(): Promise<void> {
     const target = parseExternalTarget(value);
     return target === null ? "failed" : openInstall(target, authIpc?.toolFacts(target) ?? null);
   });
+  // The canvas page reports the document its open panel shows; a malformed report reads as nothing shown.
+  handle("documents:shown", undefined, (event, value: unknown) => {
+    if (!fromWindow(event)) return;
+    shownDocState = shownDocReport(value) ?? null;
+  });
+  // A link the document iframe posted (docChannel.ts): acted on only for a page main made for that canvas's listed
+  // document and committed by exactly one of the window's iframes. External links open only from main's own read of the file.
+  handle("doc:link", { kind: "refused" }, async (event, value: unknown): Promise<DocLinkAnswer> => {
+    const request = docLinkRequest(value);
+    if (!fromWindow(event) || request === null) return { kind: "refused" };
+    const doc = docOfLink(ready.entries(), request);
+    const main = await windowDebugger?.mainFrame();
+    if (doc === null || !main || !docFrameProven(documents.frames(), main, request.url)) return { kind: "refused" };
+    const entry = ready.entries().find(item => item.path === request.root);
+    const file = docFile(request.root, entry?.kind === "list" ? entry.sources ?? [] : [], doc.path);
+    const text = await readDocText(file);
+    const answer = docLinkDecision(request.href, doc, () => text);
+    if (answer.kind !== "external") return answer;
+    try { await electronShell.openExternal(answer.url); return answer; } catch { return { kind: "refused" }; }
+  });
   // Links in agent replies: https only, rebuilt by main from the request.
   handle("shell:openLink", false, async (_event, value: unknown) => {
     const url = linkTarget(value);
@@ -2317,3 +2354,25 @@ app.on("will-quit", () => {
   runtime?.disposeSync();
   void shell?.dispose();
 });
+
+// A document's text for its link list, as the raw route reads it: at most DOC_MAX_BYTES, UTF-8 without NUL, else nothing.
+async function readDocText(file: string): Promise<string | null> {
+  let handle: FileHandle | undefined;
+  try {
+    handle = await open(file, "r");
+    const bytes = Buffer.alloc(DOC_MAX_BYTES + 1);
+    let filled = 0;
+    while (filled < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, filled, bytes.length - filled, filled);
+      if (bytesRead === 0) break;
+      filled += bytesRead;
+    }
+    const text = bytes.subarray(0, filled);
+    if (filled > DOC_MAX_BYTES || docTextProblem(text) !== null) return null;
+    return text.toString("utf8");
+  } catch {
+    return null;
+  } finally {
+    await handle?.close().catch(() => undefined);
+  }
+}

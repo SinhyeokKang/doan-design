@@ -1,0 +1,125 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { _electron, type ElectronApplication, type Frame, type Page } from "playwright";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { closeElectron } from "../../runtime/electronDom";
+import { DOC_BUNDLE } from "../main/docBundle";
+import { docPageUrl } from "../main/serve/docPage";
+import { startServer, type LocalServer } from "../main/serve/server";
+
+// The page as the app shows it: the real server, bundle and CSP, in a sandboxed iframe whose parent collects its
+// messages as the renderer would. Rendering, the CSP and the click handling come from the engine. runtime/electronDom
+// allows no network, so this window allows only this test's loopback server.
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), "doan-doc-page-")));
+const repo = join(tmp, "repo");
+const PNG = Buffer.from("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082", "hex");
+let app: ElectronApplication | null = null;
+let win: Page;
+const electronDir = mkdtempSync(join(tmpdir(), "doan-doc-electron-"));
+let server: LocalServer;
+let key: string;
+
+beforeAll(async () => {
+  mkdirSync(join(repo, ".doan/canvases/app"), { recursive: true });
+  mkdirSync(join(repo, "docs"), { recursive: true });
+  writeFileSync(join(repo, ".doan/canvases/app/shot.png"), PNG);
+  writeFileSync(join(repo, "docs/outside.png"), PNG);
+  writeFileSync(join(repo, ".doan/canvases/app/home.spec.md"), [
+    "# Home spec", "", "[Other](other%20spec.md) and [Site](https://example.com/a) and [Bad](%6Aavascript:alert(1))", "",
+    "<script>window.ran = true</script><img src=x onerror=\"window.ran = true\">", "",
+    "![shot](shot.png) ![unserved](../../../docs/outside.png) ![away](../../../../../../x.png)", "", "- [x] done", "", "## States", "",
+  ].join("\n"));
+  server = await startServer(() => {}, DOC_BUNDLE);
+  key = server.addFolder({ root: repo, scope: [".doan/canvases"] });
+  const packageDir = dirname(createRequire(import.meta.url).resolve("electron/package.json"));
+  const pathFile = join(packageDir, "path.txt");
+  const binary = existsSync(pathFile) ? join(packageDir, "dist", readFileSync(pathFile, "utf8").trim()) : "";
+  if (!existsSync(binary)) throw new Error("The Electron binary is missing: run `node -e \"require('electron')\"` in app/ once.");
+  const main = join(electronDir, "main.cjs");
+  writeFileSync(main, `
+const { app, BrowserWindow, session } = require("electron");
+app.dock?.hide();
+app.on("window-all-closed", () => app.quit());
+app.whenReady().then(() => {
+  session.defaultSession.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !/^(about|data):|^http:\\/\\/127\\.0\\.0\\.1:${server.port}\\//.test(details.url) }));
+  const win = new BrowserWindow({ show: false, width: 800, height: 600, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false } });
+  void win.loadURL("about:blank");
+});`);
+  app = await _electron.launch({ executablePath: binary, args: [main, `--user-data-dir=${join(electronDir, "user-data")}`], timeout: 15_000 });
+  win = await app.firstWindow({ timeout: 15_000 });
+  await win.waitForLoadState("load");
+  win.setDefaultTimeout(8_000);
+}, 60_000);
+
+afterAll(async () => {
+  await closeElectron(app, electronDir);
+  await server?.close();
+  rmSync(tmp, { recursive: true, force: true });
+}, 30_000);
+
+type Message = { kind?: string; state?: string; rev?: number; href?: string };
+
+async function show(rel: string): Promise<{ outer: Frame; page: Frame; url: string }> {
+  const url = docPageUrl(`http://127.0.0.1:${server.port}/t/${server.token}/${key}/`, rel)!;
+  await win.evaluate(src => {
+    document.body.innerHTML = "";
+    const top = window as unknown as { got: unknown[] };
+    top.got = [];
+    const iframe = document.createElement("iframe");
+    iframe.id = "doc";
+    iframe.sandbox.add("allow-scripts");
+    iframe.style.cssText = "width:600px;height:400px";
+    window.onmessage = event => { if (event.source === iframe.contentWindow) top.got.push(event.data); };
+    iframe.src = src;
+    document.body.append(iframe);
+  }, url);
+  const outer = win.mainFrame();
+  await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "state"));
+  const page = outer.childFrames()[0]!;
+  return { outer, page, url };
+}
+
+const got = (outer: Frame) => outer.evaluate(() => (window as unknown as { got: Message[] }).got);
+
+test("renders the document with raw HTML as text and the folder's images only", async () => {
+  const { outer, page } = await show(".doan/canvases/app/home.spec.md");
+  expect(await got(outer)).toContainEqual({ type: "doan-doc", kind: "ready" });
+  expect(await got(outer)).toContainEqual({ type: "doan-doc", kind: "state", state: "shown", rev: 0 });
+  expect(await page.locator("h1").textContent()).toBe("Home spec");
+  expect(await page.locator("#user-content-states").count()).toBe(1);
+  expect(await page.locator("#doc script").count()).toBe(0);
+  expect(await page.locator("#doc").textContent()).toContain("<script>");
+  expect(await page.evaluate(() => (window as unknown as { ran?: boolean }).ran)).toBeUndefined();
+  await page.waitForFunction(() => (document.querySelector("img[alt=shot]") as HTMLImageElement | null)?.naturalWidth === 1);
+  // Inside the folder but outside the served scope: the server's 404, a broken image.
+  await page.waitForFunction(() => { const img = document.querySelector("img[alt=unserved]") as HTMLImageElement | null; return img !== null && img.complete && img.naturalWidth === 0; });
+  expect(await page.locator("img[alt=away]").getAttribute("src")).toBeNull();
+  expect(await page.locator("input[type=checkbox]").isDisabled()).toBe(true);
+});
+
+test("a link click goes to the window as the rendered href, and the page never navigates", async () => {
+  const { outer, page, url } = await show(".doan/canvases/app/home.spec.md");
+  for (const name of ["Other", "Site", "Bad"]) await page.getByText(name, { exact: true }).click();
+  await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.filter(message => message.kind === "link").length === 3);
+  expect((await got(outer)).filter(message => message.kind === "link").map(message => message.href)).toEqual(["other%20spec.md", "https://example.com/a", "%6Aavascript:alert(1)"]);
+  expect(page.url()).toBe(url);
+});
+
+test("Esc goes to the window; a render command draws the changed file in place", async () => {
+  const file = join(repo, ".doan/canvases/app/changing.md");
+  writeFileSync(file, "# First\n");
+  const { outer, page } = await show(".doan/canvases/app/changing.md");
+  await page.locator("h1").click();
+  await page.page().keyboard.press("Escape");
+  await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "escape"));
+  writeFileSync(file, "# Second\n");
+  await outer.evaluate(() => (document.getElementById("doc") as HTMLIFrameElement).contentWindow!.postMessage({ type: "doan-doc", kind: "render", rev: 1 }, "*"));
+  await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "state" && message.rev === 1));
+  expect(await page.locator("h1").textContent()).toBe("Second");
+  unlinkSync(file);
+  await outer.evaluate(() => (document.getElementById("doc") as HTMLIFrameElement).contentWindow!.postMessage({ type: "doan-doc", kind: "render", rev: 2 }, "*"));
+  await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "state" && message.rev === 2));
+  expect((await got(outer)).find(message => message.rev === 2)?.state).toBe("missing");
+});

@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
 import { DOC_HREF_MAX, docExternalLinks, docLinkTarget, externalUrl, isRelativeRef } from "./docLinks";
 
 const DOC = ".doan/canvases/03-canvas/home.spec.md";
@@ -92,5 +93,27 @@ test("the external list is read in linear time on crafted input", () => {
     const started = performance.now();
     docExternalLinks(text);
     expect(performance.now() - started).toBeLessThan(500);
+  }
+});
+
+// The shared href cases (schema/fixtures/doc-ref, also read by Go): a path is a document when the canvas binds it.
+describe("doc-ref href fixture", () => {
+  const fixture = JSON.parse(readFileSync(new URL("../../../schema/fixtures/doc-ref/cases.json", import.meta.url), "utf8")) as {
+    href: { name: string; doc: string; href: string; expect: { anchor?: string; path?: string; fragment?: string; external?: string; refused?: true } }[];
+  };
+  test("has cases", () => expect(fixture.href.length).toBeGreaterThan(0));
+  for (const item of fixture.href) {
+    test(item.name, () => {
+      const path = item.expect.path;
+      const docs = [{ path: item.doc }, ...(path?.endsWith(".md") ? [{ path }] : [])];
+      const target = docLinkTarget(item.href, item.doc, docs);
+      const fragment = item.expect.fragment;
+      if (item.expect.anchor !== undefined) expect(target).toEqual({ kind: "anchor", fragment: item.expect.anchor });
+      else if (path === item.doc) expect(target).toEqual({ kind: "anchor", fragment: fragment ?? "" });
+      else if (path?.endsWith(".md")) expect(target).toEqual({ kind: "doc", path, ...(fragment === undefined ? {} : { fragment }) });
+      else if (path?.endsWith(".html")) expect(target).toEqual({ kind: "canvas", path, ...(fragment === undefined ? {} : { frame: fragment }) });
+      else if (item.expect.external !== undefined) expect(target).toEqual({ kind: "external", url: externalUrl(item.expect.external) });
+      else expect(target).toEqual({ kind: "refused" });
+    });
   }
 });

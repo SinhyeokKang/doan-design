@@ -130,6 +130,17 @@ test("sends the selection to main on its dedicated IPC channel", async () => {
   expect(mocks.invoke).toHaveBeenNthCalledWith(2, "selection:set", []);
 });
 
+test("the document panel reports its shown document and passes links to main on their own channels", async () => {
+  const report = { root: "/repo", canvas: ".doan/canvases/a.html", doc: ".doan/canvases/a.spec.md" };
+  await api.documentShown(report);
+  await api.documentShown(null);
+  const link = { root: "/repo", canvas: ".doan/canvases/a.html", url: "http://127.0.0.1:1/t/x/_doan/doc/k/a.md", href: "#top" };
+  await api.docLink(link);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(1, "documents:shown", report);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(2, "documents:shown", null);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(3, "doc:link", link);
+});
+
 test("inspect sends the request to inspect:get as it is", async () => {
   const request = { selectors: ["#a", "#b"], canvas: { root: ROOT, path: ".doan/canvases/a.html" }, seq: 2 };
   await api.inspect(request);

@@ -103,3 +103,12 @@ test("the canvas frame URLs are the committed URLs of the main frame's own ifram
   bindings.start("b");
   expect(canvasFrameUrls(bindings.frames(), "main")).toEqual([URL, URL]);
 });
+
+test("the document panel's iframe is left out of the canvas frame URLs, so a canvas beside it still counts as one", () => {
+  const bindings = new DocumentBindings();
+  const doc = "http://127.0.0.1:1/t/x/_doan/doc/0123456789abcdef0123456789abcdef/.doan/canvases/a.spec.md";
+  bindings.commit({ id: "a", parentId: "main", loaderId: "l1", url: URL });
+  bindings.commit({ id: "d", parentId: "main", loaderId: "l2", url: doc });
+  expect(canvasFrameUrls(bindings.frames(), "main", url => url === doc)).toEqual([URL]);
+  expect(canvasFrameUrls(bindings.frames(), "main")).toEqual([URL, doc].sort());
+});

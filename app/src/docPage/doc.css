@@ -1,0 +1,33 @@
+/* The document page runs sandboxed on the local server and cannot read the app's tokens.css: the values below copy the
+   tokens the draft's .doc-md rules use (light theme). */
+:root { color-scheme: light; }
+* { box-sizing: border-box; margin: 0; }
+html, body { background: #ffffff; }
+body { padding: 16px 20px 24px; color: #0f0f0f; font-family: "Geist", ui-sans-serif, -apple-system, "Apple SD Gothic Neo", sans-serif; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+#doc { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+#doc[hidden] { display: none; }
+h1 { font-size: 20px; line-height: 28px; font-weight: 500; }
+h2 { margin-top: 8px; font-size: 16px; line-height: 24px; font-weight: 500; }
+h3, h4, h5, h6 { margin-top: 4px; font-size: 14px; line-height: 20px; font-weight: 500; }
+a { color: #0f0f0f; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+ul, ol { display: flex; flex-direction: column; gap: 4px; padding-left: 24px; }
+ul { list-style: disc; }
+ol { list-style: decimal; }
+li > ul, li > ol { margin-top: 4px; }
+li.task-list-item { list-style: none; margin-left: -24px; display: flex; align-items: flex-start; gap: 8px; }
+li.task-list-item > input { flex: none; margin-top: 3px; }
+code { font-family: ui-monospace, "SF Mono", Menlo, monospace; background: #f5f5f6; border-radius: 4px; padding: 2px 4px; overflow-wrap: anywhere; }
+pre { overflow-x: auto; padding: 12px 16px; border-radius: 12px; background: #f5f5f6; font-family: ui-monospace, "SF Mono", Menlo, monospace; white-space: pre; }
+pre code { padding: 0; background: none; border-radius: 0; overflow-wrap: normal; }
+blockquote { padding-left: 12px; border-left: 2px solid #e8e8e8; color: #525252; }
+table { display: block; width: max-content; max-width: 100%; overflow-x: auto; border-collapse: separate; border-spacing: 0; border-radius: 12px; box-shadow: inset 0 0 0 1px #e8e8e8; }
+th, td { padding: 8px 12px; border-bottom: 1px solid #e8e8e8; border-right: 1px solid #e8e8e8; text-align: left; vertical-align: top; }
+th:last-child, td:last-child { border-right: 0; }
+tbody tr:last-child td { border-bottom: 0; }
+th { background: #f5f5f6; font-weight: 500; white-space: nowrap; }
+hr { height: 1px; border: 0; background: #e8e8e8; }
+sup { font-size: 12px; line-height: 0; }
+img { max-width: 100%; height: auto; }
+img[data-doan-image="refused"], img.doan-broken { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 4px; background: #f5f5f6; color: #525252; }
+.footnotes { display: flex; flex-direction: column; gap: 8px; color: #525252; }
+.footnotes-sep { display: none; }

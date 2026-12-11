@@ -695,3 +695,49 @@ describe("conversation search and wait", () => {
     expect((await wait(tools.get("doan_wait_conversation")!.handler)).structuredContent).toEqual({ status: "blocked", error: { code: "conversation_not_found" } });
   });
 });
+
+describe("documents panel control", () => {
+  const canvas = ".doan/canvases/a.html", doc = ".doan/canvases/a.spec.md";
+  const listed = () => registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [{ path: canvas, id: "a", url: "u", docs: [{ path: doc, title: "Spec", url: "d" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }] }] }],
+    fingerprint: async () => ({ fingerprint: "f" }) } as unknown as Partial<ControlHost>);
+
+  it("doan_change_panels opens, closes and sizes the documents panel", async () => {
+    const { tools, operations } = listed();
+    operations.request.mockReturnValue({ operationId: "op", status: "completed" });
+    await call(tools.get("doan_change_panels")!.handler, { documents: true, documentsWidth: 340 });
+    expect(operations.request).toHaveBeenCalledWith(expect.anything(), { kind: "panels", documents: true, documentsWidth: 340 });
+  });
+
+  it("doan_change_panels shows an attached document by its path relative to the project or absolute", async () => {
+    const { tools, operations } = listed();
+    operations.request.mockReturnValue({ operationId: "op", status: "completed" });
+    for (const given of [doc, `/repo/${doc}`]) await call(tools.get("doan_change_panels")!.handler, { root: "/repo", doc: given });
+    expect(operations.request.mock.calls.map(c => c[1])).toEqual([{ kind: "panels", doc: { root: "/repo", path: doc } }, { kind: "panels", doc: { root: "/repo", path: doc } }]);
+  });
+
+  it("doan_change_panels refuses a document no canvas attaches, and doc without root", async () => {
+    const { tools, operations } = listed();
+    expect((await call(tools.get("doan_change_panels")!.handler, { root: "/repo", doc: ".doan/canvases/other.md" })).structuredContent).toEqual({ status: "blocked", error: { code: "doc_not_attached" } });
+    expect((await call(tools.get("doan_change_panels")!.handler, { doc })).structuredContent).toMatchObject({ status: "blocked", error: { code: "bad_request" } });
+    expect(operations.request).not.toHaveBeenCalled();
+  });
+
+  it("doan_list_canvases gives each canvas its documents as doan ls lists them, without the page URL", async () => {
+    const { tools } = listed();
+    const listedCanvases = (await call(tools.get("doan_list_canvases")!.handler, { root: "/repo", limit: 10 })).structuredContent;
+    expect((listedCanvases.items as { docs?: unknown }[])[0]!.docs).toEqual([{ path: doc, title: "Spec" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }]);
+  });
+
+  it("descriptions tell the documents panel's markdown documents from a canvas load", () => {
+    const { tools } = registered();
+    expect(tools.get("doan_change_panels")!.config.description).toContain("documents panel");
+    expect(tools.get("doan_change_panels")!.config.description).toContain("never opens a canvas");
+    expect(tools.get("doan_get_view")!.config.description).toContain("documentsWidth");
+    expect(tools.get("doan_get_view")!.config.description).not.toContain("bound canvas document");
+    expect(tools.get("doan_set_hidden_ui")!.config.description).toContain("documents panel");
+    expect(tools.get("doan_list_canvases")!.config.description).toContain("docs");
+    for (const name of ["doan_change_view", "doan_change_selection", "doan_copy_selection_text", "doan_read_selection_text", "doan_locate"]) {
+      expect(tools.get(name)!.config.description, name).not.toMatch(/shown document\b/);
+    }
+  });
+});

@@ -9,7 +9,7 @@ import { foldConversation } from "./state";
 import { promoteReservation, rekeyReservation, releaseReservation, reserveSession } from "./ownership";
 import { storableText, storedAnswers, transportError, type ClaudeModeReport } from "./transport";
 import { runModeAfterInit, runModeAfterStatus } from "./claudeRunMode";
-import { handoffPrompt, turnPrompt, validAnchor } from "./prompt";
+import { handoffPrompt, recordedViewing, turnPrompt, validAnchor, type Viewing } from "./prompt";
 import { drawnCanvases } from "./drawn";
 import { blankMessage, handoffDecision, handoffEligibility, handoffGuidanceFor, handoffNoticeKind, handoffQueueOutcome, missedHandoffs, nextOrigin, originLink, type ConversationHandoffNotice, type HandoffDecision, type HandoffRefusal, type SendCandidate } from "./handoff";
 import { LIMITS, messageLine } from "./messageText";
@@ -47,7 +47,7 @@ type AgentStart = HandoffStart | ControlStart;
 type AgentMessageSource = { turnId: string; path: string } | { checkSource(): void };
 // model, effort and permissionMode come checked by ipc (Default never stored); attachments were rechecked just now.
 // defaultEffort: the first turn's level when its model has none; never stored.
-export interface StartRequest { root: string; mode: "new" | "newDesign"; runtime: Provider; canvas?: Canvas; text: string; anchors: Anchor[]; model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; attachments?: AttachmentRecord[]; defaultEffort?: string }
+export interface StartRequest { root: string; mode: "new" | "newDesign"; runtime: Provider; canvas?: Canvas; text: string; anchors: Anchor[]; model?: string; effort?: string; fast?: boolean; permissionMode?: PermissionModeId; attachments?: AttachmentRecord[]; defaultEffort?: string; viewing?: Viewing }
 // Main-owned issuance is available only to actual conversation runners.
 // One credential per runner, revoked when that runner exits or closes; turnEnded settles a turn's deferred control work.
 export interface ConversationControl { issue(runner: ControlRunner, turn: () => ControlTurn | null): ControlMcpServer; revokeRunner(runnerId: string): void; turnEnded(conversationId: string, turnId: string, stopped: boolean): void }
@@ -135,7 +135,8 @@ export interface TurnChoice { model?: string; effort?: string; fast?: true; perm
 // What a send may carry besides its text, each judged apart: a choice, a permission mode, Fast, rechecked attachments.
 // defaultEffort (models.ts ModelOption) and fastTurn (ipc's judgement) are never stored.
 // reply: the question this send answers (QuestionRequest.reply), settled in the same step that accepts the send.
-export interface SendExtras extends Omit<TurnChoice, "fast"> { fast?: boolean; attachments?: AttachmentRecord[]; defaultEffort?: string; fastTurn?: true; reply?: { requestId: string; turnId: string; resolved: EventPayload } }
+// viewing: the main window's shown document at Send (shownDoc.ts), for the prompt and the message record.
+export interface SendExtras extends Omit<TurnChoice, "fast"> { fast?: boolean; attachments?: AttachmentRecord[]; defaultEffort?: string; fastTurn?: true; viewing?: Viewing; reply?: { requestId: string; turnId: string; resolved: EventPayload } }
 function askingKey(event: { type: string; requestId: string }): string { return `${event.type.startsWith("question.") ? "question" : "permission"}:${event.requestId}`; }
 // steer (Claude, Codex): resolves once the provider accepted it, before the agent reads it. endAfterTurn (Claude): ends a
 // finished turn's process for the next send. mechanism: a fenced Codex server's (agentAuth/fence.ts codexRestart).
@@ -450,9 +451,10 @@ export class ConversationService {
       const guidance = handoffGuidanceFor(metadata, { ...mode(request.permissionMode), step: chain.length, control: live.controlled === true }), guided = guidance === "person";
       // A command goes out as its own text: the provider runs it only as the whole message.
       const prompt = handoff ? handoffPrompt(handoff.handoffText, metadata, handoff.origin.canvas, { via: link!.via, handoff: guidance === "received", anchors: request.anchors, attachments }) : command ? request.text
-        : turnPrompt(request.anchors, request.text, metadata, { home: fromHome, attachments, ...(guidance ? { handoff: guidance } : {}) });
+        : turnPrompt(request.anchors, request.text, metadata, { home: fromHome, attachments, ...(guidance ? { handoff: guidance } : {}), ...(request.viewing ? { viewing: request.viewing } : {}) });
       if (prompt === null) throw new Error("bad_request");
-      const writes: JournalWrite[] = [{ id, turn: live.turnId, body: { type: "user.message", text: request.text, anchors: request.anchors, ...(attachments.length ? { attachments } : {}), ...(handoff ? { origin: handoff.origin } : {}) } }, { id, turn: live.turnId, body: { type: "turn.started" } }];
+      const viewing = !handoff && !command ? recordedViewing(request.viewing) : undefined;
+      const writes: JournalWrite[] = [{ id, turn: live.turnId, body: { type: "user.message", text: request.text, anchors: request.anchors, ...(attachments.length ? { attachments } : {}), ...(handoff ? { origin: handoff.origin } : {}), ...(viewing ? { viewing } : {}) } }, { id, turn: live.turnId, body: { type: "turn.started" } }];
       attached?.sent();
       const saved = this.store.acceptStart([...entries, metadata], id, writes);
       if (handoff) this.receivedTurn(id, live.turnId);
@@ -622,7 +624,7 @@ export class ConversationService {
       const link = agent ? originLink(agent.origin) : undefined, chain = link?.chain ?? [];
       const guidance = handoffGuidanceFor(metadata, { ...chosen, step: chain.length, control: live.controlled === true }), guided = guidance === "person";
       const prompt = agent ? handoffPrompt(text, metadata, agent.origin.canvas, { via: link!.via, handoff: guidance === "received", anchors, attachments, ...previous })
-        : asIs ? text : turnPrompt(anchors, text, metadata, { home: metadata.fromHome === true && !metadata.canvas, attachments, ...(guidance ? { handoff: guidance } : {}), ...previous });
+        : asIs ? text : turnPrompt(anchors, text, metadata, { home: metadata.fromHome === true && !metadata.canvas, attachments, ...(guidance ? { handoff: guidance } : {}), ...previous, ...(extras.viewing ? { viewing: extras.viewing } : {}) });
       if (prompt === null) throw new Error("bad_request");
       // The choice is written before the turn's events: a failed append then leaves only a saved choice.
       // An entry without seenSeq has had all of its history seen; from now on its ends count.
@@ -637,7 +639,8 @@ export class ConversationService {
       const session = { sessionId: live.runner.sessionId, configDir: input.configDir, cwd: input.cwd };
       // A renewed session keeps the continuation it belongs to: no new turn, line or read-out.
       const updated = continued ? withContinuation(chose, { ...session, owner: input.owner, turnId }) : fresh ? { ...chose, owner: input.owner, session: { ...chose.session, ...session } } : chose;
-      const message: EventPayload = { type: "user.message", text, anchors, ...(attachments.length ? { attachments } : {}), ...(agent ? { origin: agent.origin } : {}) };
+      const viewing = !agent && !asIs ? recordedViewing(extras.viewing) : undefined;
+      const message: EventPayload = { type: "user.message", text, anchors, ...(attachments.length ? { attachments } : {}), ...(agent ? { origin: agent.origin } : {}), ...(viewing ? { viewing } : {}) };
       // A send cancelled meanwhile (a Stop, a sign-out, a deletion of its source) is not accepted (POSTMORTEM 2026-10-27).
       if (agent?.source) this.checkMessageSource(agent.origin.conversationId, agent.source);
       // Settled meanwhile (a Skip, another window's answer): this answer is not sent.
@@ -1408,7 +1411,7 @@ export class ConversationService {
   }
   // A message sent while its conversation works waits in main, in drafts.json, until the turn ends. ids: attachment ids
   // held until it goes out. The queue goes out in the mode stored when it is flushed, not one of its messages'.
-  queue(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }): { itemId: string } {
+  queue(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[]; viewing?: Viewing }): { itemId: string } {
     const m = this.metadata(id);
     if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) throw new Error("session_unavailable");
     checkCommand(m.session.runtime, item.text, item.anchors, item.attachments?.length ?? 0, this.asIs(id, m.session.runtime, item.text));
@@ -1425,9 +1428,9 @@ export class ConversationService {
     if (!live?.runner || m.session.runtime !== "claude" || live.busy || live.closed || live.exited || !live.runner.inputOpen?.()) return false;
     return !sameLinkedSources(live.sources, this.queueOptions.sources?.(m.root)) || attachments > 0 || !sameRun(live.run, { ...choice(m), ...mode(m.permissionMode) }, this.queueChoices(m)) || (!!live.mcp && live.mcp.generation() !== live.mcpGeneration);
   }
-  private addQueued(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }, first: boolean): { itemId: string } {
+  private addQueued(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[]; viewing?: Viewing }, first: boolean): { itemId: string } {
     const m = this.metadata(id), itemId = randomUUID();
-    this.drafts.add(id, { itemId, text: item.text, anchors: item.anchors, attachments: item.attachments ?? [] }, first);
+    this.drafts.add(id, { itemId, text: item.text, anchors: item.anchors, attachments: item.attachments ?? [], ...(item.viewing ? { viewing: item.viewing } : {}) }, first);
     // Queued while the turn's handoffs wait with nothing held yet: their resolution sends it or moves it. A send already
     // waiting for them goes first, and the queue follows its turn.
     const live = this.live.get(id);
@@ -1475,11 +1478,12 @@ export class ConversationService {
       // The prompt a send of this message would carry. A message steered into a received turn keeps that turn's step.
       const turn = this.handoffTurns.get(id), current = turn?.turnId === live.turnId ? turn : undefined;
       const handoff = handoffGuidanceFor(m, { ...mode(m.permissionMode), step: current?.chain.length ?? 0, control: live.controlled === true });
-      prompt = turnPrompt(checked.anchors, checked.text, m, { home: m.fromHome === true && !m.canvas, attachments, ...(handoff ? { handoff } : {}) }); if (prompt === null) throw new Error("bad_request");
+      prompt = turnPrompt(checked.anchors, checked.text, m, { home: m.fromHome === true && !m.canvas, attachments, ...(handoff ? { handoff } : {}), ...(item.viewing ? { viewing: item.viewing } : {}) }); if (prompt === null) throw new Error("bad_request");
     } catch (error) { this.drafts.unmarkSending(id, itemId); throw error; }
     const turnId = live.turnId, messageId = randomUUID();
     this.markTranscript(live);
-    const message: EventPayload = { type: "user.message", text: checked.text, anchors: checked.anchors, ...(attachments.length ? { attachments } : {}) };
+    const viewing = recordedViewing(item.viewing);
+    const message: EventPayload = { type: "user.message", text: checked.text, anchors: checked.anchors, ...(attachments.length ? { attachments } : {}), ...(viewing ? { viewing } : {}) };
     return new Promise<void>((resolve, reject) => {
       // Registered before the request: Codex may report the read before its answer to the request.
       const steer: Steer = { id, itemId, live, turnId, message, ids, ...(attached ? { attached } : {}), answered: false, resolve, reject };
@@ -1521,7 +1525,7 @@ export class ConversationService {
   }
   // The message waits in drafts.json as a queued one (a restart hands it back as a draft); only its send time is in
   // memory. ids: the attachment ids main holds for it, as for queue. busy: it is not a send that waits (scheduling).
-  schedule(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }): { itemId: string; at: string } {
+  schedule(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[]; viewing?: Viewing }): { itemId: string; at: string } {
     const runtime = this.metadata(id).session.runtime;
     if (!validProvider(runtime) || !takesTurns(this.metadata(id).owner)) throw new Error("session_unavailable");
     checkCommand(runtime, item.text, item.anchors, item.attachments?.length ?? 0, this.asIs(id, runtime, item.text));
@@ -1529,7 +1533,7 @@ export class ConversationService {
     if (!this.scheduling(id) || m.owner.kind !== "doan" || !validProvider(m.owner.provider)) throw new Error("busy");
     const owner = m.owner, provider: Provider = m.owner.provider, connectionId = this.connectionOf(owner), limit = this.limitOf(m);
     const itemId = randomUUID();
-    this.drafts.add(id, { itemId, text: item.text, anchors: item.anchors, attachments: item.attachments ?? [] });
+    this.drafts.add(id, { itemId, text: item.text, anchors: item.anchors, attachments: item.attachments ?? [], ...(item.viewing ? { viewing: item.viewing } : {}) });
     if (item.ids?.length) this.queuedExtras.set(itemId, { owner: id, ids: item.ids, records: item.attachments ?? [] });
     const schedule = this.schedules.get(id) ?? this.arm(id, { at: sendAt(limit!), reset: limit!, provider, connectionId: connectionId!, retried: false });
     this.changed(m.root);
@@ -2138,7 +2142,9 @@ export class ConversationService {
           // Checked again as it goes out: a canvas may have moved or gone since the messages were queued. A root that is
           // no list now (reading, a problem) lists none, so every canvas chip then goes out as its name.
           const checked = sendCanvasAnchors(combined.text, combined.anchors, this.canvases(m.root));
-          await this.submit(id, checked.text, checked.anchors, { ...(combined.attachments.length ? { attachments: combined.attachments } : {}), ...choices }, attached);
+          // Each message took its panel state at Send; the combined turn carries the last one's.
+          const viewing = items.at(-1)?.viewing;
+          await this.submit(id, checked.text, checked.anchors, { ...(combined.attachments.length ? { attachments: combined.attachments } : {}), ...choices, ...(viewing ? { viewing } : {}) }, attached);
         }
         const sent = items.map(item => item.itemId);
         this.forget(id, sent); this.drafts.sent(id, sent);
@@ -2498,7 +2504,7 @@ export class ConversationService {
   // A person's send the open process could not take (fresh: it needs a new one; else it goes after the report turn now
   // running), queued with the picks it runs with; first: ahead of rows queued after it. A pick that cannot be saved fails
   // the send, so no row goes out with other picks.
-  queueBehind(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[] }, extras: Pick<SendExtras, "model" | "effort" | "fast" | "permissionMode">, place: { fresh: boolean; first?: boolean }): { itemId: string } {
+  queueBehind(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[]; viewing?: Viewing }, extras: Pick<SendExtras, "model" | "effort" | "fast" | "permissionMode">, place: { fresh: boolean; first?: boolean }): { itemId: string } {
     const entries = this.store.list(), m = entries.find(e => e.conversationId === id); if (!m) throw new Error("not_found");
     if (!validProvider(m.session.runtime) || !takesTurns(m.owner)) throw new Error("session_unavailable");
     checkCommand(m.session.runtime, item.text, item.anchors, item.attachments?.length ?? 0, this.asIs(id, m.session.runtime, item.text));

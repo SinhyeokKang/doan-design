@@ -10,17 +10,19 @@ import appSocketV10Schema from "../../../schema/app-socket.v10.schema.json";
 import appSocketV11Schema from "../../../schema/app-socket.v11.schema.json";
 import appSocketV13Schema from "../../../schema/app-socket.v13.schema.json";
 import appSocketV14Schema from "../../../schema/app-socket.v14.schema.json";
+import appSocketV15Schema from "../../../schema/app-socket.v15.schema.json";
+import appSocketV16Schema from "../../../schema/app-socket.v16.schema.json";
 import configSchema from "../../../schema/config.v1.schema.json";
 import configV2Schema from "../../../schema/config.v2.schema.json";
 import configV3Schema from "../../../schema/config.v3.schema.json";
 import envelopeSchema from "../../../schema/cli-envelope.v1.schema.json";
 import runtimeSchema from "../../../schema/runtime.v1.schema.json";
-import type { ActiveV14Request, ActiveV14Response, DiscoveredRoot, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckResponse, RenderCheckV13Request, RenderCheckV13Response, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketRequest, SocketResponse } from "./types";
+import type { ActiveDoc, ActiveV15Request, ActiveV15Response, OpenDocRequest, OpenDocResponse, ActiveV14Request, ActiveV14Response, DiscoveredRoot, OpenRequest, OpenResponse, PrototypeRequest, PrototypeResponse, RemoveRequest, RemoveResponse, RenderRequest, RenderResponse, RenderCheckRequest, RenderCheckResponse, RenderCheckV13Request, RenderCheckV13Response, WorkRequest, WorkResponse, OnboardingRequest, OnboardingResponse, RuntimeFile, Selection, SocketRequest, SocketResponse } from "./types";
 
 const ajv = new Ajv2020();
 
 // addSchema every file before the first getSchema: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
-for (const schema of [controlAuthSchema, configSchema, configV2Schema, configV3Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV6Schema, appSocketV7Schema, appSocketV10Schema, appSocketV11Schema, appSocketV13Schema, appSocketV14Schema]) {
+for (const schema of [controlAuthSchema, configSchema, configV2Schema, configV3Schema, envelopeSchema, runtimeSchema, appSocketSchema, appSocketV2Schema, appSocketV3Schema, appSocketV4Schema, appSocketV6Schema, appSocketV7Schema, appSocketV10Schema, appSocketV11Schema, appSocketV13Schema, appSocketV14Schema, appSocketV15Schema, appSocketV16Schema]) {
   ajv.addSchema(schema);
 }
 
@@ -71,3 +73,9 @@ export const validateRenderCheckV13Request = load<RenderCheckV13Request>(`${idOf
 export const validateRenderCheckV13Response = load<RenderCheckV13Response>(`${idOf(appSocketV13Schema)}#/$defs/response`);
 export const validateActiveV14Request = load<ActiveV14Request>(`${idOf(appSocketV14Schema)}#/$defs/request`);
 export const validateActiveV14Response = load<ActiveV14Response>(`${idOf(appSocketV14Schema)}#/$defs/response`);
+export const validateActiveV15Request = load<ActiveV15Request>(`${idOf(appSocketV15Schema)}#/$defs/request`);
+export const validateActiveV15Response = load<ActiveV15Response>(`${idOf(appSocketV15Schema)}#/$defs/response`);
+// The shown document as v15 sends it: a listed path that fits docPath, with its listed title; anything else is sent as null.
+export const validateActiveDoc = load<ActiveDoc>(`${idOf(appSocketV15Schema)}#/$defs/doc`);
+export const validateOpenDocRequest = load<OpenDocRequest>(`${idOf(appSocketV16Schema)}#/$defs/request`);
+export const validateOpenDocResponse = load<OpenDocResponse>(`${idOf(appSocketV16Schema)}#/$defs/response`);

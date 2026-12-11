@@ -431,7 +431,7 @@ describe("watchFolder classifies changes", () => {
     }, { ...REREAD, names: [".doan/canvases/a.html", ".doan/ds/a.html"] });
     const names = w.merged().names;
     expect(names).toBeDefined();
-    expect(classifyDesignChange(names ?? null)).toEqual({ bumpServed: false, revPaths: [".doan/canvases/a.html", ".doan/ds/a.html"] });
+    expect(classifyDesignChange(names ?? null)).toEqual({ bumpServed: false, revPaths: [".doan/canvases/a.html", ".doan/ds/a.html"], docPaths: [] });
   });
 
   // A new watch target gets a delete-and-recreate test. The `.doan` watcher sees `ds` itself go and come back, so every
@@ -817,7 +817,7 @@ describe("watchFolder classifies changes", () => {
     writeFileSync(join(root, "assets", "x.css"), "x{}");
     expect(await within(1_000, () => w.calls().length >= 1)).toBe(true);
     await sleep(400);
-    expect(w.calls()).toEqual([{ ...BOTH, names: [".doan/canvases/b.html"] }]);
+    expect(w.calls()).toEqual([{ ...BOTH, names: [".doan/canvases/b.html"], servedNames: ["assets/x.css"] }]);
   });
 
   test("changes less than 200 ms apart make one call", async () => {
@@ -831,7 +831,8 @@ describe("watchFolder classifies changes", () => {
     }
     expect(await within(1_000, () => w.calls().length >= 1)).toBe(true);
     await sleep(400);
-    expect(w.calls()).toEqual([SERVED]);
+    expect(w.calls()).toHaveLength(1);
+    expect({ ...w.calls()[0], servedNames: [...w.calls()[0]!.servedNames ?? []].sort() }).toEqual({ ...SERVED, servedNames: ["assets/x0.css", "assets/x1.css", "assets/x2.css", "assets/x3.css"] });
   });
 });
 
@@ -1050,4 +1051,39 @@ test("fixed watchers never follow a symlinked .doan directory", async () => {
   vi.mocked(fsWatch).mockClear();
   await watchScope(root, []);
   expect(watchedPaths().filter(path => path.startsWith(join(root, ".doan")))).toEqual([]);
+});
+
+describe("watchFolder names served changes for documents", () => {
+  test("a served document's change carries its repo-relative name, and an asset's", async () => {
+    const root = repo();
+    mkdirSync(join(root, "docs/served"), { recursive: true });
+    mkdirSync(join(root, ".doan/assets/docs"), { recursive: true });
+    writeFileSync(join(root, "docs/served/guide.md"), "# a");
+    writeFileSync(join(root, ".doan/assets/docs/brief.md"), "# a");
+    const w = await watchScope(root, ["docs/served", ".doan/assets"]);
+    w.reset();
+    writeFileSync(join(root, "docs/served/guide.md"), "# b");
+    await vi.waitFor(() => expect(w.calls().flatMap(call => call.servedNames ?? [])).toContain("docs/served/guide.md"), { timeout: 5_000, interval: 20 });
+    w.reset();
+    writeFileSync(join(root, ".doan/assets/docs/brief.md"), "# b");
+    await vi.waitFor(() => expect(w.calls().flatMap(call => call.servedNames ?? [])).toContain(".doan/assets/docs/brief.md"), { timeout: 5_000, interval: 20 });
+    expect(w.calls().every(call => call.served && call.servedNames !== undefined)).toBe(true);
+  });
+});
+
+describe("createRefresher served names", () => {
+  test("unions served names, and one served trigger without names makes them unknown", async () => {
+    const runs: Change[] = [];
+    const refresher = createRefresher(async change => { runs.push(change); }, 10);
+    refresher.trigger({ reread: false, served: true, servedNames: ["a.md"] });
+    refresher.trigger({ reread: false, served: true, servedNames: ["b.md", "a.md"] });
+    await vi.waitFor(() => expect(runs).toHaveLength(1));
+    expect(runs[0]).toEqual({ reread: false, served: true, servedNames: ["a.md", "b.md"] });
+    refresher.trigger({ reread: false, served: true, servedNames: ["a.md"] });
+    refresher.trigger(SERVED);
+    refresher.trigger({ reread: false, served: true, servedNames: ["c.md"] });
+    await vi.waitFor(() => expect(runs).toHaveLength(2));
+    expect(runs[1]).toEqual(SERVED);
+    refresher.close();
+  });
 });

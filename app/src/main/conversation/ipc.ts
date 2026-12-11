@@ -1,4 +1,4 @@
-import { anchorTokens, LIMITS, validAnchor } from "./prompt";
+import { anchorTokens, LIMITS, validAnchor, type Viewing } from "./prompt";
 import { sendCanvasAnchors } from "./canvasAnchors";
 import { object } from "./sessions";
 import { validCanvas, validId } from "./store";
@@ -143,7 +143,9 @@ function startCause(error: unknown, code: string): string {
 // allowed: the caller judged the sender (the main window, or the prototype window within the playing canvas's scope).
 // rows: what a sender may see of the root's list; the prototype window sees the playing canvas's conversations only.
 export function conversationHandler(service: ConversationService, projects: () => Project[], home: { models?: ModelCatalog; skills?: SkillCatalog; attachments?: AttachmentStore } = {}) {
-  return async (allowed: boolean, method: ConversationMethod, raw: unknown, rows?: (all: ConversationSummary[]) => ConversationSummary[]): Promise<unknown> => {
+  // viewing: the main window's shown document for a send in a root, read when the request arrives (Send time); the
+  // prototype window passes none.
+  return async (allowed: boolean, method: ConversationMethod, raw: unknown, rows?: (all: ConversationSummary[]) => ConversationSummary[], viewing?: (root: string) => Viewing | undefined): Promise<unknown> => {
     if (!allowed || !object(raw)) return { error: "bad_request" };
     try {
       if (method === "list") {
@@ -205,6 +207,8 @@ export function conversationHandler(service: ConversationService, projects: () =
         if (extras.fast !== undefined) request.fast = extras.fast;
         if (extras.permissionMode !== undefined) request.permissionMode = extras.permissionMode;
         if (extras.attachments) request.attachments = extras.attachments;
+        const shown = viewing?.(raw.root);
+        if (shown) request.viewing = shown;
         // The first turn names the model's default level as a send's does (models.ts defaultEffort).
         const defaultEffort = request.model !== undefined && request.effort === undefined ? home.models?.defaultEffort(raw.root, raw.runtime, request.model) : undefined;
         if (defaultEffort) request.defaultEffort = defaultEffort;
@@ -230,13 +234,14 @@ export function conversationHandler(service: ConversationService, projects: () =
         case "send": {
           const sent = message(raw); if (!sent) throw new Error("bad_request");
           const target = service.sendTarget(raw.conversationId);
+          const shown = viewing?.(target.root), seen = shown ? { viewing: shown } : {};
           // While its usage limit holds, the message waits in main as a queued one does, and takes no picker change.
           if (service.scheduling(raw.conversationId)) {
             if (raw.model !== undefined || raw.effort !== undefined || raw.fast !== undefined || raw.permissionMode !== undefined) throw new Error("bad_request");
             const extras = validateSendExtras(raw, target.root, target.provider, home), store = home.attachments;
             const ids = extras.ids.map(item => (item as { id: string }).id);
             if (store && ids.length) store.markSent(extras.ids);
-            const scheduled = service.schedule(raw.conversationId, { ...sent, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}) });
+            const scheduled = service.schedule(raw.conversationId, { ...sent, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}), ...seen });
             if (store && ids.length) store.consume(extras.ids);
             return { scheduled } satisfies ScheduledSend;
           }
@@ -250,7 +255,7 @@ export function conversationHandler(service: ConversationService, projects: () =
           const fastTurn = (extras.fast ?? target.fast === true) && !!home.models?.fast(target.root, target.provider, model);
           const picks = { ...(extras.model !== undefined ? { model: extras.model } : {}), ...(extras.effort !== undefined ? { effort: extras.effort } : {}), ...(extras.fast !== undefined ? { fast: extras.fast } : {}), ...(extras.permissionMode !== undefined ? { permissionMode: extras.permissionMode } : {}) };
           try {
-            await service.send(raw.conversationId, input.text, input.anchors, { ...picks, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(defaultEffort ? { defaultEffort } : {}), ...(fastTurn ? { fastTurn: true as const } : {}) },
+            await service.send(raw.conversationId, input.text, input.anchors, { ...picks, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(defaultEffort ? { defaultEffort } : {}), ...(fastTurn ? { fastTurn: true as const } : {}), ...seen },
               store && extras.ids.length ? attachedHooks(store, extras.ids) : undefined);
           } catch (error) {
             // The conversation's open Claude process cannot take it (background work runs): it waits in the queue, for that
@@ -258,7 +263,7 @@ export function conversationHandler(service: ConversationService, projects: () =
             if (!(error instanceof Error && (error.message === "deferred" || error.message === "behind"))) throw error;
             const ids = extras.ids.map(item => (item as { id: string }).id);
             if (store && ids.length) store.markSent(extras.ids);
-            const { itemId } = service.queueBehind(raw.conversationId, { ...input, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}) }, picks,
+            const { itemId } = service.queueBehind(raw.conversationId, { ...input, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}), ...seen }, picks,
               { fresh: error.message === "deferred", first: (error as { first?: boolean }).first === true });
             if (store && ids.length) store.consume(extras.ids);
             return { scheduled: { itemId, at: new Date().toISOString() } } satisfies ScheduledSend;
@@ -276,7 +281,8 @@ export function conversationHandler(service: ConversationService, projects: () =
           // The marker that keeps a paste through a restart can fail; it is written before the item is accepted, so a refusal
           // leaves nothing queued and the files with the renderer. Nothing after the acceptance can fail.
           if (store && ids.length) store.markSent(extras.ids);
-          const queued = service.queue(raw.conversationId, { ...sent, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}) });
+          const shown = viewing?.(target.root);
+          const queued = service.queue(raw.conversationId, { ...sent, ...(extras.attachments ? { attachments: extras.attachments } : {}), ...(ids.length ? { ids } : {}), ...(shown ? { viewing: shown } : {}) });
           if (store && ids.length) store.consume(extras.ids);
           return queued;
         }

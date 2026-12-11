@@ -1,4 +1,5 @@
 import type { Question, QuestionOutcome, StoredAnswer } from "./question";
+import type { Viewing } from "./prompt";
 export type Runtime = "claude" | "codex";
 export interface Canvas { path: string; id?: string }
 export interface Anchor {
@@ -62,7 +63,8 @@ export const ACTIVITY_ACTIONS: Readonly<Record<ActivityAction, "command" | "read
   "doan-open": "command", "doan-play": "command", "doan-work": "command", "doan-presets": "command",
 };
 export type EventPayload =
-  | { type: "user.message"; text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; origin?: HandoffOrigin }
+  // viewing: the document the main window's panel showed at Send (prompt.ts recordedViewing).
+  | { type: "user.message"; text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; origin?: HandoffOrigin; viewing?: Viewing }
   // report: only on a turn the agent's CLI opened by itself when top-level background work ended, with no person's
   // message; taskIds name the tasks whose ends opened it (their task.done records). An older build ignores the key.
   | { type: "turn.started"; report?: { taskIds: string[] } }

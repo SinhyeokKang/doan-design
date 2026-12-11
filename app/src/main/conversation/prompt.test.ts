@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchorTokens, handoffPrompt, promptViewing, turnPrompt, viewingContext, CONTINUATION_GUIDANCE, CONTROL_GUIDANCE, HANDOFF_GUIDANCE, HOME_GUIDANCE, LIMITS, LINK_GUIDANCE, OPEN_GUIDANCE, PRESET_GUIDANCE, RECEIVED_GUIDANCE } from "./prompt";
+import { anchorTokens, handoffPrompt, promptViewing, recordedViewing, turnPrompt, validViewing, viewingContext, CONTINUATION_GUIDANCE, CONTROL_GUIDANCE, HANDOFF_GUIDANCE, HOME_GUIDANCE, LIMITS, LINK_GUIDANCE, OPEN_GUIDANCE, PRESET_GUIDANCE, RECEIVED_GUIDANCE } from "./prompt";
 import { FOLDER_ATTACHMENT, IMAGE_NAMED_FOLDER, LEGACY_ATTACHMENTS } from "./attachmentRecords.fixture";
 const anchor = { frame: { id: "main", title: "Main" }, element: { selector: "button", doanId: "save", text: "Save" } };
 it("accepts repeated references and preserves their positions", () => {
@@ -323,4 +323,16 @@ it("bounds the viewed title and drops a viewed path it cannot use without refusi
     expect(contextOf(prompt)).toEqual({ root: "/repo" });
   }
   expect(viewingContext(undefined)).toBeUndefined();
+});
+
+describe("recorded viewing", () => {
+  it("a record holds only what recordedViewing writes", () => {
+    expect(recordedViewing({ path: "a.md", title: "A\u0007 b " })).toEqual({ path: "a.md", title: "A  b" });
+    expect(validViewing({ path: "a.md", title: "A" })).toBe(true);
+    expect(validViewing({ path: "a.md", title: "A\n" })).toBe(false);
+    expect(validViewing({ path: "a\u0000.md", title: "A" })).toBe(false);
+    expect(validViewing({ path: "a.md", title: "A", extra: 1 })).toBe(false);
+    expect(validViewing({ path: "a.md" })).toBe(false);
+    expect(validViewing(null)).toBe(false);
+  });
 });

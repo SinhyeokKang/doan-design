@@ -13,6 +13,8 @@ const mainOnly = new Set([
   "conversation-work:get",
   "project:choose-token-css", "project:init",
   "folders:remove", "folders:locate", "folders:reveal", "folders:open", "folders:reopen",
+  // The canvas page's shown document and the document panel's link channel (docChannel.ts).
+  "documents:shown", "doc:link",
   "selection:set", "inspect:get", "thumbnails:get", "thumbnails:visible", "menu:state", "shell:activity", "ui-state:get", "ui-state:save",
   "onboarding:choose-folder", "folders:get",
   // The Retry of a failed project-list save.
