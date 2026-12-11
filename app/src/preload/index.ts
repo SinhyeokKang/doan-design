@@ -94,9 +94,33 @@ function clockHour12(argv: readonly string[]): boolean {
   const value = argv.find(arg => arg.startsWith("--doan-clock-hour12="))?.slice("--doan-clock-hour12=".length);
   return value !== "0";
 }
+// main/bootDebug.ts's switch (DOAN_DEBUG_BOOT=1): each invoke's start, end and time go to main's stderr trace.
+const debugBoot = process.argv.includes("--doan-debug-boot");
+function debugLog(text: string): void { if (debugBoot) ipcRenderer.send("debug:boot-log", text); }
+if (debugBoot) {
+  const invoke = ipcRenderer.invoke.bind(ipcRenderer);
+  let next = 0;
+  ipcRenderer.invoke = (channel: string, ...args: unknown[]) => {
+    const id = ++next, started = performance.now();
+    const took = () => `${Math.round(performance.now() - started)}ms`;
+    debugLog(`preload: invoke#${id} ${channel} start`);
+    return invoke(channel, ...args).then(value => {
+      debugLog(`preload: invoke#${id} ${channel} resolved ${took()}`);
+      return value;
+    }, (error: unknown) => {
+      debugLog(`preload: invoke#${id} ${channel} rejected ${took()}: ${String(error)}`);
+      throw error;
+    });
+  };
+  debugLog("preload: loaded");
+}
+
 // The renderer gets these calls and nothing else: no ipcRenderer, no
 // channel names, no paths it did not receive from main.
 const api = {
+  // The boot trace's switch and sink for the renderer; debugLog does nothing when it is off.
+  debugBoot,
+  debugLog,
   // Whether the clock reads in 12-hour form (macOS's setting when this window opened; a change applies after a restart).
   clockHour12: clockHour12(process.argv),
   // The platform the window runs on, for shortcut labels and names (platform/labels.ts); main's own is main/platform.ts.

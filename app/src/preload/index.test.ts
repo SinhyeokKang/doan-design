@@ -17,12 +17,13 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   expose: vi.fn<(name: string, api: DoanApi) => void>(),
   pathForFile: vi.fn<(file: unknown) => string>(),
+  send: vi.fn<(...args: unknown[]) => void>(),
 }));
 const emitter = new EventEmitter();
 vi.mock("electron", () => ({
   contextBridge: { exposeInMainWorld: mocks.expose },
   webUtils: { getPathForFile: mocks.pathForFile },
-  ipcRenderer: { invoke: mocks.invoke, on: (...args: Parameters<EventEmitter["on"]>) => emitter.on(...args), removeListener: (...args: Parameters<EventEmitter["removeListener"]>) => emitter.removeListener(...args) },
+  ipcRenderer: { invoke: mocks.invoke, send: mocks.send, on: (...args: Parameters<EventEmitter["on"]>) => emitter.on(...args), removeListener: (...args: Parameters<EventEmitter["removeListener"]>) => emitter.removeListener(...args) },
 }));
 
 let api: DoanApi;
@@ -938,4 +939,33 @@ test("every event is subscribed on the channel main's constant names", () => {
     expect(mocks.invoke.mock.calls.map(call => call[0]), channel).toEqual(channel in reads ? [reads[channel]] : []);
     stop();
   }
+});
+
+test("boot debug is off without its argument: invoke is not wrapped and debugLog sends nothing", async () => {
+  expect(api.debugBoot).toBe(false);
+  const { ipcRenderer } = await import("electron");
+  expect(ipcRenderer.invoke).toBe(mocks.invoke);
+  api.debugLog("x");
+  expect(mocks.send).not.toHaveBeenCalled();
+});
+
+test("boot debug on traces each invoke's start and end to main", async () => {
+  const argv = process.argv;
+  process.argv = [...argv, "--doan-debug-boot"];
+  try {
+    vi.resetModules();
+    mocks.expose.mockClear();
+    const { ipcRenderer } = await import("electron");
+    const original = ipcRenderer.invoke;
+    await import("./index");
+    const traced = mocks.expose.mock.calls[0]![1];
+    expect(traced.debugBoot).toBe(true);
+    mocks.invoke.mockResolvedValueOnce("home");
+    await expect(traced.homeDirectory()).resolves.toBe("home");
+    const lines = mocks.send.mock.calls.map(call => call[1]);
+    expect(lines).toContain("preload: loaded");
+    expect(lines.some(line => /invoke#1 \S+ start/.test(String(line)))).toBe(true);
+    expect(lines.some(line => /invoke#1 \S+ resolved \d+ms/.test(String(line)))).toBe(true);
+    ipcRenderer.invoke = original;
+  } finally { process.argv = argv; }
 });
