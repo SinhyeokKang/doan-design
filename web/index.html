@@ -34,12 +34,12 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Doan",
-  "description": "A macOS design app for coding with agents: your coding agent draws the screens as HTML canvases in your repo, you point at what you mean, then the agent builds the design you agreed on.",
+  "description": "A design app for coding with agents: your coding agent draws the screens as HTML canvases in your repo, you point at what you mean, then the agent builds the design you agreed on.",
   "url": "https://doan.design/",
   "image": "https://doan.design/og.png",
-  "operatingSystem": "macOS",
+  "operatingSystem": "macOS, Windows",
   "applicationCategory": "DeveloperApplication",
-  "downloadUrl": "https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg",
+  "downloadUrl": "https://github.com/SinhyeokKang/doan-design/releases/latest",
   "license": "https://www.apache.org/licenses/LICENSE-2.0",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
 }
@@ -50,12 +50,13 @@
 <div class="page">
 <nav class="nav"><div class="nav-in"><a class="pg-logo" href="#top"><img src="assets/doan-icon.png" width="28" height="28" alt="">Doan</a>
 <span class="links"><a href="#how">How it works</a><a href="#features">Features</a><a href="#agents">Agents</a><a href="#local">Local</a></span>
-<span class="nav-r"><a class="gh" href="https://github.com/SinhyeokKang/doan-design"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span></a><a class="btn primary sm" href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg">Download</a></span></div></nav>
+<span class="nav-r"><a class="gh" href="https://github.com/SinhyeokKang/doan-design"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg><span>GitHub</span></a><a class="btn primary sm" href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg" data-dl>Download</a></span></div></nav>
 
 <header class="hero wrap" id="top">
 <div class="hero-row"><div><h1>The agent draws.<br>You point.</h1>
-<div class="ctas"><a class="btn primary" href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a><a class="btn ghost" href="https://github.com/SinhyeokKang/doan-design"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a></div>
-<p class="fine">macOS on Apple silicon · Free and open source</p></div>
+<div class="ctas"><a class="btn primary" href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg" data-dl><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span data-dl-label>Download for Mac</span></a><a class="btn ghost" href="https://github.com/SinhyeokKang/doan-design"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a></div>
+<div class="fine"><p>macOS on Apple silicon and Windows x64 · Free and open source · <a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-windows-x64-setup.exe" data-dl-alt>Download for Windows</a></p>
+<p data-dl-win hidden>The Windows installer isn’t code-signed yet. If SmartScreen stops it, choose More info, then Run anyway. <a href="https://github.com/SinhyeokKang/doan-design#install-on-windows">Windows install guide</a></p></div></div>
 <p class="lead"><b>Your coding agent draws the screens as HTML canvases in your repo.</b> You look, point at what you mean and talk it through, then the agent builds the design you already agreed on.</p></div>
 </header>
 
@@ -405,22 +406,34 @@ c1"><img class="logo" src="assets/logos/codex.png" alt=""/><span class="shell-co
 <section class="sec wrap" id="local">
 <h2>Local by design.</h2>
 <div class="trust"><div><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><b>Your files stay in your repo</b><p>Doan has no accounts, sync or hosting. Share through Git, or send an exported file yourself.</p></div>
-<div><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg><b>Sign-ins stay on this Mac</b><p>Credentials stay on this device, and conversations stay here too, outside the repo.</p></div>
+<div><svg class="i" aria-hidden="true"><use href="#i-shield-check"/></svg><b>Sign-ins stay on this computer</b><p>Credentials stay on this device, and conversations stay here too, outside the repo.</p></div>
 <div><svg class="i" aria-hidden="true"><use href="#i-hand-pointer"/></svg><b>Only you start the work</b><p>Agent work starts from your message. Doan writes no message of its own.</p></div></div>
 </section>
 
 <section class="sec wrap">
 <div class="end"><div class="end-copy"><h2>Start your next screen<br>on a canvas.</h2><p class="sec-intro">Download Doan, sign in to an agent you already use and ask for your first canvas.</p>
-<div class="ctas"><a class="btn primary" href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Download for Mac</a><a class="btn ghost" href="https://github.com/SinhyeokKang/doan-design"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a></div></div>
+<div class="ctas"><a class="btn primary" href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg" data-dl><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span data-dl-label>Download for Mac</span></a><a class="btn ghost" href="https://github.com/SinhyeokKang/doan-design"><svg class="i" aria-hidden="true"><use href="#i-github"/></svg>View on GitHub</a></div></div>
 <figure class="buddies"><img src="assets/buddies.webp" width="1120" height="598" loading="lazy" decoding="async" alt="Doan’s five buddies: Puri, Dungdung, Doany, Popo and Dori"><figcaption>Pick one of five buddies on first run. It keeps you company on Home and in every conversation, and sets the app’s accent color.</figcaption></figure></div>
 </section>
 
-<footer class="foot wrap"><div class="foot-top"><div class="foot-brand"><a class="pg-logo" href="#top"><img src="assets/doan-icon.png" width="28" height="28" alt="">Doan</a><p>The design app for coding with agents. For Macs with Apple silicon.</p></div>
-<div class="foot-cols"><div><b>Product</b><a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg">Download</a><a href="#features">Features</a><a href="#agents">Agents</a><a href="https://github.com/SinhyeokKang/doan-design/releases">Release notes</a></div>
+<footer class="foot wrap"><div class="foot-top"><div class="foot-brand"><a class="pg-logo" href="#top"><img src="assets/doan-icon.png" width="28" height="28" alt="">Doan</a><p>The design app for coding with agents. For macOS on Apple silicon and Windows x64.</p></div>
+<div class="foot-cols"><div><b>Product</b><a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg" data-dl>Download</a><a href="#features">Features</a><a href="#agents">Agents</a><a href="https://github.com/SinhyeokKang/doan-design/releases">Release notes</a></div>
 <div><b>Resources</b><a href="https://github.com/SinhyeokKang/doan-design">GitHub</a><a href="https://github.com/SinhyeokKang/doan-design#readme">Documentation</a><a href="https://github.com/SinhyeokKang/doan-design/blob/main/docs/CONTRIBUTING.md">Contributing</a><a href="https://github.com/SinhyeokKang/doan-design/issues">Report an issue</a></div>
 <div><b>Legal</b><a href="https://github.com/SinhyeokKang/doan-design/blob/main/LICENSE">License</a><a href="https://github.com/SinhyeokKang/doan-design/blob/main/SECURITY.md">Security</a><a href="https://github.com/SinhyeokKang/doan-design/blob/main/CODE_OF_CONDUCT.md">Code of conduct</a></div></div></div>
 <div class="foot-bot"><span>© 2026 <a href="https://github.com/SinhyeokKang" title="github.com/SinhyeokKang">SinhyeokKang</a> · Apache-2.0 · <a href="mailto:ox501501@gmail.com" title="ox501501@gmail.com">Contact</a></span><span>Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot are trademarks of their owners.</span></div></footer>
 </div>
+<script>
+(() => {
+  const ua = navigator.userAgentData;
+  if (!(ua && ua.platform ? ua.platform === 'Windows' : /Windows/.test(navigator.userAgent))) return;
+  const mac = 'https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg';
+  const win = 'https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-windows-x64-setup.exe';
+  for (const a of document.querySelectorAll('[data-dl]')) a.href = win;
+  for (const l of document.querySelectorAll('[data-dl-label]')) l.textContent = 'Download for Windows';
+  for (const a of document.querySelectorAll('[data-dl-alt]')) { a.href = mac; a.textContent = 'Download for Mac'; }
+  for (const p of document.querySelectorAll('[data-dl-win]')) p.hidden = false;
+})();
+</script>
 <script src="demo.js"></script>
 </body>
 </html>
