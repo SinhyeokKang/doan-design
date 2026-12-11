@@ -186,7 +186,7 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
       // judgement below reads it as profile_mismatch. The same profile resolving to another directory is no sign-in change.
       if (stored && stored.session.configDir !== configDir && stored.owner.profile === auth.state(provider).connection?.profile) throw new Error("session_unavailable");
       if (!insideRoot(root, cwd)) throw new Error("outside_root");
-      let continued = false;
+      let continued = false, renewed = false;
       if (stored) {
         const id = stored.session.sessionId;
         const exists = provider === "claude" ? claudeSessionExists(configDir, id) : provider === "codex" ? codexSessionExists(configDir, id, cwd) : acpSessionExists(configDir, adapter.acp!.sessions, id);
@@ -197,15 +197,17 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
         const current = auth.state(provider);
         // An unchecked Copilot connection runs as verified; recheck() already refused any check or write-back failure.
         const judgment = judgeConnection(stored.owner, adapter.verifyByRun && !current.error ? { ...current, verified: true } : current, { exists, occupancy });
-        if (judgment.decision !== "resume") {
-          // A continued turn that ended before its new session was written left nothing to resume (unanswered).
-          const decision = judgment.decision === "reject" && judgment.cause === "session_unavailable" && !exists && request.mode === "send" && request.unanswered ? "continue" : continuationDecision(judgment);
+        // A continued turn that ended before its new session was written left nothing to resume (unanswered): the same
+        // sign-in renews it.
+        if (judgment.decision === "reject" && judgment.cause === "session_unavailable" && !exists && request.mode === "send" && request.unanswered) renewed = true;
+        else if (judgment.decision !== "resume") {
+          const decision = continuationDecision(judgment);
           if (decision !== "continue") throw new Error(decision);
           continued = true;
         }
       }
       // A live runner keeps the fence and session it started with; auth stops every run before a sign-in changes.
-      if (continued && reusing) throw new Error("session_unavailable");
+      if ((continued || renewed) && reusing) throw new Error("session_unavailable");
       // Fenced: every run (pasted files differ per turn) and every list read but Codex's. Claude's starts repo hooks and MCP
       // servers, an ACP one those its turn-writable profile names; Codex's loads neither (closed settings, untrusted .codex/).
       const fenced = fence && !reusing && (use === "run" || provider !== "codex") ? runFence(fence, provider, configDir, request.attachments ?? []) : undefined;
@@ -223,7 +225,7 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
       } : async () => { await lease.release(); };
       return {
         runtime: provider, command: lease.command, args: [...adapter.args, ...runArgs], configDir, cwd,
-        env: { ...lease.env, PATH: `${dirname(cli)}${delimiter}${lease.env.PATH}`, ...(provider === "claude" ? promptSuggestionEnv(lease.promptSuggestion) : {}) }, ...(continued ? { continued: true as const } : stored ? { sessionId: stored.session.sessionId } : {}),
+        env: { ...lease.env, PATH: `${dirname(cli)}${delimiter}${lease.env.PATH}`, ...(provider === "claude" ? promptSuggestionEnv(lease.promptSuggestion) : {}) }, ...(continued ? { continued: true as const } : renewed ? { renewed: true as const } : stored ? { sessionId: stored.session.sessionId } : {}),
         owner: { kind: "doan", provider, connectionId: connection.connectionId, accountId: connection.account.id, workspaceId: connection.account.workspace, profile: connection.profile },
         release, ...(lease.quiet ? { quiet: lease.quiet } : {}), recheck: () => { recheck(); },
         ...(adapter.acp?.authenticate ? { authenticate: adapter.acp.authenticate } : {}),

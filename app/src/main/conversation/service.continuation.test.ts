@@ -170,6 +170,28 @@ describe("a person's send to a conversation another sign-in started", () => {
     expect(metadata(h, id).continuedTurns).toHaveLength(1);
   });
 
+  it("draws no line and reads nothing out when the continued message never reached the history", async () => {
+    const h = fixture();
+    const id = await h.start(); await h.answer(id, "one");
+    await h.switchAccount({ connectionId: "conn-2", accountId: "acct-2" });
+    vi.spyOn(h.store, "appendAll").mockImplementationOnce(() => { throw new Error("unknown"); });
+    await expect(h.service.send(id, "lost", [])).rejects.toThrow("unknown");
+    expect(h.signals).toEqual([]);
+    expect(h.service.read(id).commands.boundaries).toEqual([]);
+  });
+
+  it("stops reading the history for the excerpt once a turn carrying it was answered", async () => {
+    const h = fixture();
+    const id = await h.start(); await h.answer(id, "one");
+    await h.switchAccount({ connectionId: "conn-2", accountId: "acct-2" });
+    await h.service.send(id, "continued", []); await drain(); await h.answer(id, "two");
+    await h.service.send(id, "learns it was answered", []); await drain(); await h.answer(id, "three");
+    const read = vi.spyOn(h.store, "read");
+    await h.service.send(id, "plain", []); await drain();
+    expect(read).not.toHaveBeenCalled();
+    expect(h.prompt(h.runs.length - 1)).not.toContain("previousConversation");
+  });
+
   it("sends the account default when the stored model is not in the current account's list", async () => {
     const h = fixture({ models: [{ id: "sonnet", label: "Sonnet", default: true }] });
     const id = await h.start();

@@ -479,8 +479,9 @@ it.each(["claude", "codex", "grok", "antigravity", "copilot"] as const)("continu
 });
 
 // A continued turn that ended before its new session reached the provider leaves no session to resume: the next send
-// goes on in another new session, with the excerpt again, instead of stopping on session_unavailable.
-it("continues again when the unanswered continued turn's new session was never written", async () => {
+// renews it, with the excerpt again, instead of stopping on session_unavailable. The sign-in did not change, so it is
+// no second continuation.
+it("renews the session of an unanswered continuation whose new session was never written, without a second continuation", async () => {
   const h = harness("claude"), NEW_SESSION = "9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718";
   const { conversationId } = await start(h, "claude"); h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
   claudeTranscript(h.profile);
@@ -493,7 +494,9 @@ it("continues again when the unanswered continued turn's new session was never w
   await h.service.send(conversationId, "again", []);
   expect(h.open).toHaveBeenCalledTimes(3); expect(h.open.mock.calls[2]![0].sessionId).toBeUndefined();
   expect(vi.mocked(h.runners[2]!.send).mock.calls[0]![0]).toContain("previousConversation");
-  expect(h.store.list()[0]?.continuedTurns).toHaveLength(2);
+  expect(h.store.list()[0]).toMatchObject({ owner: { connectionId: "conn-2" }, session: { sessionId: NEW_SESSION, configDir: h.profile } });
+  expect(h.store.list()[0]?.continuedTurns).toHaveLength(1);
+  expect(h.service.read(conversationId).commands.boundaries.filter(b => b.kind === "continued")).toHaveLength(1);
 });
 
 // Once a continued turn was answered, a missing session is a lost session as for any conversation.
