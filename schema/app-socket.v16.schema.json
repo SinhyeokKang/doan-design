@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://doan.design/schema/app-socket.v16.schema.json",
+  "$comment": "doan open --doc: v4's open request plus doc, the attached document to show in the document panel. The CLI uses v16 only with --doc; an earlier app answers v16 with its v1 bad_request, which the CLI reports as app_protocol_mismatch. Use the $defs; the root constrains nothing.",
+  "$defs": {
+    "request": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 16
+        },
+        "token": {
+          "$ref": "https://doan.design/schema/app-socket.v4.schema.json#/$defs/token"
+        },
+        "root": {
+          "$ref": "https://doan.design/schema/app-socket.v4.schema.json#/$defs/absolutePath"
+        },
+        "path": {
+          "$ref": "https://doan.design/schema/app-socket.v4.schema.json#/$defs/request/properties/path"
+        },
+        "frame": {
+          "$ref": "https://doan.design/schema/app-socket.v4.schema.json#/$defs/frameId",
+          "$comment": "Absent means open the canvas only."
+        },
+        "doc": {
+          "$ref": "https://doan.design/schema/app-socket.v15.schema.json#/$defs/docPath",
+          "$comment": "A document the canvas attaches, as doan ls lists it. The app checks it against its own listing."
+        }
+      },
+      "required": [
+        "v",
+        "token",
+        "root",
+        "path",
+        "doc"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "const": 16
+            },
+            "ok": {
+              "const": true
+            },
+            "opened": {
+              "const": true
+            },
+            "frame": {
+              "enum": [
+                "found",
+                "missing",
+                "none"
+              ],
+              "$comment": "As in v4."
+            },
+            "doc": {
+              "enum": [
+                "shown",
+                "missing"
+              ],
+              "$comment": "shown: the panel is open on the document. missing: the canvas opened, but the app's listing no longer attaches that document to it, so the panel was left as it was."
+            }
+          },
+          "required": [
+            "v",
+            "ok",
+            "opened",
+            "frame",
+            "doc"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "const": 16
+            },
+            "ok": {
+              "const": false
+            },
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "$ref": "https://doan.design/schema/app-socket.v4.schema.json#/$defs/errorCode"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "v",
+            "ok",
+            "error"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
