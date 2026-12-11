@@ -68,3 +68,6 @@
 - E 질문: guide 한도가 이미 꽉 참 → doan config 항목 주변의 같은 뜻 군더더기만 줄여 자리 마련(한도 유지), export 주석이 출력에 들어가 digest가 바뀜 → 주석만 다르다는 확인(옛 주석→옛 digest)으로 새 digest 받아들임 — conductor 판단
 - E 완료: export `86ecf440b`, guide `53cf5184f`(guide 한도 35 토큰 초과로 빨강). guide 커밋은 lead 결정까지 통합하지 않음(lead에 질문: 추천 guide 전체 압축 한 번). R-E(export만) 시작
 - G 시작(guide 압축): dispatch `ctx_4044eba97a89`, worktree `pt-e`, Opus medium(eval 시나리오가 인용하는 문장을 지켜야 하는 판단). E 작업자 release
+- develop merge: PR #617(hold-Z zoom) → `26e54c73d`(충돌 없음). E export 커밋은 #617의 viewer·digest와 겹치므로 G가 rebase하며 맞춘다
+- R-E: 🔴0 🟡1 ⚪3. 🟡1(메인의 `.doan`이 링크면 export가 바깥 PNG를 넣음) 고침 — G의 후속 작업. digest 변경은 받아들임
+- merge 뒤 HEAD: `viewerInspect --check`·`go test ./cli/...`·typecheck PASS
