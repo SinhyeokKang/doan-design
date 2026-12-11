@@ -53,4 +53,5 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 - S1-GO 통합: `559982975`..`8398a7dd1`(9커밋). 리뷰 1회(🔴 0, 🟡 3 → 🟡1·2 수정 라운드 1에서 고침, 🟡3은 S1-APP로 넘김).
 - 통합 HEAD `b3a4a2b51` `/verify` PASS(app-test 22051/22051, build 포함). 첫 실행은 platform-guard가 `docLinks.ts`의 `startsWith("/")`(문서 href 거절, 파일 경로 아님)에 걸려 허용 목록에 이유와 함께 더했다(`b3a4a2b51`). S1-GO·S1-TS worktree와 branch를 지웠다.
 - S1-APP 완료(`5e28119c9`, `6a81fccf4`), 독립 리뷰 중. turn prompt의 check 줄 변경은 `eval/lib/turn-prompt.ts`가 R8e·R9c·R13b의 prompt.md를 고정하므로 S1-EVAL이 `prompt.ts`와 함께 바꾼다. S1-UI는 리뷰를 기다리지 않고 S1-APP branch 위에서 시작했다(main과 renderer 파일이 겹치지 않는다).
+- S1-APP 통합: `05cbdda87`..`482a2644c`(9커밋). 리뷰 1회(🔴 0, 🟡 6 → 수정 라운드 1에서 모두 고침). 통합 HEAD `/verify`: app-test에서 3건 실패. `quickOpen`·`acpRunner`는 따로 돌리면 통과한다. `playSession.pixels`의 quit 테스트는 따로 돌려도 가끔 실패하는데, S1-APP이 `cbba9e153`에서도 같은 비율로 실패함을 확인했다(기존 결함, BACKLOG 후보). build는 따로 통과했다.
 - 리뷰가 남긴 한계(BACKLOG 후보): 960 창에서 문서 패널 0–36px, NFC/NFD 이름이 다른 `.md` 링크는 거절, 문서 경로의 폴더를 읽을 수 없으면 `doan check` 전체 실패, macOS 이름에 `:`가 든 문서는 `active`에서 `doc: null`.
