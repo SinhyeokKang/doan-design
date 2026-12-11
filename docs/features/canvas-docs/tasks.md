@@ -9,7 +9,7 @@ draft `.doan/canvases/00-upcoming/canvas-docs.html`이 UI 기준이다.
 ## 0 — 시작 전
 
 1. draft를 확정한다.
-   - design.md '디자인 draft'의 수정 목록을 `/design-draft`로 반영하고, 독립 리뷰어가 본 뒤 사용자가 앱에서 확인한다. 남은 Open choices도 이때 정한다.
+   - 완료: 수정 목록을 반영했고(`57fd58820`) 독립 리뷰를 통과했다. 사용자가 확정했다(`673a0469e`).
    - Verify: design.md에 확정 기록(커밋 해시)이 있다. `doan check --json .doan/canvases/00-upcoming/canvas-docs.html`의 errors가 0이다.
 
 # 1단계 — 문서 패널과 맥락
@@ -203,6 +203,7 @@ draft `.doan/canvases/00-upcoming/canvas-docs.html`이 UI 기준이다.
     - 문서와 이미지도 source 크기 한도에 넣는다.
     - 링크: `#heading`과 묶인 문서는 viewer 안에서, 외부는 뽑은 목록에 있을 때만 새 탭으로, 그 밖은 동작하지 않는다.
     - raw HTML과 script가 실행되지 않는 테스트를 둔다.
+    - viewer는 파일에 문서가 있으면 패널을 연 채 첫 문서를 보인다.
     - 없는 문서는 "Couldn't find this document"로 둔다.
     - viewer에는 Find in document 버튼이 없다(브라우저 찾기).
     - `TestExportOutputIsPinned`: 기존 digest는 그대로 두고 문서 캔버스 case를 더한다.

@@ -139,6 +139,7 @@ PRODUCT §3 Out of scope 2(Enforcing a canvas format)는 Doan이 읽는 최소 �
 - 상대 이미지는 Go가 data URL로 넣는다. Go가 markdown에서 이미지 참조를 뽑으므로, TS renderer와 함께 읽는 이미지 참조 fixture를 둔다. 범위 밖 이미지는 check와 같은 규칙으로 거절한다(postmortem 2026-12-07 check/export). 문서와 이미지도 기존 source 크기 한도에 넣는다.
 - CSP: srcdoc의 script는 sha256 해시로만 허용한다. 이 CSP meta는 문서 srcdoc 안에만 두고 `shell.html`에는 두지 않는다(§3 'Exported canvas and viewer': 페이지에는 일부러 CSP meta가 없다).
 - 링크: `#heading`과 묶인 다른 문서는 viewer 안에서 움직인다. 외부 `http(s)`는 Go가 뽑은 목록에 있을 때만 새 탭으로 연다. `other.html`과 그 밖의 링크는 동작하지 않는다. srcdoc navigation 규칙은 postmortem 2026-11-18을 따른다.
+- viewer는 파일에 문서가 있으면 패널을 연 채 첫 문서를 보인다.
 - 없는 문서는 "Couldn't find this document"로 둔다. viewer에는 Find in document 버튼이 없다(브라우저 찾기).
 - `TestExportOutputIsPinned`: 기존 digest는 그대로 두고 문서 캔버스 case를 더한다. 기존 digest가 바뀌면 회귀다.
 - 파일 크기가 커지는 것은 한계로 둔다.
@@ -229,4 +230,8 @@ draft 확정 전에 `/design-draft`로 다음을 고친다(feature-review에서 
   - 렌더 실패: "Doan couldn't draw this document." + Retry
   - 범위 밖: 용어를 하나("the folders Doan shares with canvases")로 맞추고, 제목을 원인으로 쓰고, config의 serve 경로까지 안내한다.
 
-draft의 남은 Open choices(export viewer를 접힌 채로 열지, 패널이 열렸을 때 헤더 frame 라벨의 우선순위)는 draft 확정 때 사용자가 정한다.
+**확정**: 사용자가 draft를 확정했다(`673a0469e`). 확정 때 정한 것:
+- 패널이 열려 보드가 좁아져도 캔버스 헤더는 출시된 단계(`canvas-header-priority`)를 그대로 따른다. frame 라벨이 먼저 숨는다.
+- export viewer는 파일에 문서가 있으면 패널을 연 채 첫 문서를 보인다. 접힌 viewer는 Hide documents 뒤의 상태다.
+
+남은 미정: 창이 좁아 문서 패널, 대화 패널, 보드 360이 다 들어가지 않을 때 어느 쪽이 먼저 줄어드는지는 `/tdd`에서 정한다.
