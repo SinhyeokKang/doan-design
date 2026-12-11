@@ -5,72 +5,151 @@
 | 질문 | 결정 |
 |---|---|
 | 범위 게이트 | PRODUCT §3 Out of scope 6(Git operations)에 세 번째 예외를 둔다. 사용자가 다시 확인했다 |
-| 위치·대상 | 프로젝트 메뉴의 Pull, 선택된 워크트리 하나 |
-| 방식 | fast-forward만 |
-| 안전장치 | 에이전트 작업 중엔 막고, 커밋 안 된 변경은 git 판단에 맡긴다 |
-| 뒤처짐 표시 | 없음. 누를 때만 네트워크 |
+| 위치와 대상 | 사이드바 프로젝트 메뉴(버튼, 우클릭)의 Pull. 대상은 선택된 워크트리 하나 |
+| 받는 방식 | fast-forward만 |
+| 안전장치 | 에이전트가 작업 중이면 막는다. 커밋 안 된 변경은 git의 판단에 맡긴다 |
+| 뒤처짐 표시 | 없음. 네트워크는 누를 때만 쓴다 |
+| 저장소 로컬 설정에 실행 키가 있을 때 | Pull을 거절한다. git-lfs filter만 허용한다 |
+| 중간에 끊기는 경우 | fetch와 `merge --ff-only`로 나눈다. 시간 제한은 fetch에만 건다 |
+| new 표시 | 지금 규칙을 유지한다(git 작업으로 들어온 캔버스는 new가 아니다) |
+| 리뷰의 나머지 지적 | 추천대로 반영한다. CI windows job 테스트 목록 추가(build 설정 변경)도 포함한다 |
 
 PRODUCT·ARCHITECTURE 변경(마지막 문서 task):
-- PRODUCT §3 Out of scope 6: "Doan … does not pull, fetch …"를 고쳐 세 번째 예외로 둔다. 사람이 프로젝트 메뉴에서 고른 Pull은 선택된 워크트리의 현재 브랜치를 기존 자격 증명으로 upstream에서 fast-forward로만 받는다. "Doan runs no other git command"의 목록에 `git pull --ff-only`와 결과를 세는 읽기 명령을 더한다.
-- PRODUCT §5 item 1: 프로젝트 메뉴 항목과 그 상태·알림.
-- ARCHITECTURE: git 실행 환경(clone과 공유), 막힌 저장소 코드(hooks, fsmonitor, ext 프로토콜, submodule), 오류 분류.
+- **PRODUCT §3 Out of scope 6**: "Doan … does not pull, fetch …"를 세 번째 예외로 고친다.
+  - 예외의 내용: 사람이 사이드바 프로젝트 메뉴에서 Pull을 고르면, 선택된 워크트리의 현재 브랜치를 기존 자격 증명으로 upstream에서 받아 fast-forward한다.
+  - "Doan runs no other git command" 목록에 Pull이 쓰는 명령을 더한다: `fetch`, `merge --ff-only`, `rev-parse`, `rev-list --count`.
+  - 실행 키가 있는 저장소 설정에서는 Pull을 거절한다는 것도 적는다.
+- **PRODUCT §5 item 1**: 프로젝트 메뉴의 Pull 항목, 그 상태와 toast.
+- **ARCHITECTURE**:
+  - git 실행 환경(clone과 공유)
+  - 막는 저장소 코드: hooks, fsmonitor, ext 프로토콜, submodule, 실행 키 검사
+  - 두 단계와 시간 제한
+  - 오류 분류
+  - 판정과 동시 실행의 단위인 Git 워크트리
 
 ## 영향 받는 구성 요소
 
-앱만 바뀐다. CLI(Go), skill, 공유 schema, `runtime.json`, app socket은 바뀌지 않는다.
+앱과 CI 설정만 바뀐다. CLI(Go), skill, 공유 schema, `runtime.json`, app socket은 바뀌지 않는다.
 
-- **main / 새 모듈 `gitPull.ts`**(이름은 구현 때): git 위치와 환경은 `onboarding/clone.ts`의 것을 쓴다.
-  - 위치: `locateGit`(macOS의 `/usr/bin/git` shim 처리 포함). Windows도 clone과 같은 탐색을 쓴다.
-  - 환경: `cloneEnv`의 규칙(login shell PATH, `GIT_TERMINAL_PROMPT=0`, `SSH_ASKPASS_REQUIRE=never`, `GCM_INTERACTIVE=never`, stdin 닫힘). clone 쪽 이름에 묶여 있으면 공용 이름으로 옮기되 동작은 바꾸지 않는다.
-  - 인자(`pullArgs`): `-c core.hooksPath=<빈 경로> -c core.fsmonitor=false -c protocol.ext.allow=never pull --ff-only --no-rebase --no-recurse-submodules`. `<빈 경로>`는 macOS `/dev/null`, Windows는 clone이 쓰는 값과 같게 둔다(구현 때 `cloneArgs`와 맞춘다).
-  - 실행: `git -C <worktree>`. 시간 제한 120초(상수, `/tdd`에서 고정)를 넘으면 프로세스 트리를 끝내고 `timed_out`. 끝낸 뒤 `.git/index.lock`이 남는지 확인하는 테스트를 둔다(git이 자체 정리하는지).
-  - 결과 수: 실행 전후의 HEAD를 Doan이 이미 쓰는 직접 읽기로 읽는다(git 명령 없음). 바뀌었으면 `git rev-list --count <before>..<after>`로 센다. 이 읽기 명령도 Out of scope 6 예외 문장에 넣는다.
-  - 동시 실행: 워크트리당 하나. 진행 중이면 다음 요청은 `busy`.
-- **main / 막힘 판정**: Move to Trash의 "에이전트 작업 중" 판정(같은 root의 대화가 working, preparing, 답 대기 중이거나 터미널 `doan work`가 가리킴)을 root 단위로 쓴다. 지금은 canvas 단위이므로 root 단위 질의를 더한다. 누를 때 main이 다시 확인하고 거절한다.
-- **main / upstream·브랜치 판정**: Doan은 Git 메타데이터를 직접 읽는다(`onboarding/gitConfig.ts`). HEAD가 브랜치를 가리키는지, `branch.<name>.remote`·`branch.<name>.merge`가 있는지 판정한다. 메뉴를 그릴 때 쓰고, 네트워크는 쓰지 않는다.
-- **ipc / preload**: `pull(root)` 요청 하나와 결과 타입. 진행 중 상태는 요청한 창이 들고 있고, 다른 창의 메뉴는 main의 `busy` 거절로 막힌다.
-- **renderer**:
-  - 프로젝트 메뉴(`ShellSidebar.tsx`, Overview 메뉴; `sidebarRowActions.ts`의 Mark all as read처럼 상태와 이유 줄을 계산하는 순수 함수 옆)에 Pull 항목을 둔다.
-  - 진행 중에는 항목이 "Pulling…"으로 비활성이다.
-  - 결과 알림은 기존 toast(`agentSignIn.ts`가 쓰는 앱 toast)로 보인다.
-  - 문구는 clarify preset을 읽은 뒤 draft에서 정한다.
+### main / 새 모듈 `onboarding/gitPull.ts`
+
+- **git 위치와 환경**: `onboarding/clone.ts`의 `locateGit`과 `cloneEnv` 규칙을 쓴다.
+  - 규칙 내용: login shell PATH, `GIT_TERMINAL_PROMPT=0`, `SSH_ASKPASS_REQUIRE=never`, `GCM_INTERACTIVE=never`, stdin을 닫는다.
+  - pull에는 `launchEnv`를 펼친 뒤 `LC_ALL=C`를 더해 오류 문장을 영어로 고정한다.
+  - clone 쪽 이름에 묶여 있으면 공용 이름으로 옮긴다. clone의 동작은 바꾸지 않는다. clone에 `LC_ALL=C`가 없는 점은 기록만 한다(범위 밖).
+- **공통 인자**: 모든 git 호출 앞에 `-c core.hooksPath=/dev/null -c core.fsmonitor=false -c protocol.ext.allow=never`를 붙인다. `cloneArgs`와 같은 값이며, Windows에서도 같다. Windows에서 실제로 hooks가 막히는지는 CI windows job 테스트로 확인한다.
+- **실행 키 검사**: git을 실행하기 전에 Doan 파서로 로컬 설정을 읽는다.
+  - 읽는 범위: `<common dir>/config`, per-worktree `config.worktree`, 그 `include`·`includeIf` 대상.
+  - 프로그램을 실행하는 키가 있으면 `repository_config`로 거절한다. 거절할 키는 다음과 같다:
+    - `core.sshCommand`, `core.gitProxy`, `core.askPass`
+    - `credential.helper`·`credential.*.helper` 중 `!`로 시작하거나 경로가 든 값
+    - `remote.*.uploadpack`, `remote.*.receivepack`
+    - `filter.*.clean`·`smudge`·`process` 중 `git-lfs`로 시작하지 않는 값
+    - `gpg.program`, `gpg.*.program`
+  - 이 목록은 git 문서에서 프로그램을 가리키는 키를 확인해 `/tdd`에서 고정한다.
+  - include 대상을 읽지 못하면 거절한다.
+  - 선례: eval의 `eval/lib/context.ts`가 에이전트가 쓴 `.git/config`의 filter와 fsmonitor를 믿지 않는다(postmortem 2026-10-25, 2026-12-06 재발).
+- **단계**:
+  1. `rev-parse --verify -q HEAD`로 실행 전 커밋을 읽는다. unborn 브랜치면 빈 값이다.
+  2. `fetch --no-recurse-submodules`로 브랜치의 원격을 받는다. 120초 제한이 있다. 상수는 주입할 수 있게 해서 테스트가 실제로 기다리지 않게 한다. 넘으면 프로세스 트리를 끝내고 `timed_out`이다.
+  3. `merge --ff-only --no-autostash @{upstream}`. 시간 제한이 없다.
+  4. 다시 `rev-parse`로 실행 뒤 커밋을 읽는다. 달라졌으면 `rev-list --count <before>..HEAD`로 센다. before가 비었으면 `rev-list --count HEAD`로 센다.
+- **동시 실행**: Git common dir 단위로 하나만 돈다. 같은 저장소의 linked worktree들은 원격 추적 ref를 공유하기 때문이다. 진행 중이면 다음 요청은 `busy`다.
+- **앱 종료**: 1단계 중이면 프로세스 트리를 끝낸다. 워크트리는 그대로다. 3단계 중이면 끝날 때까지 기다린다. 짧기 때문이다.
+- **lock 파일**: `index.lock … File exists`는 `locked`로 분류한다. linked worktree의 lock은 `.git/worktrees/<n>/index.lock`에 있다.
+
+### main / 판정
+
+- **막힘**: Git 워크트리 top 단위로 판정한다. 그 워크트리 안에 등록된 root마다 아래 기존 신호를 묶는다. 하나라도 걸리면 막힌다.
+  - `ConversationService.pendingRoots()`
+  - `list(root)`의 working과 `phase !== "ended"`
+  - root가 같은 `workItems`
+  - `projectRemovalBusy`, `cliRemove`와 같은 root 단위 판정이다. 캔버스 없는 프로젝트 대화도 포함한다(`canvasTrash`와 다르다).
+- **이유 구분**: 작업 중과 답 대기 중을 구분해 돌려준다.
+- **브랜치**: detached 여부는 renderer가 이미 가진 `ls`의 `git.branch`·`detached`(`cli/internal/repo/git.go`)로 판정한다.
+- **upstream**: 사전 판정하지 않는다. git의 "no tracking information"을 `no_upstream`으로 분류한다.
+- **보조 줄의 upstream 이름**: Pull을 누를 때 main이 돌려준다. 메뉴를 그릴 때 IPC 조회를 하지 않기 위해서다. 그래서 보조 줄은 처음에 비어 있다. 한 번 받은 뒤의 이름은 이 실행 동안 기억한다.
+  - 메뉴를 열 때 보이게 하려면 목록을 읽을 때 함께 읽어야 한다. 이건 구현 때 비용을 보고 정한다. 정하지 못하면 처음 보조 줄은 비워 둔다.
+
+### ipc / preload
+
+- `pull(root)` 요청 하나와 결과 타입(`pulled` + count + upstream, `upToDate`, 실패 코드)을 둔다.
+- 창은 main 하나다. 진행 중 상태는 main이 갖고, 메뉴가 그것을 읽는다.
+
+### renderer
+
+- `sidebarRowActions.ts`: Mark all as read 옆에 Pull의 상태와 이유 줄을 계산하는 순수 함수를 둔다.
+- `ShellSidebar.tsx`: 프로젝트 메뉴(버튼과 우클릭)에 항목을 둔다. 위치는 Mark all as read 다음이다(draft에서 확정).
+- toast는 App의 `toast.show`(`toastState.ts`)를 쓴다.
+  - 진행 중은 busy toast다. 타이머가 멈추고, 결과 toast가 같은 자리를 바꿔 채운다.
+  - Retry는 기존 toast action 패턴을 쓴다.
+
+### CI
+
+- `.github/workflows/ci.yml` windows job의 vitest 목록에 `gitPull.test.ts`를 추가한다.
+- 이 테스트는 Windows의 hooks 경로, 실행 키 거절, 프로세스 트리 종료를 확인한다.
+- build 설정 변경이며 사용자가 승인했다.
 
 ## 순수 함수로 뺄 부분 (`/tdd` 대상)
 
-1. `pullArgs(platform)` → string[]: 위 인자. 옵션이 URL·경로로 해석되지 않는다(경로는 `-C`로만).
-2. `pullFailure(exitCode, stderr, timedOut)` → 오류 코드(`no_upstream`, `diverged`, `local_changes`, `repository_unreachable`, `timed_out`, `git_missing`, `pull_failed`). clone의 분류(`ACCESS` 패턴)와 같은 방식으로, git이 실제로 내는 문장(영어 로캘 고정, `LC_ALL=C`)을 fixture로 둔다.
-3. `pullAvailability({ isGit, branch, upstream, agentWorking, inFlight })` → `{ enabled: true } | { enabled: false, reason }`. 이유 우선순위를 고정한다.
-4. `pullOutcome(before, after, count, upstream)` → 알림 문구 데이터(받음 N개, 이미 최신).
-5. `upstreamOf(gitConfig, headRef)`: 브랜치와 upstream 이름(`origin/main`), 없으면 null.
+1. `gitArgs(step, before?)`: 공통 `-c`와 각 단계의 인자. 경로는 `-C`로만 넘긴다.
+2. `unsafeRepoConfig(entries)`: 실행 키 목록. git-lfs filter는 허용한다.
+3. `pullFailure(step, exitCode, stderr, timedOut)`: 오류 코드로 분류한다.
+   - 코드: `no_upstream`, `diverged`, `local_changes`(untracked 포함), `repository_unreachable`, `timed_out`, `locked`, `git_missing`, `repository_config`, `pull_failed`.
+   - 원격 없음, 원격 브랜치 없음, 받는 도중 끊김은 `repository_unreachable`로 분류한다. 그래도 문구는 원인별로 다르게 쓴다.
+   - fixture는 실제 git stderr(`LC_ALL=C`)로 만든다.
+4. `pullAvailability({ isGit, detached, rootState, agentState, inFlight, locked })`: `{ enabled, reason? }`. 이유의 우선순위를 고정한다.
+5. `pullToast(projectName, outcome)`: 문구 데이터와 Retry 여부. 1개와 N개는 다른 문장이다.
 
 ## 형식 변경
 
-없다. 공유 JSON Schema, `v`, fixture가 바뀌지 않는다. IPC에 요청 하나가 늘어난다(앱 내부 계약).
+없다. 공유 JSON Schema, `v`, fixture는 바뀌지 않는다. IPC에 요청 하나가 늘어난다(앱 내부 계약).
 
-## 규약·결정 영향
+## 규약과 결정에 미치는 영향
 
-- ARCHITECTURE §1 'Conventions', `doan check` 규칙, 서빙 범위·sandbox iframe, GitHub token 예외: 영향 없음.
-- **git 명령(PRODUCT §3 Out of scope 6)**: 바뀐다. 보존하는 것: 사람이 누를 때만 실행, fast-forward만, 기존 자격 증명만(새 토큰·저장 없음), 저장소 코드 실행 없음(hooks, fsmonitor, ext 프로토콜, submodule 차단). commit, branch, push, fetch 단독, remote 추가는 여전히 하지 않는다.
-- Out of scope 5(Server): Doan은 사람의 Git 원격에 접속할 뿐이며 업로드·호스팅이 없다. 백그라운드 접속도 없다.
+- ARCHITECTURE §1 'Conventions', `doan check` 규칙, 서빙 범위, sandbox iframe, GitHub token 예외에는 영향이 없다.
+- **git 명령(PRODUCT §3 Out of scope 6)**: 바뀐다. 다음은 그대로 지킨다.
+  - 사람이 누를 때만 실행한다.
+  - fast-forward만 한다.
+  - 기존 자격 증명만 쓴다. 새 토큰을 만들거나 저장하지 않는다.
+  - 저장소 코드를 실행하지 않는다. hooks, fsmonitor, ext 프로토콜, submodule을 막고, 실행 키가 있으면 거절한다.
+  - commit, branch, push, 사람이 따로 고르는 fetch, remote 추가는 여전히 하지 않는다.
+- **new 판정(ARCHITECTURE §7 'Verdicts')**: 바뀌지 않는다. pull은 FETCH_HEAD와 ORIG_HEAD를 바꾸므로, 받은 캔버스는 new가 아니다.
+- **Out of scope 5(Server)**: 사람의 Git 원격에 접속할 뿐이다. 업로드나 호스팅은 없고, 백그라운드 접속도 없다.
 
 ## 위험과 처리
 
-- **저장소 코드 실행**: `git pull`은 `post-merge`·`post-checkout` hook과 fsmonitor를 돌릴 수 있다. 저장소 설정(`core.hooksPath` 포함)을 `-c`로 덮어 막는다. clone과 같은 규칙이다. LFS 같은 사용자 전역 filter는 사람의 설정이므로 막지 않는다.
-- **에이전트와 동시 편집**: 작업 중엔 막는다. 막힘 판정과 실제 실행 사이에 대화가 시작되는 짧은 틈은 남는다(한계). 이때 git은 지금처럼 겹치는 변경을 거절하거나, 에이전트가 이후 바뀐 파일을 다시 읽는다.
-- **멈춘 원격**: 시간 제한 120초. 자격 증명 프롬프트는 막혀 있으므로 기다리지 않고 실패한다.
-- **열린 캔버스**: 받은 파일은 기존 감시가 다시 읽는다. 사람이 보던 frame은 기존 reload 규칙을 따른다.
+- **저장소 코드 실행**: `-c`로 hooks·fsmonitor·ext를 막고, 실행 키가 있으면 거절한다. 사람의 전역 설정(전역 credential helper, LFS, SSH 설정)은 사람의 것이므로 막지 않는다.
+- **에이전트와 동시 편집**: 작업 중에는 막는다. 판정과 실행 사이의 짧은 틈은 한계로 남는다.
+- **중간에 끊김**: 시간 제한은 fetch에만 걸려 있다. merge 중에 앱이 꺼지는 경우는 기다린다. OS가 강제로 끝내면 lock이 남을 수 있고, 다음 Pull에서 `locked`로 안내한다.
+- **fetch 뒤 백그라운드 `gc --auto`**: git이 분리해서 돌릴 수 있다. 한계로 둔다.
+- **reftable 저장소**: Doan이 브랜치를 읽지 못해 detached로 본다. 한계로 둔다.
+- **실제 자격 증명 경로**: credential helper, SSH, LFS는 runtime test(로컬 원격)로 검증되지 않는다. 한계로 둔다.
 
 ## 관련 postmortem
 
-- 2026-11-15 "A repository's Claude settings ran its hooks and MCP servers outside Doan's fence": 저장소 설정이 Doan이 띄운 프로세스에서 코드를 돌리는 경로를 막는다. `pull`의 hooks·fsmonitor를 `-c`로 막고, 테스트로 고정한다.
-- 2026-12-01 "Linked source state stayed stale after Git config edits or repairs": upstream 판정은 메뉴를 열 때마다 Git config를 새로 읽는다.
-- 2026-10-25 "Bounded git registration reads repeated unbounded path scans": 판정 읽기는 기존의 bounded 읽기를 쓴다.
-- 2026-11-14 clone 취소 화면 항목: 실패가 어느 화면에 떨어지는지 정한다. 이 기능은 toast 하나로 결과를 보인다.
+- 2026-10-25 "Eval inspection executed repository-configured helpers"와 그 2026-12-06 재발: 에이전트가 쓸 수 있는 `.git/config`의 실행 키를 믿지 않는다. 실행 키 검사와 테스트의 근거다.
+- 2026-11-15 "A repository's Claude settings ran its hooks and MCP servers outside Doan's fence": 저장소 설정이 Doan이 띄운 프로세스에서 코드를 돌리는 경로를 막는다.
+- 2026-12-01 "Linked source state stayed stale after Git config edits or repairs": 설정은 누를 때마다 새로 읽는다.
+- 2026-10-25 "Bounded git registration reads repeated unbounded path scans": 판정을 위한 읽기는 기존의 bounded 읽기를 쓴다.
 
 ## PoC 의존
 
-없음. clone이 같은 git 위치·환경으로 macOS·Windows에서 돈다(Windows F-RUN-3 확인). 시간 초과 뒤 lock 파일 처리는 tasks의 테스트에서 확인한다.
+없다. 근거는 두 가지다.
+- 리뷰에서 git 2.54로 확인했다. `--ff-only`가 `pull.rebase`·`pull.ff` 설정보다 우선하고, macOS에서 `post-merge` hook이 막힌다. 반면 `remote.*.uploadpack`은 실행됐고, 그래서 실행 키를 검사한다.
+- clone은 같은 위치와 환경으로 macOS와 Windows에서 돈다.
 
 ## 디자인 draft
 
-`/design-draft worktree-pull`: `.doan/canvases/00-upcoming/worktree-pull.html`(canvas id `worktree-pull`). frame: 프로젝트 메뉴의 Pull(쓸 수 있음, 이유 줄별 비활성, 진행 중), 결과 toast(받음, 이미 최신, 실패 원인별). 구현 뒤 `01-shell/`로 옮긴다.
+`/design-draft worktree-pull`로 그린다. 파일은 `.doan/canvases/00-upcoming/worktree-pull.html`(canvas id `worktree-pull`)이고, 구현 뒤 `01-shell/`로 옮긴다. frame은 다음과 같다.
+- **메뉴**:
+  - 쓸 수 있음(보조 줄에 upstream 또는 Doan folder)
+  - 이유 줄별 비활성(한 frame에 나란히)
+  - 진행 중
+  - 누를 때의 거절
+- **toast**:
+  - 진행 중
+  - 받음(1개, N개)
+  - 이미 최신
+  - 실패 원인별(Retry 포함)
+- **받은 뒤 사이드바**
