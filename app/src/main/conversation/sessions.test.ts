@@ -66,7 +66,7 @@ describe("Claude registry records", () => {
   });
   it("cannot tell whether a record lives when its identity is unreadable", () => {
     for (const raw of [null, [], "x", { ...desktop, pid: 4243 }, { ...desktop, pid: "4242" }, { ...desktop, pid: undefined },
-      { ...desktop, procStart: 1 }, { ...desktop, procStart: "not a date" }, { ...desktop, pidDomain: null }, { ...desktop, pidDomain: 1 }, { ...desktop, pidDomain: { os: "darwin" } }]) {
+      { ...desktop, procStart: 1 }, { ...desktop, procStart: "not a date" }, { ...desktop, procStart: "0134414403358553468" }, { ...desktop, pidDomain: null }, { ...desktop, pidDomain: 1 }, { ...desktop, pidDomain: { os: "darwin" } }]) {
       expect(registryIdentity("4242.json", raw)).toBeNull();
     }
   });

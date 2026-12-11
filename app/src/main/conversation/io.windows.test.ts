@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeOccupancy, parseProcessStarts, sameProcessStart, windowsStartInspector } from "./io";
-import { registryIdentity } from "./sessions";
+import { recordedStartMs, registryIdentity } from "./sessions";
 
 // One CIM query reads every process's creation time (PoC 2: about 1 s for any number of pids, too slow per pid).
 it("reads pid and UTC creation time pairs, ignoring noise lines", () => {
@@ -61,4 +61,35 @@ it("a Windows record is this host's when its pid domain is win32 or absent", () 
   expect(registryIdentity("4242.json", raw, "win32")?.host).toBe(true);
   expect(registryIdentity("4242.json", { ...raw, pidDomain: "darwin" }, "win32")?.host).toBe(false);
   expect(registryIdentity("4242.json", { ...raw, pidDomain: "win32" }, "darwin")?.host).toBe(false);
+});
+
+// Claude Code 2.1.341 on Windows (PC report F-PRV-9): pidDomain "win32:<lowercase hostname>", procStart the process's
+// creation FILETIME as a digit string; CIM's CreationDate for that process was 2026-12-11T05:25:35.8553460Z.
+const windowsRecord = { pid: 8852, sessionId: "s", cwd: "C:\\work", kind: "sdk-ts", version: "2.1.341", pidDomain: "win32:desktop-sfeugcm", procStart: "134414403358553468" };
+
+it("a Windows record is this host's when its pid domain names this host, case aside, and another host's otherwise", () => {
+  expect(registryIdentity("8852.json", windowsRecord, "win32", "DESKTOP-SFEUGCM")).toEqual({ pid: 8852, procStart: "134414403358553468", host: true });
+  expect(registryIdentity("8852.json", windowsRecord, "win32", "desktop-other")?.host).toBe(false);
+  expect(registryIdentity("8852.json", { ...windowsRecord, pidDomain: "win32" }, "win32", "desktop-other")?.host).toBe(true);
+  expect(registryIdentity("8852.json", { ...windowsRecord, procStart: "2026-12-11T05:25:35.855Z" }, "darwin", "desktop-sfeugcm")?.host).toBe(false);
+});
+
+it("Windows: a FILETIME procStart names the process CIM reports created at that time, and not a later one", () => {
+  expect(sameProcessStart("2026-12-11T05:25:35.8553460Z", windowsRecord.procStart, "win32")).toBe(true);
+  expect(sameProcessStart("2026-12-11T05:25:37.0000000Z", windowsRecord.procStart, "win32")).toBe(false);
+});
+
+// FILETIME is Windows' spelling only: elsewhere a digit procStart reads as before (Date.parse), so a FILETIME there stays
+// an unreadable identity (unknown, the resume refused) rather than a dead record.
+it("reads a FILETIME procStart only on Windows; macOS keeps its previous reading", () => {
+  const darwin = { ...windowsRecord, pidDomain: "darwin" };
+  expect(registryIdentity("8852.json", darwin, "darwin", "mac")).toBeNull();
+  expect(registryIdentity("8852.json", darwin, "win32", "mac")).toEqual({ pid: 8852, procStart: "134414403358553468", host: false });
+  expect(recordedStartMs("134414403358553468", "win32")).toBe(Date.parse("2026-12-11T05:25:35.855Z"));
+  expect(recordedStartMs("134414403358553468", "darwin")).toBeNull();
+  expect(recordedStartMs("2026", "darwin")).toBe(Date.parse("2026"));
+  expect(recordedStartMs("2026", "win32")).toBeNull();
+  expect(recordedStartMs("0134414403358553468", "win32")).toBeNull();
+  expect(recordedStartMs("Fri Dec 11 08:39:38 2026", "darwin")).toBe(Date.parse("Fri Dec 11 08:39:38 2026"));
+  expect(sameProcessStart("Fri Dec 11 05:25:35 2026", "134414403358553468", "darwin")).toBe(false);
 });
