@@ -1,4 +1,4 @@
-import { frameAncestors, frameNumbers } from "../../renderer/canvasTree";
+import { frameNumbers } from "../../renderer/canvasTree";
 import type { FramesMessage, FramesReport, LostState, PrototypeFrame, PrototypeGoto, ReportedFrame, RunMessage, RunReport } from "./ipc";
 import { parsePrototypeMark } from "./mark";
 
@@ -60,13 +60,15 @@ function frameList(value: unknown, parents: readonly (number | null)[]): Reporte
 }
 
 // Numbers come from every frame of the tree, listed or not, by the board's own rule.
+// One pass, so a deep tree stays linear: a frame's nearest listed ancestor is its parent when listed, else the parent's.
 function numbered(frames: readonly ReportedFrame[], parents: readonly (number | null)[]): PrototypeFrame[] {
-  const tree = parents.map(parent => (parent === null ? {} : { parent }));
-  const numbers = frameNumbers(tree);
+  const numbers = frameNumbers(parents.map(parent => (parent === null ? {} : { parent })));
   const listed = new Map(frames.map((frame, position) => [frame.index, position]));
+  const nearest: (number | undefined)[] = [];
+  parents.forEach(parent => nearest.push(parent === null ? undefined : listed.has(parent) ? listed.get(parent) : nearest[parent]));
   return frames.map(({ index, ...frame }) => {
-    const parent = frameAncestors(tree, index).reverse().find(ancestor => listed.has(ancestor));
-    return { ...frame, ...(parent === undefined ? {} : { parent: listed.get(parent)! }), number: numbers[index]! };
+    const parent = nearest[index];
+    return { ...frame, ...(parent === undefined ? {} : { parent }), number: numbers[index]! };
   });
 }
 

@@ -61,8 +61,8 @@ export function frameDepths(frames: readonly { parent?: number }[]): number[] {
 // Outermost first.
 export function frameAncestors(frames: readonly { parent?: number }[], index: number): number[] {
   const ancestors: number[] = [];
-  for (let at = parentOf(frames, index); at !== undefined; at = parentOf(frames, at)) ancestors.unshift(at);
-  return ancestors;
+  for (let at = parentOf(frames, index); at !== undefined; at = parentOf(frames, at)) ancestors.push(at);
+  return ancestors.reverse();
 }
 
 // WAI-ARIA APG Tree View. A longer buffer searches from the current row inclusive, so typing "ab" stays on "abacus"
