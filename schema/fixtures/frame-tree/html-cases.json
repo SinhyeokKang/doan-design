@@ -1,5 +1,5 @@
 {
-  "description": "Frame parents from canvas markup. Read by Go (the cli/internal/canvas parser: Frame.Parent and, through number-cases.json's rule, Frame.Number) and by the app's injected canvas and prototype scripts. html is the content of <body>; a reader that parses a whole document wraps it in <head></head><body>…</body>. frames lists every data-doan-frame element outside <template> in document order: its raw id and parent, the index in this list of the nearest ancestor element that has data-doan-frame, or null when there is none. Elements without the attribute between them do not count, an empty or repeated id is a frame like any other, a frame inside <template> is not one and is not an ancestor, and nesting is the parsed DOM's, so tags the HTML parser closes implicitly or leaves open nest as the browser builds them.",
+  "description": "Frame parents from canvas markup. Read by Go (the cli/internal/canvas parser: Frame.Parent and, through number-cases.json's rule, Frame.Number) and by the app's injected canvas and prototype scripts. html is the content of <body>; a reader that parses a whole document wraps it in <head></head><body>…</body>. frames lists every data-doan-frame element outside <template> in document order: its raw id and parent, the index in this list of the nearest ancestor element that has data-doan-frame, or null when there is none. Elements without the attribute between them do not count, an empty or repeated id is a frame like any other, a frame inside <template> is not one and is not an ancestor, and nesting is the parsed DOM's, so tags the HTML parser closes implicitly or leaves open, table foster-parenting, SVG and foreignObject content and a repeated attribute (the first value counts) nest and read as the HTML parsing spec builds them, the tree a browser and Go's x/net/html give. Readers of the injected prototype script, which lists only playable frames, mark every frame playable and derive their expectations from frames: a frame's parent is its nearest ancestor still in the filtered list, and its number is the one the whole list gives.",
   "cases": [
     {
       "name": "no-frames",
@@ -207,6 +207,64 @@
         {
           "id": "g",
           "parent": 1
+        }
+      ]
+    },
+    {
+      "name": "table-foster-parenting",
+      "html": "<table data-doan-frame=\"t\"><div data-doan-frame=\"d\"><div data-doan-frame=\"d-child\"></div></div><tr><td><div data-doan-frame=\"cell\"></div></td></tr></table>",
+      "frames": [
+        {
+          "id": "d",
+          "parent": null
+        },
+        {
+          "id": "d-child",
+          "parent": 0
+        },
+        {
+          "id": "t",
+          "parent": null
+        },
+        {
+          "id": "cell",
+          "parent": 2
+        }
+      ]
+    },
+    {
+      "name": "svg-and-foreign-object",
+      "html": "<svg data-doan-frame=\"s\"><g data-doan-frame=\"g\"></g><foreignObject><div data-doan-frame=\"f\"></div></foreignObject></svg><div data-doan-frame=\"after\"></div>",
+      "frames": [
+        {
+          "id": "s",
+          "parent": null
+        },
+        {
+          "id": "g",
+          "parent": 0
+        },
+        {
+          "id": "f",
+          "parent": 0
+        },
+        {
+          "id": "after",
+          "parent": null
+        }
+      ]
+    },
+    {
+      "name": "repeated-attribute",
+      "html": "<div data-doan-frame=\"first\" data-doan-frame=\"second\"><div data-doan-frame=\"child\"></div></div>",
+      "frames": [
+        {
+          "id": "first",
+          "parent": null
+        },
+        {
+          "id": "child",
+          "parent": 0
         }
       ]
     },

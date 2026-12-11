@@ -43,6 +43,10 @@ func TestFrameNumbersFixture(t *testing.T) {
 			if !reflect.DeepEqual(got, tt.Numbers) {
 				t.Fatalf("numbers %q, want %q", got, tt.Numbers)
 			}
+			// Numbers depend only on earlier frames, so the app's capped list and the uncapped ls agree.
+			if uncut := FrameNumbers(tt.Parents)[:len(parents)]; !reflect.DeepEqual(uncut, tt.Numbers) {
+				t.Fatalf("uncut numbers cut to %d: %q, want %q", len(parents), uncut, tt.Numbers)
+			}
 			for i, n := range got {
 				if d := strings.Count(n, "."); d != tt.Depths[i] {
 					t.Fatalf("frame %d number %q has depth %d, want %d", i, n, d, tt.Depths[i])
