@@ -52,7 +52,7 @@ function tableAlign(state: StateCore): void {
     const style = token.attrGet("style");
     if (style === null) continue;
     token.attrs = (token.attrs ?? []).filter(([name]) => name !== "style");
-    const align = ALIGN.exec(style)?.[1];
+    const align = ALIGN.exec(String(style))?.[1];
     if (align !== undefined) token.attrSet("data-align", align);
   }
 }
