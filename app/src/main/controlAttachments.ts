@@ -39,7 +39,12 @@ export class ControlAttachments {
     const scope = roots.flatMap(written => { try { return [{ written, real: realpathSync.native(written) }]; } catch { return []; } });
     const typed = imagePathFor(root, path);
     let facts: ImagePathFacts = { real: null, link: false, file: false };
-    try { const link = lstatSync(typed).isSymbolicLink(), real = realpathSync.native(typed); facts = { real, link, file: statSync(real).isFile() }; } catch { /* gone */ }
+    try { const link = lstatSync(typed).isSymbolicLink(), real = realpathSync.native(typed); facts = { real, link, file: statSync(real).isFile() }; }
+    catch (error) {
+      // Only a file not there is missing; one that is there but unreachable must not send the agent looking for it.
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code !== "ENOENT" && code !== "ENOTDIR") throw new Error("file_unreadable");
+    }
     const judged = judgeImagePath(typed, facts, scope);
     if (!judged.ok) throw new Error(judged.code);
     return judged.path;

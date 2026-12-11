@@ -108,3 +108,17 @@ it("refuses at the second check a project image that became a symbolic link mean
     expect(() => control.imagePath(root, path)).toThrow("file_link");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+// A file that is there but cannot be read is not "gone" (POSTMORTEM 2026-12-06 recurrence).
+it("refuses a project image it cannot reach as file_unreadable, not file_missing", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "doan-control-image-")));
+  const locked = join(dir, "repo", "locked");
+  try {
+    const root = join(dir, "repo");
+    mkdirSync(locked, { recursive: true }); writeFileSync(join(locked, "cover.png"), "png"); chmodSync(locked, 0o000);
+    const store = new AttachmentStore(join(dir, "attachments"), { thumbnail: () => null, reencode: () => null });
+    const control = new ControlAttachments(store, requested => requested === root ? [root] : null);
+    expect(() => control.imagePath(root, "locked/cover.png")).toThrow("file_unreadable");
+    expect(() => control.imagePath(root, "gone/cover.png")).toThrow("file_missing");
+  } finally { chmodSync(locked, 0o755); rmSync(dir, { recursive: true, force: true }); }
+});

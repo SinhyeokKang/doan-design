@@ -748,7 +748,7 @@ describe("project image control", () => {
     expect(operations.request.mock.calls[0]![4]).toBeUndefined();
   });
 
-  it.each(["file_outside_project", "file_withheld", "file_link", "file_missing", "image_unsupported"])("refuses a path the check refuses as %s, before any request", async code => {
+  it.each(["file_outside_project", "file_withheld", "file_link", "file_missing", "file_unreadable", "image_unsupported"])("refuses a path the check refuses as %s, before any request", async code => {
     const expectedState = (await read("h1")).expectedState;
     const { tools, operations } = registered(host("h1", vi.fn(() => { throw new Error(code); })));
     expect((await call(tools.get("doan_change_project_config")!.handler, { root: "/repo", expectedState, change: { kind: "thumbnail_set", path: "x.png" } })).structuredContent)
@@ -764,7 +764,7 @@ describe("project image control", () => {
     expect(change).toContain("inside the project or its linked sources");
     expect(change).toContain("relative to the project or absolute");
     expect(change).toContain(".doan/thumbnail.png");
-    for (const code of ["file_outside_project", "file_withheld", "file_link", "file_missing", "image_unsupported"]) expect(change).toContain(code);
+    for (const code of ["file_outside_project", "file_withheld", "file_link", "file_missing", "file_unreadable", "image_unsupported"]) expect(change).toContain(code);
     expect(tools.get("doan_read_project_config")!.config.description).toContain("project image");
   });
 });
