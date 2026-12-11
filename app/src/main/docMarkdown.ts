@@ -43,6 +43,20 @@ function taskLists(state: StateCore): void {
   }
 }
 
+const ALIGN = /^text-align:(left|center|right)$/;
+
+// Table alignment as `data-align` (doc.css reads it): the page's CSP refuses style attributes.
+function tableAlign(state: StateCore): void {
+  for (const token of state.tokens) {
+    if (token.type !== "th_open" && token.type !== "td_open") continue;
+    const style = token.attrGet("style");
+    if (style === null) continue;
+    token.attrs = (token.attrs ?? []).filter(([name]) => name !== "style");
+    const align = ALIGN.exec(style)?.[1];
+    if (align !== undefined) token.attrSet("data-align", align);
+  }
+}
+
 // GitHub's heading slugs, so `#heading` links written for GitHub land on the same heading.
 function slug(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{Pc} -]/gu, "").replace(/ /g, "-");
@@ -58,6 +72,7 @@ function create(): MarkdownIt {
   const normalize = md.normalizeLink.bind(md);
   md.normalizeLink = url => externalUrl(url) ?? normalize(url);
   md.core.ruler.after("inline", "doan_task", taskLists);
+  md.core.ruler.push("doan_align", tableAlign);
   md.renderer.rules.doan_task = (tokens, idx) => `<input type="checkbox" disabled${(tokens[idx]!.meta as { checked: boolean }).checked ? " checked" : ""}> `;
   const image = md.renderer.rules.image!;
   md.renderer.rules.image = (tokens, idx, options, env, self) => {

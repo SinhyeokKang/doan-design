@@ -29,7 +29,7 @@ beforeAll(async () => {
   writeFileSync(join(repo, ".doan/canvases/app/home.spec.md"), [
     "# Home spec", "", "[Other](other%20spec.md) and [Site](https://example.com/a) and [Bad](%6Aavascript:alert(1))", "",
     "<script>window.ran = true</script><img src=x onerror=\"window.ran = true\">", "",
-    "![shot](shot.png) ![unserved](../../../docs/outside.png) ![away](../../../../../../x.png)", "", "- [x] done", "", "## States", "",
+    "![shot](shot.png) ![unserved](../../../docs/outside.png) ![away](../../../../../../x.png)", "", "- [x] done", "", "| L | C | R |", "|:--|:-:|--:|", "| 1 | 2 | 3 |", "", "## States", "",
   ].join("\n"));
   server = await startServer(() => {}, DOC_BUNDLE);
   key = server.addFolder({ root: repo, scope: [".doan/canvases"] });
@@ -97,6 +97,8 @@ test("renders the document with raw HTML as text and the folder's images only", 
   await page.waitForFunction(() => { const img = document.querySelector("img[alt=unserved]") as HTMLImageElement | null; return img !== null && img.complete && img.naturalWidth === 0; });
   expect(await page.locator("img[alt=away]").getAttribute("src")).toBeNull();
   expect(await page.locator("input[type=checkbox]").isDisabled()).toBe(true);
+  // The CSP refuses style attributes, so alignment comes from data-align and doc.css.
+  expect(await page.locator("td").evaluateAll(cells => cells.map(cell => getComputedStyle(cell).textAlign))).toEqual(["left", "center", "right"]);
 });
 
 test("a link click goes to the window as the rendered href, and the page never navigates", async () => {

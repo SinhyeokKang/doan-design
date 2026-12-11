@@ -7,7 +7,7 @@ const image = (src: string) => new URL(src, BASE).href;
 const html = (md: string) => docMarkdownHtml(md, { image });
 
 test("GFM: tables, strikethrough, code, footnotes and autolinks", () => {
-  expect(html("| a | b |\n|---|:-:|\n| 1 | 2 |")).toContain('<table>\n<thead>\n<tr>\n<th>a</th>\n<th style="text-align:center">b</th>');
+  expect(html("| a | b |\n|---|:-:|\n| 1 | 2 |")).toContain('<table>\n<thead>\n<tr>\n<th>a</th>\n<th data-align="center">b</th>');
   expect(html("~~gone~~")).toBe("<p><s>gone</s></p>\n");
   expect(html("```ts\nconst a = 1 < 2;\n```")).toBe('<pre><code class="language-ts">const a = 1 &lt; 2;\n</code></pre>\n');
   const notes = html("Text[^1]\n\n[^1]: Note.");
@@ -94,4 +94,13 @@ test("a rendered external href is the form main lists from the same file", () =>
   expect(hrefs.length).toBeGreaterThanOrEqual(4);
   const listed = docExternalLinks(md);
   for (const href of hrefs) expect(listed).toContain(href);
+});
+
+// The page's CSP has no 'unsafe-inline' style (serve/docPage.ts), so alignment is an attribute doc.css reads.
+test("aligned table cells carry data-align and no style attribute", () => {
+  const html = docMarkdownHtml("| a | b | c |\n|:--|:-:|--:|\n| 1 | 2 | 3 |\n", { image: () => null });
+  expect(html).not.toContain("style=");
+  expect(html).toContain('<th data-align="left">a</th>');
+  expect(html).toContain('<th data-align="center">b</th>');
+  expect(html).toContain('<td data-align="right">3</td>');
 });
