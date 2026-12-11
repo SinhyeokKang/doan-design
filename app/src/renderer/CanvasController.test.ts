@@ -11314,6 +11314,46 @@ describe("the held Z zoom", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // The app document holds the cursor after a move over the layer; Chromium shows the canvas's again only once the
+  // iframe's own cursor value changes (POSTMORTEM 2026-11-13).
+  it("releasing Z in Select changes the iframe's cursor value two frames later", () => {
+    const h = harness();
+    try {
+      const start = h.current().style.cursor;
+      press(h, "KeyZ");
+      h.nextFrame(); h.nextFrame();
+      expect(h.current().style.cursor).toBe(start);
+      release(h, "KeyZ");
+      h.nextFrame();
+      expect(h.current().style.cursor).toBe(start);
+      h.nextFrame();
+      expect(h.current().style.cursor).toBe("default");
+    } finally { h.controller.dispose(); }
+  });
+
+  it("a Z held across a new document or a reload does not act on the board that comes", () => {
+    const h = harness();
+    try {
+      press(h, "KeyZ");
+      pointer(h, "pointerdown", { clientX: 100, clientY: 100 });
+      h.layout({ document: "other" });
+      expect(zoomShown(h)).toBeNull();
+      press(h, "KeyZ");
+      h.controller.command("reload");
+      expect(zoomShown(h)).toBeNull();
+    } finally { h.controller.dispose(); }
+  });
+
+  it("⌥ let go outside the app turns the cursor back to zoom-in when the pointer comes back", () => {
+    const h = harness();
+    try {
+      press(h, "KeyZ", { altKey: true });
+      expect(zoomShown(h)).toBe("out");
+      h.host.dispatchEvent(Object.assign(new Event("pointermove"), { altKey: false }));
+      expect(zoomShown(h)).toBe("in");
+    } finally { h.controller.dispose(); }
+  });
+
   it("Z down from the canvas counts only while its iframe has focus; Z up always counts; the app losing focus lets it go", () => {
     const h = harness();
     try {

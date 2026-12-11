@@ -1852,6 +1852,77 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     expect(await frame.locator('[data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
   });
 
+  // PRODUCT §5 item 2 'Toolbar': the board takes no clicks or selection while Z is held.
+  test("a Z click and a Z drag keep the selection and send the canvas no clear", async () => {
+    const frame = await openCanvas(twoFrames);
+    const canvas = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+    await clickCanvas(frame.frameLocator("#canvas").locator("section").first(), { x: 12, y: 8 });
+    const mark = frame.locator("#selected-mark");
+    await mark.waitFor();
+    type Heard = Window & { heard?: string[] };
+    await canvas.evaluate(() => { (window as Heard).heard = []; addEventListener("message", event => { if (event.source === parent && typeof event.data?.type === "string") (window as Heard).heard!.push(event.data.type); }); });
+    const board = frame.locator("#board");
+    const box = (await board.boundingBox())!;
+    const page = frame.page();
+    await board.focus();
+    await page.keyboard.down("z");
+    try {
+      await expect.poll(() => board.getAttribute("data-zoom")).toBe("in");
+      await page.mouse.click(box.x + 300, box.y + 200);
+      await page.mouse.move(box.x + 100, box.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 300, box.y + 200, { steps: 4 });
+      await page.mouse.up();
+    } finally { await page.keyboard.up("z"); }
+    await expect.poll(() => board.getAttribute("data-zoom")).toBeNull();
+    await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const heard = await canvas.evaluate(() => (window as Heard).heard!);
+    expect(heard.filter(type => type === "inspect-clear-text" || type === "inspect-clear")).toEqual([]);
+    expect(await mark.isVisible()).toBe(true);
+  });
+
+  // Chrome's context menu would take the primary release, and the zoom surface would stay up after Z.
+  test("a right press during a Z drag opens no context menu, and a move with the primary button up ends the drag", async () => {
+    const frame = await openCanvas(twoFrames);
+    type Menus = Window & { menus?: boolean[] };
+    await frame.evaluate(() => { (window as Menus).menus = []; addEventListener("contextmenu", event => { (window as Menus).menus!.push(event.defaultPrevented); }); });
+    const board = frame.locator("#board");
+    const box = (await board.boundingBox())!;
+    const page = frame.page();
+    await board.focus();
+    await page.keyboard.down("z");
+    try {
+      await page.mouse.move(box.x + 100, box.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 300, box.y + 200, { steps: 4 });
+      await board.dispatchEvent("contextmenu", { bubbles: true, cancelable: true });
+      expect(await frame.evaluate(() => (window as Menus).menus!)).toEqual([true]);
+      await board.evaluate(el => el.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, buttons: 0, bubbles: true, clientX: 10, clientY: 10 })));
+      await frame.locator(".capture-marquee").waitFor({ state: "hidden" });
+    } finally { await page.keyboard.up("z"); await page.mouse.up(); }
+    await expect.poll(() => board.getAttribute("data-zoom")).toBeNull();
+  });
+
+  // As the app's captureShown: the hover and the Option measurement are not drawn while Z is held.
+  test("a held Z hides the hover mark and the measurement, and keeps the selection mark", async () => {
+    const frame = await openCanvas(twoFrames);
+    const sections = frame.frameLocator("#canvas").locator("section");
+    await clickCanvas(sections.first(), { x: 12, y: 8 });
+    await frame.locator("#selected-mark").waitFor();
+    await pointAt(sections.nth(1), { x: 20, y: 20 });
+    const hover = frame.locator("#hover-mark");
+    await expect.poll(() => hover.isVisible()).toBe(true);
+    const page = frame.page();
+    await page.keyboard.down("z");
+    try {
+      await expect.poll(() => hover.isVisible()).toBe(false);
+      await page.keyboard.down("Alt");
+      expect(await hover.isVisible()).toBe(false);
+      expect(await hover.getAttribute("class")).not.toContain("measuring");
+      expect(await frame.locator("#selected-mark").isVisible()).toBe(true);
+    } finally { await page.keyboard.up("Alt"); await page.keyboard.up("z"); }
+  });
+
   test("a Z held in the canvas raises the zoom surface, and its release lowers it", async () => {
     const frame = await openCanvas(twoFrames);
     const board = frame.locator("#board");
