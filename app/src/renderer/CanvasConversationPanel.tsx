@@ -22,7 +22,7 @@ import { sameCanvas } from "./canvasConversationRows";
 import { canvasKey, type CanvasRun, type CanvasTarget } from "./canvasRun";
 import { useActivationFocus } from "./activationFocus";
 import { CommandCardNotice, focusPicker, SuggestionButton, type CanvasPress } from "./ComposerParts";
-import { commandTurnLabel, firstTitleMessage, threadCommands, type CommandCardTarget } from "./commandView";
+import { boundaryLabel, commandTurnLabel, firstTitleMessage, threadCommands, type CommandCardTarget } from "./commandView";
 import { ConversationDeleteItem, type DeleteTarget } from "./ConversationDeleteDialog";
 import { announcedAgain } from "./listRetry";
 import { LIST_FAILED_TEXT, listFailedNotice, listRetryItem } from "./ListRetryButton";
@@ -298,8 +298,10 @@ export function CanvasConversation(props: CanvasConversationProps) {
   // Derived from the history only when it or an input changes: App renders this for any change of its own, and a long
   // history takes tens of milliseconds to fold.
   const events = thread?.events ?? null, read = thread?.read;
-  const boundaries = conversationId ? store.boundaries(conversationId) : null;
-  const commands = useMemo(() => provider && provider !== "cursor" && events && boundaries ? threadCommands(provider, events, boundaries) : null, [provider, events, boundaries]);
+  const boundaries = conversationId ? store.boundaries(conversationId) : null, continued = conversationId ? store.continued(conversationId) : null;
+  const commands = useMemo(() => provider && provider !== "cursor" && events && boundaries && continued ? threadCommands(provider, events, boundaries, continued) : null, [provider, events, boundaries, continued]);
+  const notice = conversationId ? store.joinNotice(conversationId) : null;
+  const joined = notice && provider && provider !== "cursor" ? { seq: notice.seq, text: boundaryLabel(notice.kind, provider) } : null;
   const sources = props.entry.kind === "list" ? props.entry.sources : undefined;
   const starts = conversationId ? store.taskStarts(conversationId) : undefined;
   const drawn = useMemo(() => read === "ready" && events ? threadItems(events, root, live, commands ?? undefined, starts, sources, presets) : null, [read, events, root, live, commands, starts, sources, presets]);
@@ -540,7 +542,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         </>}
     </div>
     <div className="cp-foot">
-      <DockedComposer onRecoverDraft={() => conversationId ? store.takeDraft(root, conversationId) : store.takeStartDraft(root, target.canvas)} onRestoreRequest={editRequest.request} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={null} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined} chipScope={canvasScope(target)}
+      <DockedComposer joined={joined} onRecoverDraft={() => conversationId ? store.takeDraft(root, conversationId) : store.takeStartDraft(root, target.canvas)} onRestoreRequest={editRequest.request} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={null} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined} chipScope={canvasScope(target)}
         {...(props.pick ? { pick: props.pick } : {})} capturing={!!props.capturing} canvasChips={{ place: "canvas", root: target.root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS, canvas: target.canvas.path }} {...(props.composerLink ? { link: props.composerLink } : {})} onLocate={props.onLocate} onCanvasChip={props.onCanvasChip} fitCanvasId={fitCanvasId} canvasPress={props.canvasPress}
         drafts={store.drafts} onDrafts={update => store.setDrafts(update)}
         auth={auth} picker={picker} provider={chosen} effort={effort} mappedSources={sources?.filter(source => source.state === "mapped").length ?? 0}

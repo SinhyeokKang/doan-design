@@ -153,6 +153,8 @@ export class ModelCatalog {
       return { models, ...(modes ? { modes } : {}) };
     } catch (error) { return { error: code(error) }; }
   }
+  // The list this run delivered for that folder and provider, if any.
+  listed(root: string, runtime: Provider): readonly ModelOption[] | undefined { return this.received.get(JSON.stringify([root, runtime])); }
   // The default level of a model in the list this run delivered for that folder and provider, if the list names one.
   defaultEffort(root: string, runtime: Provider, model: string): string | undefined {
     return this.received.get(JSON.stringify([root, runtime]))?.find(m => m.id === model)?.defaultEffort;

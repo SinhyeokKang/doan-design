@@ -22,7 +22,8 @@ import { canvasById, sendCanvasAnchors } from "./canvasAnchors";
 import { DraftStore, personRows, type QueuedItem, type ReturnedDraft } from "./drafts";
 import { takesTurns, validProvider, type ConversationOwner, type Provider } from "../agentAuth/types";
 import { codexRestart, type FenceEntry, type FenceMechanism, type FencePaths } from "../agentAuth/fence";
-import type { ModelList } from "./models";
+import type { ModelList, ModelOption } from "./models";
+import { continuationExcerpt, continuedBoundaries, continuedChoice, needsExcerpt, withContinuation } from "./continuation";
 import type { PermissionModeId } from "./permissionMode";
 import type { Question, QuestionAnswer, QuestionAnswerInput } from "./question";
 import { questionAnswer } from "./questionAnswer";
@@ -58,7 +59,8 @@ export interface Prepared {
   turnStarted?: () => void;
   // The project's mapped sources, given to the provider as extra directories.
   sources?: readonly LinkedSource[];
-  runtime: Provider; configDir: string; cwd: string; sessionId?: string; command: string; env: NodeJS.ProcessEnv;
+  // continued: the stored conversation belongs to another sign-in and goes on in a new session (no sessionId).
+  runtime: Provider; configDir: string; cwd: string; sessionId?: string; continued?: true; command: string; env: NodeJS.ProcessEnv;
   // Arguments ahead of the runner's own, the account the run uses, the lease to release once the spawned group is gone,
   // and a recheck that throws when the account changed during an await.
   args?: string[]; owner: Extract<ConversationOwner, { kind: "doan" }> & { provider: Provider }; release?: () => Promise<void>; recheck?: () => void;
@@ -156,6 +158,8 @@ export interface ScheduleClock { now(): number; setTimer(run: () => void, ms: nu
 // defaultEffort, fast: for the turns ipc does not judge (a start, a handoff's start, a queue flush). limitWindows: usage
 // after a limit-stopped turn; without it nothing is scheduled. resumed: Mac wake. notice: a deferred turn.failed notice.
 export interface QueueOptions { sources?(root: string): readonly LinkedSource[]; transcripts?: TranscriptReader; drafts?: DraftStore; files?: QueueFiles; defaultEffort?: (root: string, provider: Provider, model: string) => string | undefined; fast?: (root: string, provider: Provider, model: string | undefined) => boolean;
+  // The model list this run read for the folder and provider, if any (models.ts ModelCatalog listed).
+  models?: (root: string, provider: Provider) => readonly ModelOption[] | undefined;
   limitWindows?: (provider: Provider, connectionId: string) => Promise<readonly UsageWindow[]>; clock?: ScheduleClock; resumed?: (listener: () => void) => void; notice?: (event: ConversationEvent) => void }
 export type OpenRunner = (input: Prepared, emit: (event: EventPayload) => void, exited: () => void, registerStop: (stop: () => Promise<void>) => void) => Promise<Runner>;
 // use "listing": a list read (models, project skills), which a sign-out stops without asking (agentAuth/manager.ts acquire).
@@ -546,7 +550,7 @@ export class ConversationService {
     const turnId = randomUUID(), since = this.stops;
     if (!reused) { takeTurn(live, turnId, since); this.live.set(id, live); this.changedOf(id); }
     // The mode is judged apart from the model: a send may change either alone.
-    const chosen = { ...extras.model ? choice(extras) : choice(metadata), ...mode(extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) };
+    let chosen = { ...extras.model ? choice(extras) : choice(metadata), ...mode(extras.permissionMode !== undefined ? extras.permissionMode : metadata.permissionMode) };
     const admittedMode = metadata.permissionMode;
     let reserved = false, opening = false, input: Prepared | undefined, leased = false;
     try {
@@ -557,6 +561,10 @@ export class ConversationService {
       if (!reused) { this.reserve(id, { runtime, configDir: metadata.session.configDir, sessionId: metadata.session.sessionId }, reusing); reserved = true; }
       // steerConsumed names no turn: a reused Codex server keeps the callback it opened with.
       const prepared = await this.prepare({ root: metadata.root, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), mode: "send", text, anchors, ...(extras.attachments?.length ? { attachments: extras.attachments } : {}) }, metadata, undefined, reusing);
+      // Another sign-in's conversation goes on in a new session; a model the current account does not list is not sent.
+      const continued = prepared.continued === true;
+      if (continued && !extras.model) chosen = { ...continuedChoice(choice(metadata), this.queueOptions.models?.(metadata.root, runtime)), ...mode(chosen.permissionMode) };
+      const defaultEffort = chosen.model === (extras.model ?? metadata.model) ? extras.defaultEffort : undefined;
       input = { ...prepared, ...chosen, ...(extras.fastTurn ? { fast: true as const } : {}), modeReported: (report, turnInit, previous, turn = turnId) => this.modeReported(id, live, turn, chosen.permissionMode ?? "default", report, turnInit, previous), steerConsumed: messageId => this.steerConsumed(id, messageId), ...this.runHooks(id, live, turnId, prepared) };
       live.provider = input.owner.provider;
       // A reused Claude process keeps the lease it opened with; this preparation's goes after acceptance.
@@ -574,7 +582,12 @@ export class ConversationService {
       if (!live.runner) { opening = true; leased = true; live.mcpGeneration = input.mcp?.generation(); live.runner = await this.openRunner(id, live, input, metadata.root); }
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner exit can set this while the runner opens
       if (live.exited) throw new Error("process_exited");
-      if (live.runner.sessionId !== metadata.session.sessionId) throw new Error("session_unavailable");
+      if (continued) {
+        // The send reserved the earlier session; the reservation moves to the new one, as a followed /clear's does.
+        const rekeyed = rekeyReservation(this.reservations, id, { runtime, configDir: input.configDir, sessionId: live.runner.sessionId });
+        if (!rekeyed.ok) throw new Error(rekeyed.code);
+        this.reservations = rekeyed.reservations;
+      } else if (live.runner.sessionId !== metadata.session.sessionId) throw new Error("session_unavailable");
       if (reused && !sameLinkedSources(input.sources, live.sources)) throw new Error("deferred");
       if (reused) this.checkReused(id, live, pending); else this.checkSend(id, live);
       input.recheck?.();
@@ -591,11 +604,16 @@ export class ConversationService {
         if (!attachmentsWithinRoots(roots, attachments.map(item => resolved(item.path)))) throw new Error("file_outside_project");
       }
 
+      // The excerpt is rebuilt from the history for every send until a turn carrying it is answered (needsExcerpt); a
+      // command goes out as its own text without it.
+      const record = continued || metadata.continuedTurns?.length ? this.store.read(id) : [];
+      const history = continued || needsExcerpt(runtime, record, metadata.continuedTurns) ? continuationExcerpt(record, commandTurns(runtime, record, this.commandRuns.get(id)).boundaries) : "";
+      const previous = history && !asIs ? { previousConversation: history } : {};
       // Home's paragraph only while the conversation has no canvas: one an earlier build promoted works on its canvas.
       const link = agent ? originLink(agent.origin) : undefined, chain = link?.chain ?? [];
       const guidance = handoffGuidanceFor(metadata, { ...chosen, step: chain.length, control: live.controlled === true }), guided = guidance === "person";
-      const prompt = agent ? handoffPrompt(text, metadata, agent.origin.canvas, { via: link!.via, handoff: guidance === "received", anchors, attachments })
-        : asIs ? text : turnPrompt(anchors, text, metadata, { home: metadata.fromHome === true && !metadata.canvas, attachments, ...(guidance ? { handoff: guidance } : {}) });
+      const prompt = agent ? handoffPrompt(text, metadata, agent.origin.canvas, { via: link!.via, handoff: guidance === "received", anchors, attachments, ...previous })
+        : asIs ? text : turnPrompt(anchors, text, metadata, { home: metadata.fromHome === true && !metadata.canvas, attachments, ...(guidance ? { handoff: guidance } : {}), ...previous });
       if (prompt === null) throw new Error("bad_request");
       // The choice is written before the turn's events: a failed append then leaves only a saved choice.
       // An entry without seenSeq has had all of its history seen; from now on its ends count.
@@ -606,7 +624,8 @@ export class ConversationService {
       const fast = fastOf(extras.fast !== undefined ? extras : metadata);
       // A conversation a command started is named by its first message that is not one; an agent's message never names it.
       const title = !asIs && !agent && !metadata.title ? messageLine(requestTitleText(text), anchors) : metadata.title;
-      const updated: ConversationMetadata = { ...rest, title, ...choice(chosen), ...fast, ...stored, seenSeq };
+      const chose: ConversationMetadata = { ...rest, title, ...choice(chosen), ...fast, ...stored, seenSeq };
+      const updated = continued ? withContinuation(chose, { sessionId: live.runner.sessionId, configDir: input.configDir, cwd: input.cwd, owner: input.owner, turnId }) : chose;
       const message: EventPayload = { type: "user.message", text, anchors, ...(attachments.length ? { attachments } : {}), ...(agent ? { origin: agent.origin } : {}) };
       // A send cancelled meanwhile (a Stop, a sign-out, a deletion of its source) is not accepted (POSTMORTEM 2026-10-27).
       if (agent?.source) this.checkMessageSource(agent.origin.conversationId, agent.source);
@@ -615,8 +634,10 @@ export class ConversationService {
       if (reused) { this.checkReused(id, live, pending); takeTurn(live, turnId, since); this.reusing.delete(id); this.changedOf(id); }
       live.turnPermission = chosen.permissionMode ?? "default";
       attached?.sent();
-      if (rebound || title !== metadata.title || chosen.model !== metadata.model || chosen.effort !== metadata.effort || fast.fast !== metadata.fast || stored.permissionMode !== metadata.permissionMode || seenSeq !== metadata.seenSeq)
+      if (continued || rebound || title !== metadata.title || chosen.model !== metadata.model || chosen.effort !== metadata.effort || fast.fast !== metadata.fast || stored.permissionMode !== metadata.permissionMode || seenSeq !== metadata.seenSeq)
         this.store.save(this.store.list().map(m => m.conversationId === id ? updated : m));
+      // Before the message, so the thread draws the line and the bubble in one render.
+      if (continued) this.boundaryChanged({ conversationId: id, turnId, kind: history ? "continued" : "continuedEmpty" });
       // One write: a turn.started refused by validation, the size limit or a failed open or read must not leave the
       // message, which would read as a turn that runs. A short write is not rolled back (no journal here).
       // The answer's settlement goes in the same write, checked and saved with the turn it starts, then delivered.
@@ -639,7 +660,7 @@ export class ConversationService {
       // A Claude process reads its servers only at its start; a changed generation never reaches a reused one (openInput).
       const reloadMcp = runtime === "codex" && !opening && generation !== undefined && generation !== live.mcpGeneration;
       if (reloadMcp) live.mcpGeneration = generation;
-      const turnChoice: TurnChoice = { ...chosen, permissionMode: chosen.permissionMode ?? "default", ...(!chosen.effort && extras.defaultEffort ? { effort: extras.defaultEffort } : {}), ...(extras.fastTurn ? { fast: true as const } : {}), ...(reloadMcp ? { reloadMcp: true as const } : {}) };
+      const turnChoice: TurnChoice = { ...chosen, permissionMode: chosen.permissionMode ?? "default", ...(!chosen.effort && defaultEffort ? { effort: defaultEffort } : {}), ...(extras.fastTurn ? { fast: true as const } : {}), ...(reloadMcp ? { reloadMcp: true as const } : {}) };
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- a runner event can end the turn while the send awaits
       if (!live.terminal) this.sendTurn(id, live, live.runner, prompt, attachments.length ? attachments : undefined, turnChoice);
     } catch (error) {
@@ -1033,8 +1054,9 @@ export class ConversationService {
     // The running turn's last stage, so a renderer that reads again need not wait for the next one; absent otherwise.
     const live = this.live.get(id), stage = live && this.staging(id, live) ? live.stage : undefined;
     // commands: the command boundaries, which the record alone does not draw (commandTurns.ts).
-    const runtime = this.metadata(id).session.runtime;
-    const commands = validProvider(runtime) ? commandTurns(runtime, events, this.commandRuns.get(id)) : { boundaries: [] };
+    const m = this.metadata(id), runtime = m.session.runtime;
+    const command = validProvider(runtime) ? commandTurns(runtime, events, this.commandRuns.get(id)).boundaries : [];
+    const commands = { boundaries: [...command, ...continuedBoundaries(events, m.continuedTurns, command)] };
     const tasks = this.taskSets.get(id) ?? { conversationId: id, rev: 0, tasks: [] };
     return { events, lastSeq: state.lastSeq, turn: state.turn, commands, ...(pendingPermission ? { pendingPermission } : {}), ...(stage ? { stage } : {}), tasks };
   }

@@ -78,6 +78,8 @@ export type DockedOutcome = { ok: true; itemId?: string; conversationId?: string
 
 export interface DockedComposerProps {
   mode: DockedMode;
+  // A continuation's line this run's signal drew, read out once: its seq keys the status text.
+  joined?: { seq: number; text: string } | null;
   project: string; homeDirectory: string | null;
   // The host's placeholder: a reply or a new conversation in the project. A
   // preset's line and the suggestion stand in for it by composerPlaceholder.
@@ -729,6 +731,7 @@ export function DockedComposer(props: DockedComposerProps) {
     {placeholder.suggestion !== null && <span className="sr-only" id={hintId}>{SUGGESTION_HINT}</span>}
     {playingShown && <span className="sr-only" id={playingId}>{playing.description}</span>}
     <div className="sr-only" role="status">{announcement}</div>
+    <div className="sr-only" role="status">{props.joined ? <span key={props.joined.seq}>{props.joined.text}</span> : null}</div>
   </div>;
 }
 

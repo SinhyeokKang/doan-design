@@ -90,21 +90,20 @@ describe("continuationExcerpt", () => {
 describe("continuationDecision", () => {
   it("continues on another account, organization, unprovable sign-in, another profile or a replaced Doan profile", () => {
     for (const cause of ["account_mismatch", "workspace_mismatch", "account_unverifiable", "profile_mismatch"] as const) {
-      expect(continuationDecision({ decision: "reject", cause }, "claude"), cause).toBe("continue");
-      expect(continuationDecision({ decision: "reject", cause }, "copilot"), cause).toBe("continue");
+      expect(continuationDecision({ decision: "reject", cause }), cause).toBe("continue");
     }
-    expect(continuationDecision({ decision: "reject", cause: "workspace_mismatch", organizationsKnown: true }, "claude")).toBe("continue");
-    expect(continuationDecision({ decision: "profile_changed" }, "codex")).toBe("continue");
+    expect(continuationDecision({ decision: "reject", cause: "workspace_mismatch", organizationsKnown: true })).toBe("continue");
+    expect(continuationDecision({ decision: "profile_changed" })).toBe("continue");
   });
   it("keeps every other refusal as it was", () => {
-    expect(continuationDecision({ decision: "reject", cause: "session_unavailable" }, "claude")).toBe("session_unavailable");
-    expect(continuationDecision({ decision: "reject", cause: "provider_mismatch" }, "claude")).toBe("session_unavailable");
-    expect(continuationDecision({ decision: "reject", cause: "busy" }, "claude")).toBe("busy");
-    expect(continuationDecision({ decision: "reject", cause: "session_in_use" }, "claude")).toBe("session_in_use");
-    expect(continuationDecision({ decision: "reject", cause: "sign_out_failed" }, "claude")).toBe("not_logged_in");
-    expect(continuationDecision({ decision: "reject", cause: "unverified" }, "claude")).toBe("not_logged_in");
-    expect(continuationDecision({ decision: "reauth", cause: "not_connected" }, "claude")).toBe("not_logged_in");
-    expect(continuationDecision({ decision: "reauth", cause: "reauth_required" }, "codex")).toBe("not_logged_in");
+    expect(continuationDecision({ decision: "reject", cause: "session_unavailable" })).toBe("session_unavailable");
+    expect(continuationDecision({ decision: "reject", cause: "provider_mismatch" })).toBe("session_unavailable");
+    expect(continuationDecision({ decision: "reject", cause: "busy" })).toBe("busy");
+    expect(continuationDecision({ decision: "reject", cause: "session_in_use" })).toBe("session_in_use");
+    expect(continuationDecision({ decision: "reject", cause: "sign_out_failed" })).toBe("not_logged_in");
+    expect(continuationDecision({ decision: "reject", cause: "unverified" })).toBe("not_logged_in");
+    expect(continuationDecision({ decision: "reauth", cause: "not_connected" })).toBe("not_logged_in");
+    expect(continuationDecision({ decision: "reauth", cause: "reauth_required" })).toBe("not_logged_in");
   });
 });
 
