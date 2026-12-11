@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
 import type { CanvasRow } from "../main/view";
 import { canvasLabel, frameAncestors, frameDepths, frameLabel, frameName, frameNumbers, frameTitle, moveExpanded, rowProblem, typeaheadNext } from "./canvasTree";
 
@@ -152,4 +153,21 @@ test("frameAncestors lists enclosing frames outermost first", () => {
   expect(frameAncestors(frames, 0)).toEqual([]);
   expect(frameAncestors(frames, 4)).toEqual([]);
   expect(frameAncestors(frames, 9)).toEqual([]);
+});
+
+type NumberCase = { name: string; parents: (number | null)[]; cap?: number; numbers: string[]; depths: number[]; ancestors: number[][] };
+const numberCases = (JSON.parse(readFileSync(new URL("../../../schema/fixtures/frame-tree/number-cases.json", import.meta.url), "utf8")) as { cases: NumberCase[] }).cases;
+
+describe("frame numbers of the shared fixture", () => {
+  const asFrames = (parents: readonly (number | null)[]) => parents.map(parent => (parent === null ? {} : { parent }));
+  test.each(numberCases)("$name", ({ parents, cap, numbers, depths, ancestors }) => {
+    const frames = asFrames(parents.slice(0, cap));
+    expect(frameNumbers(frames)).toEqual(numbers);
+    expect(frameDepths(frames)).toEqual(depths);
+    expect(frames.map((_, index) => frameAncestors(frames, index))).toEqual(ancestors);
+    // Numbers depend only on earlier frames, so the uncut list agrees with the capped one.
+    const whole = asFrames(parents);
+    expect(frameNumbers(whole).slice(0, cap)).toEqual(numbers);
+    expect(frameDepths(whole).slice(0, cap)).toEqual(depths);
+  });
 });

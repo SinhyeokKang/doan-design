@@ -3879,6 +3879,7 @@ interface LinkPlacement {
 }
 
 const links = JSON.parse(readFileSync(new URL("../../../schema/fixtures/prototype-links/cases.json", import.meta.url), "utf8")) as { placements: LinkPlacement[] };
+const frameTree = JSON.parse(readFileSync(new URL("../../../schema/fixtures/frame-tree/html-cases.json", import.meta.url), "utf8")) as { cases: { name: string; html: string; frames: { id: string; parent: number | null }[] }[] };
 
 type BoardFrame = { id: string; prototype?: string; cut?: true; parent?: number };
 type BoardLayout = { type: "layout"; frames: BoardFrame[]; gotos: { value: string; frame?: number }[]; truncated: boolean };
@@ -3916,6 +3917,13 @@ describe("layout frames and links in a real DOM", { timeout: 60_000 }, () => {
       expect(layout.gotos.map(goto => goto.value)).toEqual(reported.map(goto => goto.value));
       expect(layout.gotos.map(goto => chain(layout, goto.frame))).toEqual(reported.map(goto => goto.frames.map(id => clipText(id, 200))));
       expect(layout.truncated).toBe(frames.some(frame => frame.id.length > 200));
+    });
+  });
+
+  describe("frame parents of the shared fixture", () => {
+    test.each(frameTree.cases)("$name", async ({ html, frames }) => {
+      const layout = await layoutOf(html);
+      expect(layout.frames.map(({ id, parent }) => ({ id, parent: parent ?? null }))).toEqual(frames);
     });
   });
 

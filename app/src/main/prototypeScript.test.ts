@@ -5,6 +5,7 @@ import { launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
 import { MAX_REPORT_FRAMES, MAX_REPORT_GOTOS, MAX_REPORT_STRING, parseRunReport, parseFramesReport } from "./prototype/requests";
 import { parsePrototypeMark } from "./prototype/mark";
 import { runMessage } from "./prototype/reports";
+import { frameNumbers } from "../renderer/canvasTree";
 import { prototypeScriptSource } from "./prototypeScript";
 
 const fixture = JSON.parse(readFileSync(new URL("../../../schema/fixtures/prototype-mark/cases.json", import.meta.url), "utf8")) as {
@@ -653,6 +654,7 @@ interface ClickCase {
 }
 
 const links = JSON.parse(readFileSync(new URL("../../../schema/fixtures/prototype-links/cases.json", import.meta.url), "utf8")) as { placements: LinkPlacement[] };
+const frameTree = JSON.parse(readFileSync(new URL("../../../schema/fixtures/frame-tree/html-cases.json", import.meta.url), "utf8")) as { cases: { name: string; html: string; frames: { id: string; parent: number | null }[] }[] };
 const clicks = JSON.parse(readFileSync(new URL("../../../schema/fixtures/prototype-links/clicks.json", import.meta.url), "utf8")) as { cases: ClickCase[] };
 
 // The injected script runs first in the document, as the prototype window's CDP injection puts it.
@@ -710,6 +712,28 @@ describe("in a real DOM", { timeout: 60_000 }, () => {
       { id: "cart", size: "1x1", parent: 0, number: "1.1.1.1" },
       { id: "about", size: "1x1", number: "3" },
     ]);
+  });
+
+  // Every frame marked playable, as the fixture says: the list leaves out only empty and shared IDs.
+  describe("frame parents of the shared fixture", () => {
+    test.each(frameTree.cases)("$name", async ({ html, frames }) => {
+      const message = await report(html.replaceAll("data-doan-frame=", 'data-doan-prototype="1x1" data-doan-frame='));
+      expect(message.parents).toEqual(frames.map(frame => frame.parent));
+      const counts = new Map<string, number>();
+      for (const frame of frames) counts.set(frame.id, (counts.get(frame.id) ?? 0) + 1);
+      const kept = frames.flatMap((frame, index) => (frame.id !== "" && counts.get(frame.id) === 1 ? [index] : []));
+      const numbers = frameNumbers(frames.map(frame => (frame.parent === null ? {} : { parent: frame.parent })));
+      const listedParent = (index: number) => {
+        for (let at = frames[index]!.parent; at !== null; at = frames[at]!.parent) if (kept.includes(at)) return kept.indexOf(at);
+        return undefined;
+      };
+      expect(message.frames).toEqual(kept.map(index => ({ id: frames[index]!.id, size: "1x1", index })));
+      const checked = parseRunReport("prototype", message);
+      expect(checked?.state === "timeout" ? null : checked?.frames).toEqual(kept.map(index => {
+        const parent = listedParent(index);
+        return { id: frames[index]!.id, size: "1x1", ...(parent === undefined ? {} : { parent }), number: numbers[index] };
+      }));
+    });
   });
 
   describe("link report limits", () => {
