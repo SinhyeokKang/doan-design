@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { acpPermission, acpPromptDone, initialAcp, normalizeAcp, AcpConnection } from "./acp";
 import { openAcp, stderrTail } from "./acpRunner";
+import { OwnedGroup } from "./process";
 import { createAccountPrepare } from "./prepare";
 import type { AuthState } from "../agentAuth/types";
 import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL, syncAntigravityMcpProfile } from "../mcpConnectors/antigravityConfig";
@@ -136,6 +137,25 @@ it("interrupts with session/cancel and expires a pending permission so a late an
   expect(events.filter(e => e.type === "permission.request")).toEqual([request]);
   expect(events.at(-1)).toEqual({ type: "interrupted", reason: "user" });
   expect(runner.answer(request.requestId, "allow")).toBe(false);
+});
+
+// A provider that ends its own shell on the cancel orphans the shell's children, which only a tree read before
+// the cancel still links to the server (Windows; elsewhere the read is a no-op).
+it("reads the process tree before it sends session/cancel", async () => {
+  const log = logFile();
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  const read = vi.spyOn(OwnedGroup.prototype, "readTree").mockImplementation(() => gate);
+  try {
+    const { runner } = await open("copilot", null, { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang", FAKE_ACP_LOG: log } });
+    const sent = runner.send("hi", "turn-1");
+    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("session/prompt"));
+    const stopped = runner.stop();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(logged(log).map(r => r.method)).not.toContain("session/cancel");
+    release(); await stopped; await sent;
+    expect(logged(log).map(r => r.method)).toContain("session/cancel");
+  } finally { release(); read.mockRestore(); }
 });
 
 it("ends a prompt the server never answers once it acknowledges session/cancel", async () => {
@@ -756,7 +776,7 @@ it("prepares Antigravity MCP before opening the ACP runner on each turn, and ski
       PATH: process.env.PATH ?? "", TEST_NODE: process.execPath, TEST_SERVER: SERVER,
       TEST_FIXTURE: join(__dirname, "fixtures", "acp-antigravity.json"), FAKE_ACP: "stop:end_turn",
     } }),
-  }, join(userDataDir, "doan"), undefined, undefined, { generation: () => 0, labels: () => ({}), beginAntigravityTurn });
+  }, join(userDataDir, "doan"), undefined, undefined, { generation: () => 0, labels: () => ({}), beginAntigravityTurn }, undefined, "win32");
   const request = { root: CWD, runtime: "antigravity", mode: "new", text: "hi" } as const;
   await (await prepare({ ...request, anchors: [] }, undefined, "listing")).release?.();
   expect(beginAntigravityTurn).not.toHaveBeenCalled();
@@ -804,13 +824,13 @@ it.each([["hang-init", "initialize"], ["hang", "session/prompt"]])("cleans the p
       TEST_FIXTURE: join(__dirname, "fixtures", "acp-antigravity.json"), FAKE_ACP: mode, FAKE_ACP_LOG: log,
     } }),
   };
-  const mcp = new McpService({
+  const mcp = new McpService({ fenceRule: "win32",
     auth, preferences: createPreferencesStore(join(userDataDir, "preferences.json")),
     realHome, userDataDir, antigravityProfileDir: () => profileDir, store: new ConnectorStore(userDataDir),
     readiness: () => ({ ready: false, cause: "not_connected", action: "signIn" }),
     spawn: unused, spawnPty: unused, openExternal: async () => {}, publish: () => {},
   });
-  const prepare = createAccountPrepare(auth, join(userDataDir, "doan"), undefined, undefined, mcp);
+  const prepare = createAccountPrepare(auth, join(userDataDir, "doan"), undefined, undefined, mcp, undefined, "win32");
   const service = new ConversationService(new ConversationStore(userDataDir), request => prepare(request), openAcp, () => {});
   expect(await mcp.setAntigravityReuse(true)).toMatchObject({ ok: true });
   const started = service.start({ root: CWD, runtime: "antigravity", mode: "new", text: "hi", anchors: [] }).catch(() => null);

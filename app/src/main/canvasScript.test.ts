@@ -5692,3 +5692,10 @@ describe("canvasScript multi-selection", () => {
     expect(ofType(canvas, "hover").at(-1)).toMatchObject({ rect: null });
   });
 });
+
+// The serialized script takes main's platform: ⌘ or Ctrl as the primary modifier, Ctrl-click as right-click on macOS only.
+test("the script source carries the platform it was built for", () => {
+  expect(canvasScriptSource("darwin")).toMatch(/, "darwin"\); void 0;$/);
+  expect(canvasScriptSource("win32")).toMatch(/, "win32"\); void 0;$/);
+  expect(canvasScriptSource()).toBe(canvasScriptSource("darwin"));
+});

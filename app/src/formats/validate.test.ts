@@ -414,7 +414,7 @@ describe("onboarding CLI mapping", () => {
 
 describe("open-link cases", () => {
   type Cases = {
-    build: { name: string; root: string; path: string; frame?: string; expected: string }[];
+    build: { name: string; platform?: "win32"; root: string; path: string; frame?: string; expected: string }[];
     refuse: { name: string; url: string }[];
   };
   const cases = readJson(new URL("../../../schema/fixtures/open-link/cases.json", import.meta.url)) as Cases;
@@ -430,7 +430,8 @@ describe("open-link cases", () => {
       const url = new URL(entry.expected);
       expect([url.protocol, url.host]).toEqual(["doan:", "open"]);
       expect([...url.searchParams.keys()]).toEqual(entry.frame === undefined ? ["root", "canvas"] : ["root", "canvas", "frame"]);
-      expect(url.searchParams.get("root")).toBe(entry.root);
+      // A Windows root travels with forward slashes and an upper-case drive letter.
+      expect(url.searchParams.get("root")).toBe(entry.platform === "win32" ? entry.root[0]!.toUpperCase() + entry.root.slice(1).replaceAll("\\", "/") : entry.root);
       expect(url.searchParams.get("canvas")).toBe(entry.path);
       expect(url.searchParams.get("frame") ?? undefined).toBe(entry.frame);
     });

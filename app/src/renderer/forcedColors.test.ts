@@ -58,7 +58,7 @@ describe("under forced colours", () => {
     ["the jump highlight and working-frame marker's line", ".mark.jump-highlight { border-width: 3px; border-color: Highlight; box-shadow: none; }"],
     ["a queued message", ".queue-item { outline: 1px solid CanvasText; outline-offset: -1px; }"],
     ["the row's unread dot", ".row-slot.unseen i { forced-color-adjust: none; background: Highlight; }"],
-    ["the header buttons' unread dot", ":is(.doan-icon-button[data-badge=\"true\"], :is(.doan-canvas-head .doan-panel-show, .pw-conv).doan-icon-button[data-badge=\"unseen\"])::after { forced-color-adjust: none; background: Highlight; box-shadow: none; }"],
+    ["the header buttons' unread dot", ":is(.doan-icon-button[data-badge=\"true\"], :is(.doan-canvas-head .doan-panel-show, .pw-conv, .pw-more).doan-icon-button[data-badge=\"unseen\"])::after { forced-color-adjust: none; background: Highlight; box-shadow: none; }"],
     ["the thread's streaming caret", ".conversation-thread .caret { forced-color-adjust: none; background: CanvasText; }"],
     ["the focused panel handle", ".doan-panel-handle:focus-visible { outline: 2px solid Highlight; }"],
     ["an added project's flashed row", ".shell-side .shell-project-row.flash { outline: 2px solid Highlight; outline-offset: -2px; }"],
@@ -127,7 +127,7 @@ describe("under forced colours", () => {
     [`${CHECKED_RADIOS} .ob-radio::before`, `${DISABLED_CHECKED_RADIOS} .ob-radio::before`],
     [".fast-item[data-disabled] .fast-switch::before { background: var(--surface-panel)", ".fast-switch::before { forced-color-adjust"],
     [".fast-item[aria-checked=\"true\"] .fast-switch::before { background: Highlight", ".fast-item[data-disabled] .fast-switch::before { background: GrayText"],
-    [":is(.doan-canvas-head .doan-panel-show, .pw-conv).doan-icon-button[data-badge=\"unseen\"]::after { content", "[data-badge=\"unseen\"])::after { forced-color-adjust"],
+    [":is(.doan-canvas-head .doan-panel-show, .pw-conv, .pw-more).doan-icon-button[data-badge=\"unseen\"]::after { content", "[data-badge=\"unseen\"])::after { forced-color-adjust"],
     [".conversation-thread .caret { display", ".conversation-thread .caret { forced-color-adjust"],
   ])("%s comes before %s", (earlier, later) => {
     const flat = styles.replace(/\s+/g, " ");

@@ -1,5 +1,5 @@
 import { closeSync, mkdirSync, readdirSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
 import { runProcess } from "../onboarding/machine";
 import { promptSuggestionEnv } from "./environment";
 import { ACP_SESSION_ID } from "./acpSessionRemove";
@@ -13,6 +13,8 @@ import { validProvider, type AuthState, type ConnectionJudgment, type Provider }
 import type { McpRun, Prepare, Prepared, PrepareRequest } from "./service";
 import { connectorLabels, MCP_PROVIDERS, type McpProvider } from "../mcpConnectors/presets";
 import type { ConversationMetadata } from "./store";
+import { cliFileName, PLATFORM, type Platform } from "../platform";
+import { fenceMissing } from "../agentAuth/fenceGate";
 // The pinned @anthropic-ai/claude-agent-sdk in app/package.json. It ships with the app, so a test pins it rather
 // than a check at run time.
 export const BUNDLED_CLAUDE_SDK = "0.3.312";
@@ -94,8 +96,9 @@ export function connectorFacts(current: () => McpConnectorFacts | undefined): Mc
     beginAntigravityTurn: profileDir => current()?.beginAntigravityTurn?.(profileDir),
   };
 }
-// Where a Doan-connection run's fence comes from: the app's userData, and for tests another sandbox-exec; without it no
-// run is fenced. socket: the app socket's path, whose directory a Codex permission profile allows.
+// Where a Doan-connection run's fence comes from: the app's userData, and for tests another sandbox-exec. Without it only
+// Windows runs (fenceGate.ts) and macOS refuses every run. socket: the app socket's path, whose directory a Codex
+// permission profile allows.
 export interface FenceSetup { userData: string; socket: () => string | undefined; exec?: string }
 // The userData entries Codex's permission profiles deny, listed now; an unreadable directory is left out of the
 // listing, which refuses the run.
@@ -137,13 +140,14 @@ export function wireAccountPrepare(account: AccountPrepare, ready: () => boolean
 }
 // cli: the bundled doan, first on PATH so the agent runs it, not another install's. toolsFailed: the provider CLI was
 // missing, too old or unreadable, so launch readiness facts may be stale.
-export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFailed: (provider: Provider) => void = () => {}, versions?: VersionRecords, connectors: McpConnectorFacts = NO_CONNECTORS, fence?: FenceSetup): AccountPrepare {
+export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFailed: (provider: Provider) => void = () => {}, versions?: VersionRecords, connectors: McpConnectorFacts = NO_CONNECTORS, fence?: FenceSetup, fenceRule: Platform = PLATFORM): AccountPrepare {
   return async (request, stored, use = "run", reusing = false) => {
+    if (fenceMissing(fence, fenceRule)) throw new Error("unknown");
     const rawProvider = stored ? stored.session.runtime : request.mode === "send" ? undefined : request.runtime;
     if (!rawProvider) throw new Error("no_agent");
     if (!validProvider(rawProvider)) throw new Error("session_unavailable");
     const provider: Provider = rawProvider;
-    if (!isAbsolute(cli) || basename(cli) !== "doan") throw new Error("cli_missing");
+    if (!isAbsolute(cli) || basename(cli) !== cliFileName()) throw new Error("cli_missing");
     const adapter = PROVIDER_AUTH[provider];
     // Stored metadata loads unverified; the first run checks it, or waits for a check another caller started.
     // Copilot's check costs a request, so its first completed run verifies it instead (confirm below).
@@ -219,7 +223,7 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
       } : async () => { await lease.release(); };
       return {
         runtime: provider, command: lease.command, args: [...adapter.args, ...runArgs], configDir, cwd,
-        env: { ...lease.env, PATH: `${dirname(cli)}:${lease.env.PATH}`, ...(provider === "claude" ? promptSuggestionEnv(lease.promptSuggestion) : {}) }, ...(stored ? { sessionId: stored.session.sessionId } : {}),
+        env: { ...lease.env, PATH: `${dirname(cli)}${delimiter}${lease.env.PATH}`, ...(provider === "claude" ? promptSuggestionEnv(lease.promptSuggestion) : {}) }, ...(stored ? { sessionId: stored.session.sessionId } : {}),
         owner: { kind: "doan", provider, connectionId: connection.connectionId, accountId: connection.account.id, workspaceId: connection.account.workspace, profile: connection.profile },
         release, ...(lease.quiet ? { quiet: lease.quiet } : {}), recheck: () => { recheck(); },
         ...(adapter.acp?.authenticate ? { authenticate: adapter.acp.authenticate } : {}),

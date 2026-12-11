@@ -7,6 +7,7 @@ import type { SidebarSlot } from "./canvasNotice";
 import { canvasStem } from "./canvasTree";
 import { displayPath } from "./projectDisplay";
 import { repoName } from "./sourcePresentation";
+import { DEVICE } from "./windowPlatform";
 
 // Pure; the shell owns timers, focus and inert (PRODUCT §5 items 1 and 3).
 
@@ -54,12 +55,12 @@ function sourceScene(name: string, sources: readonly ProjectSource[], home: stri
     const source = sources[0]!, path = source.path ? displayPath(source.path, home) : "";
     text = source.state === "missing" ? `The folder for ${label(source)} isn’t at ${path}. Locate it in Project Settings.`
       : source.state === "mismatch" ? `${path} is a different repository than ${repoName(source.remote)}. Choose its folder in Project Settings.`
-      : `${label(source)} isn’t linked on this Mac. Link it in Project Settings.`;
-  } else if (sources.length > 3) text = `${sources.length} source repositories aren’t available on this Mac. Fix them in Project Settings.`;
+      : `${label(source)} isn’t linked on this ${DEVICE}. Link it in Project Settings.`;
+  } else if (sources.length > 3) text = `${sources.length} source repositories aren’t available on this ${DEVICE}. Fix them in Project Settings.`;
   else {
     const labels = sources.map(label), list = `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)!}`;
-    text = sources.every(source => source.state === "not_mapped") ? `${list} aren’t linked on this Mac. Link them in Project Settings.`
-      : `${list} aren’t available on this Mac. Fix them in Project Settings.`;
+    text = sources.every(source => source.state === "not_mapped") ? `${list} aren’t linked on this ${DEVICE}. Link them in Project Settings.`
+      : `${list} aren’t available on this ${DEVICE}. Fix them in Project Settings.`;
   }
   return { icon: Unlink, heading, line: { text }, actions: [prominent("projectSettings")] };
 }

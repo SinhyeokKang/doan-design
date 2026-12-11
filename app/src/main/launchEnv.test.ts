@@ -16,6 +16,42 @@ test("a terminal-launched app keeps exactly what a Dock launch gives it", () => 
 test("proxy, CA and locale keys stay, since launchctl setenv gives them to a Dock launch too", () => {
   expect(launchEnv({ ...TERMINAL, ...NETWORK_LOCALE })).toEqual({ ...DOCK, ...NETWORK_LOCALE });
 });
+// Windows keeps the variables a Windows program cannot start without, matched in any letter case.
+describe("launchEnv on Windows", () => {
+  const WINDOWS = {
+    SystemRoot: "C:\\Windows", ComSpec: "C:\\Windows\\system32\\cmd.exe", PATHEXT: ".COM;.EXE;.BAT;.CMD", TEMP: "C:\\Users\\홍길동\\AppData\\Local\\Temp",
+    TMP: "C:\\Users\\홍길동\\AppData\\Local\\Temp", APPDATA: "C:\\Users\\홍길동\\AppData\\Roaming", LOCALAPPDATA: "C:\\Users\\홍길동\\AppData\\Local",
+    USERPROFILE: "C:\\Users\\홍길동", USERNAME: "홍길동",
+  };
+  const SYSTEM_PATH = "C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\Wbem;C:\\Windows\\System32\\WindowsPowerShell\\v1.0";
+  test("keeps the Windows variables and replaces the terminal's Path with the system folders", () => {
+    const terminal = { ...WINDOWS, Path: "C:\\terminal\\bin", ORCA_TERMINAL_HANDLE: "term_1", CLAUDE_CONFIG_DIR: "C:\\orca\\claude", TERM_PROGRAM: "Orca", HOME: "C:\\Users\\홍길동" };
+    expect(launchEnv(terminal, "win32")).toEqual({ ...WINDOWS, PATH: SYSTEM_PATH });
+  });
+  test("matches the names in any letter case and keeps their spelling", () => {
+    expect(launchEnv({ SYSTEMROOT: "C:\\Windows", comspec: "C:\\Windows\\system32\\cmd.exe" }, "win32"))
+      .toEqual({ SYSTEMROOT: "C:\\Windows", comspec: "C:\\Windows\\system32\\cmd.exe", PATH: SYSTEM_PATH });
+  });
+  test("keeps proxy, CA and locale keys as on macOS", () => {
+    expect(launchEnv({ ...WINDOWS, ...NETWORK_LOCALE }, "win32")).toEqual({ ...WINDOWS, ...NETWORK_LOCALE, PATH: SYSTEM_PATH });
+  });
+  test("keeps the variables every Windows session has, in any letter case", () => {
+    const session = {
+      SystemDrive: "C:", windir: "C:\\Windows", ProgramFiles: "C:\\Program Files", "ProgramFiles(x86)": "C:\\Program Files (x86)", ProgramW6432: "C:\\Program Files",
+      ProgramData: "C:\\ProgramData", CommonProgramFiles: "C:\\Program Files\\Common Files", "CommonProgramFiles(x86)": "C:\\Program Files (x86)\\Common Files",
+      CommonProgramW6432: "C:\\Program Files\\Common Files", ALLUSERSPROFILE: "C:\\ProgramData", PUBLIC: "C:\\Users\\Public", HOMEDRIVE: "C:", HOMEPATH: "\\Users\\홍길동",
+      COMPUTERNAME: "DESK", USERDOMAIN: "DESK", PROCESSOR_ARCHITECTURE: "AMD64", NUMBER_OF_PROCESSORS: "8", OS: "Windows_NT",
+    };
+    expect(launchEnv({ ...WINDOWS, ...session, "programfiles(X86)": "x", ORCA_TERMINAL_HANDLE: "term_1" }, "win32"))
+      .toEqual({ ...WINDOWS, ...session, "programfiles(X86)": "x", PATH: SYSTEM_PATH });
+  });
+  test("gives an empty PATH without SystemRoot rather than a guessed folder", () => {
+    expect(launchEnv({}, "win32")).toEqual({ PATH: "" });
+  });
+  test("macOS is the default here and unchanged", () => {
+    expect(launchEnv(TERMINAL, "darwin")).toEqual(DOCK);
+  });
+});
 test("PATH is launchd's default even when the launch had none", () => {
   expect(launchEnv({ HOME: "/Users/ada" })).toEqual({ HOME: "/Users/ada", PATH: LAUNCHD_PATH });
 });

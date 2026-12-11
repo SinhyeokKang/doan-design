@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { constants, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { constants, lstatSync, statSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -293,6 +293,26 @@ describe("syncAntigravityMcpProfile & clearAntigravityMcpProfile", () => {
     });
     expect(lstatSync(profileTokenPath()).isSymbolicLink()).toBe(true);
     expect(realpathSync(profileTokenPath())).toBe(realpathSync(appTokens));
+  });
+
+  test("on Windows hard-links the token, so in-place writes reach the user's file as with the macOS link", () => {
+    writeUserConfig('{"mcpServers":{"figma":{"url":"https://mcp.figma.com/mcp"}}}');
+    const appTokens = writeToken("app", '{"app":1}');
+    syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true, platform: "win32" });
+    expect(lstatSync(profileTokenPath()).isSymbolicLink()).toBe(false);
+    expect(statSync(profileTokenPath()).ino).toBe(statSync(appTokens).ino);
+    writeFileSync(profileTokenPath(), '{"refreshed":true}');
+    expect(readFileSync(appTokens, "utf8")).toBe('{"refreshed":true}');
+    syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true, platform: "win32" });
+    expect(statSync(profileTokenPath()).ino).toBe(statSync(appTokens).ino);
+  });
+
+  test("on Windows replaces a folder at the token path with the hard link", () => {
+    writeUserConfig('{"mcpServers":{"figma":{"url":"https://mcp.figma.com/mcp"}}}');
+    const appTokens = writeToken("app", '{"app":1}');
+    mkdirSync(join(profileTokenPath(), "inner"), { recursive: true });
+    syncAntigravityMcpProfile({ profileDir, realHome, userDataDir, enabled: true, platform: "win32" });
+    expect(statSync(profileTokenPath(), { bigint: true }).ino).toBe(statSync(appTokens, { bigint: true }).ino);
   });
 
   test.each(["inside", "outside"])("sync handles a user config symlink %s userData", location => {

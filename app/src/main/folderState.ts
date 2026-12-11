@@ -1,4 +1,5 @@
 import { projectSource, projectSources, type ProjectSource } from "./source";
+import { PLATFORM } from "./platform";
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, normalize } from "node:path";
 import type { DiscoveredRoot } from "../formats/types";
@@ -95,9 +96,9 @@ export function folderState(run: CliRun): FolderState {
   if (!found) return cliError();
   const { root, scope, canvases } = value.result;
   const git: unknown = Reflect.get(value.result, "git");
-  const sources = projectSources(Reflect.get(value.result, "sources"));
+  const sources = projectSources(Reflect.get(value.result, "sources"), PLATFORM);
   if ("sources" in value.result && !sources) return cliError();
-  const single = projectSource(Reflect.get(value.result, "source"));
+  const single = projectSource(Reflect.get(value.result, "source"), PLATFORM);
   if ("source" in value.result && !single) return cliError();
   const listed = sources ?? (single ? [single] : []);
   return { kind: "list", root, scope, canvases, ...found, ...(listed.length ? { sources: listed } : {}), ...(isGitInfo(git) ? { git } : {}), ...storageFacts(value.result) };

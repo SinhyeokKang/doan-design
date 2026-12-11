@@ -65,8 +65,11 @@ const violetAllowed = [
   ".anchor-chip",
   ".buddy-card:has(input:checked)",
   '.doan-icon-button[data-badge="true"]::after',
-  // The unread ending's dot on the conversation's open buttons; the sidebar toggle keeps the bubble.
-  ':is(.doan-canvas-head .doan-panel-show, .pw-conv).doan-icon-button[data-badge="unseen"]::after',
+  // The unread ending's dot on the conversation's open buttons (and Windows' prototype More); the sidebar toggle keeps
+  // the bubble.
+  ':is(.doan-canvas-head .doan-panel-show, .pw-conv, .pw-more).doan-icon-button[data-badge="unseen"]::after',
+  // Windows' prototype More menu row carries the conversation button's unread dot.
+  '.pw-more-menu .menu-badge.dot::before',
   ".badge-bubble",
   // The jump highlight and the working-frame marker share one look; hidden locate targets draw a dashed outline.
   ".mark.jump-highlight",

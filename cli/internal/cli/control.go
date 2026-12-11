@@ -3,11 +3,13 @@ package cli
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
@@ -19,10 +21,7 @@ func controlProxy(input io.Reader, output, diagnostic io.Writer, socket, key str
 	if !filepath.IsAbs(socket) || formats.ValidateControlRequest(map[string]any{"key": key}) != nil {
 		return fail()
 	}
-	if err := ownSocket(socket, os.Geteuid()); err != nil {
-		return fail()
-	}
-	conn, err := net.DialTimeout("unix", socket, 2*time.Second)
+	conn, err := dialApp(socket, time.Now().Add(2*time.Second))
 	if err != nil {
 		return fail()
 	}
@@ -44,6 +43,7 @@ func controlProxy(input io.Reader, output, diagnostic io.Writer, socket, key str
 	if err := conn.SetDeadline(time.Time{}); err != nil {
 		return fail()
 	}
+	var inputEnded atomic.Bool
 	go func() {
 		if _, err := io.Copy(conn, input); err != nil {
 			_ = conn.Close()
@@ -53,10 +53,35 @@ func controlProxy(input io.Reader, output, diagnostic io.Writer, socket, key str
 			if err := unix.CloseWrite(); err != nil {
 				_ = conn.Close()
 			}
+			return
 		}
+		// A Windows pipe has no half-close, and the app keeps a connection until its client ends it: once input
+		// ends, answers get controlGrace after the last one, then the proxy ends.
+		inputEnded.Store(true)
+		_ = conn.SetReadDeadline(time.Now().Add(controlGrace))
 	}()
-	if _, err := io.Copy(output, reader); err != nil {
+	if _, err := io.Copy(output, graceReader{reader, conn, &inputEnded}); err != nil {
+		if inputEnded.Load() && errors.Is(err, os.ErrDeadlineExceeded) {
+			return 0
+		}
 		return fail()
 	}
 	return 0
+}
+
+const controlGrace = 2 * time.Second
+
+// graceReader moves the read deadline after each answer once input has ended.
+type graceReader struct {
+	r     io.Reader
+	conn  net.Conn
+	ended *atomic.Bool
+}
+
+func (g graceReader) Read(p []byte) (int, error) {
+	n, err := g.r.Read(p)
+	if n > 0 && g.ended.Load() {
+		_ = g.conn.SetReadDeadline(time.Now().Add(controlGrace))
+	}
+	return n, err
 }

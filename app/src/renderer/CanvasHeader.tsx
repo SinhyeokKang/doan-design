@@ -19,6 +19,7 @@ import { CONVERSATION_PANEL_ID } from "./ConversationPanel";
 import type { CanvasSignal } from "./rightPanelOpen";
 import { headerShowButtons } from "./headerShowButtons";
 import { INSPECTOR_PANEL_ID } from "./InspectorPanel";
+import { keyLabel } from "./windowPlatform";
 
 export interface CanvasHeaderNavigation {
   slots?: ReadonlyMap<string, SidebarSlot>;
@@ -55,7 +56,7 @@ export function CanvasHeader({ navigation, state, view, canvasKey = null, comman
     </nav>
     <div className="doan-canvas-head-tools"><ZoomControl view={zoomControlView({ ...board, scale: shown.scale, selected: state.selection !== null })} canvasKey={canvasKey} fallbackFocus={fallbackFocus} command={command} zoomTo={zoomTo} />
       {/* Like ⌘R, Reload stays available whenever a canvas is open, including while it loads or after it failed. */}
-      <IconTip label="Reload canvas" shortcut="⌘R"><button type="button" className="doan-icon-button" aria-label="Reload canvas" disabled={!state.open} onClick={() => command("reload")}><RotateCw aria-hidden="true" /></button></IconTip>
+      <IconTip label="Reload canvas" shortcut={keyLabel("⌘R")}><button type="button" className="doan-icon-button" aria-label="Reload canvas" disabled={!state.open} onClick={() => command("reload")}><RotateCw aria-hidden="true" /></button></IconTip>
       {shows.separator && <span className="doan-canvas-head-sep" aria-hidden="true" />}
       {shows.buttons.map(({ target, disabled }) => target === "inspector"
         // Unavailable rather than gone: the saved open flag stays, and the reason is its tooltip and description.

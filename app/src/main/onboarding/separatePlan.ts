@@ -16,6 +16,5 @@ export function separateOutcomes(plan: SeparatePlan): string[] {
   return [
     ...(plan.changes.includes(".git/") ? ["Create this folder as a new Git repository"] : []),
     ...(plan.existingProject ? [] : ["Add canvases and settings for " + (plan.remote ?? "the repository you choose")]),
-    `Link ${plan.path} to this folder on this Mac`,
   ];
 }

@@ -4,6 +4,7 @@ import { chmod, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PLATFORM, type Platform } from "./platform";
 import { MAX_SELECTIONS, type ActiveSelectionLast, type ActiveSelectionSummary, type ActiveV14Response, type ActiveV14Selections, type OpenRequest, type OpenResponse, type PrototypeRequest, type PrototypeResponse, type RemoveRequest, type RemoveResponse, type RenderRequest, type RenderResponse, type RenderCheckRequest, type RenderCheckV13Request, type WorkOther, type WorkRequest, type WorkResponse, type OnboardingRequest, type OnboardingResponse, type RuntimeFile, type Selection, type SocketErrorCode, type SocketRequest, type SocketResponse } from "../formats/types";
 import { checkRefusal, type CheckAnswer } from "./renderCheckRequests";
 import { validateActiveV14Request, validateRenderCheckRequest, validateRenderCheckV13Request, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
@@ -14,6 +15,13 @@ import type { FolderState } from "./folderState";
 
 // Electron-free on purpose, like shell.ts: index.ts supplies the open projects
 // and the selection, and owns the app lifecycle around this.
+
+// The app socket's name on Windows (schema/runtime.v1.schema.json `socket`): random so two app instances never collide.
+// Any user can list pipe names; access is guarded by the CLI's owner check and the token, not the name.
+export function pipeName(random: Uint8Array): string {
+  if (random.length !== 16) throw new Error("pipe name needs 16 random bytes");
+  return `\\\\.\\pipe\\doan-${Buffer.from(random).toString("hex")}`;
+}
 
 // The CLI's maxResponseLine (active.go); line_limit_test.go reads this line.
 const LINE_LIMIT = 64 * 1024;
@@ -64,6 +72,8 @@ export const CONVERSATION_RUNTIME = "conversation-runtime.json";
 
 export interface Runtime {
   readonly socket: string;
+  // The app-control MCP socket (controlTransport.ts), beside the app socket.
+  readonly controlSocket: string;
   readonly token: string;
   // `<userData>/runtime.json`.
   readonly file: string;
@@ -361,13 +371,20 @@ function listen(server: Server, path: string): Promise<void> {
   });
 }
 
+// Windows: two named pipes with random names, no folder. Node gives a pipe the default DACL (other users may read; the
+// CLI checks the owner and every request needs the token).
+export function runtimeSockets(platform: Platform, dir: string | null, random: () => Uint8Array): { socket: string; control: string } {
+  if (platform === "win32") return { socket: pipeName(random()), control: pipeName(random()) };
+  return { socket: join(dir!, "app.sock"), control: join(dir!, "control.sock") };
+}
+
 // The socket lives in a fresh temp dir, not under userData: macOS `sun_path` is 104 bytes and a temp `--user-data-dir`
 // can exceed it. The 0700 dir keeps other users out; the socket file itself follows the umask.
 export async function startRuntime(userData: string, state: RuntimeState): Promise<Runtime> {
   const token = randomBytes(32).toString("hex");
   const conversationToken = randomBytes(32).toString("hex");
-  const dir = await mkdtemp(join(tmpdir(), "doan-"));
-  const socket = join(dir, "app.sock");
+  const dir = PLATFORM === "win32" ? null : await mkdtemp(join(tmpdir(), "doan-"));
+  const { socket, control: controlSocket } = runtimeSockets(PLATFORM, dir, () => randomBytes(16));
   const file = join(userData, "runtime.json");
   const conversationFile = join(userData, CONVERSATION_RUNTIME);
   const written = [
@@ -377,7 +394,7 @@ export async function startRuntime(userData: string, state: RuntimeState): Promi
   const temp = (path: string) => `${path}.${process.pid}.tmp`;
   const server = createServer((connection) => serve(connection, token, conversationToken, state));
   try {
-    await chmod(dir, 0o700);
+    if (dir !== null) await chmod(dir, 0o700);
     await listen(server, socket);
     // Renamed into place so the CLI never reads a half-written file; a second
     // instance cannot interleave because of the single-instance lock.
@@ -388,21 +405,25 @@ export async function startRuntime(userData: string, state: RuntimeState): Promi
     }
   } catch (error) {
     server.close();
-    await rm(dir, { recursive: true, force: true });
+    if (dir !== null) await rm(dir, { recursive: true, force: true });
     for (const { path } of written) await rm(temp(path), { force: true });
     throw error;
   }
 
   return {
     socket,
+    controlSocket,
     token,
     file,
     conversationToken,
     conversationFile,
     disposeSync() {
       server.close();
-      try { rmSync(socket, { force: true }); } catch { /* already gone */ }
-      try { rmdirSync(dir); } catch { /* already gone */ }
+      // A pipe goes with its server.
+      if (dir !== null) {
+        try { rmSync(socket, { force: true }); } catch { /* already gone */ }
+        try { rmdirSync(dir); } catch { /* already gone */ }
+      }
       // Another start may have replaced a file (after a crash of this one,
       // or a quit racing a relaunch); only our own content is removed.
       for (const { path, content } of written) {

@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
-
-	"golang.org/x/sys/unix"
 )
 
 // URLs may contain credentials; callers expose only normalizeRemote's identity.
@@ -197,11 +195,10 @@ func parseRemotes(text string) ([]remoteItem, bool) {
 }
 
 func readRemoteFile(path string) (string, error) {
-	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK, 0)
+	f, err := openNonblock(path)
 	if err != nil {
 		return "", err
 	}
-	f := os.NewFile(uintptr(fd), path)
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {

@@ -525,6 +525,19 @@ body:has(.shell-top) { background: transparent; }
    mid-animation when main's fullscreen event sets the attribute. */
 :root[data-fullscreen] .shell-top .traffic-space { width: 0; }
 :root[data-fullscreen] .shell-top.top { padding-left: 0; }
+/* Windows: the caption buttons overlay the header's right end; env(titlebar-area-*) is the area left of them. The
+   fallbacks keep the calc valid where they are undefined; full screen has no caption buttons, so its inset is 0 by rule.
+   The menu button takes the first traffic light's place (x16) and stays in full screen. */
+:root[data-platform="win32"] { --titlebar-inset: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+:root[data-platform="win32"][data-fullscreen] { --titlebar-inset: 0px; }
+:root[data-platform="win32"] .shell-top.top { padding-right: calc(8px + var(--titlebar-inset)); }
+:root[data-platform="win32"] .ob-chrome { padding-right: var(--titlebar-inset); }
+.menu-space { display: flex; align-items: center; }
+.pw-top > .menu-space { height: var(--size-chrome); }
+.menu-button.doan-icon-button { width: var(--size-control-sm); height: var(--size-control-sm); border-radius: var(--radius-toolbar-icon); }
+.ob-chrome > .menu-button { position: absolute; left: var(--space-4); top: var(--space-3); -webkit-app-region: no-drag; }
+:root[data-platform="win32"][data-fullscreen] .shell-top .traffic-space { width: 72px; }
+:root[data-platform="win32"][data-fullscreen] .shell-top.top { padding-left: 8px; }
 .shell-history { display: flex; gap: 4px; }
 .shell-history .doan-icon-button { width: 32px; height: 32px; border-radius: 10px; }
 .shell-top svg { width: 16px; height: 16px; }
@@ -1694,6 +1707,8 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-frame-current svg { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 .doan-frame-note { margin: var(--space-1) 0 0; padding-top: var(--space-2); border-top: 1px solid var(--border-standard); white-space: normal; }
 .doan-zoom-menu { width: 184px; }
+/* Windows keys are longer ("Shift+2"): the menu grows to its widest row. */
+:root[data-platform="win32"] .doan-zoom-menu { min-width: 184px; width: max-content; }
 .doan-zoom-key { margin-left: auto; }
 /* From left: 50% it would shrink to the right half, so it takes max-content up to the top column's insets. */
 .doan-canvas-bottom { position: absolute; z-index: 3; bottom: var(--space-5); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: var(--space-2); width: max-content; max-width: calc(100% - 2 * var(--space-3)); pointer-events: none; }
@@ -1803,10 +1818,11 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .badge-bubble { position: absolute; top: var(--space-half); right: var(--space-half); width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-accent); background: var(--surface-panel); border-radius: var(--radius-inline); box-shadow: 0 0 0 var(--space-half) var(--surface-panel); pointer-events: none; }
 .badge-bubble svg { display: block; width: 100%; height: 100%; fill: var(--surface-panel); }
 .doan-icon-button[data-badge="true"]::after { content: ""; position: absolute; top: var(--space-1); right: var(--space-1); width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); box-shadow: 0 0 0 2px var(--surface-panel); }
-/* The canvas header and prototype window buttons share this unread dot; their names tell them apart. */
-:is(.doan-canvas-head .doan-panel-show, .pw-conv).doan-icon-button[data-badge="unseen"]::after { content: ""; position: absolute; top: var(--space-1); right: var(--space-1); width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); box-shadow: 0 0 0 2px var(--surface-panel); }
+/* The canvas header and prototype window buttons share this unread dot (Windows' More carries Show conversation's);
+   their names tell them apart. */
+:is(.doan-canvas-head .doan-panel-show, .pw-conv, .pw-more).doan-icon-button[data-badge="unseen"]::after { content: ""; position: absolute; top: var(--space-1); right: var(--space-1); width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); box-shadow: 0 0 0 2px var(--surface-panel); }
 /* Opting the dot out of forced colours would bring back its panel-coloured ring, so the shadow goes. */
-@media (forced-colors: active) { :is(.doan-icon-button[data-badge="true"], :is(.doan-canvas-head .doan-panel-show, .pw-conv).doan-icon-button[data-badge="unseen"])::after { forced-color-adjust: none; background: Highlight; box-shadow: none; } }
+@media (forced-colors: active) { :is(.doan-icon-button[data-badge="true"], :is(.doan-canvas-head .doan-panel-show, .pw-conv, .pw-more).doan-icon-button[data-badge="unseen"])::after { forced-color-adjust: none; background: Highlight; box-shadow: none; } }
 /* Flex items add line breaks to Chromium's copied selection, even inside an inline-flex chip. */
 .bubble .anchor-chip { display: inline-block; overflow: hidden; text-overflow: ellipsis; background: var(--surface-panel); }
 .bubble .anchor-chip svg { display: inline-block; vertical-align: -2px; margin-right: var(--space-1); }
@@ -2111,6 +2127,11 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 .shell-top .update-anchor .update-indicator[data-ui-variant="subtle"] { padding-inline-start: var(--space-3); background: var(--affordance-backdrop-hover); }
 @media (hover: hover) and (pointer: fine) { .shell-top .update-anchor .update-indicator[data-ui-variant="subtle"]:hover:not(:disabled) { background: var(--affordance-backdrop-pressed); } }
 .shell-top .update-anchor .update-indicator[data-ui-variant="subtle"]:is(:active, [aria-haspopup][aria-expanded="true"]):not(:disabled) { background: var(--affordance-backdrop-pressed); }
+/* Windows: folded to its icon (agentUsageView.ts updateIconOnly), 32 square. The hidden copy keeps the full width the
+   rule measures: folding it too would flip the decision that folded it. */
+.shell-top .update-anchor.icon-only .update-indicator:not(.update-ghost)[data-ui-variant="subtle"] { width: var(--size-control-sm); padding: 0; justify-content: center; }
+.shell-top .update-anchor.icon-only .update-indicator[data-ui-variant="subtle"]:disabled { color: var(--text-disabled); }
+.update-anchor .update-ghost { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: none; }
 .shell-top .update-anchor .update-indicator[data-ui-variant="subtle"]:disabled { color: var(--text-disabled); cursor: default; }
 .update-pop { display: grid; gap: var(--space-1); -webkit-app-region: no-drag; }
 /* One polite live region follows each push while open. */
@@ -2248,6 +2269,11 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 
 /* --pw-right is the header's right group, equal to fit.ts PROTOTYPE_HEADER_RIGHT, by which main fits and captures. */
 :root { --pw-right: 140px; }
+/* Windows: the right group and the name keep clear of the caption buttons (--titlebar-inset above). */
+:root[data-platform="win32"] .pw-right { right: calc(var(--space-2) + var(--titlebar-inset)); }
+/* The open conversation panel reaches the window's top right, under the caption buttons. */
+:root[data-platform="win32"] .pw > .doan-conv-column .doan-conv-head { padding-right: calc(var(--space-2) + var(--titlebar-inset)); }
+:root[data-platform="win32"] .pw:not(.name-row) .pw-name { right: calc(var(--space-2) + var(--space-10) + var(--pw-right) + var(--titlebar-inset)); }
 /* The renderer sets the open panel's width on .pw; this is its minimum. */
 :root { --pw-panel: 280px; }
 .pw { position: absolute; inset: 0; display: grid; grid-template-columns: minmax(0, 1fr) 0px; grid-template-rows: var(--size-chrome) minmax(0, 1fr); padding: 0 var(--space-2) var(--space-2); }
@@ -2296,6 +2322,11 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 /* Deliberately display: none while open, not visually hidden, so it has no Tab stop or box. Focus returns after
    `hidden` is removed, once main's view has closed the panel. */
 .pw-conv[hidden] { display: none; }
+.pw-more-menu { -webkit-app-region: no-drag; }
+/* Windows' More menu: Show conversation's row keeps the badge More carries (the dot, or the working spinner). */
+.pw-more-menu .menu-badge { display: grid; place-items: center; width: var(--size-icon-sm); height: var(--size-icon-sm); margin-left: auto; }
+.pw-more-menu .menu-badge.dot::before { content: ""; width: var(--space-2); height: var(--space-2); border-radius: 50%; background: var(--text-accent); }
+.pw-more-menu .menu-badge > .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); }
 /* As tall as a chip in the field, with the frame chip's look. */
 .composer-chips > .pw-playing { font-size: var(--type-body-sm-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-body-sm-letter-spacing); margin-inline: 0; }
 

@@ -1,9 +1,12 @@
 import { realpathSync } from "node:fs";
-import { posix } from "node:path";
+import { pathFor, slashed } from "../platform";
 import { sameCanvas } from "./sessions";
 import { canvasKind } from "../../formats/canvasPath";
 import type { Provider, StoredProvider } from "../agentAuth/types";
 import type { Canvas, HandoffOrigin, HandoffResolution, HandoffVia } from "./types";
+
+// Agent-reported paths are file system paths, absolute or relative to the root.
+const fsPath = pathFor();
 // The renderer imports this module's notice types with `import type` only: its value imports reach Node modules
 // (POSTMORTEM 2026-10-30).
 
@@ -129,14 +132,15 @@ export function projectRelative(root: string, path: string): string | null {
 }
 // The path below the nearest existing ancestor that is the root under another name; the file itself need not exist.
 function throughRootAlias(root: string, path: string): string | null {
-  if (!posix.isAbsolute(path)) return null;
+  if (!fsPath.isAbsolute(path)) return null;
   let real: string;
   try { real = realpathSync.native(root); } catch { return null; }
-  const full = posix.resolve(path);
-  for (let dir = posix.dirname(full); dir !== "/"; dir = posix.dirname(dir)) {
+  const full = fsPath.resolve(path);
+  // Stops below the file system root: `/`, or a drive's `C:\`.
+  for (let dir = fsPath.dirname(full); dir !== fsPath.dirname(dir); dir = fsPath.dirname(dir)) {
     let same = false;
     try { same = realpathSync.native(dir) === real; } catch { continue; }
-    if (same) return posix.relative(dir, full);
+    if (same) return slashed(fsPath.relative(dir, full));
   }
   return null;
 }
@@ -145,8 +149,8 @@ function inside(root: string, path: string): string | null {
   const candidates = [path];
   if (root.startsWith("/private/") && path.startsWith("/") && !path.startsWith("/private/")) candidates.push(`/private${path}`);
   for (const candidate of candidates) {
-    const relative = posix.relative(root, posix.resolve(root, candidate));
-    if (relative && !relative.startsWith("../") && relative !== ".." && !posix.isAbsolute(relative)) return relative;
+    const relative = slashed(fsPath.relative(root, fsPath.resolve(root, candidate)));
+    if (relative && !relative.startsWith("../") && relative !== ".." && !fsPath.isAbsolute(relative)) return relative;
   }
   return null;
 }

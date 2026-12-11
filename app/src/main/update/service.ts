@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { autoUpdater as nativeUpdater } from "electron";
-import { MacUpdater } from "electron-updater";
+import { MacUpdater, NsisUpdater } from "electron-updater";
 import type { UpdateInfoAndProvider } from "electron-updater/out/AppUpdater";
 import { REPOSITORY_URL } from "../repository";
 import { updateErrorCode, updateErrorSource } from "./errorCode";
@@ -79,29 +79,39 @@ function stableIsNewer(stable: string, prerelease: string): boolean {
 }
 
 // electron-updater shows a prerelease copy only its own channel's releases, so a release candidate never sees the stable
-// release it led to; this also reads the feed as a stable copy does and takes the newer of the two.
-class StableAwareMacUpdater extends MacUpdater {
-  protected override async getUpdateInfoAndProvider() {
-    if (!this.allowPrerelease) return super.getUpdateInfoAndProvider();
-    // The provider reads allowPrerelease after its first request, so the two reads run one after the other.
-    let prerelease: UpdateInfoAndProvider | undefined;
-    let prereleaseError: unknown;
-    try { prerelease = await super.getUpdateInfoAndProvider(); } catch (error) {
-      // Only a feed with no tag of this copy's channel left among its newest entries falls to the stable release. Any
-      // other failure stands, such as a tag pushed before its release is published.
-      if ((error as { code?: unknown } | null)?.code !== "ERR_UPDATER_NO_PUBLISHED_VERSIONS") throw error;
-      prereleaseError = error;
-    }
-    this.allowPrerelease = false;
-    let stable: UpdateInfoAndProvider | undefined;
-    // A feed with no stable release yet still has the prerelease.
-    try { stable = await super.getUpdateInfoAndProvider(); } catch (error) { this.logger?.warn(`the stable release could not be read: ${String(error)}`); } finally { this.allowPrerelease = true; }
-    if (prerelease === undefined) {
-      if (stable === undefined) throw prereleaseError;
-      return stable;
-    }
-    return stable !== undefined && stableIsNewer(stable.info.version, prerelease.info.version) ? stable : prerelease;
+// release it led to; this also reads the feed as a stable copy does and takes the newer of the two. `read` is the
+// updater's own getUpdateInfoAndProvider; macOS and Windows share this judgment.
+async function stableAwareInfo(updater: { allowPrerelease: boolean; logger: UpdaterLogger | null }, read: () => Promise<UpdateInfoAndProvider>): Promise<UpdateInfoAndProvider> {
+  if (!updater.allowPrerelease) return read();
+  // The provider reads allowPrerelease after its first request, so the two reads run one after the other.
+  let prerelease: UpdateInfoAndProvider | undefined;
+  let prereleaseError: unknown;
+  try { prerelease = await read(); } catch (error) {
+    // Only a feed with no tag of this copy's channel left among its newest entries falls to the stable release. Any
+    // other failure stands, such as a tag pushed before its release is published.
+    if ((error as { code?: unknown } | null)?.code !== "ERR_UPDATER_NO_PUBLISHED_VERSIONS") throw error;
+    prereleaseError = error;
   }
+  updater.allowPrerelease = false;
+  let stable: UpdateInfoAndProvider | undefined;
+  // A feed with no stable release yet still has the prerelease.
+  try { stable = await read(); } catch (error) { updater.logger?.warn(`the stable release could not be read: ${String(error)}`); } finally { updater.allowPrerelease = true; }
+  if (prerelease === undefined) {
+    if (stable === undefined) throw prereleaseError;
+    return stable;
+  }
+  return stable !== undefined && stableIsNewer(stable.info.version, prerelease.info.version) ? stable : prerelease;
+}
+
+class StableAwareMacUpdater extends MacUpdater {
+  protected override getUpdateInfoAndProvider() { return stableAwareInfo(this, () => super.getUpdateInfoAndProvider()); }
+}
+
+// Unsigned: app-update.yml has no publisherName, so NsisUpdater checks the download's sha512 only. The restart installs
+// silently and opens Doan again; a quit without it installs silently and leaves Doan closed.
+class StableAwareNsisUpdater extends NsisUpdater {
+  protected override getUpdateInfoAndProvider() { return stableAwareInfo(this, () => super.getUpdateInfoAndProvider()); }
+  override quitAndInstall(isSilent = true, isForceRunAfter = true): void { super.quitAndInstall(isSilent, isForceRunAfter); }
 }
 
 // MacUpdater directly rather than electron-updater's autoUpdater getter, so nothing is made until the service asks.
@@ -109,6 +119,16 @@ export function electronUpdater(): Pick<UpdateServiceDeps, "createUpdater" | "on
   return {
     createUpdater: () => new StableAwareMacUpdater(),
     onStaged: listener => { nativeUpdater.on("update-downloaded", listener); },
+  };
+}
+
+// Windows: NsisUpdater installs the downloaded setup file as it is, so its own update-downloaded is the staging. The
+// service adds its update-downloaded listener before calling onStaged, so this one runs second.
+export function windowsUpdater(): Pick<UpdateServiceDeps, "createUpdater" | "onStaged"> {
+  let updater: StableAwareNsisUpdater | undefined;
+  return {
+    createUpdater: () => { updater = new StableAwareNsisUpdater(); return updater; },
+    onStaged: listener => { updater?.on("update-downloaded", () => { listener(); }); },
   };
 }
 

@@ -3,6 +3,7 @@ import { frameName } from "../canvasTree";
 import { inOpenOverlay, type ShortcutEvent } from "../canvasTool";
 import { editableTarget } from "../selection";
 import { groupDrawer, type DrawerGroup } from "../frameDrawerList";
+import { DEVICE } from "../windowPlatform";
 
 // Pure, so every state's copy and rule is tested without a window.
 
@@ -33,7 +34,7 @@ const LOST_CLAUSE = "; to play another, choose one from the frame menu above";
 // A lost scene names the frame menu only while it has a frame to choose.
 export function stateScene(view: Pick<PrototypeView, "phase" | "detail" | "frames"> & Partial<Pick<PrototypeView, "canvasRow">>): Scene | null {
   if (view.phase === "frame-unavailable" && view.canvasRow === "source")
-    return { icon: "frame", heading: "Source repository unavailable", body: "A source repository of this project isn’t available on this Mac. Fix it in Project Settings in the main window, and the frame reappears here.", failure: false };
+    return { icon: "frame", heading: "Source repository unavailable", body: `A source repository of this project isn’t available on this ${DEVICE}. Fix it in Project Settings in the main window, and the frame reappears here.`, failure: false };
   const clause = view.frames.length > 0 ? LOST_CLAUSE : "";
   switch (view.phase) {
     case "read-failed":

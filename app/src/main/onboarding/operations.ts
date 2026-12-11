@@ -26,10 +26,14 @@ const MESSAGES: Record<OnboardingSocketErrorCode, string> = {
   initialize_required: "This folder needs setup. Select it again with initialize.",
   destination_exists: "Something already exists at that destination.",
 };
+// The renderer imports these messages, so the platform is read where each process has it: main's process.platform,
+// the window's preload value (platform.ts and renderer/windowPlatform.ts make the same darwin/win32 split).
+const host = globalThis as { process?: { platform?: string }; doan?: { platform?: unknown } };
+const WINDOWS = host.process?.platform === "win32" || host.doan?.platform === "win32";
 export const OPERATION_MESSAGES: Record<OnboardingOperationErrorCode, string> = {
   sign_in_failed: "The sign-in did not finish. Try again.",
   network: "Doan could not reach the provider. Check the connection and try again.",
-  storage_failed: "Doan could not save the sign-in securely. Allow Keychain access and try again.",
+  storage_failed: WINDOWS ? "Doan could not save the sign-in securely. Try again." : "Doan could not save the sign-in securely. Allow Keychain access and try again.",
   check_failed: "Doan could not check this connection.",
   account_mismatch: "A different account is signed in. Sign in again.",
   cli_install_failed: "Doan could not download what this agent needs. Check the connection and try again.",

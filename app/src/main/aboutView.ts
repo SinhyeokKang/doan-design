@@ -11,8 +11,9 @@ export interface AboutCli { path: string; version: string | null }
 // The installed version is About's alone; agent-auth DTOs never carry it.
 export interface AboutTool { provider: Provider; cli: ToolFacts["cli"]; installed: string | null; support: ToolFacts["version"] }
 // `tools` null: agent sign-in storage is unreadable, so no tool facts were ever read. `setup` is this launch's agent
-// setup result (aboutNotice's input); main answers only once setup has finished.
-export interface AboutRead { version: string; cli: AboutCli; tools: AboutTool[] | null; setup: { home: string; items: SetupItem[] } }
+// setup result (aboutNotice's input; pathAdded: this launch put Doan on the Windows user Path); main answers only once
+// setup has finished.
+export interface AboutRead { version: string; cli: AboutCli; tools: AboutTool[] | null; setup: { home: string; items: SetupItem[]; pathAdded?: true } }
 export type AboutTone = "neutral" | "ok" | "warning" | "error";
 // `value` and `status` are the right-hand column; `error` (a failed read, on the doan command or a tool row) replaces
 // them with a sentence and a Retry.

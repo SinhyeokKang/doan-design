@@ -10,8 +10,9 @@ vi.mock("react-dom/client", () => ({
 vi.mock("./App", () => ({ App: () => null }));
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); attributes.clear(); });
 
-async function boot(search: string) {
+async function boot(search: string, platform = "darwin") {
   vi.stubGlobal("location", { search });
+  vi.stubGlobal("window", { doan: { platform } });
   vi.stubGlobal("document", {
     getElementById: () => ({}),
     documentElement: { setAttribute: (name: string, value: string) => void attributes.set(name, value), removeAttribute: (name: string) => void attributes.delete(name) },
@@ -34,4 +35,13 @@ test("an unknown or missing buddy paints Doany, with no attribute", async () => 
   await boot("?buddy=nemo");
   expect(seen.atRender).toBeUndefined();
   expect((seen.props as { paint: { first: string } }).paint.first).toBe("doany");
+});
+
+// Windows-only header rules (caption buttons' space, menu button) key off data-platform; macOS gets no attribute.
+test("marks the root on Windows only", async () => {
+  await boot("?buddy=dori");
+  expect(attributes.has("data-platform")).toBe(false);
+  vi.resetModules(); attributes.clear();
+  await boot("?buddy=dori", "win32");
+  expect(attributes.get("data-platform")).toBe("win32");
 });

@@ -1,7 +1,10 @@
 import { spawn, execFileSync } from "node:child_process";
 import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { devNull } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+const WINDOWS_GO = { GOOS: "windows", GOARCH: "amd64" };
 
 export function plan(flags) {
   let shard;
@@ -20,7 +23,7 @@ export function plan(flags) {
   // CI runs one job per shard; the non-sharded steps belong to shard 1 so each runs exactly once.
   if (shard && shard.index > 1) return [appTest];
   return [
-    node("verify-tests", ["--test", ".agents/skills/verify/scripts/verify.test.mjs"]),
+    node("verify-tests", ["--test", ".agents/skills/verify/scripts/verify.test.mjs", ".agents/skills/verify/scripts/platformGuard.test.mjs"]),
     node("runtime-support", ["--test", "app/runtime/*.test.ts"]),
     // The buddy goldens are generated from their drafts; a draft changed without regenerating fails here.
     node("buddy-golden", ["app/scripts/doanyGolden.mjs", "--check"]),
@@ -28,6 +31,11 @@ export function plan(flags) {
     node("viewer-inspect", ["app/scripts/viewerInspect.mjs", "--check"]),
     { name: "go-test", command: "go", args: ["test", "./..."] },
     { name: "go-vet", command: "go", args: ["vet", "./..."] },
+    // The Windows CLI must keep compiling (ARCHITECTURE §8 'Build tags'); a Mac cannot run its tests.
+    { name: "go-vet-windows", command: "go", args: ["vet", "./..."], env: WINDOWS_GO },
+    { name: "go-build-windows", command: "go", args: ["build", "-o", devNull, "./cli/cmd/doan"], env: WINDOWS_GO },
+    // Platform-specific code outside the platform layer (ARCHITECTURE §7) fails here.
+    node("platform-guard", [".agents/skills/verify/scripts/platformGuard.mjs"]),
     npm("typecheck", ["run", "typecheck"]),
     npm("lint", ["run", "lint"]),
     appTest,
@@ -59,10 +67,11 @@ async function runStep(step, root, log, signal) {
   const started = Date.now();
   writeFileSync(log, "");
   if (signal?.aborted) return { name: step.name, code: 1, error: "Cancelled", log, ms: 0 };
-  console.log(`\nverify: ${step.name} — ${step.command} ${step.args.join(" ")}`);
+  const env = Object.entries(step.env ?? {}).map(([key, value]) => `${key}=${value} `).join("");
+  console.log(`\nverify: ${step.name} — ${env}${step.command} ${step.args.join(" ")}`);
   return new Promise(resolveResult => {
     // A cancelled npm task must not leave its Electron or test children running.
-    const child = spawn(step.command, step.args, { cwd: root, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const child = spawn(step.command, step.args, { cwd: root, env: { ...process.env, ...step.env }, stdio: ["ignore", "pipe", "pipe"], detached: true });
     let spawnError;
     let killTimer;
     const kill = kind => {

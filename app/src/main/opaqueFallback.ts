@@ -21,7 +21,8 @@ export interface OpaqueFallback {
 const REDUCE = { features: [{ name: "prefers-reduced-transparency", value: "reduce" }] };
 
 function opaque(window: FallbackWindow): void {
-  window.setVibrancy(null);
+  // A Windows window has no material to drop.
+  if (typeof window.setVibrancy === "function") window.setVibrancy(null);
   const contents = window.webContents;
   const failed = (error: unknown) => console.error("doan: cannot make the window opaque", error);
   // Attach fails while DevTools holds the page, which then keeps its own fills. Only the page's own session gets the

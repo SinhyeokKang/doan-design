@@ -9,6 +9,7 @@ import { asksPerson, stripState } from "./conversationStrip";
 import {
   agentProblem, composeRequest, draftProblem, presetPlaceholder, startErrorView, type AttachmentDraft, type ModelPickerView, type PresetSummary,
 } from "./homeComposer";
+import { DEVICE } from "./windowPlatform";
 
 // The docked composer's rules: its host owns the conversation, lists and calls to main; these only decide.
 
@@ -184,7 +185,7 @@ const SEND_ERRORS: Record<string, (p: string) => string> = {
   // The project's own key stays in its settings until the person removes it.
   credential_override: p => `${p} refused to run: this project’s Claude settings supply their own API key. Remove it, then send again.`,
   // Sending again meets the same missing or unusable install.
-  cli_missing: p => `${p} isn’t installed on this Mac. Install it in Settings > Agents, then send again.`,
+  cli_missing: p => `${p} isn’t installed on this ${DEVICE}. Install it in Settings > Agents, then send again.`,
   runtime_unsupported: p => `Doan doesn’t support this version of ${p}. Update it, then send again.`,
   // A download that failed usually passes on a later try.
   cli_install_failed: p => `Doan couldn’t download what ${p} needs. Check the connection and try again.`,

@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
-const options = (over: Partial<UsageReadOptions> = {}): UsageReadOptions => ({ spawn: spawnAuthProcess, openMs: 10_000, readMs: 1000, now: () => 1_000, ...over });
+const options = (over: Partial<UsageReadOptions> = {}): UsageReadOptions => ({ fenceRule: "win32", spawn: spawnAuthProcess, openMs: 10_000, readMs: 1000, now: () => 1_000, ...over });
 const lease = (command: string, mode = "") => ({ command, env: { PATH: process.env.PATH ?? "", HOME: profileDir, FAKE_USAGE: mode, FAKE_LOG: log }, profileDir });
 const logged = () => readFileSync(log, "utf8").split("\n").filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>);
 const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };

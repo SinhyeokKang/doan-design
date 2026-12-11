@@ -238,7 +238,7 @@ func IsMissingPath(err error) bool {
 	if os.IsNotExist(err) {
 		return true
 	}
-	for _, code := range []error{syscall.ENOENT, syscall.ENOTDIR, syscall.EINVAL, syscall.ENAMETOOLONG, syscall.ELOOP} {
+	for _, code := range append([]error{syscall.ENOENT, syscall.ENOTDIR, syscall.EINVAL, syscall.ENAMETOOLONG, syscall.ELOOP}, platformMissing...) {
 		if errors.Is(err, code) {
 			return true
 		}

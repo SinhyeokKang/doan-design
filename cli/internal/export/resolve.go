@@ -4,13 +4,11 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/canvas"
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
-	"golang.org/x/sys/unix"
 )
 
 // Refusal reasons, in the order resolveAsset checks them.
@@ -106,29 +104,10 @@ func ReadFileBounded(root, rel string, max int64) ([]byte, int64, error) {
 			return nil, 0, &os.PathError{Op: "open", Path: rel, Err: os.ErrInvalid}
 		}
 	}
-	dirs := append(strings.Split(strings.TrimPrefix(realRoot, "/"), "/"), parts[:len(parts)-1]...)
-	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	file, err := openNoFollow(realRoot, rel, parts)
 	if err != nil {
 		return nil, 0, err
 	}
-	for _, part := range dirs {
-		if part == "" {
-			continue
-		}
-		next, err := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		unix.Close(fd)
-		if err != nil {
-			return nil, 0, &os.PathError{Op: "open", Path: rel, Err: err}
-		}
-		fd = next
-	}
-	// NONBLOCK keeps a FIFO swapped in for the file from hanging the export.
-	last, err := unix.Openat(fd, parts[len(parts)-1], unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
-	unix.Close(fd)
-	if err != nil {
-		return nil, 0, &os.PathError{Op: "open", Path: rel, Err: err}
-	}
-	file := os.NewFile(uintptr(last), path.Base(rel))
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {

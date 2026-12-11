@@ -2,12 +2,13 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { AlertIcon } from "./AlertIcon";
 import type { SetupStorage } from "./projectStep";
 import { KEPT_LOCAL_FACT, STORAGE_LABELS, type StorageChoice } from "./storageRules";
+import { DEVICE } from "./windowPlatform";
 
 // The same names and descriptions on every setup screen; Project Settings draws them in its own settings rows.
 
 export function StorageDescription({ choice }: { choice: StorageChoice }) {
   return choice === "repo" ? <>Git tracks these files. Commit them so your team gets your canvases and settings.</>
-    : <>These files stay in this worktree on this Mac; other worktrees and Macs don’t get them. Git ignores them, so <code>git worktree remove</code> or <code>git clean -x</code> deletes them. To show someone a canvas, use Export in the canvas menu.</>;
+    : <>These files stay in this worktree on this {DEVICE}; other worktrees and {DEVICE}s don’t get them. Git ignores them, so <code>git worktree remove</code> or <code>git clean -x</code> deletes them. To show someone a canvas, use Export in the canvas menu.</>;
 }
 const CHOICES: StorageChoice[] = ["repo", "local"];
 const pickOnEnter = (pick: () => void) => (event: KeyboardEvent<HTMLInputElement>) => { if (event.key === "Enter") { event.preventDefault(); pick(); } };

@@ -108,7 +108,7 @@ export function checkVerdict(state: AuthState, result: CheckResult): "ok" | "net
 // A doan Claude run is pinned to its login's organization and refuses without one.
 function unpinned(state: AuthState): boolean { return state.provider === "claude" && !!state.connection && state.connection.account.workspace === null; }
 export function readiness(state: AuthState, facts: ToolFacts): Readiness {
-  if (facts.cli === "missing") return { ready: false, cause: "cli_missing", action: "install" };
+  if (facts.cli === "missing") return { ready: false, cause: "cli_missing", action: "install", ...(facts.npmOnly ? { npmOnly: true as const } : {}) };
   if (facts.version === "unsupported") return { ready: false, cause: "version_unsupported", action: "update" };
   if (facts.version === "unknown") return { ready: false, cause: "version_unknown", action: "retry" };
   if (facts.version === "incompatible") return { ready: false, cause: "version_incompatible", action: "retry" };

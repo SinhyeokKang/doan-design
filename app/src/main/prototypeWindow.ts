@@ -9,9 +9,11 @@ import { editMenuInput, editMenuTemplate } from "./editMenu";
 import { createPrototypeController, type PrototypeController, type PrototypeHost } from "./prototype/controller";
 import { fitPrototypeWindow, openPanelResize, prototypeCaptureRect, prototypePanelFit, PROTOTYPE_PANEL_MIN_WIDTH, PROTOTYPE_WINDOW_MIN_HEIGHT, PROTOTYPE_WINDOW_MIN_WIDTH, type Rect } from "./prototype/fit";
 import { PROTOTYPE_CHANNELS } from "./prototype/ipc";
+import { PLATFORM } from "./platform";
 import { prototypeFrameNavigationAllowed } from "./prototypeFrame";
 import { prototypeScriptSource } from "./prototypeScript";
 import type { FolderEntry } from "./view";
+import { windowChrome } from "./windowChrome";
 
 // No `persist:` prefix: the session is in memory only and nothing a prototype stores outlives the app.
 export const PROTOTYPE_PARTITION = "doan-prototype";
@@ -47,6 +49,8 @@ export interface PrototypeWindowDeps {
   shownChanged?(): void;
   // A new window with the sidebar material, for the opaque fallback after a GPU compositing loss.
   vibrancyWindow?(window: BrowserWindow): void;
+  // A new window, for the platform's frame wiring (Windows: no menu bar, F10 opens the menu).
+  framed?(window: BrowserWindow): void;
 }
 
 export interface PrototypeWindow {
@@ -127,8 +131,8 @@ export function createPrototypeWindow(deps: PrototypeWindowDeps): PrototypeWindo
   // With the conversation panel open the window fits the frame and the panel, and is at least 640 (360 + 280) unless
   // the work area is narrower; closed, the frame alone and 360.
   function fitted(size: { width: number; height: number }, area: Rect, panel: number | null, current?: Rect): { bounds: Rect; panel: number | null; min: number } {
-    if (panel === null) return { bounds: fitPrototypeWindow(size, area, current), panel: null, min: PROTOTYPE_WINDOW_MIN_WIDTH };
-    const fit = prototypePanelFit(size, area, panel, current);
+    if (panel === null) return { bounds: fitPrototypeWindow(size, area, current, PLATFORM), panel: null, min: PROTOTYPE_WINDOW_MIN_WIDTH };
+    const fit = prototypePanelFit(size, area, panel, current, PLATFORM);
     return { bounds: fit.bounds, panel: fit.panel, min: fit.minimum };
   }
 
@@ -154,14 +158,10 @@ export function createPrototypeWindow(deps: PrototypeWindowDeps): PrototypeWindo
       // Content-size constraints under useContentSize.
       minWidth: fit.min,
       minHeight: PROTOTYPE_WINDOW_MIN_HEIGHT,
-      // The main window's shell: the traffic lights centred on the 56px header, over the sidebar glass.
-      titleBarStyle: "hiddenInset",
-      trafficLightPosition: { x: 16, y: 21 },
-      vibrancy: "sidebar",
-      visualEffectState: "followWindow",
+      // The main window's shell: the native controls over the 56px header (and on macOS the sidebar glass).
+      ...windowChrome(PLATFORM),
       // The page's <title> replaces this once it loads; R names the window after the frame.
       title: "Prototype",
-      backgroundColor: "#00000000",
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
@@ -177,6 +177,7 @@ export function createPrototypeWindow(deps: PrototypeWindowDeps): PrototypeWindo
     injectRuns(created);
     // After injectRuns: an opaque fallback already in force attaches the debugger itself, and a second attach throws.
     deps.vibrancyWindow?.(created);
+    deps.framed?.(created);
     const contents = created.webContents;
     // Read after destroy, webContents throws, so the id is kept now.
     const contentsId = contents.id;
@@ -320,7 +321,7 @@ export function createPrototypeWindow(deps: PrototypeWindowDeps): PrototypeWindo
       const [width = 0, height = 0] = target.getContentSize();
       // The renderer places the iframe by the same function, so the rectangle is the frame as it is on screen; the open
       // conversation panel and its gap stay out of the still.
-      const area = prototypeCaptureRect({ width, height }, mark, mode, panel);
+      const area = prototypeCaptureRect({ width, height }, mark, mode, panel, PLATFORM);
       if (area === null) return null;
       const image = await target.webContents.capturePage(area.rect);
       return image.isEmpty() ? null : { png: new Uint8Array(image.toPNG()), box: area.box };

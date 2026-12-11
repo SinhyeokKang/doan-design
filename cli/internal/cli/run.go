@@ -180,11 +180,12 @@ func runtimePath() (string, *Error) {
 		}
 		return p, nil
 	}
-	home, e := os.UserHomeDir()
+	// ~/Library/Application Support on macOS, %APPDATA% on Windows.
+	config, e := os.UserConfigDir()
 	if e != nil {
 		return "", internal(e)
 	}
-	return filepath.Join(home, "Library", "Application Support", "doan", "runtime.json"), nil
+	return filepath.Join(config, "doan", "runtime.json"), nil
 }
 
 // onboardingRuntime, also used by open, treats a set but empty DOAN_RUNTIME as
@@ -334,12 +335,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				if e != nil {
 					failure = internal(e)
 				} else {
-					ctx := Context{Start: start, Now: time.Now, Random: rand.Reader, Dial: func(socket string, deadline time.Time) (net.Conn, error) {
-						if e := ownSocket(socket, os.Geteuid()); e != nil {
-							return nil, e
-						}
-						return (&net.Dialer{Deadline: deadline}).Dial("unix", socket)
-					}, Executable: os.Executable, Launch: launchBundle, Sleep: time.Sleep}
+					ctx := Context{Start: start, Now: time.Now, Random: rand.Reader, Dial: dialApp, Executable: os.Executable, Launch: launchBundle, Sleep: time.Sleep}
 					if home, err := os.UserHomeDir(); err == nil {
 						ctx.Home = home
 					}

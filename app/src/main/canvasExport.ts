@@ -11,6 +11,10 @@ import type { RenderFailure, RenderResult, RenderTarget } from "./renderWindow";
 import type { ExportTarget } from "./prototype/ipc";
 import type { WindowKind } from "./senderAllowed";
 import type { FolderEntry } from "./view";
+import { pathFor, PLATFORM } from "./platform";
+
+// Absolute file system paths; canvas paths stay `/`-separated repo-relative paths (posix).
+const fsPath = pathFor();
 
 // The renderer names a listed row only; main picks the file through the save panel and keeps the path it wrote.
 
@@ -107,14 +111,14 @@ function listed(message: string): string[] {
 }
 
 // Case-insensitive: on a case-insensitive disk `.DOAN` is the same directory.
-const hasDoan = (dir: string) => dir.split("/").some(segment => segment.toLowerCase() === ".doan");
+const hasDoan = (dir: string) => dir.split(PLATFORM === "win32" ? /[\\/]/ : "/").some(segment => segment.toLowerCase() === ".doan");
 // As the CLI judges it (`UnderDoan`, cli/internal/export/target.go): by the output's folder as spelled or where it
 // really leads, and by the spelling alone when it cannot be resolved.
 function dirInsideDoan(dir: string): boolean {
   if (hasDoan(dir)) return true;
   try { return hasDoan(realpathSync.native(dir)); } catch { return false; }
 }
-const insideDoan = (output: string) => dirInsideDoan(posix.dirname(output));
+const insideDoan = (output: string) => dirInsideDoan(fsPath.dirname(output));
 
 // `prototype`: the run had `--prototype`, so only a result that says so is the file asked for. A `linkedFrames` that is
 // not a count reads as none: the file is written either way.
@@ -330,7 +334,7 @@ function tempName(name: string): string {
 // folder is checked now; each write goes only into that same folder, through a new temporary file renamed over the
 // target name, so a failure keeps the old file and a link at that name is replaced, never written through.
 export async function folderWriter(chosen: string): Promise<(output: string, bytes: Uint8Array) => Promise<void>> {
-  const dir = posix.resolve(chosen);
+  const dir = fsPath.resolve(chosen);
   const checked = await stat(dir);
   if (!checked.isDirectory()) throw new Error("not a folder");
   const same = async () => {
@@ -338,10 +342,10 @@ export async function folderWriter(chosen: string): Promise<(output: string, byt
     if (now.dev !== checked.dev || now.ino !== checked.ino) throw new Error("the folder changed");
   };
   return async (output, bytes) => {
-    if (posix.dirname(posix.resolve(output)) !== dir) throw new Error("not in the chosen folder");
+    if (fsPath.dirname(fsPath.resolve(output)) !== dir) throw new Error("not in the chosen folder");
     await same();
     if ((await lstat(output).catch(() => null))?.isDirectory()) throw new Error("a folder has the chosen name");
-    const temp = posix.join(dir, tempName(posix.basename(output)));
+    const temp = fsPath.join(dir, tempName(fsPath.basename(output)));
     // O_EXCL and O_NOFOLLOW: never write through something already at the temporary name.
     const file = await open(temp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o644);
     try {
@@ -356,7 +360,7 @@ export async function folderWriter(chosen: string): Promise<(output: string, byt
 }
 
 async function chosenFile(output: string): Promise<(bytes: Uint8Array) => Promise<void>> {
-  const write = await folderWriter(posix.dirname(output));
+  const write = await folderWriter(fsPath.dirname(output));
   return bytes => write(output, bytes);
 }
 
@@ -391,7 +395,7 @@ export function createBoardExport(deps: BoardExportDeps): BoardExport {
             let reveal: string | undefined;
             for (let i = 0; i < items.length; i += 1) {
               deps.running({ root: target.root, path: target.path, kind: "webp", progress: { index: i + 1, total: items.length } });
-              const file = posix.join(dir, names[i]!);
+              const file = fsPath.join(dir, names[i]!);
               try {
                 const rendered = await deps.render(target.root, target.path, { anchor: items[i]!.anchor });
                 if (!rendered.ok) {

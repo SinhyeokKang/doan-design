@@ -23,6 +23,10 @@ import {
 } from "./homeComposer";
 import type { PermissionIcon, PermissionPickerView } from "./permissionPicker";
 import type { CommandCard, CommandCardTarget } from "./commandView";
+import { windowPlatform } from "./windowPlatform";
+
+// Windows picks files only (folders come by drag and drop): its dialog cannot pick both.
+const ATTACH_LABEL = windowPlatform() === "win32" ? "Attach files" : "Attach files or folders";
 
 // Each primitive keeps Home's markup, so Home's computed styles and DOM order stay.
 
@@ -280,7 +284,7 @@ export function ComposerTools({ children }: { children: ReactNode }) {
 
 // `tray`: the docked composer's Attach, outside the card and first in the tray, at the tray's xs size.
 export function AttachButton({ disabled, onClick, tray = false }: { disabled: boolean; onClick(): void; tray?: boolean }) {
-  return <IconTip label="Attach files or folders"><button type="button" className={tray ? "doan-icon-button composer-attach" : "doan-icon-button"} data-ui-size={tray ? "xs" : undefined} aria-label="Attach files or folders" disabled={disabled} onClick={onClick}><Plus aria-hidden="true" /></button></IconTip>;
+  return <IconTip label={ATTACH_LABEL}><button type="button" className={tray ? "doan-icon-button composer-attach" : "doan-icon-button"} data-ui-size={tray ? "xs" : undefined} aria-label={ATTACH_LABEL} disabled={disabled} onClick={onClick}><Plus aria-hidden="true" /></button></IconTip>;
 }
 
 // Group tabs are one Tab stop; ←/→ move between them.

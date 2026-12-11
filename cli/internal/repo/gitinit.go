@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-
-	"golang.org/x/sys/unix"
 )
 
 // GitHost is how the CLI finds and runs git. Run fills it from the process; tests use fakes.
@@ -24,11 +22,8 @@ type GitHost struct {
 
 func SystemGitHost(environ []string) GitHost {
 	return GitHost{
-		Environ: environ,
-		Executable: func(path string) bool {
-			info, err := os.Stat(path)
-			return err == nil && info.Mode().IsRegular() && unix.Access(path, unix.X_OK) == nil
-		},
+		Environ:    environ,
+		Executable: executable,
 		Realpath: func(path string) (string, bool) {
 			resolved, err := filepath.EvalSymlinks(path)
 			return resolved, err == nil
@@ -130,7 +125,7 @@ type ClaimedGit struct {
 	Path string
 	// WroteExclude marks a storage pair this run wrote itself, which is no sign that another writer adopted the claim.
 	WroteExclude bool
-	dev, ino     uint64
+	info         os.FileInfo
 }
 
 func ClaimGitDir(root string) (ClaimedGit, error) {
@@ -146,10 +141,8 @@ func ClaimGitDir(root string) (ClaimedGit, error) {
 	if err != nil {
 		return ClaimedGit{}, err
 	}
-	claimed := ClaimedGit{Path: path}
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		claimed.dev, claimed.ino = uint64(st.Dev), uint64(st.Ino)
-	}
+	claimed := ClaimedGit{Path: path, info: info}
+	// On Windows this also pins the file id now: SameFile loads it lazily, by path, on first use.
 	if !claimed.Owns(info) {
 		return ClaimedGit{}, errors.New(".git changed while claiming it")
 	}
@@ -157,11 +150,10 @@ func ClaimGitDir(root string) (ClaimedGit, error) {
 }
 
 func (c ClaimedGit) Owns(info os.FileInfo) bool {
-	if c.Path == "" || info == nil || !info.IsDir() {
+	if c.Path == "" || c.info == nil || info == nil || !info.IsDir() {
 		return false
 	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	return ok && uint64(st.Dev) == c.dev && uint64(st.Ino) == c.ino
+	return os.SameFile(c.info, info)
 }
 
 // RollbackGit removes the claimed .git only while it is still the one this run created.
@@ -216,7 +208,7 @@ func localAdoption(c ClaimedGit) (bool, error) {
 	data, _, err := readExclude(path)
 	if err != nil {
 		info, statErr := os.Lstat(path)
-		if errors.Is(statErr, syscall.ENOTDIR) || (statErr == nil && info.IsDir()) {
+		if notDirectory(statErr) || (statErr == nil && info.IsDir()) {
 			return false, nil
 		}
 		return true, nil
@@ -234,6 +226,16 @@ func localAdoption(c ClaimedGit) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// notDirectory reports a path that runs through a file; Windows answers it with its own codes (platformNotDir).
+func notDirectory(err error) bool {
+	for _, code := range append([]error{syscall.ENOTDIR}, platformNotDir...) {
+		if errors.Is(err, code) {
+			return true
+		}
+	}
+	return false
 }
 
 // GitInitError codes: git_missing and git_init_failed write nothing (a failed init is rolled back); cleanup_failed
@@ -255,9 +257,7 @@ func (e *GitInitError) Unwrap() error { return e.Err }
 // InitGit makes root a Git repository: claim .git exclusively, run git init in it, and check ReadGit reads it.
 // The caller rolls the returned claim back when a later step fails.
 func InitGit(root, home string, host GitHost) (ClaimedGit, error) {
-	path, _ := lookupEnv(host.Environ, "PATH")
-	developerDir, _ := lookupEnv(host.Environ, "DEVELOPER_DIR")
-	git := LocateGit(path, ActiveDeveloperDir(developerDir, host.Readlink), host.Executable, host.Realpath)
+	git := locateGit(host)
 	if git == "" {
 		return ClaimedGit{}, &GitInitError{Code: "git_missing"}
 	}
@@ -265,7 +265,7 @@ func InitGit(root, home string, host GitHost) (ClaimedGit, error) {
 	if err != nil {
 		return ClaimedGit{}, &GitInitError{Code: "git_init_failed", Err: err}
 	}
-	failed := host.Run(git, root, GitInitArgs(), GitEnv(host.Environ))
+	failed := host.Run(git, root, GitInitArgs(), gitEnv(host.Environ))
 	if failed == nil && (ReadGit(root, home) == nil || ReadStorage(root, home).Reason == "not_git") {
 		failed = errors.New("git init left no readable repository")
 	}

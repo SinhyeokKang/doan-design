@@ -3,7 +3,7 @@ import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import { ensureSpawnHelper, ptySpawner } from "./pty";
+import { ensureSpawnHelper, ptySpawner, usesSpawnHelper } from "./pty";
 
 const realTimeout = setTimeout;
 const pause = (ms: number) => new Promise(resolve => realTimeout(resolve, ms));
@@ -51,4 +51,9 @@ test("a dev tree's non-executable spawn-helper is made executable; a packaged ap
   ensureSpawnHelper(helper, false);
   expect(statSync(helper).mode & 0o777).toBe(0o755);
   ensureSpawnHelper(helper, true);
+});
+
+test("fixes node-pty's spawn-helper only on macOS; Windows ConPTY has none", () => {
+  expect(usesSpawnHelper("darwin")).toBe(true);
+  expect(usesSpawnHelper("win32")).toBe(false);
 });

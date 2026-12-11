@@ -127,6 +127,26 @@ describe("relInside", () => {
   });
 });
 
+describe("relInside on Windows", () => {
+  const ROOT = "C:\\Users\\홍길동\\My Repo";
+  test("answers with / separators", () => {
+    expect(relInside(ROOT, `${ROOT}\\.doan\\canvases\\디자인 시안.html`, "win32")).toBe(".doan/canvases/디자인 시안.html");
+    expect(relInside(ROOT, ROOT, "win32")).toBe("");
+  });
+  test("ignores drive letter and ASCII letter case", () => {
+    expect(relInside(ROOT, "c:\\users\\홍길동\\my repo\\Tokens.css", "win32")).toBe("Tokens.css");
+  });
+  test("compares by segment and refuses another drive or a parent", () => {
+    expect(relInside(ROOT, `${ROOT}2\\a.css`, "win32")).toBeNull();
+    expect(relInside(ROOT, "D:\\Users\\홍길동\\My Repo\\a.css", "win32")).toBeNull();
+    expect(relInside(ROOT, "C:\\Users\\홍길동", "win32")).toBeNull();
+  });
+  test("the macOS rule is the default here and does not change", () => {
+    expect(relInside("/repo", "/Repo/a.html")).toBeNull();
+    expect(relInside("/repo", "/repo/a.html", "darwin")).toBe("a.html");
+  });
+});
+
 describe("inScope", () => {
   test("matches a file entry exactly", () => {
     expect(inScope("tokens.css", [".doan/canvases", "tokens.css"])).toBe(true);
@@ -184,6 +204,26 @@ describe("withheld", () => {
       expect(withheld(item.path)).toBe(item.withheld);
     });
   }
+});
+
+// Windows reads `.git.`, `.git::$DATA` and `GIT~1` as `.git`; macOS keeps them as legal names (cases above).
+describe("withheld on Windows", () => {
+  for (const item of withheldCases.windows) {
+    test(`${JSON.stringify(item.path)} is ${item.withheld ? "withheld" : "served"}`, () => {
+      expect(withheld(item.path, "win32")).toBe(item.withheld);
+    });
+  }
+  test("withholds everything the macOS rule withholds", () => {
+    for (const item of withheldCases.cases) if (item.withheld) expect(withheld(item.path, "win32")).toBe(true);
+  });
+  test("the macOS rule is the default here and does not change", () => {
+    for (const item of withheldCases.cases) expect(withheld(item.path, "darwin")).toBe(item.withheld);
+  });
+  test("inScope applies the Windows rule", () => {
+    expect(inScope(".doan/canvases/a.html", [".doan/canvases"], "win32")).toBe(true);
+    expect(inScope("web/GIT~1/config", ["web"], "win32")).toBe(false);
+    expect(inScope("web/GIT~1/config", ["web"], "darwin")).toBe(true);
+  });
 });
 
 // The same cases pin the CLI's repo.Served and repo.MetadataPath (cli/internal/repo/scope_test.go).

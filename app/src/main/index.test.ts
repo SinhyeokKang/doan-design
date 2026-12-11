@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
 import { SCREENS } from "./menuState";
 
@@ -34,6 +34,12 @@ const mocks = await vi.hoisted(async () => {
     restore = vi.fn();
     loadFile = vi.fn();
     loadURL = vi.fn();
+    showInactive = vi.fn();
+    flashFrame = vi.fn();
+    setMenuBarVisibility = vi.fn();
+    setTitleBarOverlay = vi.fn();
+    static getFocusedWindow = vi.fn((): Window | null => null);
+    static fromWebContents = (contents: unknown) => Window.instances.find(window => window.webContents === contents) ?? null;
     constructor(readonly options: BrowserWindowConstructorOptions) {
       super();
       Window.instances.push(this);
@@ -57,6 +63,7 @@ const mocks = await vi.hoisted(async () => {
   // Electron's Notification as main uses it: shown, closed, clicked, refused.
   class Notification extends EventEmitter {
     static instances: Notification[] = [];
+    static handleActivation = vi.fn();
     show = vi.fn();
     close = vi.fn();
     constructor(readonly options: { title: string; body: string }) {
@@ -70,7 +77,7 @@ const mocks = await vi.hoisted(async () => {
     Updater,
     // Electron's native autoUpdater: Squirrel.Mac's staging reaches main as its update-downloaded.
     nativeUpdater: new EventEmitter(),
-    setupEligibility: vi.fn(), hasFeedConfig: vi.fn(),
+    setupEligibility: vi.fn(), windowsEligibility: vi.fn(), hasFeedConfig: vi.fn(),
     // Conversation metadata the mocked store lists, and the service's event publisher main passed it.
     conversations: [] as unknown[],
     historyVersion: vi.fn<(id: string) => string>(), readRequired: vi.fn<(id: string) => unknown[]>(),
@@ -96,7 +103,7 @@ const mocks = await vi.hoisted(async () => {
     // The GitHub star card's state; its file and timing are covered in starPromptStore.test.ts.
     starPrompt: { event: vi.fn(), opened: vi.fn(), dismissed: vi.fn() },
     createStarPrompt: vi.fn(),
-    app: Object.assign(new EventEmitter(), { setName: vi.fn(), whenReady: vi.fn<() => Promise<void>>(), isPackaged: true, commandLine: { hasSwitch: () => false, appendSwitch: vi.fn() }, getPath: () => "/tmp/doan-index-test", getAppPath: () => "/tmp/doan-index-test-app", getVersion: () => "9.8.7", getSystemLocale: () => "en-US", exit: vi.fn(), quit: vi.fn(), relaunch: vi.fn(), show: vi.fn(), requestSingleInstanceLock: vi.fn(() => true),
+    app: Object.assign(new EventEmitter(), { setName: vi.fn(), whenReady: vi.fn<() => Promise<void>>(), isPackaged: true, commandLine: { hasSwitch: () => false, appendSwitch: vi.fn() }, getPath: () => "/tmp/doan-index-test", getAppPath: () => "/tmp/doan-index-test-app", getVersion: () => "9.8.7", getSystemLocale: () => "en-US", exit: vi.fn(), quit: vi.fn(), relaunch: vi.fn(), show: vi.fn(), requestSingleInstanceLock: vi.fn(() => true), setAppUserModelId: vi.fn(), setAsDefaultProtocolClient: vi.fn(),
       isActive: vi.fn(() => true), dock: { bounce: vi.fn(() => 7), setIcon: vi.fn() } }),
     ipc: new Map<string, (...args: unknown[]) => unknown>(),
     shell: { tokenBase: "http://127.0.0.1:1/t/tok/", entries: vi.fn<() => { path: string; kind?: string }[]>(() => []), open: vi.fn<() => Promise<{ root: string } | { refused: string }>>(), reopen: vi.fn(), initialize: vi.fn(), epoch: vi.fn(), dispose: vi.fn(),
@@ -112,7 +119,7 @@ const mocks = await vi.hoisted(async () => {
     runConfig: vi.fn(),
     runDesignSkill: vi.fn(),
     runExport: vi.fn(),
-    runtime: { socket: "/tmp/doan-x/app.sock", token: "t", file: "/tmp/doan-index-test/runtime.json", disposeSync: vi.fn() },
+    runtime: { socket: "/tmp/doan-x/app.sock", controlSocket: "/tmp/doan-x/control.sock", token: "t", file: "/tmp/doan-index-test/runtime.json", disposeSync: vi.fn() },
     startRuntime: vi.fn(),
     sessionOn: vi.fn(),
     clearCache: vi.fn(async () => {}),
@@ -124,6 +131,7 @@ const mocks = await vi.hoisted(async () => {
     mkdir: vi.fn(),
     readCompletion: vi.fn(), clipboard: { writeText: vi.fn() }, cursor: vi.fn(() => ({ x: 0, y: 0 })),
     menu: vi.fn<(template: MenuItemConstructorOptions[]) => unknown>(),
+    menuPopup: vi.fn(),
     dialog: { showOpenDialog: vi.fn(), showMessageBox: vi.fn(), showSaveDialog: vi.fn() },
     uiState: { read: vi.fn(), save: vi.fn(), flushSync: vi.fn(), idle: vi.fn() },
     // Spied around the real canvas-seen store, so its IPC checks stay real.
@@ -150,7 +158,7 @@ vi.mock("electron", () => ({
   clipboard: mocks.clipboard, app: mocks.app, screen: { getCursorScreenPoint: mocks.cursor }, BrowserWindow: mocks.Window, shell: mocks.electronShell, Notification: mocks.Notification,
   dialog: mocks.dialog,
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => mocks.ipc.set(channel, handler) },
-  Menu: { buildFromTemplate: mocks.menu, setApplicationMenu: vi.fn() },
+  Menu: { buildFromTemplate: mocks.menu, setApplicationMenu: vi.fn(), getApplicationMenu: () => ({ popup: mocks.menuPopup }) },
   session: { defaultSession: { setPermissionRequestHandler: vi.fn(), setPermissionCheckHandler: vi.fn(), setDevicePermissionHandler: vi.fn(), on: mocks.sessionOn, clearCache: mocks.clearCache, webRequest: { onBeforeRequest: mocks.onBeforeRequest } } },
   webFrameMain: { fromId: vi.fn() },
   webContents: { getFocusedWebContents: () => null },
@@ -175,7 +183,25 @@ vi.mock("./conversation/service", async (importOriginal) => {
     constructor(...args: ConstructorParameters<typeof actual.ConversationService>) { super(...args); mocks.prepareConversation = args[1] as never; mocks.publishConversation = args[3] as never; mocks.deletedConversation = args[9] as never; mocks.workEnded = args[10] as never; mocks.stageConversation = args[12] as never; mocks.tasksConversation = args[14] as never; mocks.conversationService = this; }
   } };
 });
-vi.mock("./conversation/prepare", async (importOriginal) => ({ ...await importOriginal<typeof import("./conversation/prepare")>(), routePrepare: () => mocks.prepareBase }));
+// main's platform for this file's launches: a describe sets it in beforeAll, as with the launch's other inputs.
+const launchPlatform = vi.hoisted(() => ({ value: "darwin" as "darwin" | "win32" }));
+vi.mock("./platform", async (importOriginal) => ({ ...await importOriginal<typeof import("./platform")>(), get PLATFORM() { return launchPlatform.value; } }));
+// What main passes each agent run site as its fence (conversation, sign-in, usage read, MCP command).
+const fenceProbe = vi.hoisted(() => ({ conversation: undefined as unknown, auth: undefined as unknown, usageRead: undefined as unknown, mcp: undefined as unknown, usage: undefined as undefined | { read(provider: string, lease: unknown, signal: AbortSignal): unknown } }));
+vi.mock("./conversation/prepare", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./conversation/prepare")>();
+  return { ...original, routePrepare: () => mocks.prepareBase, createAccountPrepare: (...args: Parameters<typeof original.createAccountPrepare>) => { fenceProbe.conversation = args[5]; return original.createAccountPrepare(...args); } };
+});
+vi.mock("./agentAuth/manager", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./agentAuth/manager")>();
+  return { ...original, AuthManager: class extends original.AuthManager { constructor(...args: ConstructorParameters<typeof original.AuthManager>) { super(...args); fenceProbe.auth = args[0].fence; } } };
+});
+vi.mock("./agentAuth/usageRead", async (importOriginal) => ({ ...await importOriginal<typeof import("./agentAuth/usageRead")>(), readUsage: vi.fn((_provider: unknown, _lease: unknown, options: { fence?: unknown }) => { fenceProbe.usageRead = options.fence; return Promise.resolve(null); }) }));
+// The MCP service's own options, read through the IPC wrapper main builds on it.
+vi.mock("./mcpConnectors/ipc", async (importOriginal) => {
+  const original = await importOriginal<typeof import("./mcpConnectors/ipc")>();
+  return { ...original, McpIpc: class extends original.McpIpc { constructor(...args: ConstructorParameters<typeof original.McpIpc>) { super(...args); fenceProbe.mcp = (Reflect.get(args[0], "options") as { fence?: unknown }).fence; } } };
+});
 // Control transport is exercised in its own socket tests; main wiring fixtures never open machine runtime sockets.
 vi.mock("./controlTransport", () => ({ startControlTransport: vi.fn(async () => ({ socket: "/tmp/doan-x/control.sock", close: async () => {} })) }));
 vi.mock("./starPromptStore", () => ({ createStarPrompt: mocks.createStarPrompt }));
@@ -189,8 +215,9 @@ vi.mock("node:fs/promises", async (importOriginal) => {
 vi.mock("./onboarding/completion", async (importOriginal) => ({ ...await importOriginal<typeof import("./onboarding/completion")>(), readCompletion: mocks.readCompletion }));
 vi.mock("./onboarding/machine", () => ({ runProcess: vi.fn(async () => ({ code: 1, stdout: "", stderr: "" })), probeShell: mocks.probeShell }));
 vi.mock("./agentSetup/runner", () => ({ runAgentSetup: mocks.runAgentSetup, osascriptAdmin: mocks.osascriptAdmin, setupEligibility: mocks.setupEligibility }));
-vi.mock("electron-updater", () => ({ MacUpdater: mocks.Updater }));
+vi.mock("electron-updater", () => ({ MacUpdater: mocks.Updater, NsisUpdater: mocks.Updater }));
 vi.mock("./update/service", async (importOriginal) => ({ ...await importOriginal<typeof import("./update/service")>(), hasFeedConfig: mocks.hasFeedConfig }));
+vi.mock("./update/eligibility", async (importOriginal) => ({ ...await importOriginal<typeof import("./update/eligibility")>(), windowsInstallEligibility: mocks.windowsEligibility }));
 vi.mock("./cli", async (importOriginal) => ({ setCliRuntimePath: vi.fn(), runInit: vi.fn(), cliEnv: (await importOriginal<typeof import("./cli")>()).cliEnv, cliCommand: mocks.cliCommand, runConfig: mocks.runConfig, readFolder: mocks.readFolder, runDesignSkill: mocks.runDesignSkill, runExport: mocks.runExport }));
 vi.mock("./shell", () => ({ startShell: mocks.startShell }));
 vi.mock("./runtime", async (importOriginal) => ({ ...await importOriginal<typeof import("./runtime")>(), startRuntime: mocks.startRuntime }));
@@ -209,7 +236,7 @@ vi.mock("./agentAuth/ipc", async (importOriginal) => {
 });
 vi.mock("./agentAuth/usageService", async (importOriginal) => {
   const original = await importOriginal<typeof import("./agentAuth/usageService")>();
-  return { ...original, UsageService: class extends original.UsageService { override trigger(event: Parameters<InstanceType<typeof original.UsageService>["trigger"]>[0]) { usageProbe.triggers.push(event); return super.trigger(event); } } };
+  return { ...original, UsageService: class extends original.UsageService { constructor(...args: ConstructorParameters<typeof original.UsageService>) { super(...args); fenceProbe.usage = args[0] as never; } override trigger(event: Parameters<InstanceType<typeof original.UsageService>["trigger"]>[0]) { usageProbe.triggers.push(event); return super.trigger(event); } } };
 });
 // What main hands the Install/Update opener; its file writes are covered in installCommand.test.ts.
 const installOpener = vi.hoisted(() => ({ open: vi.fn<(provider: string, facts: unknown) => Promise<string>>(), deps: [] as { dir: string }[] }));
@@ -267,6 +294,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   usageProbe.read = undefined;
   usageProbe.triggers.length = 0;
+  fenceProbe.conversation = fenceProbe.auth = fenceProbe.usageRead = fenceProbe.mcp = fenceProbe.usage = undefined;
   mocks.app.removeAllListeners();
   mocks.Window.instances.length = 0;
   mocks.ipc.clear();
@@ -274,6 +302,7 @@ beforeEach(async () => {
   mocks.Updater.instances.length = 0;
   mocks.nativeUpdater.removeAllListeners();
   mocks.setupEligibility.mockReturnValue(launchEligibility);
+  mocks.windowsEligibility.mockReturnValue(launchEligibility);
   mocks.hasFeedConfig.mockReturnValue(launchFeed);
   mocks.probeShell.mockResolvedValue(launchProbe);
   mocks.runAgentSetup.mockReturnValue(launchSetup === HELD ? new Promise(resolve => { settleSetup = resolve; }) : Promise.resolve(launchSetup));
@@ -920,6 +949,141 @@ test("inspect:get refuses other senders and bad requests without inspecting", as
     expect(await invoke("inspect:get", contents, null, bad)).toEqual({ ok: false, reason: "unavailable" });
   }
   expect(mocks.inspector.inspect).not.toHaveBeenCalled();
+});
+
+// macOS fences every agent run (ARCHITECTURE §7 'Fence'): main hands each run site its fence; only the Windows platform
+// decision may leave it out.
+test("on macOS every agent run site gets the userData fence", async () => {
+  const userData = { userData: "/tmp/doan-index-test" };
+  expect(fenceProbe.conversation).toMatchObject(userData);
+  expect(fenceProbe.auth).toEqual(userData);
+  expect(fenceProbe.mcp).toEqual(userData);
+  if (!fenceProbe.usage) throw new Error("no usage service");
+  await fenceProbe.usage.read("claude", {}, new AbortController().signal);
+  expect(fenceProbe.usageRead).toEqual(userData);
+});
+
+describe("on Windows", () => {
+  // Only a macOS launch subscribes to AppKit's notifications, so the map stays empty through these launches.
+  beforeAll(() => { launchPlatform.value = "win32"; mocks.notifications.clear(); });
+  afterAll(() => { launchPlatform.value = "darwin"; });
+
+  // Windows runs agents unfenced (platform.ts runsFenced): no run site may get a fence, or it would wrap the run in
+  // macOS' sandbox-exec.
+  test("no agent run site gets a fence", async () => {
+    expect(fenceProbe).toMatchObject({ conversation: undefined, auth: undefined, mcp: undefined });
+    if (!fenceProbe.usage) throw new Error("no usage service");
+    fenceProbe.usageRead = "unset";
+    await fenceProbe.usage.read("claude", {}, new AbortController().signal);
+    expect(fenceProbe.usageRead).toBeUndefined();
+  });
+
+  describe("in an installed copy", () => {
+    beforeAll(() => { launchCompletion = COMPLETE; launchEligibility = "eligible"; launchFeed = true; });
+    afterAll(() => { launchCompletion = { kind: "missing" }; launchEligibility = "dev"; launchFeed = false; });
+
+    // NsisUpdater stages on its own update-downloaded; Squirrel.Mac's native autoUpdater is never subscribed.
+    test("updates through the per-user install folder's eligibility and the NSIS updater's own staging", async () => {
+      await vi.waitFor(() => expect(mocks.Updater.instances).toHaveLength(1));
+      expect(mocks.setupEligibility).not.toHaveBeenCalled();
+      expect(mocks.windowsEligibility).toHaveBeenCalledWith({ exePath: process.execPath, localAppData: process.env.LOCALAPPDATA, isPackaged: true });
+      expect(mocks.nativeUpdater.listenerCount("update-downloaded")).toBe(0);
+      const updater = mocks.Updater.instances[0]!;
+      updater.emit("update-available", { version: "0.2.0" });
+      updater.emit("update-downloaded", { version: "0.2.0" });
+      const snapshot = await invoke("update:get", window().webContents, null) as { state: { kind: string } };
+      expect(snapshot.state.kind).toBe("ready");
+    });
+  });
+
+  test("names the app for toasts with the installer's appId and registers doan://", () => {
+    expect(mocks.app.setAppUserModelId).toHaveBeenCalledWith("design.doan.app");
+    expect(mocks.app.setAsDefaultProtocolClient).toHaveBeenCalledWith("doan");
+  });
+
+  test("overlays the caption buttons on an opaque header, with no menu bar, Dock icon or AppKit notifications", () => {
+    expect(window().options).toMatchObject({ titleBarStyle: "hidden", titleBarOverlay: { height: 56 } });
+    expect(window().options).not.toHaveProperty("vibrancy");
+    expect(window().options).not.toHaveProperty("trafficLightPosition");
+    expect(window().setMenuBarVisibility).toHaveBeenCalledWith(false);
+    expect(mocks.dockIcon).not.toHaveBeenCalled();
+    expect(mocks.notifications.size).toBe(0);
+    // No forced setting to read: the locale's own cycle (en-US is 12-hour).
+    expect(window().options.webPreferences).toMatchObject({ additionalArguments: ["--doan-clock-hour12=1"] });
+  });
+
+  test("lays the menu out the Windows way, without macOS-only roles", () => {
+    expect(template().map(menu => menu.label ?? menu.role)).toEqual(["File", "Edit", "View", "Go", "Help"]);
+    const labels = (name: string) => (template().find(menu => menu.label === name)?.submenu as MenuItemConstructorOptions[]).map(entry => entry.label ?? entry.role ?? entry.type);
+    expect(labels("File")).toEqual(["New Conversation", "Add Projects…", "separator", "Settings…", "separator", "Close Window", "separator", "Exit"]);
+    expect(labels("Help")).toEqual(["About Doan", "Check for Updates…"]);
+    expect(JSON.stringify(template())).not.toMatch(/services|hide|unhide|startSpeaking|windowMenu|"about"/);
+    item("Exit").click?.({} as never, undefined, {} as never);
+    expect(mocks.app.quit).toHaveBeenCalledOnce();
+  });
+
+  test("the header's menu button opens the application menu at the point it gives", async () => {
+    mocks.menuPopup.mockImplementation((options: { callback(): void }) => options.callback());
+    await invoke("app-menu:popup", window().webContents, null, { x: 16, y: 48 });
+    expect(mocks.menuPopup).toHaveBeenCalledExactlyOnceWith({ window: window(), x: 16, y: 48, callback: expect.any(Function) });
+    for (const bad of [null, { x: 8 }, { x: -1, y: 4 }, { x: 1, y: Number.NaN }, { x: 1, y: 2, z: 3 }]) await invoke("app-menu:popup", window().webContents, null, bad);
+    expect(mocks.menuPopup).toHaveBeenCalledOnce();
+  });
+
+  test("closing the window quits instead of hiding", () => {
+    const event = { preventDefault: vi.fn() };
+    window().emit("close", event);
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+    expect(mocks.app.quit).toHaveBeenCalledOnce();
+    expect(window().hide).not.toHaveBeenCalled();
+  });
+
+  test("a second launch's link goes to the link queue; its background flag leaves the window alone", () => {
+    mocks.app.emit("second-instance", {}, ["C:\\Doan\\Doan.exe", "--doan-launch=background"]);
+    expect(window().show).not.toHaveBeenCalled();
+    mocks.app.emit("second-instance", {}, ["C:\\Doan\\Doan.exe", "doan://open?root=C:%2Fr&canvas=.doan%2Fcanvases%2Fa.html"]);
+    expect(window().show).not.toHaveBeenCalled();
+    mocks.app.emit("second-instance", {}, ["C:\\Doan\\Doan.exe"]);
+    expect(window().show).toHaveBeenCalledOnce();
+  });
+
+  // Asked for both, Windows shows only a folder picker; folders come by drag and drop.
+  test("the attach dialog picks files only", async () => {
+    await invoke("attachments:choose", window().webContents, null);
+    expect(mocks.dialog.showOpenDialog).toHaveBeenCalledExactlyOnceWith(window(), { title: "Attach Files", properties: ["openFile", "multiSelections"] });
+  });
+
+  test("the caption buttons take the shown screen's surface", async () => {
+    await invoke("window:chrome-surface", window().webContents, null, "panel");
+    await invoke("window:chrome-surface", window().webContents, null, "app");
+    await invoke("window:chrome-surface", window().webContents, null, "#000");
+    expect(window().setTitleBarOverlay.mock.calls).toEqual([[{ color: "#ffffff", symbolColor: "#0f0f0f", height: 56 }], [{ color: "#f1f1f2", symbolColor: "#0f0f0f", height: 56 }]]);
+  });
+
+  // A page loaded again starts on Home, and Welcome's cleanup never ran in the page it replaced. The reset waits for the
+  // new page to commit, and a window whose caption already has the header's surface is left alone: a setTitleBarOverlay
+  // while the first page loads left the window blank on Windows.
+  test("a new page in the main window gives the caption buttons the header's surface again", async () => {
+    await invoke("window:chrome-surface", window().webContents, null, "panel");
+    window().setTitleBarOverlay.mockClear();
+    window().webContents.emit("did-start-navigation", {}, "file:///index.html", false, true);
+    window().webContents.emit("did-navigate-in-page", {}, "file:///index.html#x", true);
+    expect(window().setTitleBarOverlay).not.toHaveBeenCalled();
+    window().webContents.emit("did-navigate", {}, "file:///index.html");
+    window().webContents.emit("did-navigate", {}, "file:///index.html");
+    expect(window().setTitleBarOverlay.mock.calls).toEqual([[{ color: "#f1f1f2", symbolColor: "#0f0f0f", height: 56 }]]);
+  });
+
+  test("the first page's load leaves the caption buttons alone", () => {
+    window().webContents.emit("did-start-navigation", {}, "file:///index.html", false, true);
+    window().webContents.emit("did-navigate", {}, "file:///index.html");
+    expect(window().setTitleBarOverlay).not.toHaveBeenCalled();
+  });
+
+  test("Open Notification Settings opens Windows Settings' Notifications page", async () => {
+    expect(await invoke("notifications:open-settings", window().webContents, null)).toBe(true);
+    expect(mocks.electronShell.openExternal).toHaveBeenCalledExactlyOnceWith("ms-settings:notifications");
+  });
 });
 
 describe("design skills", () => {
@@ -2693,6 +2857,17 @@ describe("main-window setup and settings", () => {
     expect(mocks.runConfig).toHaveBeenCalledWith("/bundled/doan", ROOT, ["--token-css", `${ROOT}/tokens.css`]);
   });
 
+  // One dialog picks a file or a folder; a page that asked for one of them gets a dialog for only that (Windows').
+  test("config:choose opens the shared path dialog the page asked for", async () => {
+    mocks.shell.entries.mockReturnValue([LIST]);
+    const created = window();
+    for (const [pick, title, properties] of [[undefined, "Add File or Folder", ["openFile", "openDirectory"]], ["file", "Add File", ["openFile"]], ["folder", "Add Folder", ["openDirectory"]]] as const) {
+      mocks.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+      expect(await invoke("config:choose", created.webContents, null, pick === undefined ? { root: ROOT, kind: "serve" } : { root: ROOT, kind: "serve", pick })).toEqual({ kind: "cancelled" });
+      expect(mocks.dialog.showOpenDialog).toHaveBeenLastCalledWith(created, { title, properties, defaultPath: ROOT });
+    }
+  });
+
   test("install pages: only the two fixed URLs open", async () => {
     expect(await invoke("setup:open-external", window().webContents, null, { target: "codex" })).toBe(true);
     expect(mocks.electronShell.openExternal).toHaveBeenCalledExactlyOnceWith("https://learn.chatgpt.com/docs/codex/cli");
@@ -3103,6 +3278,17 @@ describe("Add Projects page session", () => {
     expect(await invoke("add-projects:inspect", contents, null, { sessionId, requestId: "r", path: "relative" })).toEqual(REFUSED);
     expect(await invoke("add-projects:inspect", contents, null, { sessionId, requestId: "r", url: "https://gitlab.com/acme/studio" })).toEqual(REFUSED);
     expect(mocks.projects.canonicalFolder).not.toHaveBeenCalled();
+  });
+
+  // The refusal reaches the window as a generic message; the log names the channel only, never the request's paths.
+  test("a malformed page or first-run request is logged by its channel", async () => {
+    const contents = window().webContents, sessionId = await pageSession();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await invoke("add-projects:inspect", contents, null, { sessionId, requestId: "r", path: "relative/secret" })).toEqual(REFUSED);
+      expect(await invoke("onboarding:inspect", contents, null, { sessionId, requestId: "r", path: "relative/secret" })).toEqual(REFUSED);
+      expect(error.mock.calls).toEqual([["doan: add-projects:inspect request refused as malformed"], ["doan: onboarding:inspect request refused as malformed"]]);
+    } finally { error.mockRestore(); }
   });
 
   test("the page has its own session, apart from first run's, and publishes its changes on its own channel", async () => {
@@ -4081,6 +4267,80 @@ describe("background onboarding launch and start", () => {
     mocks.app.isActive.mockReturnValue(true);
     expect(() => mocks.app.emit("did-become-active")).not.toThrow();
     expect(window().show).not.toHaveBeenCalled();
+  });
+});
+
+// A launch on Windows brings its first window forward; where the foreground lock refuses focus, the taskbar button
+// flashes until the window gets it.
+describe("the first window's focus at launch", () => {
+  const CHECK_MS = 1000;
+  async function launch({ platform, background }: { platform: "darwin" | "win32"; background: boolean }) {
+    vi.resetModules();
+    vi.clearAllMocks();
+    mocks.app.removeAllListeners();
+    mocks.Window.instances.length = 0;
+    mocks.ipc.clear();
+    mocks.notifications.clear();
+    mocks.app.isActive.mockReturnValue(false);
+    launchPlatform.value = platform;
+    const argv = process.argv;
+    process.argv = background ? [...argv, "--doan-launch=background"] : argv;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await import("./index");
+      await vi.waitFor(() => expect(mocks.Window.instances).toHaveLength(1));
+    } finally { process.argv = argv; }
+  }
+  afterEach(() => { vi.useRealTimers(); launchPlatform.value = "darwin"; });
+
+  test("a Windows launch focuses the window and flashes it when focus is refused, until it gets focus", async () => {
+    await launch({ platform: "win32", background: false });
+    expect(window().focus).toHaveBeenCalled();
+    expect(window().showInactive).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(CHECK_MS);
+    expect(window().flashFrame).toHaveBeenCalledExactlyOnceWith(true);
+    window().emit("focus");
+    expect(window().flashFrame).toHaveBeenLastCalledWith(false);
+  });
+
+  test("a Windows launch whose window got focus does not flash", async () => {
+    await launch({ platform: "win32", background: false });
+    window().isFocused.mockReturnValue(true);
+    vi.advanceTimersByTime(CHECK_MS);
+    expect(window().flashFrame).not.toHaveBeenCalled();
+  });
+
+  test("a Windows background launch shows the window inactive and flashes without taking focus", async () => {
+    await launch({ platform: "win32", background: true });
+    expect(window().showInactive).toHaveBeenCalledOnce();
+    expect(window().flashFrame).toHaveBeenCalledExactlyOnceWith(true);
+    vi.advanceTimersByTime(CHECK_MS);
+    expect(window().focus).not.toHaveBeenCalled();
+    expect(window().flashFrame).toHaveBeenCalledOnce();
+  });
+
+  // A toast whose Notification is gone reaches only handleActivation, which names no conversation.
+  test("a Windows launch handles toast activations by bringing the window forward, flashing when focus is refused", async () => {
+    await launch({ platform: "win32", background: false });
+    await vi.waitFor(() => expect(mocks.Notification.handleActivation).toHaveBeenCalledOnce());
+    window().isFocused.mockReturnValue(true);
+    vi.advanceTimersByTime(CHECK_MS);
+    window().isFocused.mockReturnValue(false);
+    window().focus.mockClear();
+    const activated = mocks.Notification.handleActivation.mock.calls[0]![0] as (details: { type: string; arguments: string }) => void;
+    activated({ type: "click", arguments: "" });
+    expect(window().focus).toHaveBeenCalledOnce();
+    expect(window().webContents.send).not.toHaveBeenCalledWith("notifications:click", expect.anything());
+    vi.advanceTimersByTime(CHECK_MS);
+    expect(window().flashFrame).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  test("a macOS launch neither focuses nor flashes the window", async () => {
+    await launch({ platform: "darwin", background: false });
+    vi.advanceTimersByTime(CHECK_MS);
+    expect(window().focus).not.toHaveBeenCalled();
+    expect(window().flashFrame).not.toHaveBeenCalled();
+    expect(mocks.Notification.handleActivation).not.toHaveBeenCalled();
   });
 });
 

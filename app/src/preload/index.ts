@@ -1,4 +1,5 @@
 import type { ControlUiRequest, ControlTerminal, ControlReceipt } from "../main/controlOperations";
+import type { Platform } from "../platform/labels";
 import type { WorkItem } from "../main/workState";
 import type { ConversationWork } from "../main/conversationWork";
 import type { OpenAnswer, OpenAsk, OpenLinkResult } from "../main/deepLinks";
@@ -30,7 +31,7 @@ import type { FolderFocus, ProjectInitResult } from "../main/shell";
 import type { FolderPurpose, LocateResult, NewFolderResult, MenuCommand, MenuInputs, ProjectInitRequest, RemoveResult, TokenCssChoice, ViewCommand } from "../main/index";
 import type { SettingsPageTarget, SettingsSection } from "../main/settings";
 import type { InstallResult } from "../main/installCommand";
-import type { ConfigChoice, ConfigKind, ConfigReply } from "../main/configBridge";
+import type { ConfigChoice, ConfigKind, ConfigReply, ServePick } from "../main/configBridge";
 import type { Preferences, PreferencesPatch, PreferencesSnapshot, PreferencesWriteReply } from "../main/preferences";
 import type { NotificationTarget } from "../main/notifications";
 import type { TestNotificationReply } from "../main/notifyService";
@@ -98,6 +99,8 @@ function clockHour12(argv: readonly string[]): boolean {
 const api = {
   // Whether the clock reads in 12-hour form (macOS's setting when this window opened; a change applies after a restart).
   clockHour12: clockHour12(process.argv),
+  // The platform the window runs on, for shortcut labels and names (platform/labels.ts); main's own is main/platform.ts.
+  platform: (process.platform === "win32" ? "win32" : "darwin") as Platform,
   // Subscribe before getWork so a signal received during the read is not lost.
   getWork: (): Promise<WorkItem[]> => ipcRenderer.invoke("work:get"),
   onWorkChanged(listener: (items: WorkItem[]) => void): () => void {
@@ -511,6 +514,10 @@ const api = {
   sendTestNotification: (): Promise<TestNotificationReply | null> => ipcRenderer.invoke("notifications:test"),
   // macOS's Notifications pane; the URL is main's.
   openNotificationSettings: (): Promise<boolean> => ipcRenderer.invoke("notifications:open-settings"),
+  // Windows: the header's menu button opens the application menu at this window point (its bottom-left).
+  popupAppMenu: (at: { x: number; y: number }): Promise<null> => ipcRenderer.invoke("app-menu:popup", at),
+  // Windows: the surface under the caption buttons on the shown screen (first run's Welcome is the panel).
+  setChromeSurface: (surface: "panel" | "app"): Promise<null> => ipcRenderer.invoke("window:chrome-surface", surface),
   // Runs the bundled doan for its version; agent tool facts come from main's cache.
   readAbout: (): Promise<AboutRead | null> => ipcRenderer.invoke("about:read"),
   // Main writes what About last read; resolves after the clipboard write settled.
@@ -558,7 +565,7 @@ const api = {
   endConfigSession: (): Promise<void> => ipcRenderer.invoke("config:session-end"),
   readConfig: (root: string): Promise<ConfigReply> => ipcRenderer.invoke("config:read", { root }),
   // A sheet on this window; only the choice id goes back in writeConfig.
-  chooseConfigPath: (root: string, kind: ConfigKind): Promise<ConfigChoice> => ipcRenderer.invoke("config:choose", { root, kind }),
+  chooseConfigPath: (root: string, kind: ConfigKind, pick?: ServePick): Promise<ConfigChoice> => ipcRenderer.invoke("config:choose", pick === undefined ? { root, kind } : { root, kind, pick }),
   writeConfig: (request: ConfigWrite): Promise<ConfigReply> => ipcRenderer.invoke("config:write", request),
   // A notification was clicked; main has already shown and focused the window. Interpret with notificationTarget.
   onNotificationClick(listener: (target: NotificationTarget) => void): () => void {

@@ -50,6 +50,7 @@ function userServer(name: string): string {
 }
 function service(over: Partial<McpServiceOptions> = {}): McpService {
   return new McpService({
+    fenceRule: "win32",
     store, preferences, realHome: realHome(), userDataDir: dir, antigravityProfileDir: agyProfile, spawn: cli.spawn, spawnPty: cli.spawnPty, baseArgs: BASE_ARGS,
     auth: {
       state: provider => states[provider],
@@ -157,6 +158,15 @@ describe("connect", () => {
       expect(row(s, provider, "doan-notion")?.failure).toBe("failed");
       expect(log.mock.calls).toEqual([["doan: MCP connect failed (failed, exit 1)"]]);
     });
+  });
+
+  it.each(["claude", "grok"] as const)("on darwin a %s Connect without a fence runs no command and fails", async provider => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const s = service({ fenceRule: "darwin" });
+    s.connect(provider, "doan-notion");
+    await s.idle();
+    expect(cli.commands(provider)).toEqual([]);
+    expect(row(s, provider, "doan-notion")?.failure).toBe("failed");
   });
 
   it("Claude registers the preset, signs in through a pty with the link file and opens the hook's link once", async () => {

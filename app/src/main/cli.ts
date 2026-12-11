@@ -4,6 +4,8 @@ import { accessSync, constants as fsConstants, statSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { CLI_TIMEOUT_MS, folderState, type CliRun, type FolderState } from "./folderState";
 import { launchEnv } from "./launchEnv";
+import { win32 } from "node:path";
+import { cliFileName, envPath, PLATFORM, spawnOptions, withPath, type Platform } from "./platform";
 
 // The CLI uses this app instance's actual userData for source validation, including isolated launches.
 let appRuntimePath: string | undefined;
@@ -16,8 +18,10 @@ export type FolderView = FolderState | { kind: "notFound"; code?: string };
 
 // A packaged app never falls back to PATH: another doan version there could
 // break the init/ls contract the app depends on.
-export function cliCommand(env: NodeJS.ProcessEnv = process.env, packaged = false, resourcesPath = ""): string {
-  return env.DOAN_CLI || (packaged ? `${resourcesPath.replace(/\/+$/, "")}/bin/doan` : "doan");
+export function cliCommand(env: NodeJS.ProcessEnv = process.env, packaged = false, resourcesPath = "", platform: Platform = PLATFORM): string {
+  if (env.DOAN_CLI) return env.DOAN_CLI;
+  if (!packaged) return "doan";
+  return platform === "win32" ? win32.join(resourcesPath, "bin", cliFileName(platform)) : `${resourcesPath.replace(/\/+$/, "")}/bin/doan`;
 }
 
 // `--repo` never walks up, so a saved folder is read as itself. `{cwd}` is for a
@@ -97,10 +101,12 @@ function executable(path: string): boolean {
 // spawn searches the child's PATH, so with git init's login PATH a bare `doan` is first resolved on the app's own.
 function runCli(cli: string, args: string[], cwd: string | undefined, timeoutMs: number, git: CliEnv = {}): Promise<CliRun> {
   return new Promise((resolve) => {
-    const own = process.env.PATH ?? "";
-    const env = { ...launchEnv(process.env), ...(appRuntimePath ? { DOAN_RUNTIME: appRuntimePath } : {}), ...(own ? { PATH: own } : {}), ...git };
-    const command = git.PATH !== undefined && !cli.includes("/") ? findOnPath(own, cli, executable) ?? cli : cli;
-    const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const own = envPath(process.env) ?? "";
+    const base = { ...launchEnv(process.env), ...(appRuntimePath ? { DOAN_RUNTIME: appRuntimePath } : {}) };
+    const env = { ...(own ? withPath(base, own) : base), ...git };
+    const bare = PLATFORM === "win32" ? !/[\\/]/.test(cli) : !cli.includes("/");
+    const command = git.PATH !== undefined && bare ? findOnPath(own, cli, executable, PLATFORM, process.env.PATHEXT) ?? cli : cli;
+    const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], ...spawnOptions(PLATFORM, false) });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     let settled = false;

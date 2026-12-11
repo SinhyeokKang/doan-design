@@ -107,9 +107,13 @@ func TestWorkSession(t *testing.T) {
 	}
 }
 
-func TestCanvasLinkFixtures(t *testing.T) {
+func TestCanvasLinkFixtures(t *testing.T) { canvasLinkFixtures(t, "") }
+
+// canvasLinkFixtures runs the shared cases of one platform ("" for macOS, "win32" for Windows): canvasLink reads the
+// host's path separator, so each platform's cases run on that platform.
+func canvasLinkFixtures(t *testing.T, platform string) {
 	var fixtures struct {
-		Build []struct{ Name, Root, Path, Frame, Expected string }
+		Build []struct{ Name, Platform, Root, Path, Frame, Expected string }
 	}
 	data, err := os.ReadFile("../../../schema/fixtures/open-link/cases.json")
 	if err != nil {
@@ -118,16 +122,21 @@ func TestCanvasLinkFixtures(t *testing.T) {
 	if err = json.Unmarshal(data, &fixtures); err != nil {
 		t.Fatal(err)
 	}
-	if len(fixtures.Build) == 0 {
-		t.Fatal("no fixtures")
-	}
+	ran := 0
 	for _, tt := range fixtures.Build {
+		if tt.Platform != platform {
+			continue
+		}
+		ran++
 		t.Run(tt.Name, func(t *testing.T) {
 			want := strings.Split(tt.Expected, "&frame=")[0]
 			if got := canvasLink(tt.Root, tt.Path); got != want {
 				t.Fatalf("%s != %s", got, want)
 			}
 		})
+	}
+	if ran == 0 {
+		t.Fatalf("no %q fixtures", platform)
 	}
 }
 

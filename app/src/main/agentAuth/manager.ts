@@ -6,7 +6,7 @@ import { ACP_PROTOCOL_VERSION, AcpConnection, AcpError } from "../conversation/a
 import { CodexDispatcher, RpcError } from "../conversation/dispatcher";
 import { drainOutput, OwnedGroup } from "../conversation/process";
 import { object } from "../conversation/sessions";
-import { AGY_OPEN, AUTH_LINK_FILE, BROWSER_HOOK, acceptsAcpServer, callbackAddress, forwardCallback, signInLink, type SignInLink } from "./antigravity";
+import { agyOpen, AUTH_LINK_FILE, browserHook, acceptsAcpServer, callbackAddress, forwardCallback, signInLink, type SignInLink } from "./antigravity";
 import { probeShell } from "../onboarding/machine";
 import { findOnPath } from "../onboarding/states";
 import { readRegularFileNoFollowSync } from "../regularFile";
@@ -17,6 +17,9 @@ import { CODEX_RETIRED_SETTINGS, label, PROVIDER_AUTH, type ProviderAuth } from 
 import { authStatus, checkVerdict, initialAuthState, transition } from "./state";
 import type { AuthStorage, CleanupRecord } from "./storage";
 import { PROVIDERS, type AccountConnection, type AuthEvent, type AuthMetadata, type AuthRejection, type AuthState, type AuthStatusDto, type AuthTransition, type CheckResult, type Provider, type SignInResult, type ToolFacts } from "./types";
+import { pathFor, PLATFORM, spawnOptions, type Platform } from "../platform";
+import { fenceMissing } from "./fenceGate";
+import { agentLaunch, browserHookValue, isolatedHome, locateProviderCli } from "./windowsAuth";
 
 // exit is the leader alone. gone also waits for the group and its bounded output drain.
 export interface AuthProcess { onOutput(listener: (text: string, stream?: "stderr") => void): void; exit: Promise<number | null>; gone: Promise<void>; stop(): void; write?(text: string): void }
@@ -50,7 +53,11 @@ export interface AuthManagerOptions {
   mcpLogout?(provider: Provider, request: McpLogoutRequest): Promise<{ failed: string[] }>;
   // The outer fence (profileFencedCommand) for Claude's MCP logout commands and every process covered by fencedEverywhere: `claude
   // mcp list` starts the servers .claude.json names, which a fenced agent can write.
+  // Without it only Windows runs these unfenced (fenceGate.ts); on macOS they are refused.
   fence?: { userData: string; exec?: string };
+  // The platform whose fence rule applies, PLATFORM by default; tests that run providers unfenced on macOS pass win32.
+  fenceRule?: Platform;
+  platform?: Platform;
 }
 export interface WriteOptions { stop?: boolean }
 interface Run { code: number | null; stdout: string; stderr: string }
@@ -103,6 +110,9 @@ export class AuthManager {
   private closed = false;
   private readonly adapters: Record<Provider, ProviderAuth>;
   private readonly newId: () => string;
+  private get platform(): Platform { return this.options.platform ?? PLATFORM; }
+  private get delimiter(): string { return pathFor(this.platform).delimiter; }
+  private ownedScript(script: { name: string; script: string }): string { return this.options.storage.ownedScript(script.name, script.script); }
   constructor(private readonly options: AuthManagerOptions) {
     this.adapters = options.adapters ?? PROVIDER_AUTH; this.newId = options.newId ?? randomUUID;
     for (const provider of PROVIDERS) this.states.set(provider, initialAuthState(provider, null));
@@ -291,9 +301,9 @@ export class AuthManager {
     this.admit(provider);
     const { command, env: launched, profileDir, promptSuggestion } = await this.launch(provider);
     // agy starts its own sign-in through `open` when its token is unusable; the shim records that instead (acpRunner).
-    const shim = provider === "antigravity" ? this.options.storage.ownedScript(AGY_OPEN.name, AGY_OPEN.script) : null;
-    if (shim?.includes(":")) throw new Error("browser_hook_unusable");
-    const env = shim ? { ...launched, PATH: `${dirname(shim)}:${launched.PATH}` } : launched;
+    const shim = provider === "antigravity" ? this.ownedScript(agyOpen(this.platform)) : null;
+    if (shim?.includes(this.delimiter)) throw new Error("browser_hook_unusable");
+    const env = shim ? { ...launched, PATH: `${dirname(shim)}${this.delimiter}${launched.PATH}` } : launched;
     // A sign-in or sign-out may have started while the CLI was being located.
     this.admit(provider);
     // quiet: a conversation run whose turn ended while its background work goes on. A sign-out or replacement stops it
@@ -582,16 +592,18 @@ export class AuthManager {
     const { command, env, profileDir } = await this.launch(provider, attemptId);
     if (this.stopRequests.has(attemptId)) throw new Cancelled();
     const adapter = this.adapters[provider];
-    const shim = this.options.storage.ownedScript(AGY_OPEN.name, AGY_OPEN.script);
-    if (shim.includes(":")) throw new Error("browser_hook_unusable");
+    const shim = this.ownedScript(agyOpen(this.platform));
+    if (shim.includes(this.delimiter)) throw new Error("browser_hook_unusable");
     const hooked = hookLinks(join(this.options.storage.root, "tmp"), raw => {
       const link = signInLink(raw);
       if (link && onLink(link)) child.stop();
     });
-    const launch = this.options.fence && profileFencedCommand(provider, { ...this.options.fence, authLink: hooked.file }, profileDir, command, [...adapter.args, ...adapter.acp!.args]);
+    const acpArgs = [...adapter.args, ...adapter.acp!.args];
+    const launch = this.options.fence ? profileFencedCommand(provider, { ...this.options.fence, authLink: hooked.file }, profileDir, command, acpArgs)
+      : fenceMissing(this.options.fence, this.options.fenceRule) ? null : { command, args: acpArgs };
     if (!launch) { hooked.close(); throw new Error("the fence could not be built"); }
     let child: AuthProcess;
-    try { child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env: { ...env, ...hooked.env, PATH: `${dirname(shim)}:${env.PATH}` }, input: true }); }
+    try { child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env: { ...env, ...hooked.env, PATH: `${dirname(shim)}${this.delimiter}${env.PATH}` }, input: true }); }
     catch (error) { hooked.close(); throw error; }
     const owned = this.processes.get(attemptId) ?? new Set();
     owned.add(child); this.processes.set(attemptId, owned);
@@ -739,19 +751,19 @@ export class AuthManager {
     // Grok starts the servers its HOME's .claude.json names, and never writes the file itself; one a turn wrote before
     // the fence closed it goes.
     if (provider === "grok") this.options.storage.removePlanted(provider, GROK_HOME_CLAUDE_JSON, profile);
-    return { command: located.command, env: this.childEnv(provider, located.path, profileDir, added), profileDir, ...(located.promptSuggestion === undefined ? {} : { promptSuggestion: located.promptSuggestion }) };
+    return { command: located.command, env: await this.childEnv(provider, located.path, profileDir, added), profileDir, ...(located.promptSuggestion === undefined ? {} : { promptSuggestion: located.promptSuggestion }) };
   }
-  private childEnv(provider: Provider, path: string, profileDir: string, added: Record<string, string>): Record<string, string> {
+  private async childEnv(provider: Provider, path: string, profileDir: string, added: Record<string, string>): Promise<Record<string, string>> {
     let extra = { ...this.adapters[provider].env, ...added };
     if (this.adapters[provider].hookLink) {
-      // A colon separates browsers in $BROWSER, so a hook path containing one cannot be used.
-      const hook = this.options.storage.ownedScript(BROWSER_HOOK.name, BROWSER_HOOK.script);
-      if (hook.includes(":")) throw new Error("browser_hook_unusable");
-      extra = { ...extra, BROWSER: hook };
+      // The path list separator also separates browsers in $BROWSER, so a hook path containing one cannot be used.
+      const hook = this.ownedScript(browserHook(this.platform));
+      if (hook.includes(this.delimiter)) throw new Error("browser_hook_unusable");
+      extra = { ...extra, BROWSER: await browserHookValue(hook, this.platform) };
     }
-    const env = providerEnv({ provider, inherited: this.options.inherited, path, profileDir, appRuntime: this.options.appRuntime, extra });
+    const env = providerEnv({ provider, inherited: this.options.inherited, path, profileDir, appRuntime: this.options.appRuntime, extra }, this.platform);
     if (!env.ok) throw new Error(env.code);
-    return env.env;
+    return isolatedHome(provider, env.env, profileDir, this.platform);
   }
 
   // A provider command in a Doan-owned directory outside the profiles, such as a pending MCP logout's temporary CODEX_HOME.
@@ -760,7 +772,7 @@ export class AuthManager {
     if (this.closed) throw new Error("busy");
     const located = await this.options.locate(provider);
     if (!located) throw new Error("cli_missing");
-    return { command: located.command, env: this.childEnv(provider, located.path, profileDir, {}) };
+    return { command: located.command, env: await this.childEnv(provider, located.path, profileDir, {}) };
   }
 
   // Resolves only after the process group is gone, so no result outruns its process.
@@ -769,7 +781,9 @@ export class AuthManager {
     // A cancel, window close or quit can arrive while the CLI is located, before there is a process to stop.
     if (this.stopRequests.has(attemptId)) throw new Cancelled();
     const full = [...this.adapters[provider].args, ...args];
-    const launch = (fenced || fencedEverywhere(provider)) && this.options.fence ? profileFencedCommand(provider, this.options.fence, profileDir, command, full) : { command, args: full };
+    const outer = fenced || fencedEverywhere(provider);
+    if (outer && fenceMissing(this.options.fence, this.options.fenceRule)) throw new Error("the fence could not be built");
+    const launch = outer && this.options.fence ? profileFencedCommand(provider, this.options.fence, profileDir, command, full) : { command, args: full };
     if (!launch) throw new Error("the fence could not be built");
     const child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env });
     const owned = this.processes.get(attemptId) ?? new Set();
@@ -951,7 +965,8 @@ function replaceAccount(metadata: AuthMetadata, provider: Provider, connection: 
 }
 
 export const spawnAuthProcess: Spawn = (command, args, { cwd, env, input }) => {
-  const child = spawn(command, args, { cwd, env, detached: true, stdio: [input ? "pipe" : "ignore", "pipe", "pipe"] });
+  const run = agentLaunch(command, args, env);
+  const child = spawn(run.command, run.args, { cwd, env, ...spawnOptions(), ...(run.verbatim ? { windowsVerbatimArguments: true } : {}), stdio: [input ? "pipe" : "ignore", "pipe", "pipe"] });
   // A login that exits first closes the pipe; a late write must not crash main.
   child.stdin?.on("error", () => {});
   let release!: () => void;
@@ -983,7 +998,8 @@ export function shellLocator(inherited: NodeJS.ProcessEnv, adapters: Record<Prov
     const probe = await probeShell(inherited);
     if (!probe.ok) return null;
     const shell = probe.promptSuggestion ? { promptSuggestion: probe.promptSuggestion } : {};
-    const command = findOnPath(probe.path, adapters[provider].command, path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile(); } catch { return false; } });
+    const exists = (path: string) => { try { accessSync(path, constants.X_OK); return statSync(path).isFile(); } catch { return false; } };
+    const command = PLATFORM === "win32" && adapters === PROVIDER_AUTH ? locateProviderCli(provider, probe.path, exists, inherited).command : findOnPath(probe.path, adapters[provider].command, exists);
     return command ? { command, path: probe.path, ...shell } : null;
   };
 }

@@ -1,7 +1,8 @@
 import type { ControlExecution, ControlProjectConfigChange } from "../main/controlOperations";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { DropdownMenu } from "radix-ui";
 import { Check, CircleAlert, Copy, File as FileIcon, Folder as FolderIcon, GitBranch } from "lucide-react";
-import type { ConfigChoice, ConfigKind, ConfigReply, ConfiguredSource } from "../main/configBridge";
+import type { ConfigChoice, ConfigKind, ConfigReply, ConfiguredSource, ServePick } from "../main/configBridge";
 import type { FolderFocus } from "../main/shell";
 import { homeOrAbove, projectKeepsLocal } from "../main/storage";
 import type { FolderEntry } from "../main/view";
@@ -26,6 +27,7 @@ import {
 import { projectHue, projectInitial } from "./shellNavigation";
 import { StorageDescription } from "./StorageChoice";
 import { STORAGE_LABELS, storageSectionView, storedNote, switchNote, type StorageChoice, type SwitchNote } from "./storageRules";
+import { DEVICE, FILE_MANAGER, picksFileOrFolder } from "./windowPlatform";
 
 type Config = Extract<ConfigReply, { kind: "config" }>;
 type PickedPath = Extract<ConfigChoice, { kind: "selected" }>;
@@ -50,7 +52,7 @@ const SWITCH_NOTES: Record<SwitchNote, ReactNode> = {
   createdRepository: <>Created a Git repository here. Doan’s lines stay in <code>.gitattributes</code>.</>,
 };
 const STORED_NOTES = { commit: <> · Stored in <code>.doan/config.json</code> in this worktree. Commit it so your team gets these settings.</>,
-  thisMac: <> · Stored in <code>.doan/config.json</code> in this worktree, on this Mac only.</>, plain: <> · Stored in <code>.doan/config.json</code> in this worktree.</> };
+  thisMac: <> · Stored in <code>.doan/config.json</code> in this worktree, on this {DEVICE} only.</>, plain: <> · Stored in <code>.doan/config.json</code> in this worktree.</> };
 const UNTRACK_COMMAND = "git rm -r --cached .doan";
 type Recovery = Extract<RowAction, "setUp" | "locate" | "retry">;
 
@@ -98,6 +100,9 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   const [copied, setCopied] = useState<"idle" | "copied" | "failed">("idle");
   const [choice, setChoice] = useState<{ choiceId: string; path: string } | null>(null);
   const [sourcePick, setSourcePick] = useState<PickedPath | null>(null);
+  // Windows' File… and Folder… menu, and the item picked until the menu has closed.
+  const [serveMenu, setServeMenu] = useState(false);
+  const servePick = useRef<ServePick | null>(null);
   // The source whose Remove is being confirmed, as its name and repository when Remove was pressed.
   const [removingSource, setRemovingSource] = useState<ConfiguredSource | null>(null);
   // The first source's name after a write moved it under `.doan/sources/<name>/`; kept until Dismiss or leaving the page.
@@ -285,7 +290,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     return () => clearTimeout(timer);
   }, [copied]);
   // Runs a section’s native path choice and keeps its resulting write on the inspected root.
-  async function choose(kind: ConfigKind, target: SourceTarget = { kind: "add" }) {
+  async function choose(kind: ConfigKind, target: SourceTarget = { kind: "add" }, pick?: ServePick) {
     // The confirmation counts: its controls are drawn enabled and only the modal dialog keeps a press from getting here.
     if (busy || picking || reading || confirming) return;
     rememberFocus(kind);
@@ -293,7 +298,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     const stale = generation.current;
     setPicking(true); setSaved(null); setError(null);
     try {
-      const selected = await window.doan.chooseConfigPath(root, kind);
+      const selected = await (pick === undefined ? window.doan.chooseConfigPath(root, kind) : window.doan.chooseConfigPath(root, kind, pick));
       // The worktree moved or turned into a problem while the sheet was open: its answer is for another page.
       if (!live.current || stale !== generation.current || (active && controlActive.current !== active)) return;
       if (selected.kind === "selected") {
@@ -403,6 +408,25 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   const addButton$ = <button ref={sourceAdd} type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={disabled} onClick={() => void choose("source")}>Add repository</button>;
   const sourceAddControl = sourcePick ? <SourceRepositoryMenu repositories={sourcePick.repositories ?? []} linked={linkedRepositories(sourcePick.repositories ?? [], config?.sources ?? [])} open trigger={addButton$}
     onOpenChange={open => { if (!open) { setSourcePick(null); if (!controlWriting.current) finishControl({ status: "cancelled" }); } }} choose={remote => void addSource(sourcePick, remote)} /> : addButton$;
+  const serveAdd$ = <button ref={addButton} type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={disabled}
+    {...(picksFileOrFolder() ? { onClick: () => void choose("serve") } : {})}>Add file or folder</button>;
+  // Where one dialog cannot pick both, the button opens File… and Folder…. The pick waits for the menu to give focus back
+  // to the button, which the page then returns focus to after the dialog; a close with no pick ends an agent's request.
+  const serveAddControl = picksFileOrFolder() ? serveAdd$ : <DropdownMenu.Root open={serveMenu}
+    onOpenChange={open => { setServeMenu(open); if (!open && servePick.current === null && !controlWriting.current) finishControl({ status: "cancelled" }); }}>
+    <DropdownMenu.Trigger asChild>{serveAdd$}</DropdownMenu.Trigger>
+    <DropdownMenu.Portal>
+      <DropdownMenu.Content className="doan-floating doan-menu doan-folder-menu" aria-label="Add to Shared with canvases" align="end" sideOffset={4} collisionPadding={8}
+        onCloseAutoFocus={event => {
+          const pick = servePick.current;
+          if (pick === null) return;
+          servePick.current = null; event.preventDefault(); addButton.current?.focus(); void choose("serve", undefined, pick);
+        }}>
+        <DropdownMenu.Item className="doan-menu-item" onSelect={() => { servePick.current = "file"; }}><FileIcon aria-hidden="true" />File…</DropdownMenu.Item>
+        <DropdownMenu.Item className="doan-menu-item" onSelect={() => { servePick.current = "folder"; }}><FolderIcon aria-hidden="true" />Folder…</DropdownMenu.Item>
+      </DropdownMenu.Content>
+    </DropdownMenu.Portal>
+  </DropdownMenu.Root>;
   const sourceRow = (row: SourceRow) => {
     const id = sourceId(row), view = sourceRowView(row, homeDirectory), names = sourceActionLabels(row);
     // One element for Change and Locate folder, so focus stays on it when a relink turns the row healthy.
@@ -432,7 +456,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   useEffect(() => {
     const current = controlDispatch.current, request = current.control, active = controlActive.current;
     if (active && !controlWriting.current && (request?.id !== active.id || current.root !== active.root || !current.config || projectConfigState(current.config) !== active.expectedState)) {
-      setChoice(null); setCreating(false); setSourcePick(null); setRemovingSource(null); finishControl({ status: "blocked", data: { reason: "config_changed_or_closed" } }, active);
+      setChoice(null); setCreating(false); setSourcePick(null); setServeMenu(false); servePick.current = null; setRemovingSource(null); finishControl({ status: "blocked", data: { reason: "config_changed_or_closed" } }, active);
     }
     if (!request || handledControl.current === request.id || current.reading || (!current.config && !current.readError)) return;
     handledControl.current = request.id;
@@ -443,7 +467,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     const change = request.change;
     if (change.kind === "token_choose") void current.choose("tokenCss");
     else if (change.kind === "token_clear") void current.write({ root: current.root, op: "clearTokenCss" }, "tokenCss");
-    else if (change.kind === "serve_add") void current.choose("serve");
+    else if (change.kind === "serve_add") { if (picksFileOrFolder()) void current.choose("serve"); else setServeMenu(true); }
     else if (change.kind === "serve_remove") {
       if (!current.config.serve.includes(change.path)) { finishControl({ status: "blocked", data: { reason: "path_changed" } }); return; }
       void current.write({ root: current.root, op: "removeServe", path: change.path }, "serve", change.path);
@@ -515,7 +539,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
             {entry && <p className="settings-lead selectable">{displayPath(entry.path, homeDirectory)}{page?.storedNote && STORED_NOTES[storedNote(config?.storage)]}</p>}
           </div>
           <div className="settings-header-actions">
-            {page?.showInFinder && <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" onClick={() => void window.doan.revealProject(root).catch(console.error)}>Show in Finder</button>}
+            {page?.showInFinder && <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" onClick={() => void window.doan.revealProject(root).catch(console.error)}>Show in {FILE_MANAGER}</button>}
           </div>
         </header>
         {page?.body === "reading" && <p className="settings-loading project-settings-loading" role="status"><span className="doan-spinner" aria-hidden="true" />Reading settings</p>}
@@ -538,7 +562,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
             <section>
               <div className="settings-section-header"><div className="settings-header-copy">
                 <h2 className="settings-section-title">Source repositories</h2>
-                <p className="settings-section-description">Canvases can use token CSS and assets from these repositories. Each Mac links its own copy.</p>
+                <p className="settings-section-description">Canvases can use token CSS and assets from these repositories. Each {DEVICE} links its own copy.</p>
               </div>
               {sourceRows.length > 0 && <div className="settings-header-actions">{status("source")}{sourceAddControl}</div>}</div>
               <div className="doan-settings-group" data-layout="rows">
@@ -588,8 +612,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
                 </div>)}
                 <div className="doan-preference-row">
                   <div className="doan-preference-row-content" />
-                  <div className="doan-preference-row-trailing">{status("serve")}
-                    <button ref={addButton} type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={disabled} onClick={() => void choose("serve")}>Add file or folder</button></div>
+                  <div className="doan-preference-row-trailing">{status("serve")}{serveAddControl}</div>
                 </div>
                 {message("serve")}
               </div>

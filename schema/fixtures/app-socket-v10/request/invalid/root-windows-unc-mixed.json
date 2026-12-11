@@ -1,0 +1,8 @@
+{
+  "v": 10,
+  "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "op": "start",
+  "root": "/\\srv\\share\\proj",
+  "path": ".doan/ds/forms/fields/inputs.html",
+  "element": "text-field"
+}

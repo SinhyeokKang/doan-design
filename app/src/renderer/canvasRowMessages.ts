@@ -1,5 +1,6 @@
 import type { ExportReply } from "../main/canvasExport";
 import type { TrashReply } from "../main/canvasTrash";
+import { FILE_MANAGER, TRASH_TARGET } from "./windowPlatform";
 
 // `stem` is the row's name as the sidebar shows it.
 export { canvasStem } from "./canvasTree";
@@ -8,12 +9,12 @@ const REFUSED: Record<Extract<TrashReply, { kind: "refused" }>["reason"], string
   busy: "An agent started working on it.",
   notListed: "It’s no longer in this project.",
   notFile: "It isn’t a regular file.",
-  failed: "Try again, or move the file in Finder.",
+  failed: `Try again, or move the file in ${FILE_MANAGER}.`,
 };
 
 export function trashToast(stem: string, reply: TrashReply): string {
-  if (reply.kind === "refused") return `Couldn’t move “${stem}” to Trash. ${REFUSED[reply.reason]}`;
-  return `Moved “${stem}” to Trash.`;
+  if (reply.kind === "refused") return `Couldn’t move “${stem}” to ${TRASH_TARGET}. ${REFUSED[reply.reason]}`;
+  return `Moved “${stem}” to ${TRASH_TARGET}.`;
 }
 
 export const exportProgress = (stem: string) => `Exporting “${stem}”`;

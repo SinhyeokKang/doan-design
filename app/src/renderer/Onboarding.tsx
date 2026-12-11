@@ -28,6 +28,9 @@ import type { BuddySelection } from "./buddySelection";
 import { buddyChoiceOff, buddyFailureText, buddyGate } from "./buddyChoice";
 import { BuddyFailureNotice, BuddyFlow, focusChecked } from "./BuddyPicker";
 import { preferencesNotice } from "./SettingsNotifications";
+import { DEVICE, parentPath, windowPlatform } from "./windowPlatform";
+import { baseName } from "../platform/labels";
+import { MenuButton } from "./ChromeStart";
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
 
@@ -228,7 +231,7 @@ export function AgentStep({ session, heading, back, next }: { session: AgentStep
     </div>
     {list.notice && <div className="ob-list-notice"><NoticeView panel notice={list.notice} run={command => { if (command === "read") session.retryRead(); }} /></div>}
     {list.providers.length > 0 && <div className="doan-panel ob-provider-list">{list.providers.map(view => <ProviderRow key={view.provider} view={view} run={run(view.provider)} />)}</div>}
-    <p className="ob-fine">{list.anyReady ? "You can manage your connections later in Settings." : "Your agent account stays on this Mac."}</p>
+    <p className="ob-fine">{list.anyReady ? "You can manage your connections later in Settings." : `Your agent account stays on this ${DEVICE}.`}</p>
     <p className="ob-live" role="status">{state.announcement?.text}</p>
     <AgentFooter canContinue={session.canContinue()} busy={state.continuing} back={back} next={next} continueRef={node => { continueButton.current = node; }} />
     {stop && <StopDialog view={stop} busy={false} confirm={() => void session.confirmStop()} close={() => session.closeDialog()} />}
@@ -246,7 +249,7 @@ export function sceneMover(agents: Pick<AgentStepSession, "continue" | "back">, 
   };
 }
 
-const nameOf = (path: string) => path.replace(/\/+$/, "").split("/").at(-1) || path;
+const nameOf = (path: string) => baseName(path, windowPlatform()) || path;
 const shown = (path: string, home: string | null) => home ? tilde(path, home) : path;
 
 // The sidebar's thumbnail rule (projectHue, first code point) at the onboarding card size.
@@ -342,7 +345,7 @@ export function projectNotice(error: ProjectError, message: string | undefined, 
     // the default location, not the one that failed.
     case "folder_exists": {
       const name = folder !== null ? nameOf(folder) : "";
-      const where = shown(folder !== null ? folder.replace(/\/+$/, "").split("/").slice(0, -1).join("/") || "/" : "", home);
+      const where = shown(folder !== null ? parentPath(folder, windowPlatform()) : "", home);
       return directory
         ? { body: `A folder named “${name}” already exists in ${where}. Doan didn’t replace it. Choose another name or use the existing folder.`, actions: [action("chooseAnotherName", "Choose another name"), action("useExistingFolder", "Use existing folder")] }
         : { body: `An item named “${name}” already exists in ${where} and isn’t a folder. Doan didn’t replace it. Choose another name.`, actions: [action("chooseAnotherName", "Choose another name")] };
@@ -446,7 +449,7 @@ export function LocalFolderCard({ busy, choose, newFolder, drop }: { busy: boole
   return <div className="doan-panel ob-local-option" {...handlers}>
     {dropping && <div className="drop-target"><span className="sr-only" role="status">Drop to add this folder</span></div>}
     <span className="ob-folder-icon"><Folder aria-hidden="true" /></span>
-    <div><strong>Use a folder on your Mac</strong><p>Choose a project folder you already have, or create a new one.</p></div>
+    <div><strong>Use a folder on your {DEVICE}</strong><p>Choose a project folder you already have, or create a new one.</p></div>
     <div className="ob-local-actions">
       <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} onClick={choose}>Choose folder</button>
       <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} data-new-folder="" onClick={newFolder}>New folder</button>
@@ -562,9 +565,9 @@ export function useProjectFocus(session: ProjectStepSession, scope: RefObject<Sc
 }
 
 const HEADINGS = {
-  choose: ["Choose your project", "Start with a folder on your Mac, or a GitHub repository."],
-  add: ["Add a project", "Start with a folder on your Mac, or a GitHub repository."],
-  found: ["Already on your Mac", "This GitHub repository is on your Mac."],
+  choose: ["Choose your project", `Start with a folder on your ${DEVICE}, or a GitHub repository.`],
+  add: ["Add a project", `Start with a folder on your ${DEVICE}, or a GitHub repository.`],
+  found: [`Already on your ${DEVICE}`, `This GitHub repository is on your ${DEVICE}.`],
   ready: ["Your project is ready", "Start creating with the tools and code you already have."],
 } as const;
 
@@ -619,7 +622,7 @@ function CloneDialogBox({ view, home, busy, notice, run, on }: {
       {cancelling ? <Progress title="Stopping clone and cleaning up" body="Wait before starting another clone." />
         : cloning ? <Progress title={`Cloning ${nameOf(view.destination)}`} body={shown(view.destination, home)} />
         : notice && <ProjectNoticeView notice={notice} run={run} panel={false} />}
-      {!offered.has("useExisting") && <div className="ob-small-action"><button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} onClick={on.chooseExisting}>Use a copy on this Mac</button></div>}
+      {!offered.has("useExisting") && <div className="ob-small-action"><button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" disabled={busy} onClick={on.chooseExisting}>Use a copy on this {DEVICE}</button></div>}
     </div>
     <div className="doan-dialog-actions">
       <button type="button" className="doan-button" data-ui-variant="subtle" data-clone-cancel="" autoFocus aria-disabled={held || undefined} data-disabled={held ? "" : undefined} onClick={close}>Cancel</button>
@@ -662,8 +665,8 @@ function SeparateFolderCard({ preview, home, busy, fromUrl, chooseFolder, choose
     </div>}
     {plan && !preview.error && <div className="source-folder-adds" id={SOURCE_OUTCOMES_ID}>
       <div className="source-folder-adds-title">Doan will:</div>
-      <ul className="source-outcomes">{separateOutcomes(plan).slice(0, -1).map((line, index) => <li key={line}>{index === 0 && !plan.newFolder && plan.changes.includes(".git/") ? "Make this folder a Git repository" : line}</li>)}
-        <li>Link <code className="source-outcome-path selectable">{sourcePath}</code> to this folder on this Mac</li></ul>
+      <ul className="source-outcomes">{separateOutcomes(plan).map((line, index) => <li key={line}>{index === 0 && !plan.newFolder && plan.changes.includes(".git/") ? "Make this folder a Git repository" : line}</li>)}
+        <li>Link <code className="source-outcome-path selectable">{sourcePath}</code> to this folder on this {DEVICE}</li></ul>
     </div>}
   </div>;
 }
@@ -713,7 +716,7 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
   const repeats = (command: ProjectAction) => offered.has(command) || (command === "chooseExisting" && offered.has("useExisting"));
   const [title, lead] = cloneResult ? [count === 1 ? "1 project added" : `${count} projects added`, count === 1 ? "Doan found it in the repository you just cloned." : "Doan found them in the repository you just cloned."]
     : done ? [count > 1 ? "Your projects are ready" : HEADINGS.ready[0], HEADINGS.ready[1]]
-    : urlScreen ? [HEADINGS.found[0], p.kind === "candidates" && p.candidates.length > 1 ? `This GitHub repository is in ${p.candidates.length} places on your Mac. Choose one.` : HEADINGS.found[1]]
+    : urlScreen ? [HEADINGS.found[0], p.kind === "candidates" && p.candidates.length > 1 ? `This GitHub repository is in ${p.candidates.length} places on your ${DEVICE}. Choose one.` : HEADINGS.found[1]]
     : use === "addPage" ? HEADINGS.add : HEADINGS.choose;
   const listNote = group?.belowTruncated && <p className="ob-provider-help ob-list-help">Doan didn’t look through every folder in {repoName}, so this list may be missing projects. To add one it missed, {done ? "add its folder from Add Projects." : "choose its folder."}</p>;
   const urlField = (readOnly: boolean) => <>
@@ -798,7 +801,7 @@ export function ProjectScreen({ state, busy, agentReady, projects, home, urlVali
       {count > 0 && listNote}
       {roots?.some(root => root.code) && <p className="ob-provider-help ob-list-help">Projects with a config error are added too. They show Config error in the sidebar until their config is fixed.</p>}
       {p.url !== null && <p className="ob-fine">Use your existing files and current branch.</p>}
-      {p.url !== null ? smallActions([["Use a copy on this Mac", "chooseExisting"], ["Edit repository URL", "edit"]]) : smallActions([["Choose another folder", "chooseFolder"]])}
+      {p.url !== null ? smallActions([[`Use a copy on this ${DEVICE}`, "chooseExisting"], ["Edit repository URL", "edit"]]) : smallActions([["Choose another folder", "chooseFolder"]])}
     </>;
   } else if (p.kind === "checking") {
     body = <Progress panel={panel} title="Checking this folder" body={shown(p.path, home)} />;
@@ -901,7 +904,7 @@ export function BuddyIntro({ selection, preferences, onClose }: { selection: Bud
   useOverlayKeys(overlay, stacked);
   const next = () => { void selection.commit().then(saved => { if (saved) onClose(); }); };
   return <dialog className="ob-overlay" aria-label="Choose your buddy" ref={node => { overlay.current = node; openOverlay(node, heading.current); }} onCancel={event => event.preventDefault()}>
-    <div className="ob-chrome" />
+    <div className="ob-chrome">{windowPlatform() === "win32" && <MenuButton popupMenu={at => window.doan.popupAppMenu(at)} />}</div>
     <SceneScroll className="ob-buddy-scene">
       <BuddyScene selection={selection} preferences={preferences} heading={node => { heading.current = node; }}
         footer={<div className="ob-footer ob-footer-intro"><button type="button" className="doan-button" data-ui-variant="prominent" data-continue="" onClick={next}>Continue<ArrowRight aria-hidden="true" /></button></div>} />
@@ -968,6 +971,12 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
   useOverlayKeys(overlay, stacked);
 
   const welcome = scene.scene === "welcome";
+  // Windows: the caption buttons sit on the screen's surface, Welcome's panel or the header's app background.
+  useEffect(() => {
+    if (windowPlatform() !== "win32") return;
+    void window.doan.setChromeSurface(welcome ? "panel" : "app");
+    return () => { void window.doan.setChromeSurface("app"); };
+  }, [welcome]);
   const setHeading = (node: HTMLElement | null) => { heading.current = node; };
   const p = project;
   // A modal <dialog> sits above any app dialog already open (such as setup),
@@ -976,6 +985,7 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
     ref={node => { overlay.current = node; openOverlay(node, heading.current); }}
     onCancel={event => event.preventDefault()}>
     <div className="ob-chrome">
+      {windowPlatform() === "win32" && <MenuButton popupMenu={at => window.doan.popupAppMenu(at)} />}
       {!welcome && <SetupSteps scene={scene.scene} canProject={canAdvance(auth)} busy={busy} go={to => {
         // Forward from Buddy waits for its save as Continue does; Agent is left through its session either way.
         if (scene.scene === "buddy") void buddyStep.forward({ type: "step", to });

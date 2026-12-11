@@ -1,11 +1,16 @@
 import type { Provider } from "./agentAuth/types";
+import type { Platform } from "./platform";
 
 // The Settings page's categories, and the target main sends with its open-Settings command.
 export type SettingsSection = "agents" | "notifications" | "about";
 export interface SettingsPageTarget { section?: SettingsSection; provider?: Provider }
 
-// macOS's Notifications pane; Open System Settings opens this and nothing else.
+// The system's notification settings: macOS's Notifications pane, Windows's Settings › System › Notifications. The
+// settings button opens this and nothing else.
 export const NOTIFICATION_SETTINGS_URL = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+export function notificationSettingsUrl(platform: Platform): string {
+  return platform === "win32" ? "ms-settings:notifications" : NOTIFICATION_SETTINGS_URL;
+}
 
 // The only pages `setup:open-external` opens; the renderer names one by enum. The Codex CLI page is where
 // developers.openai.com/codex/cli redirects.

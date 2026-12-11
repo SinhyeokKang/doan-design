@@ -2,6 +2,7 @@
 // the canvas's main world, so the canvas can fake what it posts and the renderer validates it.
 
 import type { ElementKind } from "../renderer/canvasMessage";
+import type { Platform } from "../platform/labels";
 
 export interface HeightState {
   sent: number;
@@ -416,7 +417,10 @@ interface CanvasLib {
 }
 
 // Report live canvas geometry and handle board selection, inspection and input in the sandboxed document.
-export function canvasScript(lib: CanvasLib): void {
+export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "darwin"): void {
+  // ⌘ on macOS, Ctrl on Windows; a Ctrl-click is the right-click only on macOS (platform/labels.ts, restated: serialized).
+  const PRIMARY = platform === "win32" ? "ctrlKey" : "metaKey";
+  const contextCtrl = (event: MouseEvent) => platform === "darwin" && event.button === 0 && event.ctrlKey;
   const MAX_FRAMES = 1000;
   // canvasMessage.ts's MAX_GOTOS.
   const MAX_GOTOS = 1000;
@@ -1603,7 +1607,7 @@ export function canvasScript(lib: CanvasLib): void {
       return;
     }
     if (event.shiftKey && (handMode || spaceHeld)) return;
-    if (!isElement(target) || target.isConnected) choose(target, event.metaKey, event.shiftKey);
+    if (!isElement(target) || target.isConnected) choose(target, event[PRIMARY], event.shiftKey);
   };
   // A plain primary press is selection and never reaches the canvas, so links, inputs, native text selection and :focus
   // stay inert; ⌥ passes through, and only trusted input counts. Right and Ctrl presses prevent focus but never select.
@@ -1625,7 +1629,7 @@ export function canvasScript(lib: CanvasLib): void {
           quietClick = false;
           quietPress = null;
         }
-        if (type !== "pointerdown" && (event.button !== 0 || event.ctrlKey)) return;
+        if (type !== "pointerdown" && (event.button !== 0 || contextCtrl(event))) return;
         // ⌥ picks like a plain click while picking, so nothing reaches the canvas then.
         if (event.altKey && picking === null) {
           // Chromium turns an ⌥-clicked link into a download, which the
@@ -1731,7 +1735,7 @@ export function canvasScript(lib: CanvasLib): void {
       if (selectionDrag?.state === "drag") return;
       if (alt !== event.altKey) postSelection("key", { key: "Alt", alt: event.altKey, seq: hoverSeq });
       alt = event.altKey;
-      meta = event.metaKey;
+      meta = event[PRIMARY];
       shift = event.shiftKey;
       hoverEl = event.target;
       hoverAt = textDrag?.state === "drag" ? null : { x: event.clientX, y: event.clientY, target: event.target };
@@ -1777,7 +1781,7 @@ export function canvasScript(lib: CanvasLib): void {
         postSelection("key", { key: "Alt", alt, seq: hoverSeq });
         postHover();
       }
-      if (event.key === "Meta") {
+      if (event.key === (PRIMARY === "metaKey" ? "Meta" : "Control")) {
         meta = true;
         postHover();
       }
@@ -1824,7 +1828,7 @@ export function canvasScript(lib: CanvasLib): void {
         spaceHeld = false;
         postSelection("key", { key: "Space", down: false });
       }
-      if (event.key === "Meta") {
+      if (event.key === (PRIMARY === "metaKey" ? "Meta" : "Control")) {
         meta = false;
         postHover();
       }
@@ -2191,7 +2195,7 @@ export function canvasScript(lib: CanvasLib): void {
     "pointerdown",
     (event: PointerEvent) => {
       // Every primary press ends the last range, ⌥ and ⌘ included; right and Ctrl presses keep it.
-      if (!event.isTrusted || event.button !== 0 || event.ctrlKey) return;
+      if (!event.isTrusted || event.button !== 0 || contextCtrl(event)) return;
       const target = event.target;
       if ((!event.altKey || picking !== null) && isElement(target) && insideDisabled(target)) quietPress = { pointerId: event.pointerId, target, screen: { x: event.screenX, y: event.screenY } };
       if (selectionDrag !== null) endSelectionDrag(true, null);
@@ -2200,7 +2204,7 @@ export function canvasScript(lib: CanvasLib): void {
         dropText();
         postText(false);
       }
-      if (event.metaKey || event.altKey || event.shiftKey || picking !== null || spaceHeld) return;
+      if (event[PRIMARY] || event.altKey || event.shiftKey || picking !== null || spaceHeld) return;
       const list = pending === null ? currentList() : [];
       const drawn = drawnAt(event.clientX, event.clientY, event.target);
       const pressTarget = isElement(drawn) ? drawn : null;
@@ -2278,7 +2282,7 @@ export function canvasScript(lib: CanvasLib): void {
   // may get; only a pointer's targets a node.
   let contextPress: "right" | "ctrl" | null = null;
   addEventListener("pointerdown", (event: PointerEvent) => {
-    if (event.isTrusted) contextPress = event.button === 2 ? "right" : event.button === 0 && event.ctrlKey ? "ctrl" : null;
+    if (event.isTrusted) contextPress = event.button === 2 ? "right" : contextCtrl(event) ? "ctrl" : null;
   }, { capture: true });
   addEventListener("pointercancel", () => { contextPress = null; }, { capture: true });
   addEventListener("blur", () => { contextPress = null; });
@@ -2300,8 +2304,8 @@ export function canvasScript(lib: CanvasLib): void {
       const target = drawnAt(event.clientX, event.clientY, event.target);
       if (!isElement(target) || !target.isConnected) return;
       const list = currentList();
-      const keep = list.some((sel) => lib.contextStep(sel, target, event.metaKey).keep);
-      if (!keep) choose(target, event.metaKey);
+      const keep = list.some((sel) => lib.contextStep(sel, target, event[PRIMARY]).keep);
+      if (!keep) choose(target, event[PRIMARY]);
       if (current() === null) return;
       post({ type: "context", href: location.href, document: documentToken, seq, viewport: innerHeight });
     },
@@ -2324,9 +2328,10 @@ export function canvasScript(lib: CanvasLib): void {
   else start();
 }
 
-export function canvasScriptSource(): string {
+// No default from main/platform.ts: the renderer imports this module's lib functions and must not reach node:path.
+export function canvasScriptSource(platform: Platform = "darwin"): string {
   const lib = { nextHeight, documentHeight, frameBottom, visibleRect, canScrollAxis, clipText, elementSelector, ancestorPath, clipHtml, textQuote, chipAnchors, frameStep, contextStep, escapeTarget, toggleSelection, stepBase, textDragState, textBoundary, nodeKind, nodeLabel, elementTree, findText, findMatches, findRectShown, insetBox };
-  return `(${canvasScript.toString()})({${Object.entries(lib).map(([name, fn]) => `${name}: ${fn.toString()}`).join(", ")}}); void 0;`;
+  return `(${canvasScript.toString()})({${Object.entries(lib).map(([name, fn]) => `${name}: ${fn.toString()}`).join(", ")}}, ${JSON.stringify(platform)}); void 0;`;
 }
 
 

@@ -391,6 +391,8 @@ func checkCSSPath(root string, resolver *repo.Resolver, arg string) (string, boo
 			if err != nil || !inside {
 				return "", false, err
 			}
+		} else {
+			p = filepath.ToSlash(p)
 		}
 	}
 	if resolver.IsSourcePath(p) {

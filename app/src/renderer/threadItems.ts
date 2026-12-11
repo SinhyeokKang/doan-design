@@ -6,6 +6,7 @@ import { boundaryLabel, type ThreadCommands } from "./commandView";
 import { PRESETS } from "../main/mcpConnectors/presets";
 import { stepCount } from "./editLinesLabel";
 import type { TurnEdit } from "./turnChanges";
+import { windowPlatform } from "./windowPlatform";
 
 // Every item has a key that stays the same while later events arrive.
 
@@ -87,10 +88,14 @@ export function anchorParts(text: string): MessagePart[] {
 }
 
 // The agent sends absolute, relative, ./ or .. paths; one outside the root stays absolute. /tmp and /private/tmp name
-// the same folder on macOS.
+// the same folder on macOS. Windows paths take either separator, start with a drive and compare without case.
+const WINDOWS = windowPlatform() === "win32";
+const absolutePath = (path: string) => WINDOWS ? /^[A-Za-z]:[\\/]/.test(path) : path.startsWith("/");
+const joined = (parts: readonly string[]) => WINDOWS ? parts.join("\\") : `/${parts.join("/")}`;
+const samePart = (a: string | undefined, b: string) => WINDOWS ? a?.toLowerCase() === b.toLowerCase() : a === b;
 function normal(value: string): string[] {
   const out: string[] = [];
-  for (const part of value.split("/")) {
+  for (const part of value.split(WINDOWS ? /[\\/]/ : "/")) {
     if (part === "" || part === ".") continue;
     if (part === "..") out.pop(); else out.push(part);
   }
@@ -98,10 +103,10 @@ function normal(value: string): string[] {
 }
 
 export function rootRelative(path: string, root: string): string {
-  const target = normal(path.startsWith("/") ? path : `${root}/${path}`);
-  const roots = [root, root.startsWith("/private/") ? root.slice("/private".length) : `/private${root}`].map(normal);
-  for (const base of roots) if (base.length <= target.length && base.every((part, i) => target[i] === part)) return target.slice(base.length).join("/") || ".";
-  return `/${target.join("/")}`;
+  const target = normal(absolutePath(path) ? path : `${root}/${path}`);
+  const roots = (WINDOWS ? [root] : [root, root.startsWith("/private/") ? root.slice("/private".length) : `/private${root}`]).map(normal);
+  for (const base of roots) if (base.length <= target.length && base.every((part, i) => samePart(target[i], part))) return target.slice(base.length).join("/") || ".";
+  return joined(target);
 }
 
 // The reason is its own sentence (fastReason), so it never reads as a fragment of the lead.
@@ -144,15 +149,15 @@ type ActivityEvent = Extract<ConversationEvent, { type: "activity" }>;
 // mapping at the time.
 const SOURCE_LABEL = /^(?:source|sources\/[^/]+)(\/.+)$/;
 export function activityPath(path: string, root: string, sources: ReadonlyArray<{ name?: string; path?: string }> = [], summary?: string): string {
-  const absolute = `/${normal(path.startsWith("/") ? path : `${root}/${path}`).join("/")}`;
+  const parts = normal(absolutePath(path) ? path : `${root}/${path}`), absolute = joined(parts);
   const recorded = summary ? SOURCE_LABEL.exec(summary) : null;
-  if (recorded && absolute.endsWith(recorded[1]!)) return summary!;
+  if (recorded && `/${parts.join("/")}`.endsWith(recorded[1]!)) return summary!;
   // The deepest source holding the path, compared as rootRelative compares (. and .., macOS /private).
   let best: { name?: string; length: number; rel: string } | undefined;
   for (const source of sources) {
     if (!source.path) continue;
     const rel = rootRelative(absolute, source.path);
-    if (rel !== "." && !rel.startsWith("/") && (!best || source.path.length > best.length)) best = { ...(source.name === undefined ? {} : { name: source.name }), length: source.path.length, rel };
+    if (rel !== "." && !absolutePath(rel) && (!best || source.path.length > best.length)) best = { ...(source.name === undefined ? {} : { name: source.name }), length: source.path.length, rel };
   }
   if (best) return `${best.name === undefined ? "source" : `sources/${best.name}`}/${best.rel}`;
   return rootRelative(path, root);

@@ -80,7 +80,7 @@ export function UsageView(props: UsageViewProps) {
   const { rings, folded, description, descriptionId, open } = props;
   const fold = folded ? foldedRing(rings) : null;
   return <Popover.Root open={open} onOpenChange={props.onOpenChange}>
-    <IconTip label="Agent usage"><Popover.Trigger asChild><button ref={props.buttonRef} type="button" className="usage" aria-label="Agent usage" aria-haspopup="dialog" aria-expanded={open} aria-describedby={descriptionId} onFocus={props.onButtonFocus}>
+    <IconTip label="Agent usage"><Popover.Trigger asChild><button ref={props.buttonRef} type="button" className="usage" data-providers={rings.length} aria-label="Agent usage" aria-haspopup="dialog" aria-expanded={open} aria-describedby={descriptionId} onFocus={props.onButtonFocus}>
       {fold ? <><Ring ring={fold.ring} /><span className="usage-more" aria-hidden="true">+{fold.more}</span></> : rings.map(ring => <Ring key={ring.provider} ring={ring} />)}
     </button></Popover.Trigger></IconTip>
     <span className="sr-only" id={descriptionId}>{description}</span>

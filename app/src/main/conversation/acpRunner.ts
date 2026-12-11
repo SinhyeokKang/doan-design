@@ -20,6 +20,8 @@ import { imageType, MAX_IMAGE_BYTES, pastedTextAttachments } from "../attachment
 import { fenceArgs, fencedCommand } from "../agentAuth/fence";
 import type { Prepared, Runner } from "./service";
 import type { AttachmentRecord, EventPayload, TurnStage } from "./types";
+import { spawnOptions } from "../platform";
+import { agentLaunch } from "../agentAuth/windowsAuth";
 const OPEN_TIMEOUT_MS = 60_000;
 // ACP stop reasons that mean the agent ran the prompt (protocol schema StopReason, minus "cancelled").
 const RAN = new Set(["end_turn", "max_tokens", "max_turn_requests", "refusal"]);
@@ -44,7 +46,10 @@ export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: Even
   // Every mode of a Doan-connection run is fenced: no ACP server sandboxes its own commands.
   const launch = fencedCommand(input.command, [...input.args ?? [], ...acpLaunchArgs(input.runtime, input.permissionMode)], input.fence ? fenceArgs(input.runtime, hooked ? { ...input.fence.paths, authLink: hooked.file } : input.fence.paths) : undefined, input.fence?.exec);
   let child: ChildProcessWithoutNullStreams;
-  try { child = spawn(launch.command, launch.args, { cwd: input.cwd, env: { ...input.env, ...hooked?.env }, detached: true, stdio: ["pipe", "pipe", "pipe"] }); }
+  try {
+    const env = { ...input.env, ...hooked?.env }, run = agentLaunch(launch.command, launch.args, env);
+    child = spawn(run.command, run.args, { cwd: input.cwd, env, ...spawnOptions(), ...(run.verbatim ? { windowsVerbatimArguments: true } : {}), stdio: ["pipe", "pipe", "pipe"] });
+  }
   catch (error) { hooked?.close(); throw error; }
   let dead = false, failure = "", prompting = false, promptSent = false, finished = false;
   // An MCP approval names Doan's control server as Doan, as the Claude and Codex runners do.
@@ -193,6 +198,7 @@ export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: Even
   const stopTurn = async (reason: "user" | "appQuit") => {
     state = { ...state, stop: state.stop ?? reason }; expire();
     if (!prompting || finished) { await group?.stop(); return; }
+    await group?.readTree();
     if (promptSent) try { acp.notify("session/cancel", { sessionId }); } catch { /* gone */ }
     // The prompt answers "cancelled" once the agent stopped; a server that ignores cancel is stopped with its group.
     await Promise.race([new Promise<void>(resolve => { if (state.terminal) resolve(); else settle = resolve; }), new Promise(resolve => setTimeout(resolve, CANCEL_WAIT_MS).unref())]);

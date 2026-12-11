@@ -3,7 +3,8 @@ import { readSourceRepositories } from "./onboarding/gitConfig";
 import type { SourceCandidates } from "./onboarding/repository";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, win32 } from "node:path";
+import { PLATFORM } from "./platform";
 import { validateEnvelope } from "../formats/validate";
 import type { CliEnv } from "./cli";
 import type { CliRun } from "./folderState";
@@ -13,6 +14,8 @@ import { storageFacts, type StorageFacts } from "./storage";
 // Config parsing and writes stay in Go (ARCHITECTURE §7 'Config bridge').
 
 export type ConfigKind = "tokenCss" | "serve" | "source";
+// A shared path's dialog that picks only files or only folders; none picks either in one dialog.
+export type ServePick = "file" | "folder";
 // A configured source as the config names it: `name` only in v3.
 export interface ConfiguredSource { name?: string; remote: string }
 // storage/storageReason: where the worktree's Doan files are kept, absent from an older doan. repositoryCreated: this
@@ -34,7 +37,7 @@ export interface ConfigBridgeDeps {
   // The epoch of a stored, set-up root; null for anything else.
   epoch(root: string): number | null;
   // A sheet on the main window; null when cancelled.
-  pick(root: string, kind: ConfigKind): Promise<string | null>;
+  pick(root: string, kind: ConfigKind, serve?: ServePick): Promise<string | null>;
   // A mode write succeeded for root: it applies to every worktree of the project, so main reads them all again. Also
   // after a failed repository creation, which may have left a .git/ that makes the folder read as inside Git.
   storageWritten?(root: string): void;
@@ -65,7 +68,7 @@ const UNEXPECTED = "doan config returned an unexpected result.";
 const REPOSITORY_FAILURES: Record<string, (root: string) => string> = {
   git_missing: () => "Git isn’t installed, so Doan can’t create a repository here. Install the Command Line Tools with xcode-select --install, then choose Keep out of Git again.",
   git_init_failed: () => "Couldn’t create a Git repository here, so nothing changed.",
-  cleanup_failed: root => `Couldn’t switch to Keep out of Git, and Doan couldn’t remove the Git repository it created at ${root}/.git. Remove it or keep it, then try again.`,
+  cleanup_failed: root => `Couldn’t switch to Keep out of Git, and Doan couldn’t remove the Git repository it created at ${PLATFORM === "win32" ? win32.join(root, ".git") : `${root}/.git`}. Remove it or keep it, then try again.`,
 };
 
 // The CLI's own words for a target that is gone and for a link that changed meanwhile.
@@ -191,13 +194,16 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
     },
 
     async choose(value: unknown): Promise<ConfigChoice> {
-      if (!exact(value, ["root", "kind"]) || (value.kind !== "tokenCss" && value.kind !== "serve" && value.kind !== "source")) return { kind: "unavailable" };
+      const picks = exact(value, ["root", "kind", "pick"]);
+      if (!(picks || exact(value, ["root", "kind"])) || (value.kind !== "tokenCss" && value.kind !== "serve" && value.kind !== "source")) return { kind: "unavailable" };
+      if (picks && (value.kind !== "serve" || (value.pick !== "file" && value.pick !== "folder"))) return { kind: "unavailable" };
       const target = root(value);
       const kind: ConfigKind = value.kind;
+      const serve: ServePick | undefined = picks ? value.pick as ServePick : undefined;
       const epoch = target === null ? null : deps.epoch(target);
       if (target === null || epoch === null) return { kind: "unavailable" };
       const generation = session;
-      const path = await deps.pick(target, kind);
+      const path = await (serve === undefined ? deps.pick(target, kind) : deps.pick(target, kind, serve));
       // The project may have been removed or re-rooted, or the dialog closed,
       // while the sheet was up.
       if (deps.epoch(target) !== epoch || generation !== session) return { kind: "unavailable" };

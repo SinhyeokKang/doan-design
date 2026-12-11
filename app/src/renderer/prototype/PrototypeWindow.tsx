@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { Popover } from "radix-ui";
-import { ArrowLeft, ArrowRight, ChevronDown, CircleSlash, Download, Expand, FileWarning, MessageSquare, Proportions, RotateCw, SquareDashed, TriangleAlert, type LucideIcon } from "lucide-react";
+import { DropdownMenu, Popover } from "radix-ui";
+import { ArrowLeft, ArrowRight, ChevronDown, CircleSlash, Download, Ellipsis, Expand, FileWarning, MessageSquare, Proportions, RotateCw, SquareDashed, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { ExportReply } from "../../main/canvasExport";
 import { PROTOTYPE_LOAD_TIMEOUT_MS, type ExportTarget, type GotoMessage, type PrototypeMode, type PrototypeSnapshot, type PrototypeView, type PrototypeWindowApi } from "../../main/prototype/ipc";
-import { prototypePanelBounds, prototypeSideLayout, prototypeViewportBox, type Rect, type ViewportBox } from "../../main/prototype/fit";
+import { PROTOTYPE_HEADER_MORE, prototypePanelBounds, prototypeSideLayout, prototypeViewportBox, type Rect, type ViewportBox } from "../../main/prototype/fit";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/ui/tooltip";
 import { moveBetweenTools } from "../toolbarKeys";
 import { currentRun, forwardedMessage, layersForSnapshot, layersForView, NO_LAYERS, type HostLayers } from "./host";
@@ -28,11 +28,15 @@ import { FrameListBody } from "../FrameListBody";
 import { useHeaderNoDrag } from "../headerNoDrag";
 import { useActivationFocus } from "../activationFocus";
 import { focusConversation } from "../ConversationThread";
+import { ChromeStart } from "../ChromeStart";
+import type { Platform } from "../../platform/labels";
+import type { DoanApi } from "../../preload/index";
+import { FILE_MANAGER } from "../windowPlatform";
 
 // The prototype window (PRODUCT §3 Show, one frame). Every decision is main's; this window draws its view, hosts the run's sandboxed
 // iframe, forwards the run's reports and shows its export's toasts.
 
-export type PrototypeApi = PrototypeWindowApi & { onSnapshot(listener: (snapshot: PrototypeSnapshot) => void): () => void } & PrototypeConversationCalls;
+export type PrototypeApi = PrototypeWindowApi & { onSnapshot(listener: (snapshot: PrototypeSnapshot) => void): () => void } & PrototypeConversationCalls & Pick<DoanApi, "platform" | "popupAppMenu">;
 
 // The reading line waits so a quick load does not flash it in, as the problem overlay's does.
 const READING_DELAY_MS = 300;
@@ -393,7 +397,7 @@ export function PrototypeWindow({ api }: { api: PrototypeApi }) {
       const result = exportToast(run.title, reply, true);
       if (result === null) return;
       const reveal = result.reveal;
-      if (reveal !== undefined) showExportToast(result.text, "Show in Finder", () => { void api.revealExport(reveal).catch(console.error); });
+      if (reveal !== undefined) showExportToast(result.text, `Show in ${FILE_MANAGER}`, () => { void api.revealExport(reveal).catch(console.error); });
       else showExportToast(result.text);
     };
     api.export(run.target).then(done, () => done({ kind: "failed", reason: "failed" }));
@@ -444,6 +448,7 @@ export function PrototypeWindow({ api }: { api: PrototypeApi }) {
   const readingShown = phase === "loading" && readingGen === gen;
   const live = view === null && readFailure !== null ? announcedAgain(`${FIRST_READ_SCENE.heading}. ${FIRST_READ_SCENE.body}`, readFailures - 1) : liveText(view, readingShown, view !== null && announced === view.gen);
   return <WindowShell view={view} layers={layers} readingShown={readingShown} details={details} live={live} readFailure={view === null ? readFailure : null} onReadRetry={retryRead}
+    appMenu={{ platform: api.platform, popup: at => api.popupAppMenu(at) }}
     width={width} menuOpen={menuOpen} content={content} heading={heading} name={name} frames={frames.current}
     onBack={() => void api.back()} onForward={() => void api.forward()} onReload={() => { if (gen !== null) void api.reload(gen); }} onReloadPress={onReloadPress} onReloadClick={onReloadClick}
     onMode={mode => void api.setMode(mode)} onMenuOpen={setMenuOpen} exporting={exporting} onExport={onExport} toast={toast.element} dialog={deleteDialog}
@@ -479,6 +484,8 @@ const FOLDED: ShellConversation = { button: { label: "Show conversation", badge:
 
 export interface ShellProps {
   view: PrototypeView | null;
+  // Windows: the header's menu button (ChromeStart); absent, the header keeps the traffic lights' space.
+  appMenu?: { platform: Platform; popup(at: { x: number; y: number }): unknown };
   layers: HostLayers;
   readingShown: boolean;
   details: boolean;
@@ -508,7 +515,7 @@ export interface ShellProps {
 
 // Header controls, then the open conversation panel, come before the content in the Tab order, so a focus trap in the frame cannot
 // keep them out of reach. Every control keeps one element tree in every state, so focus and the open frame menu survive.
-export function WindowShell({ view, layers, readingShown, details, live, width, menuOpen, exporting, toast, dialog, content, heading, name, frames, conversation: conv = FOLDED, readFailure = null, onReadRetry, onBack, onForward, onReload, onReloadPress, onReloadClick, onMode, onMenuOpen, onChoose, onClose, onDetails, onExport }: ShellProps) {
+export function WindowShell({ view, layers, readingShown, details, live, width, menuOpen, exporting, toast, dialog, content, heading, name, frames, conversation: conv = FOLDED, readFailure = null, appMenu, onReadRetry, onBack, onForward, onReload, onReloadPress, onReloadClick, onMode, onMenuOpen, onChoose, onClose, onDetails, onExport }: ShellProps) {
   const firstRead = view === null && readFailure !== null;
   const scene = view === null ? (firstRead ? FIRST_READ_SCENE : null) : stateScene(view);
   const retrying = firstRead && readFailure.running;
@@ -524,10 +531,12 @@ export function WindowShell({ view, layers, readingShown, details, live, width, 
   const columns: CSSProperties & Record<"--pw-panel", string> = { "--pw-panel": `${conv.width}px` };
   // The name's row from the header's own width, given rather than measured: the window's while the panel is closed, the
   // area left of it while open (main fits and captures by the same rule).
-  const rows = prototypeSideLayout(width, conv.open ? conv.width : null).rows;
-  return <div className={rows === 2 ? "pw name-row" : "pw"} {...(conv.open ? { "data-panel": "open", style: columns } : {})} data-panel-motion={conv.motion ? "" : undefined}>
+  // Windows below 360 + the caption buttons: Reload and the right group go into More (fit.ts, main fits by the same rule).
+  const { rows, overflow } = prototypeSideLayout(width, conv.open ? conv.width : null, appMenu?.platform ?? "darwin");
+  const style = { ...(conv.open ? columns : {}), ...(overflow ? { "--pw-right": `${PROTOTYPE_HEADER_MORE}px` } : {}) } as CSSProperties;
+  return <div className={rows === 2 ? "pw name-row" : "pw"} {...(conv.open ? { "data-panel": "open" } : {})} {...(conv.open || overflow ? { style } : {})} data-panel-motion={conv.motion ? "" : undefined}>
     <header className="top shell-top pw-top">
-      <span className="traffic-space" aria-hidden="true" />
+      <ChromeStart platform={appMenu?.platform} popupMenu={at => appMenu?.popup(at)} />
       <div className="shell-history">
         {/* The end of the history is aria-disabled, not disabled: a Back or Forward pressed to it keeps focus. */}
         <Tooltip><TooltipTrigger asChild>
@@ -536,12 +545,13 @@ export function WindowShell({ view, layers, readingShown, details, live, width, 
         <Tooltip><TooltipTrigger asChild>
           <button type="button" className="doan-icon-button" data-ui-placement="chrome" aria-label="Forward" aria-disabled={!view?.canGoForward || undefined} onClick={() => { if (view?.canGoForward) onForward(); }}><ArrowRight aria-hidden="true" /></button>
         </TooltipTrigger><TooltipContent onEscapeKeyDown={tipEscape}>Forward</TooltipContent></Tooltip>
-        <Tooltip><TooltipTrigger asChild>
+        {!overflow && <Tooltip><TooltipTrigger asChild>
           <button type="button" className="doan-icon-button" data-ui-placement="chrome" aria-label="Reload prototype" disabled={view === null} onMouseDown={event => { keepFocus(event); if (event.button === 0) onReloadPress(); }} onClick={event => onReloadClick(event.detail > 0)}><RotateCw aria-hidden="true" /></button>
-        </TooltipTrigger><TooltipContent onEscapeKeyDown={tipEscape}>Reload prototype</TooltipContent></Tooltip>
+        </TooltipTrigger><TooltipContent onEscapeKeyDown={tipEscape}>Reload prototype</TooltipContent></Tooltip>}
       </div>
       {view !== null && <FrameMenu view={view} open={menuOpen} onOpenChange={onMenuOpen} trigger={name} onTipEscape={tipEscape} onChoose={onChoose} />}
-      <div className="pw-right">
+      {overflow ? <div className="pw-right"><PrototypeMore view={view} conv={conv} exportReason={exportReason} onReload={onReload} onMode={onMode} onExport={onExport} onTipEscape={tipEscape} /></div>
+      : <div className="pw-right">
         <div className="doan-toggle-group" role="group" aria-label="Viewport" onKeyDown={moveBetweenTools}>
           {MODES.map(({ mode, label, icon: Icon }) => {
             const pressed = view?.mode === mode;
@@ -570,7 +580,7 @@ export function WindowShell({ view, layers, readingShown, details, live, width, 
             {conv.button.badge === "working" && <span className="badge-working" aria-hidden="true"><span className="doan-spinner" /></span>}
           </button>
         </TooltipTrigger><TooltipContent onEscapeKeyDown={tipEscape}>{conv.button.name}</TooltipContent></Tooltip>
-      </div>
+      </div>}
     </header>
     {exportReason !== null && <span className="sr-only" id={EXPORT_REASON_ID}>{exportReason}</span>}
     {/* Before the content panel in the DOM and the Tab order; the grid places it on the right. Folded, it stays in the
@@ -687,4 +697,42 @@ function FrameMenu({ view, open, onOpenChange, trigger: triggerRef, onTipEscape,
     <FrameListBody label={drawerLabel(view)} groups={groups} open={open} empty={EMPTY_DRAWER} className="doan-floating doan-menu doan-frame-list pw-drawer" align="center"
       onPick={row => { onOpenChange(false); onChoose(row.id); }} onClose={() => onOpenChange(false)} />
   </Popover.Root>{empty && <span className="sr-only" id={EMPTY_DRAWER_ID}>{EMPTY_DRAWER}</span>}</>;
+}
+
+// Windows' overflow: Reload, the viewport choice, Export and Show conversation in one menu, with
+// the buttons' names, states and reasons. While Show conversation is in it, its badge is on More too, and More's name says
+// it; More then takes the conversation button's ref, so focus returns to it when the panel folds.
+export function PrototypeMore({ view, conv, exportReason, onReload, onMode, onExport, onTipEscape }: {
+  view: PrototypeView | null; conv: ShellConversation; exportReason: string | null;
+  onReload(): void; onMode(mode: PrototypeMode): void; onExport(): void; onTipEscape(): void;
+}) {
+  const badge = conv.open ? null : conv.button.badge;
+  const said = conv.open ? "" : conv.button.name.slice("Show conversation".length);
+  const mark = badge === null ? null : badge === "working" ? <span className="menu-badge" aria-hidden="true"><span className="doan-spinner" /></span> : <span className="menu-badge dot" aria-hidden="true" />;
+  const [open, setOpen] = useState(false);
+  // The header is a drag region: an open menu holds it so a press on its empty part closes the menu. The icon finds the
+  // header because the button's own ref may be the conversation button's.
+  const icon = useRef<SVGSVGElement>(null);
+  useHeaderNoDrag(open, icon);
+  return <DropdownMenu.Root open={open} onOpenChange={setOpen}>
+    <Tooltip><TooltipTrigger asChild><DropdownMenu.Trigger asChild>
+      <button type="button" className="doan-icon-button pw-more" data-ui-placement="chrome" aria-label={`More${said}`} ref={conv.open ? undefined : conv.buttonRef}
+        data-badge={badge === null ? undefined : badge === "permission" ? "true" : badge}>
+        <Ellipsis aria-hidden="true" ref={icon} />
+        {badge === "working" && <span className="badge-working" aria-hidden="true"><span className="doan-spinner" /></span>}
+      </button>
+    </DropdownMenu.Trigger></TooltipTrigger><TooltipContent onEscapeKeyDown={onTipEscape}>More</TooltipContent></Tooltip>
+    <DropdownMenu.Portal><DropdownMenu.Content className="doan-floating doan-menu pw-more-menu" aria-label="More" align="end" sideOffset={4} collisionPadding={8}>
+      <DropdownMenu.Item className="doan-menu-item" disabled={view === null} onSelect={onReload}><RotateCw aria-hidden="true" />Reload prototype</DropdownMenu.Item>
+      <DropdownMenu.Separator className="doan-menu-sep" />
+      <DropdownMenu.RadioGroup value={view?.mode ?? ""} onValueChange={value => { const mode = MODES.find(item => item.mode === value)?.mode; if (mode && mode !== view?.mode) onMode(mode); }}>
+        {MODES.map(({ mode, label, icon: Icon }) => <DropdownMenu.RadioItem key={mode} value={mode} disabled={view === null} className={`doan-menu-item${view?.mode === mode ? " current" : ""}`}>
+          <Icon aria-hidden="true" />{label}</DropdownMenu.RadioItem>)}
+      </DropdownMenu.RadioGroup>
+      <DropdownMenu.Separator className="doan-menu-sep" />
+      <DropdownMenu.Item className="doan-menu-item" disabled={view === null} {...(exportReason !== null ? { "aria-disabled": true, "aria-describedby": EXPORT_REASON_ID } : {})}
+        onSelect={event => { if (exportReason !== null) { event.preventDefault(); return; } onExport(); }}><Download aria-hidden="true" />Export prototype</DropdownMenu.Item>
+      {!conv.open && <DropdownMenu.Item className="doan-menu-item" aria-label={conv.button.name} onSelect={conv.onToggle}><MessageSquare aria-hidden="true" />Show conversation{mark}</DropdownMenu.Item>}
+    </DropdownMenu.Content></DropdownMenu.Portal>
+  </DropdownMenu.Root>;
 }

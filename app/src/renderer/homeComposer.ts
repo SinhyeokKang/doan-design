@@ -18,6 +18,7 @@ import { canvasLabel } from "./canvasTree";
 import { groupProjects } from "./homeCards";
 import { displayPath } from "./projectDisplay";
 import { projectReadingLine, projectUnavailableLine, sourcesUnavailable } from "./problemView";
+import { DEVICE } from "./windowPlatform";
 
 // `group` is optional: an older CLI on PATH lists presets without it.
 export type PresetSummary = DesignPresetSummary & { group?: string };
@@ -134,7 +135,7 @@ function typedPieces(draft: string | readonly FieldSegment[]): string[] {
 
 const START_ERRORS: Record<string, { text: (p: string, project: string) => string; retry: boolean }> = {
   not_logged_in: { text: p => `Couldn’t start with ${p}: its sign-in has expired. Choose another agent.`, retry: false },
-  cli_missing: { text: p => `Couldn’t start with ${p}: it isn’t installed on this Mac. Choose another agent.`, retry: false },
+  cli_missing: { text: p => `Couldn’t start with ${p}: it isn’t installed on this ${DEVICE}. Choose another agent.`, retry: false },
   runtime_unsupported: { text: p => `Couldn’t start with ${p}: Doan doesn’t support this version. Update it, then try again.`, retry: true },
   busy: { text: p => `${p} is finishing a previous run. Try again in a moment.`, retry: true },
   credential_override: { text: p => `${p} refused to run: this project’s Claude settings supply their own API key. Remove it, or choose another agent.`, retry: false },
