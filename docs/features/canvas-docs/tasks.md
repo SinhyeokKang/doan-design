@@ -111,10 +111,10 @@ draft `.doan/canvases/00-upcoming/canvas-docs.html`이 UI 기준이다.
     - 패널과 컨트롤:
       - Show documents 버튼(헤더 맨 앞, 문서가 있고 패널이 접혀 있을 때만)
       - 문서 패널: 제목 메뉴(start 정렬), 파일 아이콘, Hide documents, 핸들
-      - ⇧⌘D(Windows Ctrl+Shift+D)와 포커스 규칙, Hide UI 연동, inspector 양보
+      - ⇧⌘D(Windows Ctrl+Shift+D)와 포커스 규칙, Hide UI 연동, inspector 양보(문서 패널이 열려 있을 때의 이유 문구, `headerShowButtons.ts`)
     - 본문과 composer:
       - GFM 본문(14/20)
-      - 상태와 경고: 없음, 범위 밖, 읽을 수 없음, `.md` 아님, 렌더 실패(Retry), 로딩, 바뀐 파일, meta에서 빠진 문서(다음 문서, 마지막이면 닫고 toast)
+      - 상태와 경고: 없음, 범위 밖, 읽을 수 없음, `.md` 아님, 렌더 실패(Retry), 로딩, 바뀐 파일, meta에서 빠진 문서(toast와 다음 문서, 마지막이면 닫힘)
       - 경고 이유를 제목 버튼의 `aria-describedby`로 단다.
       - composer의 "Viewing" 줄과 보낸 메시지 표시
     - 2단계 요소는 그리지 않는다: mermaid, Find in document 버튼, unseen 점.
@@ -130,7 +130,7 @@ draft `.doan/canvases/00-upcoming/canvas-docs.html`이 UI 기준이다.
       - 패널 열기·닫기·폭·⇧⌘D·Hide UI, 좁은 창에서 inspector 양보
       - 패널이 열린 채 보드 도구(선택, chip, 측정, Capture area, inspector)와 ⌘F·⌘R·zoom이 지금처럼 동작
       - 제목 메뉴, 링크(내부·다른 문서·다른 캔버스·외부·거절), 파일 변경 뒤 스크롤 유지, 오류 상태
-      - 보던 문서가 meta에서 빠짐(다음 문서, 마지막이면 닫고 toast), 보던 중 문서 파일 삭제
+      - 보던 문서가 meta에서 빠짐(toast와 다음 문서, 마지막이면 닫힘), 보던 중 문서 파일 삭제
       - 문서 없는 캔버스로 전환, 패널이 열린 채 캔버스 전환과 되돌아왔을 때 기억한 문서
       - 에이전트가 첫 문서를 묶었을 때 패널이 펼쳐지지 않음
       - 앱이 꺼진 상태의 `open --doc`, `active`의 `doc`, 앱 제어 `doan_change_panels`

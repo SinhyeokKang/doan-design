@@ -14,7 +14,7 @@
 | 문서 작성 방법 | 에이전트가 `.md` 파일과 `doan:doc` meta를 직접 쓴다. CLI 쓰기 명령은 두지 않는다(캔버스와 같은 방식이고, 실수는 `doan check`가 잡는다) |
 | 제목 | `data-doan-title`, 없으면 파일 이름. 문서 내용은 읽지 않는다 |
 | 보일 문서 | 이 실행 동안 캔버스마다 마지막에 본 문서, 없으면 첫 문서 |
-| 마지막 문서가 빠짐 | 패널을 닫고 toast. 열림 설정은 그대로 |
+| 보던 문서가 빠짐 | toast로 알리고 다음 문서로. 마지막이면 패널을 닫는다. 열림 설정은 그대로 |
 | 다른 열과의 관계 | 출시된 inspector 양보 규칙에 문서 패널 폭을 넣는다 |
 | socket 버전 | active v15(`doc`), open v16(`doc`). 버전 하나가 명령 하나 |
 | deep link | 문서 파라미터를 두지 않는다 |
@@ -29,9 +29,9 @@ PRODUCT §3 Out of scope 2(Enforcing a canvas format)는 Doan이 읽는 최소 �
 
 - 패널은 사이드바와 보드 사이의 열이다. 문서가 묶인 캔버스에서만 여는 컨트롤(Show documents, ⇧⌘D)이 생기고, 문서가 없으면 지금 화면과 같다.
 - 폭: 기본 320, 최소 280(`PANEL_MIN`), 최대는 보드 360과 창 폭 50% 가운데 작은 쪽(`rightPanelSize.ts`와 같은 계산). 핸들은 출시된 `ResizeHandle`(edge "end")을 쓴다. 열림과 폭은 대화 패널처럼 이 기기에 모든 캔버스 공통으로 저장한다(`ui-state`).
-- inspector 양보: 출시된 `inspectorBounds`·`canvasPanelsLayout` 계산의 reserved 폭에 문서 패널을 넣는다. 자리가 없으면 지금처럼 inspector가 빠지고 Show inspector가 `NO_ROOM_FOR_INSPECTOR` 이유와 함께 비활성이 된다. 대화 패널의 최대 폭도 같은 계산으로 줄어든다. 그 밖의 좁은 창 규칙(띄우기, 자동 양보)은 두지 않는다.
+- inspector 양보: 출시된 `inspectorBounds`·`canvasPanelsLayout` 계산의 reserved 폭에 문서 패널을 넣는다. 자리가 없으면 지금처럼 inspector가 빠지고 Show inspector가 이유와 함께 비활성이 된다. 문서 패널이 열려 있으면 이유는 "No room for the inspector. Widen the window, or narrow or hide the conversation or documents."이고, 그 밖에는 출시된 `NO_ROOM_FOR_INSPECTOR` 그대로다(`headerShowButtons.ts`). 대화 패널의 최대 폭도 같은 계산으로 줄어든다. 그 밖의 좁은 창 규칙(띄우기, 자동 양보)은 두지 않는다.
 - 패널 머리: 대화 패널 머리와 같은 제목 메뉴다. 제목은 보고 있는 문서 이름이고, 앞에 FileText 16px 아이콘이 있다. 메뉴는 `doan:doc` 순서이고, 보고 있는 문서는 눌린 행이다. 문제가 있는 문서는 행과 제목에 경고 표시가 붙고, 이유는 제목 버튼의 `aria-describedby`로도 읽힌다. 왼쪽 패널이므로 메뉴는 start에 맞춘다(대화 패널은 end). 머리 끝에 Find in document(2단계)와 Hide documents가 있다.
-- 보일 문서: 이 실행 동안 root와 캔버스 경로를 키로 마지막에 본 문서를 기억한다(postmortem 2026-11-01). 없으면 첫 문서다. 순서가 바뀌어도 경로로 유지한다. 보던 문서가 meta에서 빠지면 다음 문서로 넘어간다. 남은 문서가 없으면 패널을 닫고, Show documents와 ⇧⌘D가 사라지고, 포커스는 보드로 가고, toast가 문서 이름을 알린다. 열림 설정은 그대로다.
+- 보일 문서: 이 실행 동안 root와 캔버스 경로를 키로 마지막에 본 문서를 기억한다(postmortem 2026-11-01). 없으면 첫 문서다. 순서가 바뀌어도 경로로 유지한다. 보던 문서가 meta에서 빠지면 toast가 문서 이름을 알리고 다음 문서로 넘어간다. 남은 문서가 없으면 패널을 닫고, Show documents와 ⇧⌘D가 사라지고, 포커스는 보드로 간다. 열림 설정은 그대로다.
 - 펼치기: 사람의 동작(Show documents, ⇧⌘D), `doan open --doc`, `doan_change_panels`만 패널을 펼친다. 에이전트가 문서를 더한 것으로는 펼치지 않는다(PRODUCT 대화 패널의 "never unfolds" 규칙과 같다). 펼치는 진입점은 Hide UI를 끝내고 열림을 저장한다.
 - 키보드:
   - ⇧⌘D(Windows Ctrl+Shift+D)는 ⌘B처럼 포커스를 그대로 둔다. 닫을 때 포커스가 패널 안에 있었으면 Show documents로 옮긴다. 다른 단축키와 겹치지 않는다(`app/src/main/index.ts` 메뉴 확인).
@@ -117,6 +117,7 @@ PRODUCT §3 Out of scope 2(Enforcing a canvas format)는 Doan이 읽는 최소 �
   - 문서 페이지는 클릭을 위 통로로 알린다. 문서 iframe에서 직접 navigate하지 않는다.
   - main은 그 `.md`에서 링크 목록을 직접 뽑는다. 추출은 선형 시간이어야 한다(postmortem 2026-11-30). 외부 href는 이 목록에 있을 때만 브라우저로 연다.
   - 지원하는 링크: `#heading`(같은 문서 안), 같은 캔버스에 묶인 다른 문서(패널에서 그 문서로), `other.html`·`other.html#frame`(그 캔버스, 그 frame), `http(s)`(브라우저). `javascript:`, `file:`, `data:`와 그 밖의 링크는 거절한다.
+  - 모양: 모든 링크는 같은 모양이다(외부 표시 없음). 거절한 링크는 눌러도 아무 일도 없다. 깨진 이미지는 image-off 아이콘과 alt 글자다.
 - **파일 감시**: 지금은 캔버스 디렉터리 안의 `.md`가 바뀌면 `bumpServed`(`shell.ts`)가 열린 캔버스를 모두 reload한다(`designChange.ts`). 또 `.doan/assets/`와 config 경로의 변경은 `watch.ts`의 `SERVED`로 이름 없이 오므로 분류할 수 없다.
   - `watch.ts`의 served target이 바뀐 이름을 싣게 한다.
   - 묶인 문서의 내용 변경은 그 문서만 다시 그리게 분류한다. 문서 페이지가 원문을 다시 받아 제자리에서 그리고, 스크롤 위치를 지킨다. handshake 뒤 명령을 다시 보내는 것은 postmortem 2026-12-07(srcdoc)을 따른다.
@@ -219,7 +220,7 @@ draft 확정 전에 `/design-draft`로 다음을 고친다(feature-review에서 
 - Find in document 버튼의 ⌘F key chip과 `aria-keyshortcuts`를 뺀다.
 - `data-doan-implements`를 주 대상(새 문서 패널 컴포넌트) 기준으로 고치거나 뺀다.
 - 제목 메뉴 start 정렬을 intro의 차이 목록에 적는다.
-- 마지막 문서 toast의 동사를 spec과 맞춘다("no longer attached" → 묶임 용어).
+- 문서가 빠질 때 toast의 동사를 spec과 맞춘다("no longer attached" → 묶임 용어).
 - ⌃Tab 항목을 Open choices에서 지운다(쓰지 않는다).
 - 문구(clarify):
   - 없는 문서: 메뉴 행과 본문 모두 "Run doan check in a terminal."로 맞춘다.
