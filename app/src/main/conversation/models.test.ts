@@ -106,6 +106,18 @@ it("lists once per folder, provider and connection, and once for concurrent read
   await c.models.models("/repo", "codex"); expect(c.list).toHaveBeenCalledTimes(3);
   c.reconnect(); await c.models.models("/repo", "claude"); expect(c.list).toHaveBeenCalledTimes(4);
 });
+// A continuation judges the stored model against the current account's list only (service.ts submitOnce).
+it("gives the listed models only for the connection that read them", async () => {
+  const c = catalog();
+  expect(c.models.listed("/repo", "claude", "c1")).toBeUndefined();
+  await c.models.models("/repo", "claude");
+  expect(c.models.listed("/repo", "claude", "c1")).toEqual(LIST);
+  expect(c.models.listed("/repo", "claude", "c2")).toBeUndefined();
+  expect(c.models.listed("/other", "claude", "c1")).toBeUndefined();
+  c.reconnect(); await c.models.models("/repo", "claude");
+  expect(c.models.listed("/repo", "claude", "c2")).toEqual(LIST);
+  expect(c.models.listed("/repo", "claude", "c1")).toBeUndefined();
+});
 it("does not keep a failed list and reports the preparation's code", async () => {
   const c = catalog();
   c.list.mockRejectedValueOnce(new Error("process_exited"));

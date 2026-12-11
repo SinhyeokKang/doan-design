@@ -52,7 +52,7 @@ import { projectHue, projectInitial } from "./shellNavigation";
 import type { SettingsTarget } from "./settingsSections";
 import { threadItems, withSending } from "./threadItems";
 import { stopBackground, threadTurn, turnOf } from "./turnStatus";
-import { commandTurnLabel, firstTitleMessage, threadCommands } from "./commandView";
+import { boundaryLabel, commandTurnLabel, firstTitleMessage, threadCommands } from "./commandView";
 import { CommandCardNotice, focusPicker } from "./ComposerParts";
 import type { ComposerChoice } from "./rememberChoice";
 import { dropAttachment } from "./conversationStore";
@@ -191,8 +191,10 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   // Derived from the history only when it or an input changes: App renders this for any change of its own, and a long
   // history takes tens of milliseconds to fold.
   const events = thread?.events ?? null, read = thread?.read;
-  const boundaries = conversationId ? run.store.boundaries(conversationId) : null;
-  const commands = useMemo(() => provider && provider !== "cursor" && events && boundaries ? threadCommands(provider, events, boundaries) : null, [provider, events, boundaries]);
+  const boundaries = conversationId ? run.store.boundaries(conversationId) : null, continued = conversationId ? run.store.continued(conversationId) : null;
+  const commands = useMemo(() => provider && provider !== "cursor" && events && boundaries && continued ? threadCommands(provider, events, boundaries, continued) : null, [provider, events, boundaries, continued]);
+  const notice = conversationId ? run.store.joinNotice(conversationId) : null;
+  const joined = notice && provider && provider !== "cursor" ? { seq: notice.seq, text: boundaryLabel(notice.kind, provider) } : null;
   const sources = props.entry.kind === "list" ? props.entry.sources : undefined;
   const starts = conversationId ? run.store.taskStarts(conversationId) : undefined;
   const drawn = useMemo(() => read === "ready" && events ? threadItems(events, root, live, commands ?? undefined, starts, sources, presets) : null, [read, events, root, live, commands, starts, sources, presets]);
@@ -455,7 +457,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
         </div>}
     </div>
     <div className="ov-foot"><div className="ov-col">
-      <DockedComposer onRecoverDraft={() => conversationId ? run.store.takeDraft(root, conversationId) : run.store.takeStartDraft(root)} onRestoreRequest={editRequest.request} {...(props.composerLink ? { link: props.composerLink } : {})} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => run.store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={props.homeDirectory} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined}
+      <DockedComposer joined={joined} onRecoverDraft={() => conversationId ? run.store.takeDraft(root, conversationId) : run.store.takeStartDraft(root)} onRestoreRequest={editRequest.request} {...(props.composerLink ? { link: props.composerLink } : {})} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => run.store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={props.homeDirectory} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined}
         drafts={run.drafts} onDrafts={update => run.setDrafts(update)} canvasChips={{ place: "overview", root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS }} onCanvasChip={props.onCanvasChip}
         auth={auth} picker={picker} provider={chosen} effort={effort} mappedSources={sources?.filter(source => source.state === "mapped").length ?? 0}
         onPickerOpen={() => { if (healthy) for (const group of picker.groups) if (group.read) support.readModels(root, group.provider); }}
