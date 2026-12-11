@@ -1,0 +1,240 @@
+{
+  "description": "Frame parents from canvas markup. Read by Go (the cli/internal/canvas parser: Frame.Parent and, through number-cases.json's rule, Frame.Number) and by the app's injected canvas and prototype scripts. html is the content of <body>; a reader that parses a whole document wraps it in <head></head><body>…</body>. frames lists every data-doan-frame element outside <template> in document order: its raw id and parent, the index in this list of the nearest ancestor element that has data-doan-frame, or null when there is none. Elements without the attribute between them do not count, an empty or repeated id is a frame like any other, a frame inside <template> is not one and is not an ancestor, and nesting is the parsed DOM's, so tags the HTML parser closes implicitly or leaves open nest as the browser builds them.",
+  "cases": [
+    {
+      "name": "no-frames",
+      "html": "<main><p>No frames here.</p></main>",
+      "frames": []
+    },
+    {
+      "name": "siblings",
+      "html": "<div data-doan-frame=\"a\"></div><div data-doan-frame=\"b\"></div><section data-doan-frame=\"c\"></section>",
+      "frames": [
+        {
+          "id": "a",
+          "parent": null
+        },
+        {
+          "id": "b",
+          "parent": null
+        },
+        {
+          "id": "c",
+          "parent": null
+        }
+      ]
+    },
+    {
+      "name": "nesting",
+      "html": "<div data-doan-frame=\"group\"><div class=\"row\"><div data-doan-frame=\"screen-1\"><div data-doan-frame=\"dialog\"></div></div><div data-doan-frame=\"screen-2\"></div></div></div><div data-doan-frame=\"after\"></div>",
+      "frames": [
+        {
+          "id": "group",
+          "parent": null
+        },
+        {
+          "id": "screen-1",
+          "parent": 0
+        },
+        {
+          "id": "dialog",
+          "parent": 1
+        },
+        {
+          "id": "screen-2",
+          "parent": 0
+        },
+        {
+          "id": "after",
+          "parent": null
+        }
+      ]
+    },
+    {
+      "name": "frame-is-not-its-own-parent-through-wrappers",
+      "html": "<div><div data-doan-frame=\"a\"></div></div><div><div><div data-doan-frame=\"b\"><span><div data-doan-frame=\"c\"></div></span></div></div></div>",
+      "frames": [
+        {
+          "id": "a",
+          "parent": null
+        },
+        {
+          "id": "b",
+          "parent": null
+        },
+        {
+          "id": "c",
+          "parent": 1
+        }
+      ]
+    },
+    {
+      "name": "template",
+      "html": "<div data-doan-frame=\"a\"><template><div data-doan-frame=\"t\"><div data-doan-frame=\"t-child\"></div></div></template><div data-doan-frame=\"b\"></div></div><template><div data-doan-frame=\"top-t\"></div></template><div data-doan-frame=\"c\"></div>",
+      "frames": [
+        {
+          "id": "a",
+          "parent": null
+        },
+        {
+          "id": "b",
+          "parent": 0
+        },
+        {
+          "id": "c",
+          "parent": null
+        }
+      ]
+    },
+    {
+      "name": "twenty-levels",
+      "html": "<div data-doan-frame=\"l1\"><div data-doan-frame=\"l2\"><div data-doan-frame=\"l3\"><div data-doan-frame=\"l4\"><div data-doan-frame=\"l5\"><div data-doan-frame=\"l6\"><div data-doan-frame=\"l7\"><div data-doan-frame=\"l8\"><div data-doan-frame=\"l9\"><div data-doan-frame=\"l10\"><div data-doan-frame=\"l11\"><div data-doan-frame=\"l12\"><div data-doan-frame=\"l13\"><div data-doan-frame=\"l14\"><div data-doan-frame=\"l15\"><div data-doan-frame=\"l16\"><div data-doan-frame=\"l17\"><div data-doan-frame=\"l18\"><div data-doan-frame=\"l19\"><div data-doan-frame=\"l20\"></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div><div data-doan-frame=\"after\"></div>",
+      "frames": [
+        {
+          "id": "l1",
+          "parent": null
+        },
+        {
+          "id": "l2",
+          "parent": 0
+        },
+        {
+          "id": "l3",
+          "parent": 1
+        },
+        {
+          "id": "l4",
+          "parent": 2
+        },
+        {
+          "id": "l5",
+          "parent": 3
+        },
+        {
+          "id": "l6",
+          "parent": 4
+        },
+        {
+          "id": "l7",
+          "parent": 5
+        },
+        {
+          "id": "l8",
+          "parent": 6
+        },
+        {
+          "id": "l9",
+          "parent": 7
+        },
+        {
+          "id": "l10",
+          "parent": 8
+        },
+        {
+          "id": "l11",
+          "parent": 9
+        },
+        {
+          "id": "l12",
+          "parent": 10
+        },
+        {
+          "id": "l13",
+          "parent": 11
+        },
+        {
+          "id": "l14",
+          "parent": 12
+        },
+        {
+          "id": "l15",
+          "parent": 13
+        },
+        {
+          "id": "l16",
+          "parent": 14
+        },
+        {
+          "id": "l17",
+          "parent": 15
+        },
+        {
+          "id": "l18",
+          "parent": 16
+        },
+        {
+          "id": "l19",
+          "parent": 17
+        },
+        {
+          "id": "l20",
+          "parent": 18
+        },
+        {
+          "id": "after",
+          "parent": null
+        }
+      ]
+    },
+    {
+      "name": "unclosed-tags",
+      "html": "<div data-doan-frame=\"a\"><div data-doan-frame=\"b\"><p data-doan-frame=\"c\">text<div data-doan-frame=\"d\"></div><ul><li data-doan-frame=\"e\">one<li data-doan-frame=\"f\">two</ul><div data-doan-frame=\"g\">",
+      "frames": [
+        {
+          "id": "a",
+          "parent": null
+        },
+        {
+          "id": "b",
+          "parent": 0
+        },
+        {
+          "id": "c",
+          "parent": 1
+        },
+        {
+          "id": "d",
+          "parent": 1
+        },
+        {
+          "id": "e",
+          "parent": 1
+        },
+        {
+          "id": "f",
+          "parent": 1
+        },
+        {
+          "id": "g",
+          "parent": 1
+        }
+      ]
+    },
+    {
+      "name": "empty-and-repeated-ids",
+      "html": "<div data-doan-frame=\"\"><div data-doan-frame=\"x\"><div data-doan-frame=\"x\"></div></div></div><div data-doan-frame=\"x\"><div data-doan-frame=\"\"></div></div>",
+      "frames": [
+        {
+          "id": "",
+          "parent": null
+        },
+        {
+          "id": "x",
+          "parent": 0
+        },
+        {
+          "id": "x",
+          "parent": 1
+        },
+        {
+          "id": "x",
+          "parent": null
+        },
+        {
+          "id": "",
+          "parent": 3
+        }
+      ]
+    }
+  ]
+}
