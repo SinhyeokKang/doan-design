@@ -1,0 +1,46 @@
+# canvas-docs — orchestrate 기록
+
+- 원본: [spec.md](./spec.md) · [design.md](./design.md) · [tasks.md](./tasks.md)
+- 시작 커밋: `70a701b4a` (`feat/canvas-docs`, develop에서 lead가 만들었다)
+- 통합 브랜치: `feat/canvas-docs` → PR 하나(base `develop`). merge는 lead가 한다.
+- task 1(draft 확정)은 develop에서 끝났다(`673a0469e`).
+
+## 결정 기록
+
+| 질문 | 결정 |
+|---|---|
+| 커밋 시간 제한(10:00–19:00 KST) | 사용자: 따로 말하지 않으면 지키지 않는다 |
+| task 17 성능 측정 명령 | 사용자: 일회성 `.scratch/canvas-docs/` probe. 진입 파일 크기는 빌드 산출물 크기, 첫 렌더는 PoC 하네스를 다시 쓴다. 레포에 스크립트를 더하지 않는다 |
+| task 20 IIFE 생성 스크립트 | 사용자: `node app/scripts/docViewerBundle.mjs [--check]`(`viewerInspect.mjs` 패턴). AGENTS.md Commands에 더한다 |
+| task 22 export 오프라인 확인 | 사용자: app 의존성 Playwright의 Chromium에서 `context.setOffline(true)` 뒤 `file://` export를 여는 `.scratch` probe, 스크린샷을 남긴다 |
+| 좁은 창에서 문서·대화 패널·보드 360이 다 안 들어갈 때 줄어드는 순서 | conductor 판단 — design.md가 `/tdd`에서 정한다고 했다. S1-TS가 정하고 handoff에 적는다 |
+| 문서 fingerprint 출처(task 19) | 2단계 `/tdd` 전에 S2-APP가 제안하고 conductor가 정한다. 제품 동작이 바뀌면 사용자에게 묻는다 |
+| 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
+
+## Batch
+
+| Batch | Task | 파일 소유 | 선행 | 모델·effort(이유) | 검증 gate | 상태 |
+|---|---|---|---|---|---|---|
+| S1-GO | 2, 3, 4, 5, 7, 8 | `schema/**`, `cli/**`, `app/src/main/runtime*.test.ts`의 v15 이동, app의 schema fixture 테스트 | — | Opus medium(경로 보안·socket 계약·guide 용량 판단) | `go test ./...` · `go vet ./...` · `GOOS=windows GOARCH=amd64 go vet ./...` · `npm --prefix app test` | 대기 |
+| S1-TS | 6 | app 새 순수 함수 파일, `rightPanelSize.ts`, `conversation/prompt.ts`와 각 테스트 | — (`doc-ref` fixture 테스트는 S1-GO 통합 뒤 deferred) | Opus medium(링크 거절·escape·선형 시간) | `npm --prefix app test` · typecheck | 대기 |
+| S1-APP | 9, 10, 11 | `app/src/main/**`(serve, canvasFrame, watch, runtime, control*, conversation), preload, 새 문서 페이지 번들 소스, `package.json`·NOTICE | S1-GO, S1-TS | Opus medium(CSP·프레임 경계·socket dispatch) | `npm --prefix app test` · typecheck · build | 대기 |
+| S1-UI | 12, 13 | `app/src/renderer/**`, `docs/design/` 측정 기록은 S1-DOCS | S1-APP | Opus medium(draft 상태 다수·포커스 규칙) | `npm --prefix app test` · lint · `/design-sync` 보고서 | 대기 |
+| S1-RT | 14 | `.scratch/`만 | S1-UI 통합 | Sonnet high(절차가 길고 판단은 적다) | probe exit 0, 스크린샷, real-state | 대기 |
+| S1-EVAL | 15 | `eval/**`, `docs/usability-eval/`, `docs/USABILITY-EVAL.md` | S1-UI 통합 | Opus medium(새 시나리오 설계와 채점) | self-test 둘 PASS, round 기록 | 대기 |
+| S1-DOCS | 16 | `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, `docs/design/canvas.md`, `docs/DIRECTORY.md`, `docs/BACKLOG.md` | S1-RT, S1-EVAL | Sonnet high(diff 기준 문서 갱신) | 절마다 diff 확인, `verify.mjs --eval` | 대기 |
+| S2-APP | 17, 18, 19 | app main·renderer·문서 페이지 소스, NOTICE | 1단계 통합 | Opus medium(번들 분할·IME·unseen 판정) | `npm --prefix app test` · build · `.scratch` 성능 probe | 대기 |
+| S2-EXPORT | 20, 21 | `cli/internal/export/**`, `app/scripts/docViewerBundle.mjs`, `cli/internal/cli/skill.md`, AGENTS.md Commands 한 줄, CLI NOTICE | S2-APP task 17 통합(IIFE는 18 통합 뒤 다시 생성) | Opus medium(sandbox·CSP 해시·pinned digest) | `go test ./...` · `viewerInspect.mjs --check` · `docViewerBundle.mjs --check` · windows vet | 대기 |
+| S2-RT | 22 | `.scratch/`만 | S2-APP, S2-EXPORT 통합 | Sonnet high | probe exit 0, 스크린샷, real-state, `/control-eval` | 대기 |
+| S2-DOCS | 23 | PRODUCT, ARCHITECTURE, BACKLOG, draft 이동, `docs/features/canvas-docs/` 삭제 | S2-RT | Sonnet high | `doan ls`·`doan check`, `test ! -d`, `verify.mjs --eval` | 대기 |
+
+batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
+
+## 겹침과 순서
+
+- 1단계: S1-GO ∥ S1-TS → S1-APP → S1-UI → (S1-RT ∥ S1-EVAL) → S1-DOCS. S1-APP은 S1-GO의 schema와 S1-TS의 링크 추출을 쓰므로 둘 다 통합한 뒤 시작한다. S1-UI는 S1-APP의 IPC를 쓴다.
+- S1-GO와 S1-TS는 파일이 겹치지 않는다. S1-GO는 app 쪽에서 runtime 테스트의 v15 값과 schema fixture 테스트만 건드린다.
+- 2단계는 1단계 통합과 확인(14–16) 뒤 시작한다. S2-APP은 17 → 18 → 19 순서다. 17을 통합하면 S2-EXPORT를 시작한다. 18이 문서 페이지 script를 바꾸므로 S2-EXPORT는 18 통합 뒤 IIFE를 다시 만든다(deferred).
+
+## 통합과 검증 기록
+
+(batch를 통합할 때마다 여기에 적는다.)
