@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { acpPermission, acpPromptDone, initialAcp, normalizeAcp, AcpConnection } from "./acp";
 import { openAcp, stderrTail } from "./acpRunner";
+import { OwnedGroup } from "./process";
 import { createAccountPrepare } from "./prepare";
 import type { AuthState } from "../agentAuth/types";
 import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL, syncAntigravityMcpProfile } from "../mcpConnectors/antigravityConfig";
@@ -136,6 +137,25 @@ it("interrupts with session/cancel and expires a pending permission so a late an
   expect(events.filter(e => e.type === "permission.request")).toEqual([request]);
   expect(events.at(-1)).toEqual({ type: "interrupted", reason: "user" });
   expect(runner.answer(request.requestId, "allow")).toBe(false);
+});
+
+// F-PRV-6: a provider that ends its own shell on the cancel orphans the shell's children, which only a tree read before
+// the cancel still links to the server (Windows; elsewhere the read is a no-op).
+it("reads the process tree before it sends session/cancel", async () => {
+  const log = logFile();
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  const read = vi.spyOn(OwnedGroup.prototype, "readTree").mockImplementation(() => gate);
+  try {
+    const { runner } = await open("copilot", null, { env: { PATH: process.env.PATH ?? "", FAKE_ACP: "hang", FAKE_ACP_LOG: log } });
+    const sent = runner.send("hi", "turn-1");
+    await vi.waitFor(() => expect(logged(log).map(r => r.method)).toContain("session/prompt"));
+    const stopped = runner.stop();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(logged(log).map(r => r.method)).not.toContain("session/cancel");
+    release(); await stopped; await sent;
+    expect(logged(log).map(r => r.method)).toContain("session/cancel");
+  } finally { release(); read.mockRestore(); }
 });
 
 it("ends a prompt the server never answers once it acknowledges session/cancel", async () => {

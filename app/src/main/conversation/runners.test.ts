@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { OwnedGroup } from "./process";
+// F-PRV-6: whether a Codex Stop ends the conversation's server (Windows); off unless a test turns it on.
+const codexStop = vi.hoisted(() => ({ endsServer: false }));
+vi.mock("../platform", async original => ({ ...await original<typeof import("../platform")>(), stopEndsCodexServer: () => codexStop.endsServer }));
 import { doanOwner } from "./owner.fixture";
 import { existsSync, mkdtempSync, renameSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -1012,7 +1016,7 @@ readline.createInterface({ input: process.stdin }).on('line', text => {
   }
   if (r.method === 'config/read') process.stdout.write(line({ id: r.id, result: { config: {} } }));
   if (r.method === 'thread/unsubscribe') process.stdout.write(line({ id: r.id, result: {} }));
-  if (r.method === 'thread/resume') process.stdout.write(line({ id: r.id, result: { thread: { id: 'session' } } }));
+  if (r.method === 'thread/resume') process.stdout.write(line({ id: r.id, result: { thread: { id: 'session' } } }) + status('session', 'doan-notion', 'starting') + status('session', 'doan-notion', 'ready'));
   if (r.method === 'config/mcpServer/reload') {
     if (plan.holdReload) { const held = setInterval(() => { if (fs.existsSync(release)) { clearInterval(held); mark('reload-released'); reload(r); } }, 20); }
     else reload(r);
@@ -1250,6 +1254,54 @@ it("the service's next send after a Stop of an unanswered turn/start keeps its o
     await service.interrupt(id);
     await vi.waitFor(() => expect(interrupts()).toEqual(["native-1", "native-2"]));
   } finally { service.quit(); h.cleanup(); }
+}, 15000);
+// F-PRV-6: Windows Codex leaves the interrupted turn's shell and commands under its server, so there the Stop ends the
+// server too and the next send resumes the same thread on a new one; elsewhere the server stays for the next turn.
+it.each([true, false])("a Stop of a running Codex turn ends the server and the next send resumes the thread (ends server: %s)", async endsServer => {
+  codexStop.endsServer = endsServer;
+  const h = mcpCodex({ readyMs: 0, holdTurnStart: true, uniqueTurns: true }); h.release();
+  const service = new ConversationService(new ConversationStore(h.root), async (_request, stored) => ({ command: h.command, runtime: "codex", cwd: h.root, configDir: h.root, env: process.env, owner: h.owner, mcp: MCP_RUN, ...(stored ? { sessionId: stored.session.sessionId } : {}) }), openRunner, () => {});
+  const count = (name: string) => h.lines().filter(h.method(name)).length;
+  try {
+    const { conversationId: id } = await service.start({ root: h.root, mode: "new", runtime: "codex", text: "first", anchors: [] });
+    await vi.waitFor(() => expect(h.at(t => t === "turn-released:native-1")).toBeGreaterThan(-1));
+    await service.interrupt(id);
+    await vi.waitFor(() => expect(service.read(id).events.map(e => e.type)).toContain("interrupted"));
+    await service.send(id, "second", []);
+    await vi.waitFor(() => expect(count("turn/start")).toBe(2));
+    const events = service.read(id).events, first = events.slice(0, events.findIndex(e => e.type === "user.message" && e.text === "second"));
+    expect(first.filter(e => e.type === "interrupted" || e.type === "turn.failed").map(e => [e.type, "reason" in e ? e.reason : e.code])).toEqual([["interrupted", "user"]]);
+    expect(count("initialize")).toBe(endsServer ? 2 : 1);
+    // Each server opened the probe thread; only the first opened the conversation's.
+    const resumes = h.lines().filter(h.method("thread/resume")).map(t => (JSON.parse(t) as { params: { threadId: string } }).params.threadId);
+    expect(resumes).toEqual(endsServer ? ["session"] : []);
+    if (endsServer) expect(h.at(h.method("thread/resume"))).toBeGreaterThan(h.at(h.method("turn/interrupt")));
+    expect(h.lines().filter(h.method("thread/start")).filter(t => !(JSON.parse(t) as { params: { ephemeral?: boolean } }).params.ephemeral)).toHaveLength(1);
+  } finally { codexStop.endsServer = false; service.quit(); h.cleanup(); }
+}, 15000);
+// A send right after the Stop, while the tree read still holds the interrupt, waits for the old server's exit instead of
+// starting its turn there.
+it("a send right after a Stop that ends the Codex server waits for that server and resumes on a new one", async () => {
+  codexStop.endsServer = true;
+  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
+  const read = vi.spyOn(OwnedGroup.prototype, "readTree").mockImplementation(() => gate);
+  const h = mcpCodex({ readyMs: 0, holdTurnStart: true, uniqueTurns: true }); h.release();
+  const service = new ConversationService(new ConversationStore(h.root), async (_request, stored) => ({ command: h.command, runtime: "codex", cwd: h.root, configDir: h.root, env: process.env, owner: h.owner, mcp: MCP_RUN, ...(stored ? { sessionId: stored.session.sessionId } : {}) }), openRunner, () => {});
+  const count = (name: string) => h.lines().filter(h.method(name)).length;
+  try {
+    const { conversationId: id } = await service.start({ root: h.root, mode: "new", runtime: "codex", text: "first", anchors: [] });
+    await vi.waitFor(() => expect(h.at(t => t === "turn-released:native-1")).toBeGreaterThan(-1));
+    const stopped = service.interrupt(id);
+    await vi.waitFor(() => expect(read).toHaveBeenCalled());
+    const sent = service.send(id, "second", []);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(count("turn/start")).toBe(1); expect(count("turn/interrupt")).toBe(0);
+    release(); await stopped; await sent;
+    await vi.waitFor(() => expect(count("turn/start")).toBe(2));
+    expect(count("initialize")).toBe(2); expect(count("thread/resume")).toBe(1);
+    expect(h.at(h.method("turn/interrupt"))).toBeLessThan(h.at(h.method("thread/resume")));
+    expect(service.read(id).events.filter(e => e.type === "turn.failed")).toEqual([]);
+  } finally { release(); read.mockRestore(); codexStop.endsServer = false; service.quit(); h.cleanup(); }
 }, 15000);
 it("a Stop of an unanswered turn/start interrupts nothing when the turn completed with the reply", async () => {
   const h = mcpCodex({ readyMs: 0, holdTurnStart: true, completeWithReply: true }); const events: EventPayload[] = []; const exited = vi.fn();
