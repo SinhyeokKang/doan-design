@@ -78,7 +78,8 @@ const AGENT_WRITES: Record<Provider, AgentWrites> = {
   // What Copilot writes for status, an ACP session and a signed-in profile.
   copilot: { folder: ".copilot", dirs: ["session-state", "logs", "plugin-data"], files: ["config.json", "settings.json", "session-store.db"] },
   // config.toml, skills/, hooks/, bundled/ and installed-plugins/ stay closed so an agent cannot alter permissions or load code.
-  grok: { folder: ".grok", dirs: ["logs", "sessions"],
+  // 2.x unpacks its background service into runtime/ on every start and checks it against hashes built into the binary.
+  grok: { folder: ".grok", dirs: ["logs", "sessions", "runtime", "agent-host"],
     files: ["auth.json", ".config-init.lock", ".metadata_version", "agent_id", "experiments_remote.json", "managed_config.lock", "models_cache.json", "settings_cache.json", "worktrees.db"] },
   // What agy acp writes under antigravity-cli/. The folder itself stays closed (it holds the token working copy), and so
   // do skills/, settings.json and mcp_oauth_tokens.json (symlink target is updated in-place outside userData).
