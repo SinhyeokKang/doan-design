@@ -79,7 +79,7 @@ func TestListUnreadableFolder(t *testing.T) {
 	got := result(t, root, 0, "ls")
 	expectJSON(t, "canvases", got["canvases"], `[
 		{"path":".doan/canvases/a.html","id":"foo","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]},
-		{"path":".doan/canvases/sub","frames":[],"docs":[],"error":{"code":"unreadable_folder","message":"Cannot read .doan/canvases/sub: permission denied"}},
+		{"path":".doan/canvases/sub","frames":[],"error":{"code":"unreadable_folder","message":"Cannot read .doan/canvases/sub: permission denied"}},
 		{"path":".doan/canvases/z.html","id":"bee","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]}]`)
 	expectWholeFailures(t, root, checkCommand)
 	expectNoConfig(t, runJSON(t, root, 1, "check"))

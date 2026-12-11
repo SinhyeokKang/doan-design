@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -169,4 +171,23 @@ func TestOpenDocBootstrap(t *testing.T) {
 func TestRunOpenDocFlag(t *testing.T) {
 	root := docProject(t)
 	failure(t, root, "usage_error", "work", "start", ".doan/canvases/home.html", "--doc", ".doan/canvases/home.spec.md")
+}
+
+// The CLI refuses before sending what the app-socket v15 docPath, which v16 shares, would refuse.
+func TestOpenDocPathIsTheSchemaPattern(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "schema", "app-socket.v15.schema.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var schema struct {
+		Defs map[string]struct {
+			Pattern string `json:"pattern"`
+		} `json:"$defs"`
+	}
+	if err := json.Unmarshal(data, &schema); err != nil {
+		t.Fatal(err)
+	}
+	if got := schema.Defs["docPath"].Pattern; got != openDocPath.String() {
+		t.Fatalf("schema docPath %q, openDocPath %q", got, openDocPath.String())
+	}
 }
