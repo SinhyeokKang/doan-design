@@ -22,10 +22,23 @@ describe("credentials on Windows", () => {
   });
   it("gives HOME-isolated providers the dedicated folder as USERPROFILE too, and Copilot its COPILOT_HOME", () => {
     const env = { HOME: DIR, UserProfile: PROFILE, GIT_CONFIG_GLOBAL: `${PROFILE}\\.gitconfig`, PATH: "C:\\bin" };
-    expect(isolatedHome("grok", env, DIR, "win32")).toEqual({ HOME: DIR, USERPROFILE: DIR, GIT_CONFIG_GLOBAL: `${PROFILE}\\.gitconfig`, PATH: "C:\\bin" });
+    expect(isolatedHome("grok", env, DIR, "win32")).toEqual({ HOME: DIR, USERPROFILE: DIR, GIT_CONFIG_GLOBAL: `${PROFILE}\\.gitconfig`, PATH: "C:\\bin", GH_CONFIG_DIR: `${DIR}\\.config\\gh` });
     expect(isolatedHome("copilot", env, DIR, "win32")).toMatchObject({ USERPROFILE: DIR, COPILOT_HOME: `${DIR}\\.copilot` });
     expect(isolatedHome("claude", env, DIR, "win32")).toBe(env);
     expect(isolatedHome("grok", env, DIR, "darwin")).toBe(env);
+  });
+  // gh reads %APPDATA%\GitHub CLI on Windows, which a dedicated USERPROFILE does not hide: Copilot falls back to
+  // `gh auth token`, so the user's gh login would authenticate Doan's Copilot (and outlive its sign-out).
+  it("points gh at the dedicated folder on Windows, as a dedicated HOME does on macOS", () => {
+    const env = { HOME: DIR, USERPROFILE: PROFILE, APPDATA: `${PROFILE}\\AppData\\Roaming`, gh_config_dir: "C:\\real\\gh", PATH: "C:\\bin" };
+    for (const provider of ["copilot", "grok", "antigravity"] as const) {
+      const out = isolatedHome(provider, env, DIR, "win32");
+      expect(out.GH_CONFIG_DIR).toBe(`${DIR}\\.config\\gh`);
+      expect(Object.keys(out).filter(name => name.toUpperCase() === "GH_CONFIG_DIR")).toEqual(["GH_CONFIG_DIR"]);
+      expect(out.APPDATA).toBe(env.APPDATA);
+    }
+    expect(isolatedHome("claude", env, DIR, "win32")).toBe(env);
+    expect(isolatedHome("copilot", env, DIR, "darwin")).toBe(env);
   });
 });
 
