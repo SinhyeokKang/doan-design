@@ -94,13 +94,23 @@ export interface PlayRequest {
   mark: string;
 }
 
-// A unique, non-empty ID with a valid mark, in document order. `number` is its 1-based position among all
-// `data-doan-frame` elements outside `<template>`, so the drawer numbers a frame as the main frame drawer does.
+// A unique, non-empty ID with a valid mark among the first 1,000 frames, in document order, as the prototype script
+// reports it: `index` is its place among those frames, whose nearest enclosing frames the report's `parents` gives.
+export interface ReportedFrame {
+  id: string;
+  title?: string;
+  size: string;
+  index: number;
+}
+
+// A reported frame once main numbered it from the whole tree (canvasTree.ts), so the drawer numbers it as the main frame
+// drawer does. `parent` is the nearest enclosing frame's index in this list, absent when no listed frame encloses it.
 export interface PrototypeFrame {
   id: string;
   title?: string;
   size: string;
-  number: number;
+  parent?: number;
+  number: string;
 }
 
 export type LostState = "missing" | "duplicate" | "unmarked" | "invalid";
@@ -115,8 +125,8 @@ export interface PrototypeGoto {
 // The prototype script posts one RunMessage (with `state`), then a FramesMessage (no `state` or `goto`) if it ran before
 // the `load` handlers. The host forwards only its current iframe's, at origin "null" and `gen`, in the shape `reports.ts` checks; main re-validates.
 export type RunMessage =
-  | { gen: number; state: "ready"; size: string; frames: PrototypeFrame[]; gotos: PrototypeGoto[] }
-  | { gen: number; state: LostState; frames: PrototypeFrame[]; gotos: PrototypeGoto[] }
+  | { gen: number; state: "ready"; size: string; frames: ReportedFrame[]; parents: (number | null)[]; gotos: PrototypeGoto[] }
+  | { gen: number; state: LostState; frames: ReportedFrame[]; parents: (number | null)[]; gotos: PrototypeGoto[] }
   | { gen: number; state: "timeout" };
 
 // What main acts on once a message is validated.
@@ -127,6 +137,14 @@ export type RunReport =
 
 // `prototype:frames`: the drawer list the run sends after the `load` handlers, when its result went out earlier.
 export interface FramesMessage {
+  gen: number;
+  frames: ReportedFrame[];
+  parents: (number | null)[];
+  gotos: PrototypeGoto[];
+}
+
+// What main acts on once a FramesMessage is validated.
+export interface FramesReport {
   gen: number;
   frames: PrototypeFrame[];
   gotos: PrototypeGoto[];

@@ -4409,7 +4409,7 @@ describe("viewerApp.js: the app's judgments, generated", () => {
       expect(app.linkGroups(frames, placement.gotos), placement.name).toEqual(appLinkGroups(frames, placement.gotos));
       expect(app.linkGroups(frames, placement.gotos), placement.name).toEqual(placement.groups);
       const playable = appPlayableFrames(frames);
-      const rows = frames.flatMap((frame, index) => playable[index] ? [{ key: frame.id, id: frame.id, number: index + 1, name: frame.id, current: index === 0, mark: frame.prototype! }] : []);
+      const rows = frames.flatMap((frame, index) => playable[index] ? [{ key: frame.id, id: frame.id, number: String(index + 1), name: frame.id, current: index === 0, mark: frame.prototype! }] : []);
       expect(app.groupDrawer(rows, placement.gotos), placement.name).toEqual(appGroupDrawer(rows, placement.gotos));
     }
   });
@@ -4498,12 +4498,15 @@ describe("viewerApp.js: the app's judgments, generated", () => {
     expect(app.prototypeScriptSource("f", 3, "about:srcdoc").endsWith('})("f", 3, "about:srcdoc"); void 0;')).toBe(true);
     expect(appPrototypeScriptSource("f", 3, "about:srcdoc").endsWith('})("f", 3, "about:srcdoc"); void 0;')).toBe(true);
     expect(app.prototypeScriptSource("f", 3, "about:srcdoc")).not.toMatch(/<\/script|<!--/i);
-    const frames = [{ id: "home", title: "Home", size: "390x844", number: 1 }, { id: "pay", size: "390x844", number: 3 }];
+    const reported = [{ id: "home", title: "Home", size: "390x844", index: 0 }, { id: "pay", size: "390x844", index: 2 }];
+    const parents = [null, 0, 0];
+    const frames = [{ id: "home", title: "Home", size: "390x844", number: "1" }, { id: "pay", size: "390x844", number: "1.2" }];
     const gotos = [{ value: "pay", frames: ["home"] }];
     const reports: unknown[] = [
-      { gen: 2, state: "ready", size: "390x844", frames, gotos }, { gen: 2, state: "missing", frames, gotos }, { gen: 2, state: "unmarked", frames: [], gotos: [] },
-      { gen: 2, state: "ready", size: "0x1", frames, gotos }, { gen: 2, state: "ready", size: "390x844", frames, gotos, extra: 1 }, { gen: 0, state: "missing", frames, gotos },
-      { gen: 2, frames, gotos }, { gen: 2, state: "ready", size: "390x844", frames: [{ ...frames[0], id: "x".repeat(201) }], gotos }, "ready", null,
+      { gen: 2, state: "ready", size: "390x844", frames: reported, parents, gotos }, { gen: 2, state: "missing", frames: reported, parents, gotos },
+      { gen: 2, state: "unmarked", frames: [], parents: [], gotos: [] }, { gen: 2, state: "ready", size: "0x1", frames: reported, parents, gotos },
+      { gen: 2, state: "ready", size: "390x844", frames: reported, parents, gotos, extra: 1 }, { gen: 0, state: "missing", frames: reported, parents, gotos },
+      { gen: 2, frames: reported, parents, gotos }, { gen: 2, state: "ready", size: "390x844", frames: [{ ...reported[0], id: "x".repeat(201) }], parents, gotos }, "ready", null,
     ];
     for (const report of reports) {
       expect(app.parseRunReport("prototype", report), JSON.stringify(report)).toEqual(appParseRunReport("prototype", report));
@@ -4512,7 +4515,7 @@ describe("viewerApp.js: the app's judgments, generated", () => {
     for (const mark of ["390x844", "0x1", "390x844\\n", null]) expect(app.parsePrototypeMark(mark)).toEqual(appParsePrototypeMark(mark));
     expect(app.PROTOTYPE_LOAD_TIMEOUT_MS).toBe(PROTOTYPE_LOAD_TIMEOUT_MS);
     expect([app.LOADING_LABEL, app.RETRY, app.CLOSE]).toEqual([LOADING_LABEL, RETRY, CLOSE]);
-    const blank = [{ id: "a", title: "", size: "390x844", number: 1 }, { id: "b", title: "  ", size: "390x844", number: 2 }, { id: "c", title: " C ", size: "390x844", number: 3 }];
+    const blank = [{ id: "a", title: "", size: "390x844", number: "1" }, { id: "b", title: "  ", size: "390x844", number: "2" }, { id: "c", title: " C ", size: "390x844", number: "3" }];
     for (const view of [{ frames, frame: "home", gotos }, { frames, frame: "gone", gotos: [] }, { frames: [], frame: "home", gotos: [] }, { frames: blank, frame: "a", gotos: [] }]) {
       expect(app.drawerGroups(view)).toEqual(appDrawerGroups(view));
     }

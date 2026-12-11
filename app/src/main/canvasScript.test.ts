@@ -3925,6 +3925,12 @@ describe("layout frames and links in a real DOM", { timeout: 60_000 }, () => {
     expect(layout.frames).toEqual([{ id: "a" }, { id: "b", parent: 0 }, { id: "c", parent: 0 }, { id: "d", parent: 2 }, { id: "e" }]);
   });
 
+  // The board numbers every frame, so empty and shared IDs hold their place and parent; <template> content is no frame.
+  test("parent counts frames with empty or shared IDs and skips <template> content", async () => {
+    const layout = await layoutOf(`<div data-doan-frame="a"><div data-doan-frame=""><div data-doan-frame="d"></div></div><template><div data-doan-frame="t"></div></template><div data-doan-frame="d"><p><div data-doan-frame="e"></div></div></div>`);
+    expect(layout.frames).toEqual([{ id: "a" }, { id: "", parent: 0 }, { id: "d", parent: 1 }, { id: "d", parent: 0 }, { id: "e", parent: 3 }]);
+  });
+
   test("a cut ID's frame keeps its place, number and mark, marked cut", async () => {
     const layout = await layoutOf(`<div data-doan-frame="a" data-doan-prototype="1x1"></div><div data-doan-frame="${"x".repeat(201)}" data-doan-prototype="1x1"><div data-doan-frame="c" data-doan-prototype="1x1"><a data-doan-goto="a"></a></div></div>`);
     expect(layout.frames).toEqual([{ id: "a", prototype: "1x1" }, { id: "x".repeat(200), prototype: "1x1", cut: true }, { id: "c", prototype: "1x1", parent: 1 }]);

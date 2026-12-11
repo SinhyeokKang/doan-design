@@ -78,7 +78,7 @@ describe("drawerTypeahead", () => {
 
 // Linked groups come first, by their first frame's document order, then unlinked frames in document order.
 describe("groupDrawer", () => {
-  const f = (id: string, number: number, name = id, current = false): DrawerFrame => ({ key: id, id, number, name, current, mark: "390x844" });
+  const f = (id: string, number: number, name = id, current = false): DrawerFrame => ({ key: id, id, number: String(number), name, current, mark: "390x844" });
   const frames = [f("home", 1, "Home"), f("cart", 2, "Cart"), f("checkout", 3, "Checkout", true), f("account", 4, "Account"), f("done", 5, "Order confirmation"), f("welcome", 7, "Welcome"), f("signup", 8, "Sign up"), f("settings", 9, "Settings")];
   const gotos = [
     { value: "signup", frames: ["welcome"] },
@@ -100,9 +100,9 @@ describe("groupDrawer", () => {
   it("keeps each row's canvas number, name and current mark, and numbers the groups in visual order", () => {
     const rows = drawerOrder(groupDrawer(frames, gotos));
     expect(rows.map(row => [row.key, row.number, row.name, row.current, row.group])).toEqual([
-      ["cart", 2, "Cart", false, 0], ["checkout", 3, "Checkout", true, 0], ["done", 5, "Order confirmation", false, 0],
-      ["welcome", 7, "Welcome", false, 1], ["signup", 8, "Sign up", false, 1],
-      ["home", 1, "Home", false, 2], ["account", 4, "Account", false, 2], ["settings", 9, "Settings", false, 2],
+      ["cart", "2", "Cart", false, 0], ["checkout", "3", "Checkout", true, 0], ["done", "5", "Order confirmation", false, 0],
+      ["welcome", "7", "Welcome", false, 1], ["signup", "8", "Sign up", false, 1],
+      ["home", "1", "Home", false, 2], ["account", "4", "Account", false, 2], ["settings", "9", "Settings", false, 2],
     ]);
   });
 

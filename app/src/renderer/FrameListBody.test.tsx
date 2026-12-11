@@ -9,7 +9,7 @@ import { DrawerListbox, FrameRowMarks } from "./FrameListBody";
 import type { DrawerGroup } from "./frameDrawerList";
 
 // One listbox of link groups, each a named `role="group"`, with aria-hidden separators only between groups.
-const row = (id: string, number: number, name: string, group: number, current = false) => ({ key: id, id, number, name, current, group });
+const row = (id: string, number: number, name: string, group: number, current = false) => ({ key: id, id, number: String(number), name, current, group });
 const GROUPS: DrawerGroup[] = [
   { label: "Cart and 2 more", rows: [row("cart", 2, "Cart", 0), row("checkout", 3, "Checkout", 0, true), row("done", 5, "Order confirmation", 0)] },
   { label: "Welcome and 1 more", rows: [row("welcome", 7, "Welcome", 1), row("signup", 8, "Sign up", 1)] },

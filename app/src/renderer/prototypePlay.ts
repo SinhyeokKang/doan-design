@@ -94,7 +94,7 @@ export function playDrawer(state: PlayState, playing: PrototypePlaying | null): 
   frames.forEach((frame, index) => {
     if (!playable[index] || frame.prototype === undefined) return;
     const label = frameLabel(frame);
-    rows.push({ key: frame.id, id: frame.id, number: index + 1, name: label.title ?? label.id, current: here && playing.frame === frame.id, mark: frame.prototype });
+    rows.push({ key: frame.id, id: frame.id, number: String(index + 1), name: label.title ?? label.id, current: here && playing.frame === frame.id, mark: frame.prototype });
   });
   const gotos = (state.layout?.gotos ?? []).map(link => ({ value: link.value, frames: enclosing(frames, link.frame) }));
   return { label: drawerLabel({ canvas: canvasLabel(open.row) }), groups: groupDrawer(rows, gotos) };

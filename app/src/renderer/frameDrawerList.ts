@@ -35,7 +35,7 @@ export function drawerTypeahead(rows: readonly DrawerListRow[], focusedKey: stri
 export interface DrawerFrame {
   key: string;
   id: string;
-  number: number;
+  number: string;
   name: string;
   current: boolean;
   mark: string;
@@ -43,7 +43,7 @@ export interface DrawerFrame {
 
 export interface DrawerRow extends DrawerListRow {
   id: string;
-  number: number;
+  number: string;
   group: number;
 }
 

@@ -433,8 +433,8 @@ describe("isPng", () => {
 });
 
 describe("prototypeReport", () => {
-  const ready = { gen: 3, state: "ready", size: "390x844", frames: [{ id: "home", size: "390x844", number: 1 }], gotos: [] };
-  const lost = (state: string) => ({ gen: 3, state, frames: [], gotos: [] });
+  const ready = { gen: 3, state: "ready", size: "390x844", frames: [{ id: "home", size: "390x844", index: 0 }], parents: [null], gotos: [] };
+  const lost = (state: string) => ({ gen: 3, state, frames: [], parents: [], gotos: [] });
 
   test("the current gen's run report: ready, missing or duplicate", () => {
     expect(prototypeReport(ready, 3)).toBe("ready");
@@ -451,7 +451,7 @@ describe("prototypeReport", () => {
   test("another gen's report, a timeout and every message that is not a run report are ignored", () => {
     for (const message of [
       { ...ready, gen: 2 }, { ...ready, gen: 4 }, lost("timeout"), { gen: 3, state: "timeout" },
-      { gen: 3, frames: [], gotos: [] }, { gen: 3, goto: "home" }, { gen: 3, key: "z" },
+      { gen: 3, frames: [], parents: [], gotos: [] }, { gen: 3, goto: "home" }, { gen: 3, key: "z" },
       { ...ready, extra: 1 }, { ...ready, size: "390x0" }, { ...ready, gen: "3" }, lost("gone"),
       null, "ready", [ready], 3,
     ]) expect(prototypeReport(message, 3), JSON.stringify(message)).toBeNull();
@@ -461,10 +461,10 @@ describe("prototypeReport", () => {
   test("takes exactly the run reports the prototype window's host forwards for that gen", () => {
     const own = {};
     const messages: unknown[] = [
-      ready, { ...ready, gen: 2 }, { ...ready, frames: [{ id: "a", size: "1x1", number: 2 }, { id: "b", size: "1x1", number: 1 }] },
+      ready, { ...ready, gen: 2 }, { ...ready, parents: [null, null], frames: [{ id: "a", size: "1x1", index: 1 }, { id: "b", size: "1x1", index: 0 }] },
       { ...ready, gotos: [{ value: "a", frames: ["a"] }] }, { ...ready, gotos: [{ value: "a", frames: [1] }] },
       ...["missing", "duplicate", "unmarked", "invalid", "timeout", "lost"].map(lost), { gen: 3, state: "timeout" },
-      { gen: 3, frames: [], gotos: [] }, { gen: 3, goto: "home" }, { gen: 3, key: "z" }, { gen: 0, state: "ready", size: "1x1", frames: [], gotos: [] },
+      { gen: 3, frames: [], parents: [], gotos: [] }, { gen: 3, goto: "home" }, { gen: 3, key: "z" }, { gen: 0, state: "ready", size: "1x1", frames: [], parents: [], gotos: [] },
       { ...ready, extra: 1 }, { gen: 3, state: "missing", frames: [] }, null, [], "ready",
     ];
     for (const message of messages) {
