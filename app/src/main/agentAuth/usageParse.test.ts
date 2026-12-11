@@ -28,6 +28,14 @@ describe("antigravityUsage", () => {
   it("treats epoch resets as unstarted even with a nonzero used fraction", () => {
     expect(antigravityUsage(response([bucket({ remaining_fraction: 0.2, reset_time: "1970-01-01T00:00:00Z" })]), AT)).toMatchObject({ windows: [{ usedPercent: 0 }] });
   });
+  it("reads a bucket that omits reset_time as a window with no reset time", () => {
+    const { reset_time: _omitted, ...omitted } = bucket({ id: "3p-5h", window: "5h", remaining_fraction: 0.25 });
+    expect(antigravityUsage(response([omitted as ReturnType<typeof bucket>, bucket()]), AT)).toEqual({ status: "ok", readAt: AT, windows: [
+      { id: "3p-5h", label: "5-hour", periodMins: 300, usedPercent: 75, group: "Gemini" },
+      { id: "gemini-weekly", label: "Weekly", periodMins: 10080, usedPercent: expect.closeTo(14), resetsAt: Date.parse("2026-12-07T01:04:40Z"), group: "Gemini" },
+    ] });
+    expect(antigravityUsage(response([bucket({ reset_time: null })]), AT)).toEqual(failed);
+  });
   it("does not infer Limit reached at 100 percent", () => {
     const result = antigravityUsage(response([bucket({ remaining_fraction: 0 })]), AT);
     expect(result).toMatchObject({ windows: [{ usedPercent: 100 }] });
