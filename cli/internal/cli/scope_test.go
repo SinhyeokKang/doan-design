@@ -113,7 +113,7 @@ func TestListRootAndScope(t *testing.T) {
 		t.Fatal(got["scope"])
 	}
 	var want any
-	if e := json.Unmarshal([]byte(`[{"path":".doan/canvases/a.html","id":"foo","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}]}]`), &want); e != nil {
+	if e := json.Unmarshal([]byte(`[{"path":".doan/canvases/a.html","id":"foo","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]}]`), &want); e != nil {
 		t.Fatal(e)
 	}
 	if !reflect.DeepEqual(got["canvases"], want) || len(got) != 5 || got["storage"] != "repo" || got["storageReason"] != "not_git" {

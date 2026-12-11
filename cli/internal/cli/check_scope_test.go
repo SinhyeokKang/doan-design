@@ -115,7 +115,9 @@ func TestCheckScope(t *testing.T) {
 		{"a directory named like a stylesheet", []string{".doan/assets/dir.css"}, nil, "usage_error"},
 		{"the config", []string{".doan/config.json"}, nil, ""},
 		{"the config by absolute path, with a canvas", []string{filepath.Join(root, ".doan/config.json"), a}, nil, ""},
-		{"a markdown file", []string{"README.md"}, nil, "usage_error"},
+		{"a markdown file no canvas attaches", []string{"README.md"}, []string{}, ""},
+		{"an upper-case .MD", []string{"README.MD"}, nil, "usage_error"},
+		{"a markdown file out of the repo", []string{"../outside.md"}, nil, "usage_error"},
 		{"a script", []string{".doan/assets/app.js"}, nil, "usage_error"},
 		{"an upper-case .CSS", []string{".doan/assets/shared.CSS"}, nil, "usage_error"},
 		{"another json file", []string{".doan/assets/config.json"}, nil, "usage_error"},
@@ -157,8 +159,8 @@ func TestCheckScopeMessages(t *testing.T) {
 	if failure == nil || !reflect.DeepEqual(failure.NextSteps, []string{"Run `doan ls --json` and pass a path it lists"}) {
 		t.Fatalf("%+v", failure)
 	}
-	_, failure = checkScope(root, repo.NewResolver(root), in, listed, []string{"README.md"})
-	for _, kind := range []string{".html", ".css", ".doan/config.json"} {
+	_, failure = checkScope(root, repo.NewResolver(root), in, listed, []string{"README.txt"})
+	for _, kind := range []string{".html", ".css", ".md", ".doan/config.json"} {
 		if failure == nil || !strings.Contains(failure.Message, kind) {
 			t.Fatalf("usage message must name %s: %+v", kind, failure)
 		}
@@ -258,6 +260,6 @@ func TestCheckPathKindComesBeforeReading(t *testing.T) {
 	root := scopeRepo(t)
 	putFile(t, root, ".doan/canvases/locked.html", scopeCanvas("locked", ""))
 	unreadable(t, root, ".doan/canvases/locked.html")
-	failure(t, root, "usage_error", "check", "README.md")
+	failure(t, root, "usage_error", "check", "README.txt")
 	failure(t, root, "internal_error", "check", ".doan/canvases/nope.html")
 }

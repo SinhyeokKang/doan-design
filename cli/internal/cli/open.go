@@ -32,6 +32,9 @@ func Open(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		return Outcome{}, internal(err)
 	}
 	if f.Prototype {
+		if len(f.Docs) > 0 {
+			return Outcome{}, usageError("--doc cannot be used with --prototype: the prototype window has no document panel")
+		}
 		return openPrototype(ctx, r.Root, resolved, stored.Size(), *frame)
 	}
 	request, failure := openRequest(r.Root, resolved, frame)
@@ -39,13 +42,24 @@ func Open(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		return Outcome{}, failure
 	}
 	target := openTarget{root: r.Root, path: resolved, frame: frame}
+	if len(f.Docs) > 0 {
+		if target.doc, failure = openDoc(r, resolved, f.Docs); failure != nil {
+			return Outcome{}, failure
+		}
+		request["v"] = 16
+		request["doc"] = target.doc.Path
+	}
 	reply, failure := bootstrap(ctx, false, openFailure, func(deadline time.Time) (map[string]any, *Error, bool) {
 		return callOpen(ctx, request, target, deadline)
 	})
 	if failure != nil {
 		return Outcome{}, stillOpening(failure)
 	}
-	return Outcome{Result: reply, Text: openText(resolved, frame, reply["frame"].(string))}, nil
+	text := openText(resolved, frame, reply["frame"].(string))
+	if target.doc != nil {
+		text += openDocText(*target.doc, reply["doc"].(string))
+	}
+	return Outcome{Result: reply, Text: text}, nil
 }
 
 // openPrototype judges the frame from the file before asking the app, so a frame that cannot play never reaches
@@ -95,7 +109,8 @@ func stillOpening(failure *Error) *Error {
 	return failure
 }
 
-// callOpen sends one v4 request and returns the validated reply; launchable is as for callOnboarding.
+// callOpen sends one v4 (or, with a document, v16) request and returns the validated reply; launchable is as for
+// callOnboarding.
 func callOpen(ctx Context, request map[string]any, target openTarget, deadline time.Time) (map[string]any, *Error, bool) {
 	line, token, failure, launchable := exchange(ctx, request, deadline, openFailure)
 	if failure != nil {

@@ -280,6 +280,7 @@ const (
 	checkCanvas checkKind = iota
 	checkCSS
 	checkConfig
+	checkDoc
 )
 
 // checkPathKind reads only the path string, so a path of no accepted kind fails before any canvas is read.
@@ -292,6 +293,8 @@ func checkPathKind(arg string) (checkKind, *Error) {
 		return checkCanvas, nil
 	case filepath.Ext(arg) == ".css":
 		return checkCSS, nil
+	case filepath.Ext(arg) == ".md":
+		return checkDoc, nil
 	case filepath.Base(arg) == "config.json":
 		return checkConfig, nil
 	}
@@ -299,7 +302,7 @@ func checkPathKind(arg string) (checkKind, *Error) {
 }
 
 func pathKindError(arg string) *Error {
-	return usageError("check takes paths inside the repo to canvases (.html), stylesheets (.css) or .doan/config.json: " + arg)
+	return usageError("check takes paths inside the repo to canvases (.html), stylesheets (.css), documents (.md) or .doan/config.json: " + arg)
 }
 
 // checkScope turns check's paths into the canvases to report (nil, for the config, means all) and adds named canvas
@@ -372,6 +375,22 @@ func checkScope(root string, resolver *repo.Resolver, in check.Input, listed, ar
 			}
 			if !found {
 				return nil, usageError("No canvas links or imports " + p)
+			}
+		case checkDoc:
+			// A document no canvas attaches has nothing to check, so it adds no canvas and no finding.
+			p, inside, e := checkCSSPath(root, resolver, arg)
+			if e != nil {
+				return nil, internal(e)
+			}
+			if !inside {
+				return nil, pathKindError(arg)
+			}
+			for c, docs := range in.Docs {
+				for _, d := range docs {
+					if d.Path == p {
+						scope[c] = true
+					}
+				}
 			}
 		}
 	}

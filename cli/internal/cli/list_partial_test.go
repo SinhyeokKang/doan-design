@@ -62,8 +62,8 @@ func TestListUnreadableCanvas(t *testing.T) {
 	unreadable(t, root, ".doan/canvases/a.html")
 	got := result(t, root, 0, "ls")
 	expectJSON(t, "canvases", got["canvases"], `[
-		{"path":".doan/canvases/a.html","frames":[],"error":{"code":"unreadable_canvas","message":"Cannot read .doan/canvases/a.html: permission denied"}},
-		{"path":".doan/canvases/b.html","id":"bee","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}]}]`)
+		{"path":".doan/canvases/a.html","frames":[],"docs":[],"error":{"code":"unreadable_canvas","message":"Cannot read .doan/canvases/a.html: permission denied"}},
+		{"path":".doan/canvases/b.html","id":"bee","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]}]`)
 	expectWholeFailures(t, root, checkCommand)
 }
 
@@ -78,9 +78,9 @@ func TestListUnreadableFolder(t *testing.T) {
 	unreadable(t, root, ".doan/canvases/sub")
 	got := result(t, root, 0, "ls")
 	expectJSON(t, "canvases", got["canvases"], `[
-		{"path":".doan/canvases/a.html","id":"foo","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}]},
-		{"path":".doan/canvases/sub","frames":[],"error":{"code":"unreadable_folder","message":"Cannot read .doan/canvases/sub: permission denied"}},
-		{"path":".doan/canvases/z.html","id":"bee","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}]}]`)
+		{"path":".doan/canvases/a.html","id":"foo","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]},
+		{"path":".doan/canvases/sub","frames":[],"docs":[],"error":{"code":"unreadable_folder","message":"Cannot read .doan/canvases/sub: permission denied"}},
+		{"path":".doan/canvases/z.html","id":"bee","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]}]`)
 	expectWholeFailures(t, root, checkCommand)
 	expectNoConfig(t, runJSON(t, root, 1, "check"))
 }
@@ -94,7 +94,7 @@ func TestListOmitsInvalidCanvasIDs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			root := initialized(t)
 			putFile(t, root, ".doan/canvases/a.html", tt.html)
-			expectJSON(t, "canvases", result(t, root, 0, "ls")["canvases"], `[{"path":".doan/canvases/a.html","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}]}]`)
+			expectJSON(t, "canvases", result(t, root, 0, "ls")["canvases"], `[{"path":".doan/canvases/a.html","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]}]`)
 		})
 	}
 }
