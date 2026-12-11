@@ -32,6 +32,13 @@ function follow(t: ToastTimers): void {
 // event comes and the end is one timeout.
 function step(t: ToastTimers, event: ToastEvent): void { charge(t, false); t.apply(event); follow(t); }
 
+// A settled toast's words and, when retrying can help, its Retry: `again` gives the next step at once (a refusal), or the
+// words to show while it runs and the step it resolves to.
+export interface ToastStep {
+  message: string;
+  retry?: { label: string; running: string; again(): ToastStep | { busy: string; result: Promise<ToastStep> } };
+}
+
 // `onWindowVisible`: the window's native visibility, the main window's by default; the prototype window passes its own.
 export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, onWindowVisible: (listener: (visible: boolean) => void) => () => void = listener => window.doan.onWindowVisible(listener)) {
   const previousFocus = useRef<HTMLElement | null>(null);
@@ -152,6 +159,24 @@ export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, 
         },
       });
       dispatch({ type: "show", toast: { id, message, action: label } });
+    },
+    // A busy toast with no action and no timer, whose words the step `result` resolves to replace in place. A step's
+    // Retry runs `again`, and whatever it resolves to brings an action only if it offers one itself.
+    pending(message: string, result: Promise<ToastStep>) {
+      const id = crypto.randomUUID();
+      const settle = (step: ToastStep) => {
+        const retry = step.retry;
+        if (retry && latest.current.toast?.id === id) handlers.current.set(id, { press: () => {
+          const next = retry.again();
+          if (!("result" in next)) { settle(next); return; }
+          dispatch({ type: "update", id, message: next.busy, action: retry.running, busy: true });
+          next.result.then(settle, () => settle(step));
+        } });
+        else handlers.current.delete(id);
+        dispatch({ type: "update", id, message: step.message, ...(retry ? { action: retry.label } : {}), busy: false });
+      };
+      dispatch({ type: "show", toast: { id, message, busy: true } });
+      void result.then(settle);
     },
     action,
     setModal(on: boolean) { dispatch({ type: "modal", on }); },

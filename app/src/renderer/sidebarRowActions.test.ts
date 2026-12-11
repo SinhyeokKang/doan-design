@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { CanvasRow, FolderEntry } from "../main/view";
-import { copiedPath, markReadState, pullAvailability, readTargets } from "./sidebarRowActions";
+import { copiedPath, markReadState, pullAvailability, readTargets, worktreeMates } from "./sidebarRowActions";
 
 const row = (path: string, unseen?: "new" | "changed"): CanvasRow => ({ path, url: path, ...(unseen ? { unseen } : {}) });
 const list = (path: string, canvases: CanvasRow[]): FolderEntry => ({ path, kind: "list", canvases, servedRev: 0 });
@@ -72,4 +72,14 @@ describe("pullAvailability", () => {
     expect(pullAvailability({ ...all, locked: false, rootState: "list", inFlight: null, agentState: "waiting" })).toEqual({ enabled: false, reason: "waiting" });
     expect(pullAvailability({ ...all, locked: false, rootState: "list", inFlight: null, agentState: null })).toEqual({ enabled: false, reason: "detached" });
   });
+});
+
+it("groups the roots of one Git worktree by their listings' top, on either separator", () => {
+  const at = (path: string, rel?: string): FolderEntry => ({ path, kind: "list", canvases: [], servedRev: 0, ...(rel === undefined ? {} : { git: { common: "/repo/.git", worktrees: [], rel } }) });
+  const entries = [at("/repo", "."), at("/repo/design/app", "design/app"), at("/repo-release", ""), at("C:\\repo\\design", "design"), at("C:\\repo", "."), at("/plain"), { path: "/gone", kind: "notFound" } as const];
+  expect(worktreeMates(entries, "/repo/design/app")).toEqual(["/repo", "/repo/design/app"]);
+  expect(worktreeMates(entries, "/repo-release")).toEqual(["/repo-release"]);
+  expect(worktreeMates(entries, "C:\\repo")).toEqual(["C:\\repo\\design", "C:\\repo"]);
+  expect(worktreeMates(entries, "/plain")).toEqual(["/plain"]);
+  expect(worktreeMates(entries, "/gone")).toEqual(["/gone"]);
 });

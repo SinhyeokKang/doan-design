@@ -45,3 +45,17 @@ export function pullAvailability(input: {
     : input.inFlight ?? input.agentState ?? (input.detached ? "detached" : null);
   return reason ? { enabled: false, reason } : { enabled: true };
 }
+
+// The registered roots in the same Git worktree as `root`, by the top each listing's `rel` gives; a root without one
+// stands alone.
+export function worktreeMates(entries: readonly FolderEntry[], root: string): string[] {
+  const top = (entry: FolderEntry | undefined) => {
+    const rel = entry?.kind === "list" ? entry.git?.rel : undefined;
+    if (!entry || rel === undefined) return null;
+    let path = entry.path;
+    if (rel !== "" && rel !== ".") for (let i = 0; i < rel.split("/").length; i++) path = path.slice(0, Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")));
+    return path;
+  };
+  const mine = top(entries.find(entry => entry.path === root));
+  return mine === null ? [root] : entries.filter(entry => top(entry) === mine).map(entry => entry.path);
+}

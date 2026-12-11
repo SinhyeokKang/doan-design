@@ -54,6 +54,7 @@ beforeAll(async () => {
               worktree={() => {}} open={(_root, row) => { document.body.dataset.opened = row.path; }} overview={() => {}} action={() => {}} remove={async () => {}} projectSettings={() => {}}
               canvasMenu={{ blocked: () => false, exporting: () => false, exportCanvas: () => {}, copyPath: () => {}, trash: () => {} }} goHome={() => count("home")}
               markRead={{ saving: () => !!state.saving, mark: root => { document.body.dataset.marked = root; } }}
+              pull={state.pull && { item: () => state.pull.item, press: () => { count("pulled"); return state.pull.refuse ?? null; } }}
               collapseAll={{ collapsible: !!state.collapsible, collapsed: state.collapsed ?? 0, run: () => { count("collapseRuns"); setState(previous => ({ ...previous, collapsible: false, collapsed: (previous.collapsed ?? 0) + 1 })); } }} addProjects={() => count("added")}
               slots={state.slots} locked={state.locked} lockReason={state.locked ? "Settings is in the middle of a change." : null}
               sort={(key, path, order) => { document.body.dataset.sorted = key + " " + path + " " + order; setState(previous => ({ ...previous, sort: chooseOrder(previous.sort, path, order) })); }} />
@@ -325,6 +326,72 @@ test("an unavailable Mark all as read keeps its place after Overview, its 16px i
   // With nothing unread and no save in flight the item is not drawn.
   await set(frame, { saving: false });
   await expect.poll(() => menu.getByRole("menuitem", { name: "Mark all as read" }).count()).toBe(0);
+});
+
+// Pull's place and lines (draft worktree-pull 'menu-available', 'menu-unavailable', 'menu-refused').
+const pullItem = (frame: Frame) => frame.getByRole("menu", { name: "demo menu" }).locator(".doan-menu-item").filter({ hasText: /^Pull/ });
+async function openProjectMenu(frame: Frame) {
+  await frame.getByRole("button", { name: "demo menu" }).focus();
+  await frame.page().keyboard.press("Enter");
+  await frame.getByRole("menu", { name: "demo menu" }).waitFor();
+}
+const pullLayout = (frame: Frame) => pullItem(frame).evaluate(item => {
+  const icon = item.querySelector(":scope > svg")!, label = item.querySelector(".shell-menu-text > span"), line = item.querySelector(".shell-menu-reason");
+  const top = item.getBoundingClientRect().top, px = (el: Element) => getComputedStyle(el);
+  return { previous: item.previousElementSibling?.textContent, disabled: item.getAttribute("aria-disabled"), described: line ? item.getAttribute("aria-describedby") === line.id : null,
+    icon: [[...icon.classList].includes("lucide-arrow-down-to-line"), px(icon).width, Math.round(icon.getBoundingClientRect().top - top)],
+    label: label && Math.round(label.getBoundingClientRect().top - top), line: line && [line.textContent, Math.round(line.getBoundingClientRect().top - label!.getBoundingClientRect().bottom), px(line).fontSize, px(line).lineHeight, px(line).whiteSpace, px(line).textOverflow, Math.round(line.getBoundingClientRect().height)] };
+});
+
+test("Pull sits after Overview with its upstream on one cut line under the label, its icon on the label's line, or as one line before any upstream", { timeout: 60_000 }, async () => {
+  const frame = await probe({ pull: { item: { disabled: false, line: "origin/feature/very-long-branch-name-for-the-new-onboarding" } } });
+  await openProjectMenu(frame);
+  expect(await pullLayout(frame)).toEqual({ previous: "Overview", disabled: null, described: true, icon: [true, "16px", 8], label: 6,
+    line: ["origin/feature/very-long-branch-name-for-the-new-onboarding", 2, "12px", "16px", "nowrap", "ellipsis", 16] });
+  await set(frame, { pull: { item: { disabled: false, line: null } } });
+  await expect.poll(() => pullItem(frame).evaluate(item => [item.textContent, item.querySelector(".shell-menu-reason"), item.getAttribute("aria-describedby")])).toEqual(["Pull", null, null]);
+});
+
+test("an unavailable Pull wraps its reason and does not run; a locked sidebar's Pull has no line of its own", { timeout: 60_000 }, async () => {
+  const frame = await probe({ pull: { item: { disabled: true, line: "An agent in this worktree is waiting for your answer." } } });
+  await openProjectMenu(frame);
+  const layout = await pullLayout(frame);
+  expect(layout).toMatchObject({ disabled: "true", described: true, icon: [true, "16px", 8], label: 6 });
+  expect(layout.line!.slice(0, 5)).toEqual(["An agent in this worktree is waiting for your answer.", 2, "12px", "16px", "normal"]);
+  expect(layout.line![6]).toBeGreaterThan(16);
+  await pullItem(frame).click({ force: true });
+  expect(await frame.locator("body").getAttribute("data-pulled")).toBeNull();
+  expect(await frame.getByRole("menu", { name: "demo menu" }).count()).toBe(1);
+  await set(frame, { pull: { item: { disabled: true, line: null } } });
+  await expect.poll(() => pullItem(frame).evaluate(item => [item.textContent, item.getAttribute("aria-disabled")])).toEqual(["Pull", "true"]);
+});
+
+test("a refused press keeps the menu open with the reason as Pull's line; a press that starts closes it and focus goes back to the menu button", { timeout: 60_000 }, async () => {
+  const frame = await probe({ pull: { item: { disabled: false, line: "origin/main" }, refuse: "An agent is working in this worktree." } });
+  await openProjectMenu(frame);
+  await pullItem(frame).click();
+  expect(await frame.locator("body").getAttribute("data-pulled")).toBe("1");
+  await expect.poll(() => pullLayout(frame)).toMatchObject({ disabled: "true", line: ["An agent is working in this worktree.", 2, "12px", "16px", "normal", "clip", 32] });
+  await frame.page().keyboard.press("Escape");
+  await frame.getByRole("menu", { name: "demo menu" }).waitFor({ state: "detached" });
+  await set(frame, { pull: { item: { disabled: false, line: "origin/main" } } });
+  await openProjectMenu(frame);
+  expect(await pullLayout(frame)).toMatchObject({ disabled: null, line: ["origin/main", 2, "12px", "16px", "nowrap", "ellipsis", 16] });
+  await pullItem(frame).focus();
+  await frame.page().keyboard.press("Enter");
+  await expect.poll(() => frame.locator("body").getAttribute("data-pulled")).toBe("2");
+  await frame.getByRole("menu", { name: "demo menu" }).waitFor({ state: "detached" });
+  await expect.poll(() => focusedLabel(frame)).toBe("demo menu");
+});
+
+test("a two-line worktree row puts its icon on the name's line, as the reasoned rows do", { timeout: 60_000 }, async () => {
+  const frame = await probe({ second: true });
+  await openProjectMenu(frame);
+  const rows = await frame.getByRole("menu", { name: "demo menu" }).locator(".shell-worktree").evaluateAll(items => items.map(item => {
+    const icon = item.querySelector(":scope > svg")!, name = item.querySelector(":scope > span > span")!, top = item.getBoundingClientRect().top;
+    return [getComputedStyle(item).alignItems, Math.round(icon.getBoundingClientRect().top - top), Math.round(name.getBoundingClientRect().top - top)];
+  }));
+  expect(rows).toEqual([["flex-start", 8, 6], ["flex-start", 8, 6]]);
 });
 
 // Behaviour the sidebar keeps however many rows it draws (PRODUCT §5 item 1): keyboard moves to rows out of view, the
