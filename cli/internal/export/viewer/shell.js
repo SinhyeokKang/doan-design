@@ -5,8 +5,8 @@
 // What it takes from the app's canvas view: the iframe is `doan:width`
 // wide and as tall as the canvas reports (lib.js height rules); the window only changes the
 // zoom; zoom and the frame jump use the app's constants and Fit rules; the Select and Hand tools,
-// Space and V/H/Esc use the app's key rules (lib.js toolShortcut). The canvas reports only Space,
-// V, H and Escape pressed while it has focus. Play prototype, its drawer, the frame drawer's
+// Space, the held Z and V/H/Esc use the app's key rules (lib.js toolShortcut). The canvas reports only
+// Space, Z, V, H and Escape pressed while it has focus. Play prototype, its drawer, the frame drawer's
 // prototype mark, the size bubble, the Option measurement and the frame labels use the app's own
 // judgments (viewerApp.js, generated). What it leaves out: conversation, Reload, Pick and Capture.
 
@@ -61,6 +61,13 @@ let tool = "select";
 let pendingTool = null;
 let spaceHeld = false;
 let drag = null;
+// The held Z (Figma's zoom tool): ⌥ zooms out, a drag fits its area. Space wins while both are held.
+let zoomHeld = false;
+let zoomOutHeld = false;
+let zoomDrag = null;
+// The click a zoom press and release make is the zoom's, not a blank-board click that clears the selection.
+let zoomClickSpent = false;
+const zoomArea = $("zoom-area");
 // The frame labels (drawLabels): the frames they were built for, their nodes, the hovered one's place in them, a press on
 // one until its release, and whether the click that release makes is still to come.
 let labelsFrom = null;
@@ -380,6 +387,9 @@ window.addEventListener("message", (event) => {
     if (message.key !== "Escape" && inspector.menuOpen()) return;
     if (message.key === "Space") {
       if (!message.down || document.activeElement === canvas) spaceKey(message.down);
+    } else if (message.key === "Z") {
+      if (!message.down) zoomKey(false, false);
+      else if (document.activeElement === canvas) { if (zoomHeld) setZoomOut(message.out); else zoomKey(true, message.out); }
     } else if (message.key === "Escape") escapeTool(false, false, message.repeat);
     else if (message.key === "Shift2") commands.selection();
     else chooseTool(message.key === "V" ? "select" : "hand");
@@ -448,17 +458,27 @@ const boardDrawn = () => viewer.phase === "ready";
 // canvas last set until it moves, so the canvas shows the hand itself (measure.js). A newly loaded document has been
 // told nothing.
 let panTold = false;
+let zoomTold = null;
 
 const flipCursor = () => {
   canvas.style.cursor = canvas.style.cursor === "default" ? "auto" : "default";
 };
 
 function syncSurface() {
-  // A Space held before the canvas was drawn does not pan the canvas that comes later.
-  if (!boardDrawn()) spaceHeld = false;
-  const pan = board.toggleAttribute("data-pan", layerShown(tool, spaceHeld, drag !== null, boardDrawn()));
+  // A Space or Z held before the canvas was drawn does not act on the canvas that comes later.
+  if (!boardDrawn()) { spaceHeld = false; zoomHeld = false; stopZoomDrag(); }
+  const zoom = boardDrawn() && (zoomDrag !== null || (zoomHeld && !spaceHeld && drag === null)) ? (zoomOutHeld ? "out" : "in") : null;
+  if (zoom === null) delete board.dataset.zoom;
+  else board.dataset.zoom = zoom;
+  const pan = board.toggleAttribute("data-pan", zoom === null && layerShown(tool, spaceHeld, drag !== null, boardDrawn()));
   if (!pan || tool !== "hand" || spaceHeld) textHover = false;
-  if (pan && labelHovered !== null) hoverLabel(null);
+  if ((pan || zoom !== null) && labelHovered !== null) hoverLabel(null);
+  if (zoom !== zoomTold && canvas.contentWindow) {
+    zoomTold = zoom;
+    canvas.contentWindow.postMessage({ type: "zoom", zoom: zoom ?? "none" }, "*");
+    if (zoom === null) requestAnimationFrame(() => requestAnimationFrame(flipCursor));
+    if (mounted) inspector.zoomed();
+  }
   board.toggleAttribute("data-grabbing", drag?.mode === "pan");
   board.toggleAttribute("data-text", drag === null ? textHover : drag.mode === "text" || (drag.mode === "asking" && textHover));
   if (pan !== panTold && canvas.contentWindow) {
@@ -503,6 +523,27 @@ function spaceKey(down) {
   return true;
 }
 
+function zoomKey(down, out) {
+  if (!down) {
+    const held = zoomHeld;
+    zoomHeld = false;
+    syncSurface();
+    return held;
+  }
+  if (!boardDrawn()) return false;
+  zoomHeld = true;
+  zoomOutHeld = out;
+  syncSurface();
+  return true;
+}
+
+// ⌥ pressed or released while Z is held turns the cursor; a click reads its own ⌥.
+function setZoomOut(out) {
+  if (!zoomHeld || zoomOutHeld === out) return;
+  zoomOutHeld = out;
+  syncSurface();
+}
+
 // Esc on the page closes the tooltip first, as the app's; an open menu takes its own Esc before
 // this (it prevents it); then Hand goes back to Select. Returns whether Esc was used.
 function escapeKey(editable, handled, repeat) {
@@ -543,11 +584,16 @@ document.addEventListener("keydown", (event) => {
       pressPlay();
       return;
     }
+    if (shortcut.kind === "zoom") {
+      if (zoomKey(true, shortcut.out)) event.preventDefault();
+      return;
+    }
     if (shortcut.kind === "tool" ? (chooseTool(shortcut.tool), true) : spaceKey(true)) event.preventDefault();
     return;
   }
+  if (event.key === "Alt") setZoomOut(true);
   // A held Space's repeats keep the board from scrolling a screen down, and a button from pressing.
-  if (event.code === "Space" && event.repeat && spaceHeld) {
+  if ((event.code === "Space" && event.repeat && spaceHeld) || (event.code === "KeyZ" && event.repeat && zoomHeld)) {
     event.preventDefault();
     return;
   }
@@ -557,8 +603,78 @@ document.addEventListener("keydown", (event) => {
 
 document.addEventListener("keyup", (event) => {
   const shortcut = toolShortcut(event, { canvasPage: true });
-  if (shortcut !== null && spaceKey(false)) event.preventDefault();
+  if (event.key === "Alt") setZoomOut(false);
+  if (shortcut !== null && (shortcut.kind === "zoom" ? zoomKey(false, false) : spaceKey(false))) event.preventDefault();
 });
+
+// ── The held Z ────────────────────────────────────────────────────────────────
+// The board's client px, as readView's. The marquee sits in the panel over the board, fixed while the wheel pans.
+const boardPoint = (event) => {
+  const box = board.getBoundingClientRect();
+  return { x: event.clientX - box.left - board.clientLeft, y: event.clientY - box.top - board.clientTop };
+};
+
+function drawZoomArea() {
+  const rect = zoomDrag === null ? null : viewerApp.captureRect(zoomDrag.start, zoomDrag.end, viewport());
+  zoomArea.hidden = rect === null;
+  if (rect === null) return;
+  Object.assign(zoomArea.style, { left: board.offsetLeft + board.clientLeft + rect.x + "px", top: board.offsetTop + board.clientTop + rect.y + "px", width: rect.width + "px", height: rect.height + "px" });
+}
+
+function stopZoomDrag() {
+  if (zoomDrag === null) return;
+  if (board.hasPointerCapture(zoomDrag.pointerId)) board.releasePointerCapture(zoomDrag.pointerId);
+  zoomDrag = null;
+  drawZoomArea();
+}
+
+board.addEventListener("pointerdown", (event) => {
+  if (board.dataset.zoom === undefined || event.button !== 0 || zoomDrag !== null) return;
+  const at = boardPoint(event);
+  if (at.x >= board.clientWidth || at.y >= board.clientHeight) return;
+  event.preventDefault();
+  board.setPointerCapture(event.pointerId);
+  zoomClickSpent = false;
+  zoomDrag = { pointerId: event.pointerId, start: at, end: at };
+  drawZoomArea();
+});
+
+board.addEventListener("pointermove", (event) => {
+  if (zoomDrag === null || event.pointerId !== zoomDrag.pointerId) return;
+  // The primary button let go while another stays held: no pointerup comes until the last one is up.
+  if ((event.buttons & 1) === 0) {
+    stopZoomDrag();
+    syncSurface();
+    return;
+  }
+  zoomDrag.end = boardPoint(event);
+  drawZoomArea();
+});
+
+board.addEventListener("pointerup", (event) => {
+  if (zoomDrag === null || event.pointerId !== zoomDrag.pointerId) return;
+  zoomClickSpent = true;
+  const start = zoomDrag.start;
+  const area = viewerApp.captureRect(start, boardPoint(event), viewport());
+  stopZoomDrag();
+  if (area === null) zoomBy(event.altKey ? 1 / ZOOM_STEP : ZOOM_STEP, start);
+  else setView(viewerApp.areaView(area, viewport(), FIT_INSET, readView()));
+  syncSurface();
+});
+
+board.addEventListener("click", (event) => {
+  if (!zoomClickSpent) return;
+  zoomClickSpent = false;
+  event.stopImmediatePropagation();
+}, true);
+
+for (const type of ["pointercancel", "lostpointercapture"]) {
+  board.addEventListener(type, (event) => {
+    if (zoomDrag === null || event.pointerId !== zoomDrag.pointerId) return;
+    stopZoomDrag();
+    syncSurface();
+  });
+}
 
 // The board's scroll range, so a drag stops at its edges (lib.js panScroll).
 const maxScroll = () => ({ left: board.scrollWidth - board.clientWidth, top: board.scrollHeight - board.clientHeight });
@@ -566,7 +682,7 @@ const maxScroll = () => ({ left: board.scrollWidth - board.clientWidth, top: boa
 // Only the primary button drags, with any modifier. A drag in Hand focuses the board, so the keys
 // after it (Esc, V, H) reach this page; a held Space already has focus where it came from.
 board.addEventListener("pointerdown", (event) => {
-  if (!layerShown(tool, spaceHeld, false, boardDrawn()) || event.button !== 0 || drag !== null) return;
+  if (board.dataset.zoom !== undefined || !layerShown(tool, spaceHeld, false, boardDrawn()) || event.button !== 0 || drag !== null) return;
   // A press on the board's own scrollbar scrolls it.
   const box = board.getBoundingClientRect();
   if (event.clientX - box.left - board.clientLeft >= board.clientWidth || event.clientY - box.top - board.clientTop >= board.clientHeight) return;
@@ -670,12 +786,14 @@ board.addEventListener("lostpointercapture", endDrag);
 // Chrome's context menu would take every later pointer event, the primary release among them, and the drag would go
 // on with both buttons up. The canvas does the same for its own Select drag (inspectSelection.js).
 document.addEventListener("contextmenu", (event) => {
-  if (drag !== null || inspector.textDrag() !== null || inspector.resizing()) event.preventDefault();
+  if (drag !== null || zoomDrag !== null || inspector.textDrag() !== null || inspector.resizing()) event.preventDefault();
 });
 
 // Select's text drag lives in the canvas, which can keep its capture through ⌘Tab.
 const releaseInput = () => {
   spaceHeld = false;
+  zoomHeld = false;
+  stopZoomDrag();
   inspector.release();
   finishDrag();
 };
@@ -692,6 +810,7 @@ canvas.addEventListener("load", () => {
   if (first && inspector.initialReady()) return;
   if (inspector.consumeReload()) return;
   panTold = false;
+  zoomTold = null;
   releaseInput();
   inspector.reload();
 });
@@ -1337,8 +1456,12 @@ const inspector = mountViewerInspector(canvas, board, () => drawerPopup.isOpen()
 }, (reloading) => {
   if (reloading) {
     panTold = false;
+    zoomTold = null;
     releaseInput();
-  } else if (panTold && canvas.contentWindow) canvas.contentWindow.postMessage({ type: "pan", pan: true }, "*");
+  } else if (canvas.contentWindow) {
+    if (panTold) canvas.contentWindow.postMessage({ type: "pan", pan: true }, "*");
+    if (zoomTold !== null) canvas.contentWindow.postMessage({ type: "zoom", zoom: zoomTold }, "*");
+  }
 });
 mounted = true;
 refresh();
