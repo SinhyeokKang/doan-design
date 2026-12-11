@@ -55,6 +55,8 @@ export function viewingContext(viewing: Viewing | undefined): { doc: Viewing } |
     if (title.length + char.length > LIMITS.label) break;
     title += char;
   }
+  // Trimmed again after the cut, so a recorded title reads back as itself (validViewing).
+  title = title.trimEnd();
   return { doc: { path: viewing.path, title: title || viewing.path.slice(viewing.path.lastIndexOf("/") + 1) } };
 }
 // The user message record keeps what the prompt carried, so the thread shows it after a restart or a resume.

@@ -26,7 +26,8 @@ function setup(limit = false) {
   const owner = { kind: "doan" as const, provider: "claude" as const, connectionId: "c", accountId: "a", workspaceId: "o", profile: "p" };
   const prepare = vi.fn<Prepare>(async (_request, stored) => ({ runtime: "claude" as const, configDir: "/profile", cwd: "/repo", command: "/fake", env: {}, owner, ...(stored ? { sessionId: stored.session.sessionId } : {}) }));
   const listed: Canvas[] = [{ path: OLD, id: "checkout" }];
-  const drafts = new DraftStore(join(dir, "conversations"));
+  const draftsDir = join(dir, "conversations");
+  const drafts = new DraftStore(draftsDir);
   let unreadable = false, now = NOW;
   const timers = new Set<{ at: number; run: () => void }>();
   const clock = { now: () => now, setTimer: (run: () => void, ms: number) => { const timer = { at: now + ms, run }; timers.add(timer); return timer; }, clearTimer: (timer: unknown) => { timers.delete(timer as { at: number; run: () => void }); } };
@@ -43,7 +44,7 @@ function setup(limit = false) {
   const prompts = () => runners.flatMap(r => vi.mocked(r.send).mock.calls.map(call => call[0]));
   const start = async (text = "x", anchors: Anchor[] = []) => (await handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text, anchors }) as { conversationId: string }).conversationId;
   const failList = (on: boolean) => { unreadable = on; };
-  return { service, store, handle, open, runners, listed, move, userMessages, prompts, start, failList, advance, shown };
+  return { service, store, handle, open, runners, listed, move, userMessages, prompts, start, failList, advance, shown, draftsDir };
 }
 
 const SPEC = { path: ".doan/canvases/checkout.spec.md", title: "Checkout spec" };
@@ -116,5 +117,28 @@ describe("viewing at Send", () => {
     const id = await h.start("Build this");
     expect(h.userMessages(id)[0]).toMatchObject({ viewing: { path: SPEC.path, title: "Spec  title" } });
     expect(h.prompts()[0]).toContain(`"title":"Spec  title"`);
+  });
+});
+
+describe("viewing kept in drafts.json", () => {
+  // A title doan ls lists can keep format characters (U+200B) that the prompt drops; the queue must store what its reader
+  // accepts, or the restart finds the conversation's drafts damaged and the queued message is lost.
+  it("a queued message with a format character in the title reads back after a restart", async () => {
+    const h = setup(true);
+    const id = await h.start();
+    h.shown.value = { path: SPEC.path, title: "API​spec" };
+    await h.handle(true, "queue", { conversationId: id, text: "queued", anchors: [] });
+    expect(new DraftStore(h.draftsDir).inspect(id).draft).toMatchObject({ text: "queued" });
+  });
+
+  it("a scheduled message with a format character in the title reads back after a restart", async () => {
+    const h = setup(true);
+    const id = await h.start();
+    h.service.receive(id, { type: "activity", kind: "read", summary: "Reading files" });
+    h.service.receive(id, { type: "turn.failed", code: "rate_limited", detail: "Rate limited" }); h.service.refreshed("/repo");
+    await vi.waitFor(() => expect(h.service.list("/repo")[0]).toMatchObject({ limitResetsAt: new Date(RESET).toISOString(), working: false }));
+    h.shown.value = { path: SPEC.path, title: "API\u200bspec" };
+    expect(await h.handle(true, "send", { conversationId: id, text: "later", anchors: [] })).toEqual({ scheduled: expect.anything() });
+    expect(new DraftStore(h.draftsDir).inspect(id).draft).toMatchObject({ text: "later" });
   });
 });

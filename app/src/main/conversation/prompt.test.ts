@@ -336,3 +336,11 @@ describe("recorded viewing", () => {
     expect(validViewing(null)).toBe(false);
   });
 });
+
+describe("recorded viewing is idempotent", () => {
+  it("a title cut right after a space reads back as itself", () => {
+    const recorded = recordedViewing({ path: "a.md", title: `${"a".repeat(LIMITS.label - 1)} bcd` })!;
+    expect(recorded.title).toBe("a".repeat(LIMITS.label - 1));
+    expect(validViewing(recorded)).toBe(true);
+  });
+});

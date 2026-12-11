@@ -1430,7 +1430,7 @@ export class ConversationService {
   }
   private addQueued(id: string, item: { text: string; anchors: Anchor[]; attachments?: AttachmentRecord[]; ids?: string[]; viewing?: Viewing }, first: boolean): { itemId: string } {
     const m = this.metadata(id), itemId = randomUUID();
-    this.drafts.add(id, { itemId, text: item.text, anchors: item.anchors, attachments: item.attachments ?? [], ...(item.viewing ? { viewing: item.viewing } : {}) }, first);
+    this.drafts.add(id, { itemId, text: item.text, anchors: item.anchors, attachments: item.attachments ?? [], ...withViewing(item.viewing) }, first);
     // Queued while the turn's handoffs wait with nothing held yet: their resolution sends it or moves it. A send already
     // waiting for them goes first, and the queue follows its turn.
     const live = this.live.get(id);
@@ -1533,7 +1533,7 @@ export class ConversationService {
     if (!this.scheduling(id) || m.owner.kind !== "doan" || !validProvider(m.owner.provider)) throw new Error("busy");
     const owner = m.owner, provider: Provider = m.owner.provider, connectionId = this.connectionOf(owner), limit = this.limitOf(m);
     const itemId = randomUUID();
-    this.drafts.add(id, { itemId, text: item.text, anchors: item.anchors, attachments: item.attachments ?? [], ...(item.viewing ? { viewing: item.viewing } : {}) });
+    this.drafts.add(id, { itemId, text: item.text, anchors: item.anchors, attachments: item.attachments ?? [], ...withViewing(item.viewing) });
     if (item.ids?.length) this.queuedExtras.set(itemId, { owner: id, ids: item.ids, records: item.attachments ?? [] });
     const schedule = this.schedules.get(id) ?? this.arm(id, { at: sendAt(limit!), reset: limit!, provider, connectionId: connectionId!, retried: false });
     this.changed(m.root);
@@ -2808,4 +2808,10 @@ function replyText(questions: readonly Question[], answer: Extract<QuestionAnswe
     const cut = /[\uD800-\uDBFF]/.test(question[room - 2] ?? "") ? room - 2 : room - 1;
     return `${question.slice(0, cut)}…`;
   }));
+}
+
+// drafts.json keeps only what its reader accepts (drafts.ts validViewing), as the history record does.
+function withViewing(viewing: Viewing | undefined): { viewing?: Viewing } {
+  const recorded = recordedViewing(viewing);
+  return recorded ? { viewing: recorded } : {};
 }
