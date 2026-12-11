@@ -69,6 +69,10 @@ func configThumbnail(ctx Context, f Flags, args []string) (Outcome, *Error) {
 }
 
 func readThumbnailSource(path string) ([]byte, *Error) {
+	// Judge before opening: opening a FIFO waits for a writer.
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return nil, imageRefused(thumbnail.Unreadable)
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, imageRefused(thumbnail.Unreadable)
