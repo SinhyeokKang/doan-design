@@ -51,7 +51,7 @@ PRODUCT·ARCHITECTURE 변경(마지막 문서 task):
   - 선례: eval의 `eval/lib/context.ts`가 에이전트가 쓴 `.git/config`의 filter와 fsmonitor를 믿지 않는다(postmortem 2026-10-25, 2026-12-06 재발).
 - **단계**:
   1. `rev-parse --verify -q HEAD`로 실행 전 커밋을 읽는다. unborn 브랜치면 빈 값이다.
-  2. `fetch --no-recurse-submodules`로 브랜치의 원격을 받는다. 120초 제한이 있다. 상수는 주입할 수 있게 해서 테스트가 실제로 기다리지 않게 한다. 넘으면 프로세스 트리를 끝내고 `timed_out`이다.
+  2. upstream 브랜치 하나만 받는다: `rev-parse --abbrev-ref --symbolic-full-name @{upstream}`로 remote와 브랜치를 읽고(실패하면 `no_upstream`), `fetch --no-recurse-submodules <remote> <branch>`를 돌린다. refspec 없는 fetch는 원격 브랜치가 지워져도 성공하고, 그 뒤 merge가 "이미 최신"으로 끝나 사실과 다르게 알리기 때문이다. 120초 제한이 있다. 상수는 주입할 수 있게 해서 테스트가 실제로 기다리지 않게 한다. 넘으면 프로세스 트리를 끝내고 `timed_out`이다.
   3. `merge --ff-only --no-autostash @{upstream}`. 시간 제한이 없다.
   4. 다시 `rev-parse`로 실행 뒤 커밋을 읽는다. 달라졌으면 `rev-list --count <before>..HEAD`로 센다. before가 비었으면 `rev-list --count HEAD`로 센다.
 - **동시 실행**: Git common dir 단위로 하나만 돈다. 같은 저장소의 linked worktree들은 원격 추적 ref를 공유하기 때문이다. 진행 중이면 다음 요청은 `busy`다.
@@ -90,13 +90,21 @@ PRODUCT·ARCHITECTURE 변경(마지막 문서 task):
 - 이 테스트는 Windows의 hooks 경로, 실행 키 거절, 프로세스 트리 종료를 확인한다.
 - build 설정 변경이며 사용자가 승인했다.
 
+## draft 리뷰에서 정한 것
+
+- Retry는 `repository_unreachable`과 `timed_out` toast에만 있다. `remote_missing`·`upstream_gone`은 Retry로 풀리지 않으므로 없다. Retry로 나온 결과 toast(받음·이미 최신·다른 실패)에는 그 결과의 규칙대로만 Retry가 붙는다. 기존 `toast.retry`는 결과 문구에 Retry를 다시 붙이므로, 이 동작과 action 없는 busy toast는 새로 만드는 것(not in code)이다.
+- Retry를 눌렀을 때 쓸 수 없는 상태(작업 중, 답 대기, Missing, 진행 중, detached, 읽는 중)면 실행하지 않고, 같은 이유를 Retry 없는 toast로 보인다.
+- 진행 중 이유: 이 워크트리를 받는 중이면 "Pulling…", 같은 저장소의 다른 워크트리를 받는 중이면 따로 적는다("Another worktree of this repository is pulling.").
+- 보조 줄의 upstream 이름은 한 줄 말줄임이고, 전체 이름은 접근 설명에 남는다.
+- 누른 뒤 메뉴가 닫히고 focus는 메뉴 버튼으로 돌아간다.
+- 한계: 워크트리가 여러 개인 프로젝트에서 toast는 워크트리를 밝히지 않는다(프로젝트 이름만).
+
 ## 순수 함수로 뺄 부분 (`/tdd` 대상)
 
 1. `gitArgs(step, before?)`: 공통 `-c`와 각 단계의 인자. 경로는 `-C`로만 넘긴다.
 2. `unsafeRepoConfig(entries)`: 실행 키 목록. git-lfs filter는 허용한다.
 3. `pullFailure(step, exitCode, stderr, timedOut)`: 오류 코드로 분류한다.
-   - 코드: `no_upstream`, `diverged`, `local_changes`(untracked 포함), `repository_unreachable`, `timed_out`, `locked`, `git_missing`, `repository_config`, `pull_failed`.
-   - 원격 없음, 원격 브랜치 없음, 받는 도중 끊김은 `repository_unreachable`로 분류한다. 그래도 문구는 원인별로 다르게 쓴다.
+   - 코드: `no_upstream`, `diverged`, `local_changes`(untracked 포함), `repository_unreachable`(인증·네트워크·받는 도중 끊김), `remote_missing`(원격 저장소가 없거나 접근 권한이 없음), `upstream_gone`(원격 브랜치 삭제), `timed_out`, `locked`(lock 파일의 실제 경로 포함), `git_missing`, `repository_config`(거절한 키 이름 포함), `pull_failed`.
    - fixture는 실제 git stderr(`LC_ALL=C`)로 만든다.
 4. `pullAvailability({ isGit, detached, rootState, agentState, inFlight, locked })`: `{ enabled, reason? }`. 이유의 우선순위를 고정한다.
 5. `pullToast(projectName, outcome)`: 문구 데이터와 Retry 여부. 1개와 N개는 다른 문장이다.
