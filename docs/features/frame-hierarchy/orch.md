@@ -14,6 +14,8 @@
 | 열린 제품 질문 | 없음 — spec·design의 결정표가 모두 답한다. conductor 판단 |
 | 프로토타입 스크립트가 전체 기준 번호를 함께 보고할지 | conductor 판단 — design.md가 `/tdd`에서 정한다고 했다. F1-TS가 정하고 handoff에 적는다. 보드 drawer 번호와 같아야 한다 |
 | `ipc.ts` 번호 타입 변경으로 `controlTools.ts`가 컴파일되지 않을 때 | conductor 판단 — F1-TS·F2-APP는 typecheck에 필요한 최소 타입 수정만 한다. `doan_list_canvases` 출력·설명과 `doan_get_prototype` 설명은 F3 |
+| `viewerApp.js` 번들 재생성 시점 | conductor 판단 — `canvasTree.ts`·`prototypeScript.ts`가 export 번들에 들어가 F1-TS부터 `viewerInspect` drift와 parity 테스트가 빨개진다. 통합 브랜치를 녹색으로 두려고 F1-TS가 지금 재생성하고 Go export digest를 갱신한다. canvas-docs와의 충돌은 merge 때 다시 생성해서 푼다. `shell.js`·`lib.js`·`player.js`는 F3 그대로 |
+| 프로토타입 보고 모양 | F1-TS 결정 — 스크립트는 frame마다 `index`와 앞 1,000개 frame의 `parents` 트리를 보고하고, `reports.ts`가 `parent`와 번호를 만든다. 목록에서 빠진 frame도 형제 자리를 차지하므로 걸러진 `parent`만으로는 보드 번호를 만들 수 없다 |
 | task 14 문서 승격 | conductor가 문서 커밋으로 한다(orchestrate §5) |
 | 결정 경로 | lead 지시: 제품·범위·구현 질문은 선택지와 추천을 붙여 lead에 mail로 묻는다. 사용자에게 직접 묻는 것은 PRODUCT·ARCHITECTURE에 적힌 것을 바꿀 때, 확정 draft와 사용자에게 보이게 다를 때, 실제 계정·로그인·사용자 기기 상태에 닿을 때뿐이다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
