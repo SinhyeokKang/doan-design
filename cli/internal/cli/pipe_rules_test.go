@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -80,6 +81,29 @@ func TestPipeGoneIsOnlyAMissingPipe(t *testing.T) {
 	} {
 		if got := pipeGone(tt.err); got != tt.gone {
 			t.Errorf("pipeGone(%v) = %v, want %v", tt.err, got, tt.gone)
+		}
+	}
+}
+
+// Only this machine's app pipe passes: a UNC-style name would reach a remote host on open.
+func TestCheckLocalPipeAcceptsOnlyTheLocalAppPipe(t *testing.T) {
+	hex := strings.Repeat("0123456789abcdef", 2)
+	for _, tt := range []struct {
+		name string
+		ok   bool
+	}{
+		{`\\.\pipe\doan-` + hex, true},
+		{`//srv/pipe/doan-` + hex, false},
+		{`\\srv\pipe\doan-` + hex, false},
+		{`//./pipe/doan-` + hex, false},
+		{`\\?\pipe\doan-` + hex, false},
+		{`\\.\pipe\doan-` + hex + "\n", false},
+		{`\\.\pipe\doan-` + strings.ToUpper(hex), false},
+		{`\\.\pipe\other-` + hex, false},
+		{"/tmp/doan.sock", false},
+	} {
+		if err := checkLocalPipe(tt.name); (err == nil) != tt.ok {
+			t.Errorf("checkLocalPipe(%q) = %v, want ok %v", tt.name, err, tt.ok)
 		}
 	}
 }

@@ -3,8 +3,23 @@ package cli
 import (
 	"errors"
 	"io/fs"
+	"regexp"
 	"time"
 )
+
+var localAppPipe = regexp.MustCompile(`^\\\\\.\\pipe\\doan-[0-9a-f]{32}$`)
+
+// errNotLocalPipe is a runtime socket that is not this machine's app pipe; it is refused before any open, since
+// opening a UNC-style name already reaches (and authenticates to) a remote host.
+var errNotLocalPipe = errors.New("the app pipe is not a local Doan pipe")
+
+// checkLocalPipe accepts only \\.\pipe\doan-<32 hex>.
+func checkLocalPipe(name string) error {
+	if !localAppPipe.MatchString(name) {
+		return errNotLocalPipe
+	}
+	return nil
+}
 
 // pipeBusyError is a Windows app pipe that stayed busy until the deadline: an app is there, only slow to accept.
 type pipeBusyError struct{ err error }

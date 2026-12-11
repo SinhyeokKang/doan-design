@@ -29,7 +29,7 @@ func (c *pipeConn) LocalAddr() net.Addr  { return c.addr }
 func (c *pipeConn) RemoteAddr() net.Addr { return c.addr }
 
 func openPipe(name *uint16) (windows.Handle, error) {
-	return windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
+	return windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_IDENTIFICATION, 0)
 }
 
 // waitPipe waits for a free instance; a failure that comes early is slowed so a busy loop cannot spin.
@@ -61,6 +61,9 @@ func ownPipe(h windows.Handle) error {
 
 // dialApp opens the app pipe, waiting for a busy one until deadline, and checks its owner before anything is sent.
 func dialApp(socket string, deadline time.Time) (net.Conn, error) {
+	if err := checkLocalPipe(socket); err != nil {
+		return nil, err
+	}
 	name, err := windows.UTF16PtrFromString(socket)
 	if err != nil {
 		return nil, err

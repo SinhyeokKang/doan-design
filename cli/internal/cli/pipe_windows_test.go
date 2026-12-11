@@ -108,6 +108,20 @@ func TestDialAppMissingPipeMeansNoApp(t *testing.T) {
 	}
 }
 
+// A remote name is refused before CreateFile, which would already authenticate to that host.
+func TestDialAppRefusesARemotePipeBeforeOpening(t *testing.T) {
+	hex := strings.Repeat("0123456789abcdef", 2)
+	for _, name := range []string{`//srv/pipe/doan-` + hex, `\\srv\pipe\doan-` + hex} {
+		if _, err := dialApp(name, time.Now().Add(time.Second)); !errors.Is(err, errNotLocalPipe) || appGone(err) {
+			t.Errorf("dialApp(%q) = %v", name, err)
+		}
+		var output, diagnostic strings.Builder
+		if code := controlProxy(strings.NewReader(""), &output, &diagnostic, name, strings.Repeat("a", 64)); code != 1 {
+			t.Errorf("controlProxy(%q) = %d", name, code)
+		}
+	}
+}
+
 func TestDialAppWaitsForABusyPipe(t *testing.T) {
 	name := testPipeName(t)
 	release := make(chan struct{})
