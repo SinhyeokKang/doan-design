@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { join, win32 } from "node:path";
-import { PLATFORM, type Platform } from "./platform";
+import { PLATFORM, VISIBLE_CONSOLE_OPTIONS, type Platform } from "./platform";
 import { PROVIDER_NAMES } from "../renderer/agentAuthView";
 import type { Provider, ToolFacts } from "./agentAuth/types";
 import { storedVersionAtLeast } from "./conversation/sessions";
@@ -83,6 +83,8 @@ export function powerShellScript(choice: TerminalChoice, name: string): string {
   const say = (line: string) => `Write-Host ${psQuoted(line)}`;
   return [
     "Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
+    // The window starts in Doan's working folder; the shell left open belongs in the person's home.
+    "Set-Location -LiteralPath $HOME",
     say(choice.title),
     say(`This command ${verb}s ${name}:`),
     say(""),
@@ -102,16 +104,24 @@ export function powerShellScript(choice: TerminalChoice, name: string): string {
   ].join("\r\n");
 }
 
-// powershell.exe in a console window of its own (detached, not hidden); resolves once Windows started it.
-export function powerShellWindow(script: string, env: NodeJS.ProcessEnv = process.env): Promise<boolean> {
+// powershell.exe in a console window of its own, through `cmd /c start`; true once start launched it. The script path
+// reaches cmd only as a variable expanded inside quotes, so spaces, non-ASCII or cmd metacharacters in the user folder
+// stay literal; a UNC (redirected) AppData works too, which cmd refuses as a cwd.
+export function powerShellWindow(script: string, env: NodeJS.ProcessEnv = process.env, run: typeof spawn = spawn): Promise<boolean> {
   const root = Object.entries(env).find(([key]) => key.toUpperCase() === "SYSTEMROOT")?.[1] ?? "C:\\Windows";
+  const cmd = win32.join(root, "System32", "cmd.exe");
   const exe = win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  const line = `start "" "${exe}" -NoProfile -ExecutionPolicy Bypass -NoExit -File "%DOAN_INSTALL_PS1%"`;
   return new Promise(resolve => {
+    // start returns at once; a cmd that hangs (an error dialog) is a failed open rather than a wait without end.
+    const timer = setTimeout(() => resolve(false), 5_000);
+    const settle = (ok: boolean) => { clearTimeout(timer); resolve(ok); };
     try {
-      const child = spawn(exe, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-NoExit", "-File", script], { detached: true, stdio: "ignore", windowsHide: false });
-      child.once("spawn", () => { child.unref(); resolve(true); });
-      child.once("error", () => resolve(false));
-    } catch { resolve(false); }
+      const child = run(cmd, ["/d", "/v:off", "/c", line], { ...VISIBLE_CONSOLE_OPTIONS, env: { ...env, DOAN_INSTALL_PS1: script } });
+      // start sets cmd's exit code: 0 once the window's process started.
+      child.once("exit", code => settle(code === 0));
+      child.once("error", () => settle(false));
+    } catch { settle(false); }
   });
 }
 

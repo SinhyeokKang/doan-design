@@ -15,6 +15,11 @@ export function spawnOptions(platform: Platform = PLATFORM, group = true): { det
   return group ? { detached: true } : {};
 }
 
+// A console window the person uses (the install PowerShell), started through `cmd /c start`, which gives its program a
+// new console. Spawned directly, the program gets Doan's NUL stdio or, detached, no console at all: no window shows.
+// cmd itself is detached so it has no console to flash; its verbatim line keeps start's `""` title.
+export const VISIBLE_CONSOLE_OPTIONS = { detached: true, stdio: "ignore", windowsHide: false, windowsVerbatimArguments: true } as const;
+
 // electron-builder's one-click per-user NSIS folder is named after package.json `name`, not productName.
 export const INSTALL_FOLDER_NAME = "doan-app";
 
