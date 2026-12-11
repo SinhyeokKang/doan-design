@@ -1,0 +1,164 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import { DropdownMenu } from "radix-ui";
+import { ChevronDown, FileText, FileWarning, PanelLeftClose } from "lucide-react";
+import { DOC_MESSAGE, docPageMessage, type DocPageCommand, type DocPageState } from "../docPage/protocol";
+import type { DocRow } from "../main/view";
+import { AlertIcon } from "./AlertIcon";
+import { ResizeHandle } from "./ConversationPanel";
+import { docBody, docReason, docStatus } from "./docPanel";
+import { LOADING_DELAY_MS } from "./ConversationThread";
+import { retryButton } from "./ListRetryButton";
+import { NameTip } from "./NameTip";
+import type { PanelBounds } from "./rightPanelSize";
+import { Tooltip, TooltipContent, TooltipEscape, TooltipTrigger } from "./components/ui/tooltip";
+import { ariaKeys, keyLabel } from "./windowPlatform";
+
+// The id Show documents and Hide documents point at with aria-controls.
+export const DOCUMENTS_PANEL_ID = "doan-docs-panel";
+export const DOCUMENTS_KEYS = "Shift+Meta+D";
+
+export interface DocumentsPanelProps {
+  open: boolean; width: number; bounds: PanelBounds; onHide(): void; onResize(width: number | undefined): void; preview(width: number): void;
+  root: string; canvas: string; canvasName: string; docs: readonly DocRow[]; shown: DocRow;
+  // Changes when the shown document's file or a file it shows changed: the page reads and draws it again in place.
+  revision: string;
+  onChoose(path: string): void;
+  // A link to another canvas (and frame), as main answered it.
+  onCanvasLink(path: string, frame?: string): void;
+  // Esc in the panel outside its menu, or in the document: focus goes to the board.
+  onEscape(): void;
+}
+
+// The documents panel: a column between the sidebar and the board. While folded it stays in the DOM, out of the Tab
+// order, so Show documents' aria-controls resolves.
+export function DocumentsPanel(props: DocumentsPanelProps) {
+  const { open, width, bounds, onHide, onResize, preview, docs, shown, canvasName, onChoose } = props;
+  const reasonId = useId();
+  const reason = shown.problem ? docReason(shown.problem) : null;
+  const keyDown = (event: KeyboardEvent<HTMLElement>) => {
+    // The title menu is portalled but its keys bubble here through React; its Escape is the menu's own.
+    if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || !event.currentTarget.contains(event.target as Node)) return;
+    event.preventDefault();
+    props.onEscape();
+  };
+  return <div className="doan-docs-column" data-collapsed={open ? undefined : ""} inert={!open}>
+    <aside className="right ov-right doan-docs-panel" id={DOCUMENTS_PANEL_ID} role="region" aria-label="Documents" onKeyDown={keyDown}>
+      <div className="doan-conv-head doan-docs-head">
+        <DocumentsTitle docs={docs} shown={shown} canvasName={canvasName} onChoose={onChoose} {...(reason ? { describedBy: reasonId } : {})} />
+        {reason && <span className="sr-only" id={reasonId}>{reason}</span>}
+        <IconTip label="Hide documents" shortcut={keyLabel("⇧⌘D")}><button type="button" className="doan-icon-button doan-panel-hide" aria-label="Hide documents" aria-expanded={open} aria-controls={DOCUMENTS_PANEL_ID}
+          aria-keyshortcuts={ariaKeys(DOCUMENTS_KEYS)} onClick={onHide}><PanelLeftClose aria-hidden="true" /></button></IconTip>
+      </div>
+      <DocumentBody {...props} />
+    </aside>
+    <ResizeHandle className="doan-docs-handle" edge="end" label="Resize documents" width={width} bounds={bounds} onResize={onResize} preview={preview} />
+  </div>;
+}
+
+// The conversation panel's title menu, aligned to the trigger's start (the panel is on the left), in doan:doc order.
+function DocumentsTitle({ docs, shown, canvasName, onChoose, describedBy }: { docs: readonly DocRow[]; shown: DocRow; canvasName: string; onChoose(path: string): void; describedBy?: string }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const Lead = shown.problem ? FileWarning : FileText;
+  return <span className="ov-title-wrap doan-conv-title">
+    <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
+      <NameTip text={shown.title}><DropdownMenu.Trigger asChild><button type="button" className="ov-title doan-button doan-docs-title" data-ui-size="sm" data-ui-variant="trigger" aria-describedby={describedBy}>
+        <Lead className={shown.problem ? "lead warn" : "lead"} aria-hidden="true" /><span>{shown.title}</span><ChevronDown className="chev" aria-hidden="true" /></button></DropdownMenu.Trigger></NameTip>
+      <TooltipEscape value={() => setMenuOpen(false)}><DropdownMenu.Portal><DropdownMenu.Content className="doan-floating doan-menu conv-menu doan-docs-menu" aria-label={`Documents on ${canvasName}`} align="start" sideOffset={4} collisionPadding={8}>
+        <DropdownMenu.Label className="doan-menu-head">{`Documents on ${canvasName}`}</DropdownMenu.Label>
+        <DropdownMenu.RadioGroup value={shown.path} onValueChange={onChoose}>
+          <div className="conv-list">{docs.map(doc => {
+            const Mark = doc.problem ? FileWarning : FileText;
+            return <div key={doc.path} className="conv-row">
+              <DropdownMenu.RadioItem value={doc.path} textValue={doc.title} className={`doan-menu-item conv-item${doc.path === shown.path ? " current" : ""}`}>
+                <span className="cv-head"><Mark className={doc.problem ? "warn" : undefined} aria-hidden="true" /><b className="t">{doc.title}</b></span>
+                <span className={doc.problem ? "conv-preview warn" : "conv-preview"}>{doc.problem ? docReason(doc.problem) : doc.path}</span>
+              </DropdownMenu.RadioItem>
+            </div>;
+          })}</div>
+        </DropdownMenu.RadioGroup>
+      </DropdownMenu.Content></DropdownMenu.Portal></TooltipEscape>
+    </DropdownMenu.Root>
+  </span>;
+}
+
+// The document page in a sandboxed iframe (no allow-same-origin), whose src is only the url main made; its messages
+// count only from that iframe's window.
+function DocumentBody({ root, canvas, shown, revision, onChoose, onCanvasLink, onEscape }: DocumentsPanelProps) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const url = shown.url ?? null;
+  // The last state the page reported for `url`; null until its first render answers.
+  const [page, setPage] = useState<{ url: string | null; state: DocPageState | null }>({ url, state: null });
+  const pageState = page.url === url ? page.state : null;
+  if (page.url !== url) setPage({ url, state: null });
+  const [retrying, setRetrying] = useState(false);
+  const revs = useRef(0);
+  // A heading to scroll to once the page that shows it is ready (a link to another document with a fragment).
+  const anchor = useRef<{ url: string; fragment: string } | null>(null);
+  const post = (command: DocPageCommand) => frame.current?.contentWindow?.postMessage(command, "*");
+  const focusAfter = useRef(false);
+
+  const latest = useRef({ root, canvas, url, onChoose, onCanvasLink, onEscape });
+  latest.current = { root, canvas, url, onChoose, onCanvasLink, onEscape };
+  useEffect(() => {
+    const receive = (event: MessageEvent) => {
+      if (frame.current === null || event.source !== frame.current.contentWindow) return;
+      const message = docPageMessage(event.data);
+      const current = latest.current;
+      if (message === null || current.url === null) return;
+      if (message.kind === "ready") {
+        if (anchor.current?.url === current.url) { post({ type: DOC_MESSAGE, kind: "anchor", fragment: anchor.current.fragment }); anchor.current = null; }
+      } else if (message.kind === "state") {
+        setPage({ url: current.url, state: message.state });
+        setRetrying(false);
+        if (focusAfter.current && message.state === "shown") frame.current.focus();
+        focusAfter.current = false;
+      } else if (message.kind === "escape") current.onEscape();
+      else if (message.kind === "link") {
+        const pageUrl = current.url;
+        void window.doan.docLink({ root: current.root, canvas: current.canvas, url: pageUrl, href: message.href }).then(answer => {
+          if (latest.current.url !== pageUrl) return;
+          if (answer.kind === "anchor") post({ type: DOC_MESSAGE, kind: "anchor", fragment: answer.fragment });
+          else if (answer.kind === "doc") {
+            if (answer.fragment !== undefined) anchor.current = { url: "", fragment: answer.fragment };
+            latest.current.onChoose(answer.path);
+          } else if (answer.kind === "canvas") latest.current.onCanvasLink(answer.path, answer.frame);
+        }).catch(console.error);
+      }
+    };
+    window.addEventListener("message", receive);
+    return () => window.removeEventListener("message", receive);
+  }, []);
+  // A fragment taken for another document waits for that document's page.
+  useEffect(() => { if (anchor.current?.url === "" && url !== null) anchor.current = { ...anchor.current, url }; }, [url]);
+  // A changed file draws again in place, keeping the scroll: no Loading line.
+  const firstRevision = useRef(revision);
+  useEffect(() => {
+    if (revision === firstRevision.current) return;
+    firstRevision.current = revision;
+    post({ type: DOC_MESSAGE, kind: "render", rev: ++revs.current });
+  }, [revision]);
+
+  const unavailable = docBody(shown, pageState);
+  const status = unavailable ? docStatus(unavailable, shown.path) : null;
+  const retry = () => { setRetrying(true); focusAfter.current = true; post({ type: DOC_MESSAGE, kind: "render", rev: ++revs.current }); };
+  return <div className="doan-docs-body">
+    {url !== null && <iframe key={url} ref={frame} className="doc-frame" title={shown.title} src={url} sandbox="allow-scripts" data-pending={pageState === "shown" ? undefined : ""} />}
+    {status ? <div className="canvas-status"><div className="canvas-status-block" role="alert"><AlertIcon size={20} /><h2>{status.title}</h2>
+        {status.path && <p>{status.path.before}<code className="status-path">{status.path.code}</code>{status.path.after}</p>}
+        {status.next && <p>{status.next}</p>}
+        {status.retry && retryButton({ running: retrying, variant: "subtle", onRetry: retry })}</div></div>
+      : pageState === null && <div className="canvas-status" role="status"><DocumentLoading /></div>}
+  </div>;
+}
+
+// The first read's line waits LOADING_DELAY_MS, as the app's other first-load lines do; its status region is drawn at once.
+function DocumentLoading() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const timer = setTimeout(() => setSlow(true), LOADING_DELAY_MS); return () => clearTimeout(timer); }, []);
+  return slow ? <p><span className="doan-spinner" aria-hidden="true" />Reading document</p> : null;
+}
+
+function IconTip({ label, shortcut, children }: { label: string; shortcut: string; children: ReactElement }) {
+  return <Tooltip><TooltipTrigger asChild>{children}</TooltipTrigger>
+    <TooltipContent className="has-key">{label}<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">{shortcut}</span></TooltipContent></Tooltip>;
+}

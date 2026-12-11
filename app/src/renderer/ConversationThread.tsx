@@ -728,6 +728,7 @@ function UserMessage({ entry, frames, disabled, onLocate, onCanvasChip, rows, fi
         : <span key={i} className="bubble-text">{inline(block.parts)}{i < blocks.length - 1 && endsInBlankLine(block.parts) && "\n"}</span>)
         : inline(entry.parts)}</div>
     {messageFiles(entry.attachments, home)}
+    {entry.viewing && <span className="msg-viewing"><FileText aria-hidden="true" /><span>Viewing {entry.viewing}</span></span>}
     {entry.sending && <span className="msg-sending"><span className="doan-spinner" aria-hidden="true" />Sending</span>}
     {shownFor && <span className="chip-missing" id={`${shownFor}-missing`} role="status">{chip?.text}</span>}
     {failure && <p className="settings-msg error copy-failed" role="alert"><AlertIcon /><span>{announcedAgain(COPY_MESSAGE_FAILED_TEXT, failure.seq - 1)}</span></p>}

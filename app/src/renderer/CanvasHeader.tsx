@@ -1,7 +1,7 @@
 import type { SidebarSlot } from "./canvasNotice";
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement } from "react";
 import { DropdownMenu, Popover } from "radix-ui";
-import { ChevronDown, Minus, MessageSquare, PanelsTopLeft, Plus, RotateCw, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, FileText, Minus, MessageSquare, PanelsTopLeft, Plus, RotateCw, SlidersHorizontal } from "lucide-react";
 import type { ViewCommand } from "../main/index";
 import type { CanvasState, CanvasViewStore } from "./CanvasController";
 import type { HomeCard } from "./homeCards";
@@ -19,7 +19,8 @@ import { CONVERSATION_PANEL_ID } from "./ConversationPanel";
 import type { CanvasSignal } from "./rightPanelOpen";
 import { headerShowButtons } from "./headerShowButtons";
 import { INSPECTOR_PANEL_ID } from "./InspectorPanel";
-import { keyLabel } from "./windowPlatform";
+import { DOCUMENTS_KEYS, DOCUMENTS_PANEL_ID } from "./DocumentsPanel";
+import { ariaKeys, keyLabel } from "./windowPlatform";
 
 export interface CanvasHeaderNavigation {
   slots?: ReadonlyMap<string, SidebarSlot>;
@@ -29,10 +30,12 @@ export interface CanvasHeaderNavigation {
 
 // Show buttons name their panel in `data-panel-target`, which App's focus return reads. An open menu closes when `canvasKey`
 // changes; `fallbackFocus` takes focus a closing menu cannot return. `state` may lag `view`, which changes without an App render.
-export function CanvasHeader({ navigation, state, view, canvasKey = null, command, zoomTo, selectFrame, fallbackFocus = () => {}, panel, inspector }: {
+// `documents` only for a canvas with documents: Show documents leads the header while that panel is folded.
+export function CanvasHeader({ navigation, state, view, canvasKey = null, command, zoomTo, selectFrame, fallbackFocus = () => {}, panel, inspector, documents }: {
   navigation: CanvasHeaderNavigation | null; state: CanvasState; view: CanvasViewStore; canvasKey?: string | null; command(name: ViewCommand): void; zoomTo(scale: number): void; selectFrame(index: number, id: string): void;
   fallbackFocus?: () => void; panel?: { open: boolean; show(): void; badge?: Pick<CanvasSignal, "kind" | "label"> | null };
   inspector?: { open: boolean; fits: boolean; show(): void; focused?(node: Element): void };
+  documents?: { open: boolean; show(): void } | null;
 }) {
   const reasonId = useId();
   const shown = useSyncExternalStore(view.subscribe, view.get, view.get);
@@ -40,8 +43,11 @@ export function CanvasHeader({ navigation, state, view, canvasKey = null, comman
   const canvas = crumbs.find(crumb => crumb.kind === "canvas");
   const board = { layout: state.layout, currentFrame: shown.currentFrame, status: state.status, unlisted: !canvas };
   // Without a panel prop that panel has no button here (open, as far as the header knows).
-  const shows = headerShowButtons({ inspectorOpen: inspector?.open ?? true, conversationOpen: panel?.open ?? true, inspectorFits: inspector?.fits ?? true });
+  const shows = headerShowButtons({ inspectorOpen: inspector?.open ?? true, conversationOpen: panel?.open ?? true, inspectorFits: inspector?.fits ?? true, documentsOpen: documents?.open ?? false });
   return <header className="ov-head doan-canvas-head">
+    {documents && !documents.open && <><IconTip label="Show documents" shortcut={keyLabel("⇧⌘D")}><button type="button" className="doan-icon-button doan-panel-show" data-panel-target="documents" aria-label="Show documents" aria-expanded={false}
+      aria-controls={DOCUMENTS_PANEL_ID} aria-keyshortcuts={ariaKeys(DOCUMENTS_KEYS)} onClick={documents.show}><FileText aria-hidden="true" /></button></IconTip>
+      <span className="doan-canvas-head-sep doan-docs-sep" aria-hidden="true" /></>}
     <nav className="doan-canvas-trail" aria-label="Breadcrumb">
       {navigation && crumbs.map(crumb => {
         if (crumb.kind === "project") return <ProjectCrumb key="project" label={crumb.label} />;

@@ -36,7 +36,7 @@ export function interruptedBody(stop: { reason: "user" | "appQuit" | "crashed" }
 export type ThreadItem =
   // `{{n}}` parts point at `anchors` (1-based). `sending`: Send now has it in flight and the history has no event for
   // it yet (seq null).
-  | { kind: "user"; key: string; seq: number | null; parts: MessagePart[]; anchors: readonly Anchor[]; preset: PresetRef | null; skills?: string[]; attachments: SentFile[]; sending?: true }
+  | { kind: "user"; key: string; seq: number | null; parts: MessagePart[]; anchors: readonly Anchor[]; preset: PresetRef | null; skills?: string[]; attachments: SentFile[]; sending?: true; viewing?: string }
   // A stopped or failed turn keeps what arrived and drops the caret.
   | { kind: "agent"; key: string; messageId: string; text: string; streaming: boolean }
   | { kind: "noReply"; key: string }
@@ -393,7 +393,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         opened.add(event.turnId);
         const command = first && commands?.turns.has(event.turnId) ? /^\/(\S+)/.exec(body)?.[1] : undefined;
         if (command !== undefined) skills.push(command);
-        push({ kind: "user", key: `u${event.seq}`, seq: event.seq, parts: anchorParts(body), anchors: event.anchors, preset, ...(skills.length ? { skills } : {}), attachments }, event.turnId);
+        push({ kind: "user", key: `u${event.seq}`, seq: event.seq, parts: anchorParts(body), anchors: event.anchors, preset, ...(skills.length ? { skills } : {}), attachments, ...(event.viewing ? { viewing: event.viewing.title } : {}) }, event.turnId);
         continue;
       }
       case "turn.started":

@@ -68,6 +68,8 @@ export interface CanvasConversationProps {
   target: CanvasTarget;
   // The canvas's file name, as the canvas header shows it.
   canvasName: string;
+  // The title of the document the documents panel shows (the composer's Viewing line), or null.
+  viewing?: string | null;
   project: string;
   entry: FolderEntry;
   list: ListView;
@@ -542,7 +544,7 @@ export function CanvasConversation(props: CanvasConversationProps) {
         </>}
     </div>
     <div className="cp-foot">
-      <DockedComposer joined={joined} onRecoverDraft={() => conversationId ? store.takeDraft(root, conversationId) : store.takeStartDraft(root, target.canvas)} onRestoreRequest={editRequest.request} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={null} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined} chipScope={canvasScope(target)}
+      <DockedComposer viewing={props.viewing ?? null} joined={joined} onRecoverDraft={() => conversationId ? store.takeDraft(root, conversationId) : store.takeStartDraft(root, target.canvas)} onRestoreRequest={editRequest.request} skills={projectSkills.skills} passthrough={projectSkills.passthrough} onSkillsWanted={projectSkills.read} onCard={next => store.showCard(key, next)} card={card} mode={mode} project={project} homeDirectory={null} placeholder={placeholder} suggestion={summary ? summary.suggestion ?? null : undefined} chipScope={canvasScope(target)}
         {...(props.pick ? { pick: props.pick } : {})} capturing={!!props.capturing} canvasChips={{ place: "canvas", root: target.root, canvases: props.entry.kind === "list" ? props.entry.canvases : NO_ROWS, canvas: target.canvas.path }} {...(props.composerLink ? { link: props.composerLink } : {})} onLocate={props.onLocate} onCanvasChip={props.onCanvasChip} fitCanvasId={fitCanvasId} canvasPress={props.canvasPress}
         drafts={store.drafts} onDrafts={update => store.setDrafts(update)}
         auth={auth} picker={picker} provider={chosen} effort={effort} mappedSources={sources?.filter(source => source.state === "mapped").length ?? 0}

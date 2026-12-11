@@ -1,16 +1,17 @@
-// The canvas page's three folding columns, true while shown (the inspector by its saved flag, so a yielding one counts).
-export interface UiColumns { sidebar: boolean; conversation: boolean; inspector: boolean }
+// The canvas page's folding columns, true while shown (the inspector by its saved flag, so a yielding one counts). The
+// documents panel counts only on a canvas with documents; elsewhere it is absent and its saved flag is left alone.
+export interface UiColumns { sidebar: boolean; conversation: boolean; inspector: boolean; documents?: boolean }
 
 const FOLDED: UiColumns = { sidebar: false, conversation: false, inspector: false };
 // What Show UI brings back when nothing was hidden by Hide UI: the first-launch layout.
 const DEFAULT_SHOWN: UiColumns = { sidebar: true, conversation: true, inspector: false };
 
 export function uiHidden(shown: UiColumns): boolean {
-  return !shown.sidebar && !shown.conversation && !shown.inspector;
+  return !shown.sidebar && !shown.conversation && !shown.inspector && !shown.documents;
 }
 
 export function toggleUi(shown: UiColumns, saved: UiColumns | null): { shown: UiColumns; saved: UiColumns | null } {
-  if (!uiHidden(shown)) return { shown: FOLDED, saved: shown };
+  if (!uiHidden(shown)) return { shown: shown.documents === undefined ? FOLDED : { ...FOLDED, documents: false }, saved: shown };
   return { shown: saved ?? DEFAULT_SHOWN, saved: null };
 }
 
