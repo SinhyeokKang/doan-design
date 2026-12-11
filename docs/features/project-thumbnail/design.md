@@ -10,7 +10,8 @@
 | 쓰기 | Go `doan config --thumbnail` / `--thumbnail-clear`. 앱은 ConfigBridge로 부른다. 새 Go 의존성 `golang.org/x/image` |
 | 보일 곳 | 등록된 프로젝트의 썸네일이 있는 모든 곳(export viewer 포함). 첫 실행·Add Projects 카드는 제외 |
 | 넣는 방법 | 클릭(파일 선택) + 끌어놓기. 있으면 클릭·오른쪽 클릭이 메뉴(Change Image… / Remove Image) |
-| 빈 well | 색·첫 글자 위에 흐린 업로드 아이콘을 겹친다 |
+| 빈 well | 쉴 때는 지금 썸네일(색·첫 글자) 그대로다. hover·포커스·끌기에서는 이미지가 있을 때와 같이 `--bg-scrim`으로 어둡게 하고 흰 Pencil 아이콘을 올린다(첫 글자는 dim 아래 그대로 비친다) |
+| 메뉴 | well 왼쪽 끝에 맞춰 연다(bottom/start, 4 px). 공유 메뉴 배치(`contextMenu.tsx`)에 start 옵션이 필요하다. 항목 아이콘 ImageUp·Trash2 |
 | Remove | 확인 없이 바로 지운다 |
 | 에이전트 변경 | 확인 없이, 사람이 요청했을 때만 |
 | 자르기 | 가운데 정사각형 |
@@ -58,20 +59,20 @@
 
 ### renderer — Project Settings ImageWell
 - 지금 썸네일은 `<h1 id="project-settings-title">` 안에 있다(`ProjectSettingsPage.tsx:535-536`). well을 h1 밖으로 꺼내 형제로 두고, 둘을 flex 행으로 감싼다. 32×32와 12px 간격은 그대로다(`docs/design/project.md`). h1과 `main aria-labelledby`의 이름은 바뀌지 않는다.
-- 상태: 비어 있음(흐린 업로드 아이콘), 이미지, hover(빈: 아이콘 진함 / 있음: 조금 어둡게 + 편집 아이콘), 포커스, 메뉴 열림, 끌기 받음·거절, 쓰는 중(`aria-busy`, 진행 표시, 페이지 잠김 `projectSettingsLocked`), 실패 줄, 비활성(메인 미설정: 이유 tooltip), 읽기 전용(problem worktree), 잠김.
+- 상태: 비어 있음(지금 썸네일 그대로), 이미지, hover(빈 well과 이미지 모두 `--bg-scrim`으로 어둡게 + 흰 Pencil), 포커스, 메뉴 열림, 끌기 받음·거절, 쓰는 중(`aria-busy`, 진행 표시, 페이지 잠김 `projectSettingsLocked`), 실패 줄, 비활성(메인 미설정: 이유 tooltip), 읽기 전용(problem worktree), 잠김.
 - 이름과 문구(clarify 기준, draft에서 확정):
   - 접근성 이름: 비어 있으면 "Add project image", 있으면 "Project image"(메뉴 버튼).
   - tooltip 둘째 줄: "Shown for every worktree. Saved in <~ 경로>/.doan/thumbnail.png." `aria-describedby`로도 연결한다.
-  - 비활성: "Set up <메인 이름> to add a project image."
+  - 비활성(메인 미설정): "Set up the main checkout (<~ 경로>) to add a project image." / (메인이 지워짐): "Doan can't find the main checkout (<~ 경로>), so you can't add a project image."
   - 파일 선택 창: 제목 "Choose Project Image", 버튼 "Choose". 이미지 형식만 고를 수 있다. Windows 대화상자 규칙(PRODUCT 'Panels')을 따른다.
-  - 실패: "Couldn't use this image. Choose a PNG, JPEG, WebP or GIF file." / "Couldn't use this image because it's larger than 20 MB." / "Couldn't read this image. Choose another file." / "Couldn't save the project image: <이유>" / "Couldn't remove the project image: <이유>" / 여러 파일: "Drop one image at a time."
+  - 실패: "Couldn't use this image. Choose a PNG, JPEG, WebP or GIF file." / "Couldn't use this image because it's larger than 20 MB." / "Couldn't use this image because it's larger than 8192 × 8192 pixels." / "Couldn't use this image because it's animated. Choose a still image." / "Couldn't read this image. Choose another file." / "Couldn't save the project image: <이유>" / "Couldn't remove the project image: <이유>"
 - 메뉴는 출시된 메뉴 primitive(`contextMenu.tsx`, ARCHITECTURE 'Shared context menu')를 쓴다. 메뉴가 열린 채 파일이 바깥에서 바뀌면 메뉴를 닫는다. Esc로 닫으면 포커스가 well로 돌아온다(트리거를 `display:none`으로 숨기지 않는다, postmortem 2026-11-03).
 - 끌어놓기:
   - 놓을 곳은 `settings-header` 전체이고 강조는 well에 그린다. forced-colors에서는 테두리로 보인다.
   - dragover 동안에는 MIME 형식으로만 판정한다. 놓은 뒤 크기와 디코딩은 CLI가 판정한다.
   - `App.tsx:1714-1724`가 창 전체에서 파일 drop을 거절하므로, 머리가 먼저 처리하게 하고 그 주석을 고친다.
   - preload `webUtils.getPathForFile`이 준 경로는 main이 다시 확인한다. 사람이 놓은 파일은 worktree 밖이어도 받는다(앱 제어 경로와 다르다).
-  - 여러 파일, 폴더, 파일이 아닌 항목, 쓰는 중, 잠김 중에는 받지 않는다.
+  - 여러 파일, 폴더, 파일이 아닌 항목, 쓰는 중, 잠김 중에는 끄는 동안 거절한다(외곽선 없음, 놓을 수 없음 커서). 놓은 뒤의 안내 줄은 없다.
 
 ### 앱 제어 (main·renderer)
 - `doan_change_project_config`의 `change`에 `{ kind: "thumbnail_set", path }`, `{ kind: "thumbnail_clear" }`.
@@ -141,3 +142,5 @@
 `/design-draft project-thumbnail`로 그린다. 파일은 `.doan/canvases/00-upcoming/project-image-well.html`(canvas id `project-image-well`. `project-thumbnail`은 DS canvas가 이미 쓴다), 구현 뒤 `02-projects/`로 옮긴다. frame:
 - `well`: Project Settings 머리의 ImageWell 상태 전부(비어 있음, 이미지, hover 둘, 포커스, 메뉴 열림, 끌기 받음·거절, 쓰는 중, 실패 줄 다섯, 비활성, 읽기 전용, 잠김, tooltip).
 - `surfaces`: 이미지가 있을 때 사이드바 행(hover chevron, 끌기 고스트), 캔버스 헤더, Home 선택과 메뉴, Overview, Quick Open, export viewer crumb. 16 px의 세밀한 사진, 투명 로고, 가로·세로로 긴 원본이 잘린 모습.
+
+**확정**: 독립 리뷰 PASS 뒤 사용자가 draft를 확정했다(`b9d1a739b`). 이미지가 있는 well도 포커스·끌기 때 hover와 같은 dim과 Pencil을 보인다(한 가지 모양).

@@ -1348,6 +1348,31 @@ describe("canvasScript selection input", () => {
     expect(ofType(canvas, "key")).toHaveLength(2);
   });
 
+  // Figma's hold-Z zoom tool and ⌥Z (PRODUCT §5 item 2 'Toolbar'): ⌥ stays allowed, and every Z release is sent.
+  test("forwards Z down outside editable elements, also with ⌥, and every Z up", () => {
+    const { canvas, span, field } = heroCanvas();
+    for (const target of [span, canvas.body, field, node("textarea"), node("select"), node("div", {}, [], { isContentEditable: true })]) {
+      canvas.fireWindow("keydown", input({ target, code: "KeyZ", key: "ㅋ" }));
+      canvas.fireWindow("keydown", input({ target, code: "KeyZ", key: "ㅋ", repeat: true }));
+      canvas.fireWindow("keyup", input({ target, code: "KeyZ", key: "ㅋ" }));
+    }
+    canvas.fireWindow("keydown", input({ target: span, code: "KeyZ", key: "Ω", altKey: true }));
+    for (const ignored of [{ metaKey: true }, { ctrlKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+      canvas.fireWindow("keydown", input({ target: span, code: "KeyZ", ...ignored }));
+    }
+    expect(ofType(canvas, "key")).toEqual([true, false, true, false, ...Array<boolean>(4).fill(false), true].map(down => ({
+      type: "key", href: HREF, seq: 0, viewport: 150, key: "Z", down,
+    })));
+  });
+
+  test("sends Z up on blur", () => {
+    const { canvas, span } = heroCanvas();
+    canvas.fireWindow("keydown", input({ target: span, code: "KeyZ" }));
+    canvas.fireWindow("blur", {});
+    canvas.fireWindow("blur", {});
+    expect(ofType(canvas, "key")).toEqual([true, false].map(down => ({ type: "key", href: HREF, seq: 0, viewport: 150, key: "Z", down })));
+  });
+
   test("forwards V and H outside editable elements", () => {
     const { canvas, span, field } = heroCanvas();
     for (const { code, key } of [{ code: "KeyV", key: "ㅍ" }, { code: "KeyH", key: "ㅗ" }]) {
@@ -2337,6 +2362,37 @@ describe("hand cursor", () => {
   test("works without constructed sheets, as a canvas that broke them", () => {
     const { canvas } = heroCanvas();
     expect(() => canvas.fromParent({ type: "hover-hand", hand: true, seq: 1 })).not.toThrow();
+  });
+});
+
+// The held Z's cursor, shown at once under a resting pointer as the hand is.
+describe("zoom cursor", () => {
+  class FakeSheet { text = ""; replaceSync(text: string) { this.text = text; } }
+  const setup = () => {
+    const { canvas } = heroCanvas();
+    canvas.context.CSSStyleSheet = FakeSheet;
+    const doc = canvas.document as unknown as { adoptedStyleSheets: FakeSheet[] };
+    doc.adoptedStyleSheets = [];
+    return { canvas, ours: () => doc.adoptedStyleSheets.map(sheet => sheet.text) };
+  };
+
+  test("adopts a zoom-in or zoom-out sheet and removes it with none", () => {
+    const { canvas, ours } = setup();
+    canvas.fromParent({ type: "hover-zoom", zoom: "in", seq: 1 });
+    expect(ours()).toEqual(["*{cursor:zoom-in!important}"]);
+    canvas.fromParent({ type: "hover-zoom", zoom: "out", seq: 2 });
+    expect(ours()).toEqual(["*{cursor:zoom-out!important}"]);
+    canvas.fromParent({ type: "hover-zoom", zoom: "out", seq: 1 });
+    canvas.fromParent({ type: "hover-zoom", zoom: "none", seq: 3 });
+    expect(ours()).toEqual([]);
+  });
+
+  test("drops any other zoom value without using up the seq", () => {
+    const { canvas, ours } = setup();
+    for (const zoom of [undefined, true, "IN", "grab"]) canvas.fromParent({ type: "hover-zoom", zoom, seq: 1 });
+    expect(ours()).toEqual([]);
+    canvas.fromParent({ type: "hover-zoom", zoom: "in", seq: 1 });
+    expect(ours()).toEqual(["*{cursor:zoom-in!important}"]);
   });
 });
 
