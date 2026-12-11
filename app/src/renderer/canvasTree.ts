@@ -25,8 +25,9 @@ export function frameName(frame: { id: string; title?: string | undefined }): st
   return frameTitle(frame.title) ?? frame.id;
 }
 
-export function frameLabel(frame: { id: string; title?: string }, index: number): { number: number; name: string } {
-  return { number: index + 1, name: frameName(frame) || "(no id)" };
+// The name a label, a drawer row or a Quick Open line shows.
+export function frameShownName(frame: { id: string; title?: string | undefined }): string {
+  return frameName(frame) || "(no id)";
 }
 
 // `parent` is the nearest enclosing frame's index in the same list. Ancestors come first in document order, so one

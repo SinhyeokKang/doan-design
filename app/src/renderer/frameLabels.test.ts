@@ -4,7 +4,7 @@ import { ANCHOR_LIMIT_TEXT } from "./canvasPicker";
 import { CANVAS_CHIP_COMPOSING, CANVAS_CHIP_PICKING, CANVAS_CHIP_SENDING, chipFieldTakes, type CanvasChipScreen, type ChipFieldState } from "./canvasChip";
 import { MAX_FRAMES, MAX_STRING, type CanvasFrameRect } from "./canvasMessage";
 import { frameDrawerView } from "./frameDrawer";
-import { frameDrop, labelDragging, labelPlacement, labelPress, labelsMeasured, labelParts, labelState, labelText, LABEL_GAP, LABEL_HEIGHT, LABEL_MIN_WIDTH, topFrames, type FrameChipComposer } from "./frameLabels";
+import { frameDrop, labelDragging, labelPlacement, labelPress, labelsMeasured, labelParts, labelPlacements, labelState, labelTargets, labelText, LABEL_GAP, LABEL_HEIGHT, LABEL_MIN_WIDTH, topFrames, visibleLabelPlacement, type FrameChipComposer } from "./frameLabels";
 import type { SelectionView } from "./selection";
 
 const frame = (id: string, extra: Partial<CanvasFrameRect> = {}): CanvasFrameRect => ({ id, x: 0, y: 0, width: 390, height: 844, ...extra });
@@ -13,25 +13,26 @@ const PLAY = "390x844";
 const drawerRows = (frames: CanvasFrameRect[]) =>
   frameDrawerView({ layout: { frames, truncated: false }, currentFrame: null, status: null, unlisted: false }).rows;
 
-describe("topFrames", () => {
-  it("keeps only frames without a parent, in document order with their own index", () => {
+describe("labelTargets", () => {
+  it("labels every frame, nested ones included, each at its own index with the drawer's number", () => {
     const frames = [frame("cart"), frame("list", { parent: 0 }), frame("promo", { parent: 1 }), frame("empty"), frame("sum", { parent: 3 }), frame("desk")];
-    expect(topFrames(frames).map(label => [label.index, label.frame.id])).toEqual([[0, "cart"], [3, "empty"], [5, "desk"]]);
+    expect(labelTargets(frames).map(label => [label.index, label.frame.id, label.number])).toEqual([[0, "cart", "1"], [1, "list", "1.1"], [2, "promo", "1.1.1"], [3, "empty", "2"], [4, "sum", "2.1"], [5, "desk", "3"]]);
+    expect(labelTargets(frames).map(label => label.number)).toEqual(drawerRows(frames).map(row => row.number));
   });
 
   it("is empty without frames", () => {
-    expect(topFrames([])).toEqual([]);
+    expect(labelTargets([])).toEqual([]);
   });
 
-  it("lists all 1,000 top-level frames", () => {
-    const frames = Array.from({ length: MAX_FRAMES }, (_, i) => frame(`f${i}`));
-    const labels = topFrames(frames);
+  it("lists all 1,000 frames", () => {
+    const frames = Array.from({ length: MAX_FRAMES }, (_, i) => frame(`f${i}`, i % 2 === 1 ? { parent: i - 1 } : {}));
+    const labels = labelTargets(frames);
     expect(labels).toHaveLength(MAX_FRAMES);
-    expect(labels.at(-1)?.index).toBe(MAX_FRAMES - 1);
+    expect(labels.at(-1)).toMatchObject({ index: MAX_FRAMES - 1, number: "500.1" });
   });
 
   it("keeps a cut frame and both frames that share an id, each with its own index", () => {
-    const labels = topFrames([frame("a".repeat(MAX_STRING), { cut: true }), frame("twin"), frame("twin")]);
+    const labels = labelTargets([frame("a".repeat(MAX_STRING), { cut: true }), frame("twin"), frame("twin")]);
     expect(labels.map(label => label.index)).toEqual([0, 1, 2]);
     expect(labels[0]!.frame.cut).toBe(true);
   });
@@ -47,9 +48,16 @@ describe("topFrames", () => {
       frame("", { prototype: PLAY }),
       frame("inner", { prototype: PLAY, parent: 0 }),
     ];
-    const playable = new Map(topFrames(frames).map(label => [label.index, label.playable]));
-    for (const row of drawerRows(frames)) if (playable.has(row.index)) expect(playable.get(row.index)).toBe(row.prototype);
-    expect([...playable.values()]).toEqual([true, false, false, false, false, false, false]);
+    expect(labelTargets(frames).map(label => label.playable)).toEqual(drawerRows(frames).map(row => row.prototype));
+    expect(labelTargets(frames).map(label => label.playable)).toEqual([true, false, false, false, false, false, false, true]);
+  });
+});
+
+// The exported viewer draws top-level labels only, with the board's numbers.
+describe("topFrames", () => {
+  it("keeps only frames without a parent, numbered as the drawer numbers them", () => {
+    const frames = [frame("cart"), frame("list", { parent: 0 }), frame("promo", { parent: 1 }), frame("empty"), frame("sum", { parent: 3 }), frame("desk")];
+    expect(topFrames(frames).map(label => [label.index, label.frame.id, label.number])).toEqual([[0, "cart", "1"], [3, "empty", "2"], [5, "desk", "3"]]);
   });
 });
 
@@ -57,31 +65,75 @@ describe("labelText", () => {
   it("is the drawer row's number and name", () => {
     const frames = [frame("cart", { title: "Cart — default" }), frame("list", { parent: 0 }), frame("empty", { title: "   " }), frame("", { title: "" }), frame("", { title: "Named" })];
     const rows = drawerRows(frames);
-    for (const label of topFrames(frames)) expect(labelText(label)).toBe(`${rows[label.index]!.number}. ${rows[label.index]!.name}`);
-    expect(topFrames(frames).map(labelText)).toEqual(["1. Cart — default", "3. empty", "4. (no id)", "5. Named"]);
+    for (const label of labelTargets(frames)) expect(labelText(label)).toBe(`${rows[label.index]!.number}. ${rows[label.index]!.name}`);
+    expect(labelTargets(frames).map(labelText)).toEqual(["1. Cart — default", "1.1. list", "2. empty", "3. (no id)", "4. Named"]);
   });
 
-  it("skips the numbers of nested frames", () => {
-    const frames = [frame("a"), frame("b", { parent: 0 }), frame("c", { parent: 1 }), frame("d")];
-    expect(topFrames(frames).map(labelText)).toEqual(["1. a", "4. d"]);
+  // A canvas without nesting reads as before hierarchical numbers.
+  it("numbers a flat canvas 1, 2, 3", () => {
+    expect(labelTargets([frame("a"), frame("b"), frame("c")]).map(labelText)).toEqual(["1. a", "2. b", "3. c"]);
+  });
+
+  it("numbers nested frames under their parent's number", () => {
+    const frames = [frame("a"), frame("b", { parent: 0 }), frame("c", { parent: 1 }), frame("d"), frame("e", { parent: 0 })];
+    expect(labelTargets(frames).map(labelText)).toEqual(["1. a", "1.1. b", "1.1.1. c", "2. d", "1.2. e"]);
   });
 
   it("names a cut frame by its cut id", () => {
     const id = "x".repeat(MAX_STRING);
-    expect(labelText(topFrames([frame(id, { cut: true })])[0]!)).toBe(`1. ${id}`);
+    expect(labelText(labelTargets([frame(id, { cut: true })])[0]!)).toBe(`1. ${id}`);
   });
 
   it("starts with the number, so an ellipsis at the end keeps it", () => {
     const long = "A very long frame name that will not fit on a narrow frame";
-    expect(labelText(topFrames([frame("f"), frame("g", { title: long })])[1]!)).toMatch(/^2\. A very/);
+    expect(labelText(labelTargets([frame("f"), frame("g", { title: long })])[1]!)).toMatch(/^2\. A very/);
   });
 });
 
 describe("labelParts", () => {
   it("splits the drawer words into the number, which an ellipsis never cuts, and the name", () => {
     const frames = [frame("cart", { title: "Cart" }), frame("list", { parent: 0 }), frame("", { title: "  " }), frame("x".repeat(MAX_STRING), { cut: true })];
-    expect(topFrames(frames).map(labelParts)).toEqual([{ number: "1.", name: "Cart" }, { number: "3.", name: "(no id)" }, { number: "4.", name: "x".repeat(MAX_STRING) }]);
-    for (const label of topFrames(frames)) expect(labelText(label)).toBe(`${labelParts(label).number} ${labelParts(label).name}`);
+    expect(labelTargets(frames).map(labelParts)).toEqual([{ number: "1.", name: "Cart" }, { number: "1.1.", name: "list" }, { number: "2.", name: "(no id)" }, { number: "3.", name: "x".repeat(MAX_STRING) }]);
+    for (const label of labelTargets(frames)) expect(labelText(label)).toBe(`${labelParts(label).number} ${labelParts(label).name}`);
+  });
+});
+
+describe("labelPlacements", () => {
+  const AREA = { width: 1200, height: 800 };
+  const at = (x: number, y: number, width: number, height: number, extra: Partial<CanvasFrameRect> = {}) => ({ x, y, width, height, ...extra });
+  // A group with 32 board px above each screen, as the guide asks, and a screen flush with the group's top.
+  const FRAMES = [
+    frame("group", at(0, 0, 1000, 600)),
+    frame("roomy", at(40, 80, 300, 400, { parent: 0 })),
+    frame("flush", at(400, 0, 300, 400, { parent: 0 })),
+    frame("inner", at(60, 160, 200, 200, { parent: 1 })),
+    frame("other", at(1200, 0, 300, 300)),
+  ];
+  const drawn = (scale: number, frames = FRAMES) => labelPlacements(labelTargets(frames), { x: 0, y: 100, scale }, AREA).map(place => place !== null);
+
+  it("places every label as visibleLabelPlacement does when nothing is nested", () => {
+    const frames = [frame("a", at(0, 0, 300, 300)), frame("b", at(0, 10, 300, 300)), frame("narrow", at(400, 0, 40, 40))];
+    const view = { x: 0, y: 100, scale: 0.5 };
+    expect(labelPlacements(labelTargets(frames), view, AREA)).toEqual(frames.map(each => visibleLabelPlacement(each, view, AREA)));
+  });
+
+  it("draws a nested label with room above it and hides one that overlaps an ancestor's, keeping the outer label", () => {
+    expect(drawn(1)).toEqual([true, true, false, true, true]);
+  });
+
+  it("hides a nested label that overlaps a drawn ancestor further out, not only its parent's", () => {
+    const frames = [frame("group", at(0, 0, 1000, 600)), frame("mid", at(0, 300, 500, 300, { parent: 0 })), frame("deep", at(200, 0, 200, 200, { parent: 1 }))];
+    expect(drawn(1, frames)).toEqual([true, true, false]);
+  });
+
+  it("hides nested labels while 32 board px cannot hold a label and its gap (zoom under 68.75 %), keeping top-level ones", () => {
+    expect(drawn(0.6875)).toEqual([true, true, false, true, true]);
+    expect(drawn(0.68)).toEqual([true, false, false, false, true]);
+  });
+
+  it("still leaves out a label narrower than 56 px or far from the view", () => {
+    const frames = [frame("group", at(0, 0, 1000, 600)), frame("tiny", at(40, 80, 40, 40, { parent: 0 })), frame("far", at(0, 9000, 300, 300)), frame("farChild", at(0, 9080, 300, 200, { parent: 2 }))];
+    expect(drawn(1, frames)).toEqual([true, false, false, false]);
   });
 });
 
@@ -133,7 +185,7 @@ describe("labelsMeasured", () => {
 
 describe("labelPress", () => {
   it("selects the frame by its index and id in Select", () => {
-    const labels = topFrames([frame("twin"), frame("twin"), frame("c".repeat(MAX_STRING), { cut: true })]);
+    const labels = labelTargets([frame("twin"), frame("twin"), frame("c".repeat(MAX_STRING), { cut: true })]);
     expect(labels.map(label => labelPress(label, "select"))).toEqual([
       { kind: "pick-frame", index: 0, id: "twin" },
       { kind: "pick-frame", index: 1, id: "twin" },
@@ -142,18 +194,18 @@ describe("labelPress", () => {
   });
 
   it("adds the frame chip the frame pick reply makes in the Picker", () => {
-    const [titled, bare] = topFrames([frame("cart", { title: "Cart" }), frame("empty")]);
+    const [titled, bare] = labelTargets([frame("cart", { title: "Cart" }), frame("empty")]);
     expect(labelPress(titled!, "pick")).toEqual({ kind: "chip", anchor: { frame: { id: "cart", title: "Cart" } } });
     expect(labelPress(bare!, "pick")).toEqual({ kind: "chip", anchor: { frame: { id: "empty" } } });
   });
 
   it("cuts the chip's id and title to MAX_STRING", () => {
-    const [label] = topFrames([frame("i".repeat(MAX_STRING + 5), { title: "t".repeat(MAX_STRING + 5) })]);
+    const [label] = labelTargets([frame("i".repeat(MAX_STRING + 5), { title: "t".repeat(MAX_STRING + 5) })]);
     expect(labelPress(label!, "pick")).toEqual({ kind: "chip", anchor: { frame: { id: "i".repeat(MAX_STRING), title: "t".repeat(MAX_STRING) } } });
   });
 
   it("gives no chip for a frame without an id, and still selects it in Select", () => {
-    const [label] = topFrames([frame("", { title: "Named" })]);
+    const [label] = labelTargets([frame("", { title: "Named" })]);
     expect(labelPress(label!, "pick")).toBeNull();
     expect(labelPress(label!, "select")).toEqual({ kind: "pick-frame", index: 0, id: "" });
   });
@@ -161,7 +213,7 @@ describe("labelPress", () => {
 
 describe("labelState", () => {
   const frames = [frame("page"), frame("card", { parent: 0 }), frame("other")];
-  const [page, other] = topFrames(frames);
+  const [page, , other] = labelTargets(frames);
   const select = (index: number, id: string, element?: SelectionView["element"]): SelectionView =>
     ({ tag: "div", path: [], frame: { id }, frameIndex: index, ...(element ? { element } : {}) });
   const none = { selection: [] as SelectionView[], hovered: null, marked: [] };

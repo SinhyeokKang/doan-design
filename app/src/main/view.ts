@@ -16,7 +16,7 @@ export interface CanvasRow {
   // File mtime from main's stat; absent when the file vanished after `doan ls`.
   mtimeMs?: number;
   // Static frames from `doan ls` in document order, capped by `capFrames`.
-  frames?: { id: string; title?: string }[];
+  frames?: StaticFrame[];
   framesTruncated?: boolean;
   // Bumped by the shell when this file changed without a served bump, so the
   // open canvas and its thumbnail reload for their own file only.
@@ -101,16 +101,24 @@ export function canvasRows(canvases: readonly unknown[], baseUrl: string): Canva
 }
 
 // An entry without a string id is dropped rather than failing the canvas; the
-// CLI always writes one (possibly empty), so this only guards a foreign shape.
+// CLI always writes one (possibly empty), so this only guards a foreign shape. A dropped entry shifts the rest, so
+// `parent` is mapped to the kept list (canvasMessage.ts `keptIndex`), and a frame whose parent was dropped is top-level.
 function staticFrames(frames: unknown): StaticFrame[] | undefined {
   if (!Array.isArray(frames)) return undefined;
   const kept: StaticFrame[] = [];
-  for (const frame of frames) {
-    if (typeof frame !== "object" || frame === null) continue;
-    const id: unknown = Reflect.get(frame, "id");
+  const keptAt: (number | undefined)[] = [];
+  for (const [index, frame] of frames.entries()) {
+    const id: unknown = typeof frame === "object" && frame !== null ? Reflect.get(frame, "id") : undefined;
+    if (typeof id !== "string") {
+      keptAt.push(undefined);
+      continue;
+    }
     const title: unknown = Reflect.get(frame, "title");
-    if (typeof id !== "string") continue;
-    kept.push(typeof title === "string" ? { id, title } : { id });
+    const parent: unknown = Reflect.get(frame, "parent");
+    const number: unknown = Reflect.get(frame, "number");
+    const at = typeof parent === "number" && Number.isInteger(parent) && parent >= 0 && parent < index ? keptAt[parent] : undefined;
+    keptAt.push(kept.length);
+    kept.push({ id, ...(typeof title === "string" ? { title } : {}), ...(at === undefined ? {} : { parent: at }), ...(typeof number === "string" ? { number } : {}) });
   }
   return kept;
 }

@@ -4,13 +4,15 @@ import type { OpenLinkResult } from "../main/deepLinks";
 import type { CanvasRow, FolderEntry } from "../main/view";
 import { canvasDir } from "../formats/canvasPath";
 import { conversationCanvasMatch } from "./canvasConversationRows";
-import { canvasLabel, frameLabel } from "./canvasTree";
+import { canvasLabel, frameAncestors, frameNumbers, frameShownName } from "./canvasTree";
 import { shortAgo } from "./overviewConversation";
 import { projectReadingLine, projectUnavailableLine } from "./problemView";
 
+// `parent`: the nearest enclosing frame's index in the same list.
 export interface SearchFrame {
   id: string;
   title?: string;
+  parent?: number;
 }
 
 export type SearchCanvas = CanvasRow & {
@@ -47,20 +49,22 @@ export interface ConversationResult {
 
 export type CanvasResult = CanvasTarget & (
   | { kind: "canvas" }
-  | { kind: "frame"; frameId: string; frameIndex: number }
+  // `ancestors`: the enclosing frames' names, outermost first.
+  | { kind: "frame"; frameId: string; frameIndex: number; number: string; ancestors: readonly string[] }
 );
 
 export type SearchResult = CanvasResult | ConversationResult;
 
-export type SearchEntry = SearchResult & { fields: readonly string[] };
-type CanvasEntry = CanvasResult & { fields: readonly string[] };
+// `inherited`: the enclosing frames' titles and ids, which find a frame below every match of its own fields.
+export type SearchEntry = SearchResult & { fields: readonly string[]; inherited?: readonly string[] };
+type CanvasEntry = CanvasResult & { fields: readonly string[]; inherited?: readonly string[] };
 type ConversationEntry = ConversationResult & { fields: readonly string[] };
 
 export type SearchKind = "all" | SearchResult["kind"];
 
 export type ConversationLists = ReadonlyMap<string, readonly ConversationSummary[] | "loading" | "error">;
 
-function searchResult({ fields: _fields, ...result }: SearchEntry): SearchResult {
+function searchResult({ fields: _fields, inherited: _inherited, ...result }: SearchEntry): SearchResult {
   return result;
 }
 
@@ -74,11 +78,14 @@ export function searchIndex(entries: readonly SearchFolder[], rendered?: Rendere
       index.push({ ...target, kind: "canvas", label,
         // The shared scope prefix must not outrank actual name or frame matches.
         fields: [label, row.path.split("/").at(-1) ?? row.path, row.path.replace(/^\.doan\/canvases\//, ""), row.id ?? ""].map(searchText) });
-      const frames = rendered?.root === entry.path && rendered.path === row.path ? rendered.frames : row.frames ?? [];
-      for (const [frameIndex, frame] of frames.slice(0, 1000).entries()) {
-        index.push({ ...target, kind: "frame", label: frameLabel(frame, frameIndex).name,
-          frameId: frame.id, frameIndex,
-          fields: [frame.title ?? "", frame.id].map(searchText) });
+      const frames = (rendered?.root === entry.path && rendered.path === row.path ? rendered.frames : row.frames ?? []).slice(0, 1000);
+      const numbers = frameNumbers(frames);
+      for (const [frameIndex, frame] of frames.entries()) {
+        const ancestors = frameAncestors(frames, frameIndex).map(at => frames[at]!);
+        index.push({ ...target, kind: "frame", label: frameShownName(frame),
+          frameId: frame.id, frameIndex, number: numbers[frameIndex]!, ancestors: ancestors.map(frameShownName),
+          fields: [frame.title ?? "", frame.id].map(searchText),
+          ...(ancestors.length === 0 ? {} : { inherited: ancestors.flatMap(ancestor => [ancestor.title ?? "", ancestor.id]).map(searchText) }) });
       }
     }
   }
@@ -104,6 +111,22 @@ export function conversationEntries(lists: ConversationLists, rowsOf: (root: str
     }
   }
   return index;
+}
+
+// Own fields score 1 to 3 a token. A token found only in the enclosing frames' names puts the whole entry under 1, below
+// every entry whose tokens all match its own fields, still ordered by how well the tokens match.
+function entryScore(entry: SearchEntry, tokens: readonly string[]): number {
+  let score = 0, inherited = false;
+  for (const token of tokens) {
+    let part = tokenScore(entry.fields, token);
+    if (part === 0 && entry.inherited !== undefined) {
+      part = tokenScore(entry.inherited, token);
+      inherited = true;
+    }
+    if (part === 0) return 0;
+    score += part;
+  }
+  return inherited ? score / (3 * tokens.length + 1) : score;
 }
 
 export function matchPositions(label: string, query: string): number[] {
@@ -165,15 +188,7 @@ export function searchMatch(
   for (const entry of index) {
     // Filtering before the cap keeps a tab from emptying when the other kind fills it.
     if (kind !== "all" && entry.kind !== kind) continue;
-    let score = 0;
-    for (const token of tokens) {
-      const part = tokenScore(entry.fields, token);
-      if (part === 0) {
-        score = 0;
-        break;
-      }
-      score += part;
-    }
+    const score = entryScore(entry, tokens);
     if (score === 0) continue;
     let rank = proximity.get(entry.root);
     if (rank === undefined) {
@@ -194,7 +209,7 @@ export function countMatches(index: readonly SearchEntry[], query: string, kind:
   const tokens = queryTokens(query);
   let count = 0;
   for (const entry of index) {
-    if (entry.kind === kind && tokens.every((token) => tokenScore(entry.fields, token) > 0)) count++;
+    if (entry.kind === kind && entryScore(entry, tokens) > 0) count++;
   }
   return count;
 }
@@ -265,9 +280,22 @@ export function resultParts(result: SearchResult, title: string | undefined, now
       accessibleName: `${result.title} — ${place}${time ? ` · ${time.label}` : ""}${where}` };
   }
   const detail = result.kind === "frame"
-    ? `${result.canvasLabel} › ${frameLabel({ id: result.frameId }, result.frameIndex).number}`
+    ? [result.canvasLabel, ...result.ancestors, result.number].join(" › ")
     : result.path.replace(/^\.doan\/canvases\//, "");
   return { icon: result.kind, name: result.label, detail, accessibleName: `${result.label} — ${detail}${where}` };
+}
+
+// The detail line in runs: an enclosing frame's name is marked for the tokens the frame's own name does not show.
+export function detailRuns(result: SearchResult, detail: string, query: string): { text: string; match: boolean }[] {
+  if (result.kind !== "frame" || result.ancestors.length === 0) return [{ text: detail, match: false }];
+  const tokens = queryTokens(query).filter(token => matchPositions(result.label, token).length === 0);
+  const runs: { text: string; match: boolean }[] = [{ text: `${result.canvasLabel} › `, match: false }];
+  for (const name of result.ancestors) {
+    runs.push(...(tokens.length === 0 ? [{ text: name, match: false }] : markRuns(name, matchPositions(name, tokens.join(" ")))));
+    runs.push({ text: " › ", match: false });
+  }
+  runs.push({ text: result.number, match: false });
+  return runs.filter(run => run.text !== "");
 }
 
 // null when the panel is folded, and on Home and the other pages.

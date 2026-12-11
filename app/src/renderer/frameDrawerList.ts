@@ -31,6 +31,13 @@ export function drawerTypeahead(rows: readonly DrawerListRow[], focusedKey: stri
   return match === null ? null : rows[match]!.key;
 }
 
+// The number's column class: a column per depth, as wide as a single-digit number there, so names line up within a
+// depth. A top-level number keeps the shared 24 px column.
+export function numberColumn(number: string): string {
+  const segments = Math.min(number.split(".").length, 4);
+  return segments === 1 ? "doan-frame-num" : `doan-frame-num seg-${segments}`;
+}
+
 // `mark` is its raw mark, which link grouping checks again.
 export interface DrawerFrame {
   key: string;

@@ -43,3 +43,11 @@ test("capFrames does not mutate its input", () => {
   capFrames(input);
   expect(input[0]?.id).toHaveLength(300);
 });
+
+test("keeps each frame's parent and number; a parent is always earlier, so the cut never strands one", () => {
+  const nested = Array.from({ length: 1001 }, (_, i) => (i === 0 ? { id: "root", number: "1" } : { id: `f${i}`, parent: i - 1, number: "n" }));
+  const capped = capFrames(nested).frames;
+  expect(capped[0]).toEqual({ id: "root", number: "1" });
+  expect(capped[999]).toEqual({ id: "f999", parent: 998, number: "n" });
+  expect(capped.every((frame, i) => frame.parent === undefined || frame.parent < i)).toBe(true);
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { drawerKey, drawerKeyTarget, drawerOrder, drawerTypeahead, focusedRowAfter, groupDrawer, UNLINKED_GROUP, type DrawerFrame } from "./frameDrawerList";
+import { drawerKey, drawerKeyTarget, drawerOrder, drawerTypeahead, focusedRowAfter, groupDrawer, numberColumn, UNLINKED_GROUP, type DrawerFrame } from "./frameDrawerList";
 
 // The open list keeps its focused row by frame id across a reload.
 const row = (key: string, name = key, current = false) => ({ key, name, current });
@@ -161,5 +161,36 @@ describe("drawerKey", () => {
     for (const mods of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) expect(press("v", mods).prevent).toBe(false);
     expect(press("Escape").prevent).toBe(false);
     expect(press("F5").prevent).toBe(false);
+  });
+});
+
+// A nested drawer (frame-hierarchy): no expand or collapse, so ← and → do nothing; the order is the rows shown, and
+// typeahead reads names, never numbers.
+describe("drawerKey in a nested drawer", () => {
+  const rows = [{ ...row("guide", "Guide"), number: "2" }, { ...row("survey", "Survey"), number: "2.1" }, { ...row("form", "Form"), number: "2.1.1" }, { ...row("home", "Home"), number: "3" }];
+  const press = (key: string, from = "survey") => drawerKey(rows, from, { key, metaKey: false, ctrlKey: false, altKey: false }, { text: "", at: 0 }, 1000);
+
+  it("does nothing on ← and →", () => {
+    for (const key of ["ArrowLeft", "ArrowRight"]) expect(press(key)).toEqual({ prevent: false, typed: { text: "", at: 0 } });
+  });
+
+  it("moves through the shown order with ↑/↓ and Home/End", () => {
+    expect(press("ArrowDown").move).toBe("form");
+    expect(press("ArrowUp").move).toBe("guide");
+    expect(press("End").move).toBe("home");
+    expect(press("Home", "home").move).toBe("guide");
+  });
+
+  it("matches typed text against names only", () => {
+    expect(press("2").move).toBeUndefined();
+    expect(press("f").move).toBe("form");
+  });
+});
+
+describe("numberColumn", () => {
+  it("keeps the shared column for a top-level number and gives each deeper count of parts its own, four and more alike", () => {
+    expect(["3", "12", "2.1", "12.10", "2.1.3", "2.1.3.4", "12.10.3.1.1"].map(numberColumn)).toEqual([
+      "doan-frame-num", "doan-frame-num", "doan-frame-num seg-2", "doan-frame-num seg-2", "doan-frame-num seg-3", "doan-frame-num seg-4", "doan-frame-num seg-4",
+    ]);
   });
 });

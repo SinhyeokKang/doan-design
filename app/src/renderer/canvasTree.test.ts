@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import type { CanvasRow } from "../main/view";
-import { canvasLabel, frameAncestors, frameDepths, frameLabel, frameName, frameNumbers, frameTitle, moveExpanded, rowProblem, typeaheadNext } from "./canvasTree";
+import { canvasLabel, frameAncestors, frameDepths, frameName, frameNumbers, frameShownName, frameTitle, moveExpanded, rowProblem, typeaheadNext } from "./canvasTree";
 
 const row = (path: string, extra: Partial<CanvasRow> = {}): CanvasRow => ({ path, url: `http://127.0.0.1/${path}`, ...extra });
 
@@ -13,11 +13,11 @@ test("canvasLabel is the file name without .html, whatever the page's <title> sa
   expect(canvasLabel(row(".doan/canvases/.html"))).toBe(".html");
 });
 
-test("frameLabel numbers from 1 and prefers a trimmed title over the id", () => {
-  expect(frameLabel({ id: "card-declined", title: "Card declined" }, 3)).toEqual({ number: 4, name: "Card declined" });
-  expect(frameLabel({ id: "card-declined", title: "  Card declined  " }, 0)).toEqual({ number: 1, name: "Card declined" });
-  expect(frameLabel({ id: "card-declined" }, 0).name).toBe("card-declined");
-  expect(frameLabel({ id: "card-declined", title: "   " }, 0).name).toBe("card-declined");
+test("frameShownName prefers a trimmed title over the id", () => {
+  expect(frameShownName({ id: "card-declined", title: "Card declined" })).toBe("Card declined");
+  expect(frameShownName({ id: "card-declined", title: "  Card declined  " })).toBe("Card declined");
+  expect(frameShownName({ id: "card-declined" })).toBe("card-declined");
+  expect(frameShownName({ id: "card-declined", title: "   " })).toBe("card-declined");
 });
 
 // PRODUCT §5 item 2 'Prototype window': a frame is named by its title, else its id; every screen uses this rule.
@@ -30,13 +30,13 @@ test("frameName is the trimmed title, else the id; frameTitle is the trimmed tit
   expect(frameTitle("\tPay\n")).toBe("Pay");
 });
 
-test("frameLabel names a frame with neither id nor title", () => {
-  expect(frameLabel({ id: "" }, 1)).toEqual({ number: 2, name: "(no id)" });
+test("frameShownName names a frame with neither id nor title", () => {
+  expect(frameShownName({ id: "" })).toBe("(no id)");
 });
 
-test("frameLabel does not shorten a long id or title; the cap is applied where frames enter", () => {
+test("frameShownName does not shorten a long id or title; the cap is applied where frames enter", () => {
   const long = "x".repeat(250);
-  expect(frameLabel({ id: long }, 0).name).toBe(long);
+  expect(frameShownName({ id: long })).toBe(long);
 });
 
 test("typeaheadNext finds the first matching row after the current one", () => {

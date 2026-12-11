@@ -26,7 +26,7 @@ import type { Rect } from "./canvasPicker";
 import { workFrameRect } from "./agentIndicator";
 import { measureLines } from "./measure";
 import { EMPTY_FOLLOW, followDecision, followedFrames, followStopped, markFollowed, type FollowMemory } from "./workFollow";
-import { labelParts, visibleLabelPlacement, LABEL_OVERSCAN, labelPress, labelsMeasured, labelState, topFrames, type FrameLabel } from "./frameLabels";
+import { labelParts, labelPlacements, LABEL_OVERSCAN, labelPress, labelsMeasured, labelState, labelTargets, type FrameLabel } from "./frameLabels";
 import { beginCanvasDrag, beginPointerChipDrag, cancelPointerChipDrag, canvasDragging, dropPointerChipDrag, endCanvasDrag, IMAGE_OFFSET, movePointerChipDrag, pointerDropTargetContains } from "./canvasChipDrag";
 import { chipNode, multiChipGhostNode } from "./chipField";
 import { boardPointToApp, canStartSelectionDrag, type PointerDragCursor } from "./selectionDrag";
@@ -286,7 +286,7 @@ export class CanvasController {
   // A drawer pick made while the canvas loads, sent at its first layout unless the person acted since (intent).
   private pickAfterLoad: { id: string; intent: number } | null = null;
   // A frame label press made while the labels are not the current layout's (a reload, an unmeasured layout), taken at
-  // the next measured layout of the same document (`href`) only if the same place holds a top-level frame with that id
+  // the next measured layout of the same document (`href`) only if the same place holds a frame with that id
   // and as many frames share the id (`count`), and only in the state it was made in: Select with no pick since, or the
   // same pick (`pick`). A reload that fails or is replaced drops it.
   private pendingLabel: (FrameKey & { href: string; count: number; mode: "select" | "pick"; shift?: boolean; intent: number; pick: number }) | null = null;
@@ -355,7 +355,7 @@ export class CanvasController {
   // The visible area last told to the current document (`text-area`); a range from its own moves or ours ends inside it.
   private textArea: string | null = null;
   private textLayer: { layer: HTMLElement; rects: HTMLElement[] } | null = null;
-  // The top-level frames of the last measured layout: a reload's unmeasured layouts keep the labels where they were
+  // The labelled frames of the last measured layout: a reload's unmeasured layouts keep the labels where they were
   // (POSTMORTEM 2026-11-11).
   private labelFrames: FrameLabel[] = [];
   // The measured layout the labels were taken from: its document and frames.
@@ -494,7 +494,7 @@ export class CanvasController {
       this.showJump(spot, "point");
     } else {
       this.view = locating.anchor.element ? elementView(target.rect, size, FIT_INSET, this.view) : fitFrame(target.rect, size, FIT_INSET, this.view);
-      this.showJump(target.rect, target.hidden ? "hidden" : "rect", locating.anchor.element ? null : this.topFrameNamed(locating.anchor.frame?.id));
+      this.showJump(target.rect, target.hidden ? "hidden" : "rect", locating.anchor.element ? null : this.labelNamed(locating.anchor.frame?.id));
     }
     this.applyView();
     locating.settled("shown");
@@ -3310,8 +3310,8 @@ export class CanvasController {
     });
   }
 
-  // The layout index of the top-level frame with this id; a locate resolves a frame id only when it is unique.
-  private topFrameNamed(id: string | undefined): FrameKey | null {
+  // The layout index of the first frame with this id; a locate resolves a frame id only when it is unique.
+  private labelNamed(id: string | undefined): FrameKey | null {
     const label = id === undefined ? undefined : this.labelFrames.find(each => each.frame.id === id);
     return label === undefined ? null : { index: label.index, id: label.frame.id };
   }
@@ -3326,7 +3326,7 @@ export class CanvasController {
     if (this.labelsHref !== null && !sameDocument(this.labelsHref, message.href)) { this.dropLabels(); this.hoverRect = null; }
     if (!labelsMeasured(message.frames)) return;
     const hovered = this.labelFrames.find(label => label.index === this.labelHover)?.frame.id;
-    this.labelFrames = topFrames(message.frames);
+    this.labelFrames = labelTargets(message.frames);
     this.labelsHref = message.href;
     this.labelSource = message.frames;
     if (this.labelHover === null || this.labelFor({ index: this.labelHover, id: hovered ?? "" }) !== undefined) return;
@@ -3340,13 +3340,13 @@ export class CanvasController {
     const pending = this.pendingLabel!;
     this.pendingLabel = null;
     const { frames } = message, frame = frames[pending.index];
-    if (!sameDocument(pending.href, message.href) || frame === undefined || frame.parent !== undefined || frame.id !== pending.id) return;
+    if (!sameDocument(pending.href, message.href) || frame === undefined || frame.id !== pending.id) return;
     if (frames.filter(each => each.id === pending.id).length !== pending.count) return;
     if (pending.mode === "select") {
       if (pending.intent === this.transitionIntent && !this.state.picking && !this.state.capturing && this.tool === "select") this.pickFrame(pending.index, pending.id, pending.shift === true);
       return;
     }
-    if (this.state.picking && pending.pick === this.pickRun) this.pickLabel({ index: pending.index, frame, playable: false }, frames);
+    if (this.state.picking && pending.pick === this.pickRun) this.pickLabel({ index: pending.index, frame }, frames);
   }
 
   // A Select press held from before a pick or capture mode is not the person's latest intent.
@@ -3411,9 +3411,10 @@ export class CanvasController {
     this.labelOrigin = { ...this.view, ...area };
     this.moveLabels("");
     const frames = this.labelInputs?.frames ?? NO_LABELS;
-    frames.forEach((frame, at) => {
+    const places = labelPlacements(frames, this.view, area);
+    frames.forEach((_frame, at) => {
       const item = labels.items[at]!;
-      const place = visibleLabelPlacement(frame.frame, this.view, area);
+      const place = places[at] ?? null;
       this.showLabel(item, place !== null);
       if (place === null) return;
       const left = `${place.x}px`, top = `${place.y}px`, maxWidth = `${place.maxWidth}px`;
@@ -3434,7 +3435,7 @@ export class CanvasController {
     item.hit.hidden = item.drawn.hidden = !shown;
   }
 
-  // `at` is the label's place among the top-level frames; its frame is read at the event.
+  // `at` is the label's place among the labelled frames; its frame is read at the event.
   private makeLabel(at: number): LabelItem {
     const hit = document.createElement("div");
     hit.className = "frame-label-hit";
@@ -3552,7 +3553,7 @@ export class CanvasController {
     });
   }
 
-  private pickLabel(label: FrameLabel, frames: readonly CanvasFrameRect[]): void {
+  private pickLabel(label: Pick<FrameLabel, "index" | "frame">, frames: readonly CanvasFrameRect[]): void {
     const press = labelPress(label, "pick");
     if (press?.kind !== "chip") return;
     this.endPick({ kind: "picked", anchor: press.anchor, frames });
