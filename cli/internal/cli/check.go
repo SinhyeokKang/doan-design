@@ -89,6 +89,8 @@ func checkInput(r repo.Repository, resolver *repo.Resolver) (check.Input, error)
 	}
 	served = append(served, resolver.SourceScope()...)
 	in.Served = func(p string) bool { return repo.Served(p, served) }
+	docs := newDocReader(r.Root, resolver, in.Served)
+	in.Docs = map[string][]check.Doc{}
 	for _, file := range files {
 		c := file.Model
 		if file.ParseError != nil {
@@ -96,6 +98,9 @@ func checkInput(r repo.Repository, resolver *repo.Resolver) (check.Input, error)
 			continue
 		}
 		in.Canvases = append(in.Canvases, c)
+		if in.Docs[c.Path], e = docs.canvasDocs(c); e != nil {
+			return in, e
+		}
 		for _, frame := range c.Frames {
 			if frame.Implements == nil {
 				continue

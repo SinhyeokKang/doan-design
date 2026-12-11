@@ -23,6 +23,7 @@ type CSSRef struct {
 	State                State
 	Direct               bool
 }
+
 // Script is a served local script a canvas runs.
 type Script struct{ Path, Text string }
 type TokenCSS struct {
@@ -30,6 +31,22 @@ type TokenCSS struct {
 	Path, RealPath string
 	State          State
 }
+
+// The problems of an attached document, as doan ls reports them.
+const (
+	DocMissing     = "missing"
+	DocNotServed   = "not_served"
+	DocNotMarkdown = "not_markdown"
+	DocUnreadable  = "unreadable"
+)
+
+// Doc is one doan:doc meta of a canvas, resolved: Written as in the meta, Path repo-relative (or Written when it names
+// no repo path), Problem "" when the app can show it. Duplicate marks a later meta naming an earlier one's path.
+type Doc struct {
+	Written, Path, Title, Problem, Reason string
+	Duplicate, Unmapped                   bool
+}
+
 type Input struct {
 	Canvases   []canvas.Canvas
 	Unparsable map[string]string
@@ -60,6 +77,9 @@ type Input struct {
 
 	// Scripts holds, by canvas path, the served local scripts of each canvas with no playable frame.
 	Scripts map[string][]Script
+
+	// Docs holds each parsed canvas's documents, by canvas path.
+	Docs map[string][]Doc
 }
 type Finding struct {
 	Severity string `json:"severity"`
@@ -211,6 +231,7 @@ func Run(in Input) []Finding {
 			f.Value = c.WidthRaw
 			add(f)
 		}
+		docFindings(c, in.Docs[c.Path], base, add)
 		for _, m := range c.Malformed {
 			f := base
 			f.Code = "malformed_markup"
@@ -461,6 +482,52 @@ func Run(in Input) []Finding {
 		return false
 	})
 	return findings
+}
+
+// docFindings reports what keeps a canvas's documents from showing; an unlinked source is source_not_mapped's.
+func docFindings(c canvas.Canvas, docs []Doc, base Finding, add func(Finding)) {
+	if c.BodyMeta["doan:doc"] {
+		f := base
+		f.Code = "doc_meta_in_body"
+		f.Message = "A doan:doc meta outside <head> (in <body> or a <template>) attaches nothing; move it into <head>."
+		add(f)
+	}
+	if c.DocsOmitted > 0 {
+		f := base
+		f.Code = "too_many_docs"
+		f.Message = "More than " + strconv.Itoa(canvas.MaxDocs) + " doan:doc metas; Doan attaches the first " + strconv.Itoa(canvas.MaxDocs) + ". Merge documents or remove metas."
+		add(f)
+	}
+	for _, d := range docs {
+		f := base
+		f.Target = d.Written
+		quoted := strconv.Quote(d.Written)
+		switch {
+		case d.Duplicate:
+			f.Code = "duplicate_doc"
+			f.Message = "doan:doc " + quoted + " attaches " + d.Path + " again; remove the repeated meta."
+		case d.Unmapped:
+			continue
+		case d.Problem == DocMissing && d.Written == "":
+			f.Code = "doc_not_found"
+			f.Message = "A doan:doc meta has no content; write the document's path relative to the canvas."
+		case d.Problem == DocMissing:
+			f.Code = "doc_not_found"
+			f.Message = "doan:doc " + quoted + " names no file at " + d.Path + "; write the document there or fix the path."
+		case d.Problem == DocNotServed:
+			f.Code = "doc_not_served"
+			f.Message = "doan:doc " + quoted + " is outside the folders Doan shares with canvases (.doan/canvases/, .doan/ds/, .doan/assets/ and config serve paths); move the document under .doan/ beside the canvas."
+		case d.Problem == DocNotMarkdown:
+			f.Code = "doc_not_markdown"
+			f.Message = "doan:doc " + quoted + " is not a .md file (lower-case extension, no # or ?); point it at a .md file."
+		case d.Problem == DocUnreadable:
+			f.Code = "doc_unreadable"
+			f.Message = "doan:doc " + quoted + " cannot be shown: " + d.Reason + ". Doan shows UTF-8 text files up to 1 MiB."
+		default:
+			continue
+		}
+		add(f)
+	}
 }
 
 // The codes of a data-doan-component marker that does not resolve.
