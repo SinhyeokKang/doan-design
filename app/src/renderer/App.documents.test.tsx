@@ -239,3 +239,23 @@ test("doan_change_panels on a canvas without documents refuses to unfold the pan
   await canvasPage([]);
   expect(await control({ kind: "panels", documents: true })).toMatchObject({ status: "blocked", data: { reason: "doc_not_attached" } });
 });
+
+test("a remembered document that left while another canvas was shown hands over without a toast", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  panel()!.onChoose(PAY.path); render();
+  const rowBDocs = { ...rowB, docs: [SPEC] };
+  const both = (docsA: DocRow[]) => [{ path: "/w/a", kind: "list", servedRev: 0, canvases: [{ ...rowA, docs: docsA }, rowBDocs] }] as never;
+  listeners.folders!(both([SPEC, PAY])); render();
+  harness.setState!({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowB.path, row: rowBDocs }, shown: rowB.path, status: null, layout: LAYOUT }); render();
+  listeners.folders!(both([SPEC])); render();
+  harness.setState!({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowA.path, row: rowA }, shown: rowA.path, status: null, layout: LAYOUT }); render();
+  expect(panel()?.shown.path).toBe(SPEC.path);
+  expect(harness.toast.show).not.toHaveBeenCalled();
+});
+
+test("the documents column is out of reach under the problem overlay", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  expect(panel()?.covered).toBe(false);
+});

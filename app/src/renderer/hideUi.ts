@@ -1,5 +1,6 @@
 // The canvas page's folding columns, true while shown (the inspector by its saved flag, so a yielding one counts). The
-// documents panel counts only on a canvas with documents; elsewhere it is absent and its saved flag is left alone.
+// documents panel counts only on a canvas with documents; elsewhere it is absent and its saved flag is left alone, so a
+// Hide UI and a Show UI on canvases that differ in having documents leave that flag as it was.
 export interface UiColumns { sidebar: boolean; conversation: boolean; inspector: boolean; documents?: boolean }
 
 const FOLDED: UiColumns = { sidebar: false, conversation: false, inspector: false };

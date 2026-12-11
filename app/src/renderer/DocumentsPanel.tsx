@@ -27,12 +27,14 @@ export interface DocumentsPanelProps {
   onCanvasLink(path: string, frame?: string): void;
   // Esc in the panel outside its menu, or in the document: focus goes to the board.
   onEscape(): void;
+  // Under the problem overlay, which spans this column too: out of the Tab order and the pointer's reach.
+  covered?: boolean;
 }
 
 // The documents panel: a column between the sidebar and the board. While folded it stays in the DOM, out of the Tab
 // order, so Show documents' aria-controls resolves.
 export function DocumentsPanel(props: DocumentsPanelProps) {
-  const { open, width, bounds, onHide, onResize, preview, docs, shown, canvasName, onChoose } = props;
+  const { open, width, bounds, onHide, onResize, preview, docs, shown, canvasName, onChoose, covered = false } = props;
   const reasonId = useId();
   const reason = shown.problem ? docReason(shown.problem) : null;
   const keyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -41,7 +43,7 @@ export function DocumentsPanel(props: DocumentsPanelProps) {
     event.preventDefault();
     props.onEscape();
   };
-  return <div className="doan-docs-column" data-collapsed={open ? undefined : ""} inert={!open}>
+  return <div className="doan-docs-column" data-collapsed={open ? undefined : ""} inert={!open || covered}>
     <aside className="right ov-right doan-docs-panel" id={DOCUMENTS_PANEL_ID} role="region" aria-label="Documents" onKeyDown={keyDown}>
       <div className="doan-conv-head doan-docs-head">
         <DocumentsTitle docs={docs} shown={shown} canvasName={canvasName} onChoose={onChoose} {...(reason ? { describedBy: reasonId } : {})} />
@@ -83,7 +85,7 @@ function DocumentsTitle({ docs, shown, canvasName, onChoose, describedBy }: { do
 
 // The document page in a sandboxed iframe (no allow-same-origin), whose src is only the url main made; its messages
 // count only from that iframe's window.
-function DocumentBody({ root, canvas, shown, revision, onChoose, onCanvasLink, onEscape }: DocumentsPanelProps) {
+function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasLink, onEscape }: DocumentsPanelProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const url = shown.url ?? null;
   // The last state the page reported for `url`; null until its first render answers.
@@ -94,11 +96,19 @@ function DocumentBody({ root, canvas, shown, revision, onChoose, onCanvasLink, o
   const revs = useRef(0);
   // A heading to scroll to once the page that shows it is ready (a link to another document with a fragment).
   const anchor = useRef<{ url: string; fragment: string } | null>(null);
+  // The url whose page said ready, and a render asked before it did: a page whose listener was not up yet missed it.
+  const ready = useRef<string | null>(null);
+  const renderMissed = useRef(false);
   const post = (command: DocPageCommand) => frame.current?.contentWindow?.postMessage(command, "*");
+  const render = () => {
+    const command: DocPageCommand = { type: DOC_MESSAGE, kind: "render", rev: ++revs.current };
+    if (ready.current !== url) renderMissed.current = true;
+    post(command);
+  };
   const focusAfter = useRef(false);
 
-  const latest = useRef({ root, canvas, url, onChoose, onCanvasLink, onEscape });
-  latest.current = { root, canvas, url, onChoose, onCanvasLink, onEscape };
+  const latest = useRef({ root, canvas, url, docs, onChoose, onCanvasLink, onEscape });
+  latest.current = { root, canvas, url, docs, onChoose, onCanvasLink, onEscape };
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       if (frame.current === null || event.source !== frame.current.contentWindow) return;
@@ -106,6 +116,8 @@ function DocumentBody({ root, canvas, shown, revision, onChoose, onCanvasLink, o
       const current = latest.current;
       if (message === null || current.url === null) return;
       if (message.kind === "ready") {
+        ready.current = current.url;
+        if (renderMissed.current) { renderMissed.current = false; post({ type: DOC_MESSAGE, kind: "render", rev: ++revs.current }); }
         if (anchor.current?.url === current.url) { post({ type: DOC_MESSAGE, kind: "anchor", fragment: anchor.current.fragment }); anchor.current = null; }
       } else if (message.kind === "state") {
         setPage({ url: current.url, state: message.state });
@@ -119,8 +131,11 @@ function DocumentBody({ root, canvas, shown, revision, onChoose, onCanvasLink, o
           if (latest.current.url !== pageUrl) return;
           if (answer.kind === "anchor") post({ type: DOC_MESSAGE, kind: "anchor", fragment: answer.fragment });
           else if (answer.kind === "doc") {
-            if (answer.fragment !== undefined) anchor.current = { url: "", fragment: answer.fragment };
-            latest.current.onChoose(answer.path);
+            // The fragment waits for the target's own page; a target without one (a problem document) drops it.
+            const target = latest.current.docs.find(doc => doc.path === answer.path);
+            anchor.current = answer.fragment !== undefined && target?.url ? { url: target.url, fragment: answer.fragment } : null;
+            if (target?.url === pageUrl && anchor.current) { post({ type: DOC_MESSAGE, kind: "anchor", fragment: anchor.current.fragment }); anchor.current = null; }
+            else if (target) latest.current.onChoose(answer.path);
           } else if (answer.kind === "canvas") latest.current.onCanvasLink(answer.path, answer.frame);
         }).catch(console.error);
       }
@@ -128,19 +143,23 @@ function DocumentBody({ root, canvas, shown, revision, onChoose, onCanvasLink, o
     window.addEventListener("message", receive);
     return () => window.removeEventListener("message", receive);
   }, []);
-  // A fragment taken for another document waits for that document's page.
-  useEffect(() => { if (anchor.current?.url === "" && url !== null) anchor.current = { ...anchor.current, url }; }, [url]);
+  // Another document's page starts fresh; a fragment meant for a document the person did not go to is dropped.
+  useEffect(() => {
+    renderMissed.current = false;
+    if (anchor.current?.url !== url) anchor.current = null;
+  }, [url]);
   // A changed file draws again in place, keeping the scroll: no Loading line.
   const firstRevision = useRef(revision);
   useEffect(() => {
     if (revision === firstRevision.current) return;
     firstRevision.current = revision;
-    post({ type: DOC_MESSAGE, kind: "render", rev: ++revs.current });
+    render();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new revision asks the page to draw again.
   }, [revision]);
 
   const unavailable = docBody(shown, pageState);
   const status = unavailable ? docStatus(unavailable, shown.path) : null;
-  const retry = () => { setRetrying(true); focusAfter.current = true; post({ type: DOC_MESSAGE, kind: "render", rev: ++revs.current }); };
+  const retry = () => { setRetrying(true); focusAfter.current = true; render(); };
   return <div className="doan-docs-body">
     {url !== null && <iframe key={url} ref={frame} className="doc-frame" title={shown.title} src={url} sandbox="allow-scripts" data-pending={pageState === "shown" ? undefined : ""} />}
     {status ? <div className="canvas-status"><div className="canvas-status-block" role="alert"><AlertIcon size={20} /><h2>{status.title}</h2>

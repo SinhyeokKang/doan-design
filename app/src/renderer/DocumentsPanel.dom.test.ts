@@ -146,3 +146,18 @@ test("Esc in the panel sends focus to the board, but Esc in the title menu only 
   await frame.page().keyboard.press("Escape");
   await expect.poll(() => log(frame)).toContainEqual(["escape"]);
 });
+
+// A page whose listener starts late (it posts ready after a while): a render asked before ready is sent again after it.
+const latePage = `data:text/html,${encodeURIComponent(`<script>
+  const post = message => parent.postMessage({ type: "doan-doc", ...message }, "*");
+  setTimeout(() => {
+    addEventListener("message", event => { if (event.data.kind === "render") { document.title = "rendered " + event.data.rev; post({ kind: "state", state: "shown", rev: event.data.rev }); } });
+    post({ kind: "ready" });
+  }, 400);
+</script>`)}`;
+test("a file change before the page listens is drawn once the page says ready", { timeout: 60_000 }, async () => {
+  const doc = { ...SPEC, url: latePage };
+  const frame = await probe({ docs: [doc], shown: doc.path });
+  await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [doc], shown: doc.path, revision: "1" });
+  await expect.poll(() => frame.locator(".doc-frame").getAttribute("data-pending"), { timeout: 4_000 }).toBeNull();
+});

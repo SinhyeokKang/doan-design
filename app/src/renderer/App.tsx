@@ -2940,12 +2940,16 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const documentsShownRef = useRef(documentsShown); documentsShownRef.current = documentsShown;
   // A document that left the shown canvas's tags: the next one shows and, while the panel is open, the toast names it;
   // focus in the panel goes to its title, or to the board when none is left.
+  // Only a change seen on this canvas is told: a document that left while another canvas showed hands over quietly.
+  const docsKeyBefore = useRef(docsKey);
   useLayoutEffect(() => {
+    const sameCanvas = docsKeyBefore.current === docsKey;
+    docsKeyBefore.current = docsKey;
     if (docsKey === null || !docsRow) return;
     const before = docMemory.current.get(docsKey);
     if (docPick.path === null) docMemory.current.delete(docsKey);
     else docMemory.current.set(docsKey, { path: docPick.path, docs: canvasDocs });
-    if (docPick.dropped === undefined || !documentsPanel.open || !canvasPageShown) return;
+    if (docPick.dropped === undefined || !sameCanvas || !documentsPanel.open || !canvasPageShown) return;
     const title = before?.docs.find(doc => doc.path === docPick.dropped)?.title ?? docPick.dropped;
     toast.show(docDroppedText(title));
     const active = document.activeElement;
@@ -3824,7 +3828,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       root={state.open.folder} canvas={state.open.canvas} canvasName={canvasLabel(state.open.row)} docs={canvasDocs} shown={shownDoc}
       revision={`${shownDoc.rev ?? 0}:${entry?.kind === "list" ? entry.servedRev : 0}`} onChoose={chooseDoc}
       onCanvasLink={(path, frame) => { if (state.open) openLink({ kind: "navigate", root: state.open.folder, canvas: path, ...(frame === undefined ? {} : { frame }) }); }}
-      onEscape={() => viewport.current?.focus()} />}
+      onEscape={() => viewport.current?.focus()} covered={overlaid} />}
     {strip}
     <CanvasPane navigation={card && loadedRoot ? { card, root: loadedRoot, homeDirectory, slots: shellSlots, worktree: switchCanvasWorktree } : null}
       viewport={viewport} board={board} overlay={overlay} dragLayer={dragLayer} state={state} view={canvasView.current} command={command} covered={overview !== null || overlaid} overlaid={overlaid}
@@ -3871,7 +3875,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         title={panelTarget && <Clocked calls={window.doan} at={now => ({ now })}><CanvasConversationTitle run={canvasRun.current!} list={panelList} canvasName={panelCanvasName} now={clock} seen={run.seenPending()}
           title={panelTitle.title} current={panelTitle.current} onChoose={() => controller.current?.dropPendingLocate()} onDelete={openDelete} onPicked={() => queueMicrotask(() => focusConversation(document.querySelector(".doan-conv-panel"), field => field.focus()))} /></Clocked>}>
         {panelTarget && entry?.kind === "list" && <Clocked calls={window.doan} at={now => ({ now })}><CanvasConversation calls={window.doan} run={canvasRun.current!} support={support.current!} target={panelTarget} canvasName={panelCanvasName}
-          viewing={documentsShown && state.open?.folder === panelTarget.root ? shownDoc.title : null}
+          viewing={documentsShown && state.open?.folder === panelTarget.root && state.open.canvas === panelTarget.canvas.path ? shownDoc.title : null}
           project={panelProject} entry={entry} list={panelList} seen={run.seenPending()} prefs={homeMemory}
           defaults={preferences ? preferences.preferences.newConversation : undefined} now={clock} blocked={panelBlocked} onRemember={rememberPick}
           frames={state.layout?.frames} locateDisabled={state.status !== null || state.unlisted} arrival={arrival} onArrived={seq => { panelArrived.current = seq; setArrival(current => current?.seq === seq ? null : current); }}
