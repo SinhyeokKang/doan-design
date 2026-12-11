@@ -86,6 +86,9 @@
 - **Grok Build 2.x는 별도 PR**(사용자 결정, lead 경유) — develop 기준 `fix/grok-build-2x`가 먼저 지원하고(macOS 포함), 이 브랜치는 그 뒤 `origin/develop`을 merge해서 받는다. 이 브랜치에서는 2.x 지원을 더 만들지 않는다. 이미 들어간 `aa46e0ddd`(2.x 계정 읽기)는 그 PR이 cherry-pick할 수 있다. F-PRV Grok 항목은 그 merge 전까지 보류다.
 - **F2 재빌드 r2**(`9f66ae7ba`) — F-RUN-3(경로 schema가 `C:\` 드라이브 경로를 받음, UNC·장치·드라이브 상대 경로는 거부), Claude 로그인(CRLF), F-DS-6, Grok 설치를 stable 스크립트로. 설치 파일은 main checkout `.scratch/windows-port/f1-r2/`. F-RUN-3부터 다시 돌린다.
 - **커밋 금지 시간** — 사용자 지시(lead 경유): 2026-12-11 10:00–19:00 KST에는 커밋·cherry-pick·push·PR 갱신을 하지 않는다. 작업은 계속하고 바뀐 것은 worktree에 둔다.
+- **Grok Build 2.x 지원 merge**(develop `7afa7184a`, #608 → `a763b741e`). 충돌은 postmortem 2026-12-11 항목 두 개였고 둘 다 남겼다. PC의 Grok은 stable 1.0.106이다. F-PRV Grok 보류를 푼다.
+- **r2 blocker: Windows에서 빈 창**(main checkout `.scratch/windows-port/f-report-r2-1.md`) → fix worker `ctx_e33c6603a6c5`. 패키지본에서도 renderer 부팅 실패를 stderr에 남기게 한다.
+- **F-UNI-3 제거 뒤 남는 것**: `%APPDATA%\doan`, `%LOCALAPPDATA%\doan`, `%LOCALAPPDATA%\doan-app-updater`, `.codex\rules\doan.rules`, `HKCU\Software\Classes\doan`. BACKLOG에 적는다(제거 정리 범위는 PATH와 junction으로 정했다).
 
 ## 배치
 
