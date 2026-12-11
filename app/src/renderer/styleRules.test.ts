@@ -108,4 +108,7 @@ describe("project image", () => {
   test("the dim and Pencil show on hover, keyboard focus, an accepted drag and an open menu, never while unavailable", () => {
     expect(rule(styles, '.project-image-well:is(:hover, :focus-visible, .is-drop, [aria-expanded="true"]):not([aria-disabled="true"]) .project-image-cover')).toBe("visibility: visible;");
   });
+  test("the image menu's icons are 16 px in the subtle ink, so its rows stay 32 px", () => {
+    expect(rule(styles, ".project-image-menu .doan-menu-item > svg")).toBe("flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle);");
+  });
 });

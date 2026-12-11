@@ -1210,6 +1210,7 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .project-image-well:not(.has-image) > .project-image-busy { background: transparent; }
 .project-image-well[aria-busy="true"] .project-image-initial { visibility: hidden; }
 .project-image-msg { margin-top: var(--space-2); }
+.project-image-menu .doan-menu-item > svg { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
 .project-settings-grow { flex: 1; min-width: 0; }
 .project-settings-token { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-lg); padding-block: var(--space-2); }
 .project-settings-token > svg, .project-settings-path svg { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
