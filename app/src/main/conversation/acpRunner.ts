@@ -198,6 +198,7 @@ export async function openAcp(input: Prepared & AcpSetupHook, emit: (event: Even
   const stopTurn = async (reason: "user" | "appQuit") => {
     state = { ...state, stop: state.stop ?? reason }; expire();
     if (!prompting || finished) { await group?.stop(); return; }
+    await group?.readTree();
     if (promptSent) try { acp.notify("session/cancel", { sessionId }); } catch { /* gone */ }
     // The prompt answers "cancelled" once the agent stopped; a server that ignores cancel is stopped with its group.
     await Promise.race([new Promise<void>(resolve => { if (state.terminal) resolve(); else settle = resolve; }), new Promise(resolve => setTimeout(resolve, CANCEL_WAIT_MS).unref())]);

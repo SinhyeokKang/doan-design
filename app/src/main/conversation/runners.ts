@@ -28,7 +28,7 @@ import { codexMechanism, codexProfileArgs, codexTurnPermission, fenceArgs, fence
 import { claudeTaskFrame, dropOpenTasks, initialTasks, liveTasks, stopOpenTasks, topLevelAlive, type TaskStep } from "./tasks";
 import type { OpenRunner, Prepared, ReadListing, ReadModels, Runner } from "./service";
 import type { EventPayload, FailureCode, SkillSummary } from "./types";
-import { spawnOptions } from "../platform";
+import { spawnOptions, stopEndsCodexServer } from "../platform";
 import { agentLaunch } from "../agentAuth/windowsAuth";
 // steerConsumed: the agent read a steered message, called in line with the run's events so the message
 // takes its place in the thread there.
@@ -208,7 +208,9 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
     dispatcher.end(); starting?.wake(); turnStarted?.(undefined); transportGone();
   };
   child.stderr.resume();
-  const { group, ending, write: writeLine } = ownProtocolProcess(child, () => dispatcher.clearDeadlines(), transportDied, exited);
+  // endOnStop: Windows, where the turn's commands outlive the interrupt; the tree is read for those the server orphans.
+  const endOnStop = stopEndsCodexServer();
+  const { group, ending, write: writeLine } = ownProtocolProcess(child, () => dispatcher.clearDeadlines(), transportDied, exited, endOnStop ? listProcesses : undefined);
   if (group) registerStop(() => { dispatcher.close(); return group.stop(); });
   try {
     const resume = !!input.sessionId, judge = verdicts(input);
@@ -280,10 +282,14 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
       turnStarted = settle;
     });
   };
-  // A server that cannot interrupt its own turn is stopped instead.
-  const interrupt = (turnId: string) => dispatcher.request("turn/interrupt", { threadId: sessionId, turnId }).then(() => {}, () => { void group?.stop(); });
+  // A server that cannot interrupt its own turn is stopped instead. endOnStop: the tree is read before the interrupt, as a
+  // server that ends the turn's shell on it orphans the shell's children, and the interrupted server is stopped too.
+  const interrupt = async (turnId: string) => {
+    if (endOnStop) await group?.readTree();
+    return dispatcher.request("turn/interrupt", { threadId: sessionId, turnId }).then(async () => { if (endOnStop) await group?.stop(); }, () => { void group?.stop(); });
+  };
   return {
-    sessionId, ...(mechanism ? { mechanism } : {}),
+    sessionId, ...(mechanism ? { mechanism } : {}), ...(endOnStop ? { endsOnStop: true } : {}),
     async send(prompt, turnId, _attachments, choice) {
       if (ending()) { emit({ type: "turn.failed", code: "process_exited" }); return; }
       const own: Start = { stopped: false, wake: () => {} }, previous = settled;
@@ -358,8 +364,10 @@ async function openCodex(input: Prepared & SteerHooks, emit: (event: EventPayloa
     // Before turn/start nothing was sent; while it is unanswered the send interrupts the native turn once it exists.
     async stop() {
       dispatcher.stop("user");
-      if (starting) { starting.stopped = true; starting.wake(); return; }
+      // endOnStop: every Stop ends the server, also one whose turn completed with its start or had none to interrupt.
+      if (starting) { starting.stopped = true; starting.wake(); if (endOnStop) void settled.then(() => group?.stop()); return; }
       if (activeTurn && activeTurn !== localTurn) await interrupt(activeTurn);
+      else if (endOnStop) await group?.stop();
     },
     async close(stopped?: boolean) { closing = true; if (starting) { starting.stopped = true; starting.wake(); } dispatcher.stop(stopped ? "user" : "appQuit"); dispatcher.close(); await group?.stop(); },
   };

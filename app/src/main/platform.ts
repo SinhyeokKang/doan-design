@@ -79,5 +79,9 @@ export function withPath<T extends Record<string, string | undefined>>(env: T, v
 // macOS runs agents in the Seatbelt fence; Windows has none (a recorded limit), the only place a run may go unfenced.
 export function runsFenced(platform: Platform = PLATFORM): boolean { return platform === "darwin"; }
 
+// Windows Codex leaves an interrupted turn's commands running under its app-server, so a Stop there ends the
+// conversation's server with its tree; the next send resumes the thread on a new one.
+export function stopEndsCodexServer(platform: Platform = PLATFORM): boolean { return platform === "win32"; }
+
 // The edit menu's Look Up opens macOS's dictionary panel (showDefinitionForSelection); Windows has none.
 export function hasLookUp(platform: Platform = PLATFORM): boolean { return platform === "darwin"; }

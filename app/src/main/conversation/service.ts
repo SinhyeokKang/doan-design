@@ -138,7 +138,8 @@ function askingKey(event: { type: string; requestId: string }): string { return 
 // finished turn's process for the next send. mechanism: a fenced Codex server's (agentAuth/fence.ts codexRestart).
 // close's stopped: closed for the person's Stop. inputOpen (Claude): a finished turn's input stays open for background work
 // or a report turn; holdInput keeps it open for the next send, until that send or releaseInput.
-export interface Runner { mechanism?: FenceMechanism; sessionId: string; send(prompt: string, turnId: string, attachments?: readonly AttachmentRecord[], choice?: TurnChoice): Promise<void>; answer(requestId: string, optionId: string): boolean; answerQuestion?(requestId: string, answer: QuestionAnswerInput): "ok" | "stale" | "bad_request"; stop(): Promise<void>; close(stopped?: boolean): Promise<void>; models?(): Promise<ModelList>; skills?(): Promise<SkillSummary[]>; steer?(prompt: string, turnId: string, messageId: string): Promise<void>; endAfterTurn?(): AfterTurnCleanup; inputOpen?(): boolean; holdInput?(): boolean; releaseInput?(): void }
+// endsOnStop: a Stop ends this server (stopEndsCodexServer), so the next send waits for its exit and opens a new one.
+export interface Runner { mechanism?: FenceMechanism; endsOnStop?: boolean; sessionId: string; send(prompt: string, turnId: string, attachments?: readonly AttachmentRecord[], choice?: TurnChoice): Promise<void>; answer(requestId: string, optionId: string): boolean; answerQuestion?(requestId: string, answer: QuestionAnswerInput): "ok" | "stale" | "bad_request"; stop(): Promise<void>; close(stopped?: boolean): Promise<void>; models?(): Promise<ModelList>; skills?(): Promise<SkillSummary[]>; steer?(prompt: string, turnId: string, messageId: string): Promise<void>; endAfterTurn?(): AfterTurnCleanup; inputOpen?(): boolean; holdInput?(): boolean; releaseInput?(): void }
 // A queued attachment's id with the record it was queued as (item.attachments and ids are in the same order).
 type Held = { id: string; record: AttachmentRecord | undefined };
 export type TakenDraft = ReturnedDraft & { ids?: (string | null)[] };
@@ -1250,6 +1251,7 @@ export class ConversationService {
     // A history that stopped taking writes takes no interrupted event: the Stop ends the closed run's group, and the
     // turn ends once it is gone (releaseFailed).
     if (!live.failedPersistence) { live.stopping = true; this.changedOf(id); }
+    if (!closingForRemoval && live.runner?.endsOnStop) live.closed = true;
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the runner's stop() can flip this synchronously
     const stop = closingForRemoval ? undefined : live.failedPersistence ? live.runner?.close() : live.runner?.stop(); if (live.busy) this.receive(id, { type: "interrupted", reason: "user" }); await stop;
   }
