@@ -5,6 +5,7 @@
 - 통합 branch: `feat/project-thumbnail` → PR → develop (lead가 merge)
 - 병렬 feature: canvas-docs(`feat/canvas-docs`), frame-hierarchy(`feat/frame-hierarchy`). 겹치는 파일: `cli/internal/cli/skill.md`(셋 다), `app/src/main/controlTools.ts`(셋 다), `cli/internal/export/`(canvas-docs). 둘 중 하나가 merge되면 D·E 전에 `origin/develop`을 merge한다(rebase·force push 없음).
 - lead mail: `term_270ab13c-ad2b-4436-94cb-2459f636322b`(옮김)
+- 결정 경로: 제품·범위·구현 질문은 lead에게 mail(선택지와 추천). 사용자에게는 PRODUCT·ARCHITECTURE가 이미 정한 것 바꾸기, 확정 draft에서 보이게 벗어나기, 실제 계정·sign-in·실제 기기 상태만 묻는다. 문서로 답이 분명하면 묻지 않고 정한 뒤 보고에 적는다 — lead 지시
 - 작업자: Claude만(Opus ≤ medium, Sonnet ≤ high). model family 교차 없음.
 
 ## 결정 기록
@@ -17,13 +18,14 @@
 | 앱 제어 경로 검증(task 5 일부) | D가 맡는다(`controlTools.ts`·`controlAttachments.ts`와 함께) — conductor 판단 |
 | 끌기 판정·ImageWell 상태 순수 함수(task 5 일부, design 6·7) | C가 맡는다(renderer) — conductor 판단 |
 | DS canvas 이미지 변형·`docs/design/project.md` 측정값(task 14 일부) | C가 `/design-sync`와 함께 한다 — conductor 판단 |
+| NOTICE 범위 | 새 Third-party software 절에 CLI가 링크하는 Go 모듈 전부를 적는다(`go version -m`). PR 본문에 기존 누락도 닫는다고 적는다 — lead 결정 |
 | task 14의 "디렉터리 삭제 확인" | `test ! -d docs/features/project-thumbnail` — conductor 판단 |
 
 ## Batch
 
 | Batch | 항목 | 파일 소유 | 선행 | model·effort (이유) | 검증 gate | 상태 |
 |---|---|---|---|---|---|---|
-| A | task 2·3 (Go 순수 함수, `doan config --thumbnail`) | `cli/internal/<새 package>/`, `cli/internal/cli/config*.go`·테스트, `go.mod`·`go.sum`, `NOTICE` | 없음 | Opus medium (이미지 디코딩·EXIF·원자적 쓰기·Windows rename, 틀리면 데이터 손상) | `go test ./...` · `go vet ./...` · `GOOS=windows GOARCH=amd64 go vet ./...` | 대기 |
+| A | task 2·3 (Go 순수 함수, `doan config --thumbnail`) | `cli/internal/<새 package>/`, `cli/internal/cli/config*.go`·테스트, `go.mod`·`go.sum`, `NOTICE` | 없음 | Opus medium (이미지 디코딩·EXIF·원자적 쓰기·Windows rename, 틀리면 데이터 손상) | `go test ./...` · `go vet ./...` · `GOOS=windows GOARCH=amd64 go vet ./...` | 구현 끝(4 commits, gate PASS), 리뷰 중 |
 | B | task 5(root·main 파일 판정) · 6 + ConfigBridge 플래그·쓰기 IPC | `app/src/main/**`(`controlTools.ts`·`controlAttachments.ts`·`exportViewer*` 제외), `app/src/preload/**`, 공유 타입 | 없음 | Opus medium (감시 re-arm·symlink·IPC 경계, postmortem 다수) | `npm --prefix app test` · `npm --prefix app run typecheck` · `npm --prefix app run lint` | 대기 |
 | C | task 8·9·10 + 끌기 판정·ImageWell 상태 함수, DS canvas 이미지 변형, `docs/design/project.md` | `app/src/renderer/**`(`controlDispatch` 부분 제외), `App.tsx`, `contextMenu.tsx`, `styles.css`, `.doan/ds/06-shell/project-thumbnail.html`, `docs/design/project.md` | B 통합 | Opus medium (상태가 많은 UI, 접근성·포커스·끌기) | `npm --prefix app test` · typecheck · lint · `/design-sync` 보고서 | 대기 |
 | D | task 7 + 앱 제어 경로 검증 | `app/src/main/controlTools.ts`, `controlAttachments.ts`, `projectSettingsRules.ts`, `ProjectSettingsPage.tsx`의 controlDispatch | C 통합, develop merge 확인 | Opus medium (경로 범위·withheld·TOCTOU, 보안 경계) | `npm --prefix app test` · typecheck | 대기 |
@@ -39,3 +41,12 @@
 - 2차: C (B의 IPC·폴더 목록 모양에 기댄다).
 - 3차 병렬: D ∥ E (겹치는 batch는 마지막. `ProjectSettingsPage.tsx`는 C 뒤라 D와 겹치지 않는다).
 - 그 뒤 T, V, Z.
+
+## 실행
+
+- Run `run_c23c8111a0d0`
+- A: dispatch `ctx_d6568ad9d69c`, worktree `pt-a`, Opus medium (launch 확인)
+- B: dispatch `ctx_a25ff19f7eb2`, worktree `pt-b`, Opus medium (launch 확인)
+- A 완료: `b74677cae`·`72732924b`·`5b50a5071`·`c5dded02a`. 계획과 다른 점: 임시 파일은 1분 넘은 것만 지움, EXIF 회전은 자르기 뒤, 새 오류 코드 `thumbnail_write_failed`·`image_*`(exit 1). 문서 승격 때 DIRECTORY.md·ARCHITECTURE 의존성 줄.
+- R-A: dispatch `ctx_ef1ec884c524`, Opus medium
+- R-A: 🔴0 🟡3 ⚪7(`.scratch/review-A.md`). 결정(conductor, ARCHITECTURE §12·design.md 근거): `image_*`·`thumbnail_unavailable` exit 2, `thumbnail_write_failed` exit 1. root 이유 셋 유지·바로잡기. FIFO 거절, Windows 공유 위반 재시도, testdata 라이선스 표기. ⚪2·⚪4는 design.md 한계에 적음. fix round 1: dispatch `ctx_a34fd0c58516`
