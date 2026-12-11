@@ -137,7 +137,7 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	}
 	// A folder row is not a canvas; its own code lets a reader tell it from an unreadable canvas file.
 	for _, folder := range folders {
-		items = append(items, map[string]any{"path": folder.Path, "frames": []any{}, "docs": []any{}, "error": readFailure("unreadable_folder", folder.Path, folder.Err)})
+		items = append(items, map[string]any{"path": folder.Path, "frames": []any{}, "error": readFailure("unreadable_folder", folder.Path, folder.Err)})
 	}
 	sort.SliceStable(items, func(i, j int) bool {
 		return items[i]["path"].(string) < items[j]["path"].(string)

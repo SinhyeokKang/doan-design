@@ -30,7 +30,7 @@ type openTarget struct {
 }
 
 // openDocPath is app-socket.v15's docPath; a listed path outside it, such as one with a colon, cannot be sent.
-var openDocPath = regexp.MustCompile(`^(?:(?:[^/\\:.\x00-\x1f\x7f][^/\\:\x00-\x1f\x7f]*|\.[^/\\:.\x00-\x1f\x7f][^/\\:\x00-\x1f\x7f]*|\.\.[^/\\:\x00-\x1f\x7f]+)/)*[^/\\:\x00-\x1f\x7f]*\.md$`)
+var openDocPath = regexp.MustCompile(`^(?:(?:[^/\\:.\x00-\x1f\x7f][^/\\:\x00-\x1f\x7f]*|\.[^/\\:.\x00-\x1f\x7f][^/\\:\x00-\x1f\x7f]*|\.\.[^/\\:\x00-\x1f\x7f]+)/)*(?:[^/\\:.\x00-\x1f\x7f][^/\\:\x00-\x1f\x7f]*|\.[^/\\:.\x00-\x1f\x7f][^/\\:\x00-\x1f\x7f]*|\.\.[^/\\:\x00-\x1f\x7f]+)$`)
 
 // openDoc finds --doc among the documents the canvas attaches, as doan ls lists them. The path takes the canvas
 // argument's forms: repo-relative or absolute, links resolved, a source's virtual path included.

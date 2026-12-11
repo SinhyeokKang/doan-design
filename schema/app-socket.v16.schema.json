@@ -24,7 +24,7 @@
         },
         "doc": {
           "$ref": "https://doan.design/schema/app-socket.v15.schema.json#/$defs/docPath",
-          "$comment": "A document the canvas attaches, as doan ls lists it. The app checks it against its own listing."
+          "$comment": "A document the canvas attaches, by its doan ls path, problem or not; the CLI sends only an attached .md path that fits docPath. The app checks it against its own listing."
         }
       },
       "required": [
