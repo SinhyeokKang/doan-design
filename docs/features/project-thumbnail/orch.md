@@ -62,3 +62,5 @@
 - C 완료: `e5f3e039c`..`2d75e79ad`(8 commits, design-sync 216행, 남은 10행은 표본 데이터 차이로 기록). D로 넘길 것: controlDispatch가 ImageWell 작업 중(`imageWork`)에도 거절해야 함. R-C: dispatch `ctx_8f9162e8cd93`
 - E 시작: dispatch `ctx_a6c8d7624c7f`, worktree `pt-e`, Sonnet high. 형제 feature는 아직 PR 없음(develop merge 불필요)
 - R-C: 🔴0 🟡2 ⚪5(`.scratch/review-C.md`). 🟡1·⚪1 고침(fix round 1), `unavailable` 문구 재사용은 받아들이고 design.md에 적음, 🟡2(실행 때 빈 타일)는 lead에 질문(추천: 받아들이고 runtime-test에서 잰다). ⚪3(실제 Finder 끌기 MIME)은 T 항목
+- C 통합: `146ee374d`..`2287031ba`(9 commits, fix 1회, 전체 app test 22100 PASS — 작업자 보고). 작업자 release, `pt-c` 삭제, design-sync 증거는 `.scratch/design-sync/`
+- D 시작: dispatch `ctx_b9d6a8dee89a`, worktree `pt-d`, Opus medium. 형제 feature 아직 PR 없음
