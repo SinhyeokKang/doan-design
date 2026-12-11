@@ -20,7 +20,7 @@
 
 | batch | 항목 | 파일 소유 | 선행 | 모델·effort(이유) | 검증 게이트 | 상태 |
 |---|---|---|---|---|---|---|
-| F1-GO | 2, 3, 7(`ls --json`과 통합 테스트만, guide 제외) | `schema/fixtures/frame-tree/`, `cli/internal/canvas/`, `cli/internal/cli/`의 `ls` 코드와 테스트(`skill.md`·`skill_test.go` 제외) | 없음 | Opus medium(두 언어가 읽는 fixture 모양을 정한다) | `go test ./...` · `go vet ./...` · windows vet | 대기 |
+| F1-GO | 2, 3, 7(`ls --json`과 통합 테스트만, guide 제외) | `schema/fixtures/frame-tree/`, `cli/internal/canvas/`, `cli/internal/cli/`의 `ls` 코드와 테스트(`skill.md`·`skill_test.go` 제외) | 없음 | Opus medium(두 언어가 읽는 fixture 모양을 정한다) | `go test ./...` · `go vet ./...` · windows vet | 통합 `a7099c571..5b3504cfb`, 리뷰 1회·수정 1회 |
 | F1-TS | 4(`canvasTree.ts` 함수), 5 | `app/src/renderer/**/canvasTree*`, `prototypeScript*`, `canvasScript*`, `prototype/reports*`, `prototype/ipc.ts` | fixture 읽는 테스트는 F1-GO 뒤(deferred) | Opus medium(주입 스크립트의 걸러지기 전 조상 판단) | `npm --prefix app test` · typecheck · lint | 대기 |
 | F2-APP | 4(Quick Open 항목, 라벨 판정, `staticFrames`), 6, 8, 9(`doan_list_canvases` 출력·설명 제외) | renderer drawer·라벨·Quick Open·Play drawer, `main/view.ts`, `frameCap.ts`, `playSession/` | F1-TS 통합 | Opus medium(`CanvasController` 라벨 hit·reload 재사용) | `npm --prefix app test` · typecheck · lint | 대기 |
 | F3-LATE | 7(guide), 9(`doan_list_canvases`·`doan_get_prototype`), 10 | `cli/internal/cli/skill.md`·`skill_test.go`, `app/src/main/controlTools.ts`, `cli/internal/export/viewer/`, `app/scripts/viewerInspect.mjs`, export digest | F2-APP 통합 + canvas-docs merge 뒤 `origin/develop` merge | Opus medium(guide 용량 맞추기, digest) | `go test ./...` · vet ×2 · `npm --prefix app test` · `node app/scripts/viewerInspect.mjs --check` | 대기 |
@@ -40,3 +40,5 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 ## 통합과 검증 기록
 
 (batch를 통합할 때마다 여기에 적는다.)
+
+- F1-GO: 독립 리뷰(Opus medium) 🔴 0 · 🟡 1 · ⚪ 4. 🟡(프로토타입 스크립트가 html-cases로 고정되지 않는다)은 F1-TS에 넘겼다. ⚪1·2·4는 수정 라운드 1(`e0a00986c`, `5b3504cfb`)에서 고쳤고 ⚪3(eval 채점은 `ls`의 `parent`를 읽는다)은 F6 brief에 넣는다. 통합 HEAD에서 `go test ./...`·`go vet ./...`·windows vet exit 0.
