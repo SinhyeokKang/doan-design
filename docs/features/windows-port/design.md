@@ -283,7 +283,8 @@ PoC 2–5 스크립트와 안내는 `.scratch/windows-port/win-poc/`에 있다. 
 
 - Windows에서는 fence가 없다. 에이전트가 userData, vault, `runtime.json`(전체 token), Copilot의 GitHub token을 읽을 수 있다.
 - 미서명이라 SmartScreen 경고가 뜬다. 업데이트 파일은 sha512만 확인한다.
-- process 트리 종료는 `taskkill /T` 기준이라 부모를 벗어난 후손을 놓칠 수 있다.
+- process 트리 종료는 `taskkill /T` 기준이라 부모를 벗어난 후손을 놓칠 수 있다. ACP의 turn 중 Stop만 `session/cancel` 전에 트리를 읽어(CIM 1회, 약 1초) 셸이 먼저 끝나 고아가 된 후손도 생성 시각으로 확인해 끝낸다. 읽은 뒤 생긴 process와 읽을 때 이미 고아였던 process는 놓친다. 생성 시각은 양쪽 모두 local 시각을 UTC로 바꿔 비교하므로, DST가 끝나는 모호한 한 시간에는 어긋나 아무것도 끝내지 않을 수 있다.
+- Windows Codex는 interrupt된 turn의 셸과 명령(`pwsh.exe`, `PING.EXE`)을 재사용되는 `app-server` 아래에 남긴다(F-PRV-6). Doan은 이들을 서버의 다른 자식과 구분하지 못하므로, Windows에서는 Stop이 `turn/interrupt` 전에 트리를 읽고, 응답 뒤 그 대화의 서버를 트리째 끝낸다(사용자 결정). Stop 직후의 send는 옛 서버가 끝나기를 기다린다. 다음 send는 새 서버에서 같은 thread를 `thread/resume`으로 이어 가므로, Stop 뒤 첫 send마다 서버 시작 비용이 든다.
 - `O_NOFOLLOW` 대체(Lstat 후 open)에는 경쟁 조건이 남는다.
 - pipe 이름은 다른 사용자도 나열할 수 있다. CLI는 소유자 SID를 확인하고, token도 그대로 요구한다.
 - 이미 열린 터미널은 새 PATH를 모른다(About 안내와 README).
