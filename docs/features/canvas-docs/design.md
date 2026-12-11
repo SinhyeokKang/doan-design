@@ -150,12 +150,23 @@ PRODUCT §3 Out of scope 2(Enforcing a canvas format)는 Doan이 읽는 최소 �
 - 2026-12-08 "Letting served files revalidate also wrote them to disk under the run's token URLs": 문서 페이지의 캐시 헤더는 `.html`처럼 `no-store`로 둔다.
 - 2026-12-07 "check kept CSS escapes in an unquoted url() that export decodes": export와 check가 경로를 같은 규칙으로 읽는다.
 
-## PoC 의존
+## PoC 결과와 결정
 
-1. sandbox iframe(`allow-scripts`, opaque origin) 안에서 번들 markdown renderer와 mermaid(`securityLevel: "strict"`)가 그려지는지 확인한다. 단일 파일(IIFE)로 되는지, 동적 chunk import가 되는지도 본다. 기준은 번들 2 MB 이하, 첫 렌더 500 ms 이하이고, 넘으면 사용자에게 묻는다.
-2. 같은 번들을 export 파일 안의 srcdoc sandbox iframe에 실었을 때 오프라인으로 그려지는지 확인한다(Chrome, Safari, Firefox). 문서 iframe 안에서 찾기(⌘F)가 되는지도 본다.
+PoC 기록은 `.scratch/canvas-docs/poc-sandbox/RESULTS.md`와 `poc-export/RESULTS.md`에 있다.
 
-둘 다 첫 task다. 실패하면 사용자에게 묻는다.
+- **통과**: 표, 체크리스트, 코드, 각주, 상대 이미지, mermaid가 그려진다. 문법이 틀린 mermaid는 그 블록 자리에 원문과 이유를 보인다. `<script>`와 `onerror`는 글자로 남는다. sandbox(opaque origin)에서 ESM chunk import가 된다(`Access-Control-Allow-Origin: null`).
+- **기준 초과**: 단일 IIFE 번들은 3,663,243 B(gzip 1,024,113 B)이고, 캐시 없는 첫 렌더가 509–568 ms다. 앱은 실행할 때 HTTP 캐시를 지우므로 실행마다 첫 문서가 이 경우다.
+- **번들(사용자 결정)**:
+  - 앱은 나눈 ESM 번들을 쓴다. 진입 파일은 186,683 B다. flowchart 문서 하나면 요청 32개, 966 KB를 받고, 첫 렌더는 357–421 ms다.
+  - export는 단일 IIFE를 쓴다. 빌드 결과물이 둘이 된다.
+- **export 크기(사용자 결정)**: 문서가 묶인 캔버스만 renderer를 싣는다. mermaid는 문서에 mermaid 블록이 있을 때만 싣는다. 문서가 없는 캔버스의 export는 지금과 같다. 문서 iframe 하나를 다시 쓰고, 문서마다 번들을 넣지 않는다. 전체를 실으면 PoC에서 4,313,283 B였다.
+- **CSP 수정**:
+  - mermaid는 `style-src 'unsafe-inline'`(`style-src-elem`, `style-src-attr` 모두)이 꼭 필요하다. 없으면 위반이 99건 나고 도형이 검게 칠해진다.
+  - `unsafe-eval`은 필요 없다.
+  - `.md`를 받으려면 `connect-src`(같은 folder key 경로)가 필요하다.
+  - export srcdoc의 script는 sha256 해시로만 허용한다.
+- **⌘F**: `webContents.findInPage`는 cross-origin iframe 안까지 찾지만 앱 UI와 다른 frame도 함께 뒤진다. 그래서 postMessage로 iframe 안에서 찾는다(CSS Custom Highlight API). Electron, Chromium, Chrome, WebKit에서 4건을 찾았다.
+- **미확인**: Firefox(설치되어 있지 않아 받지 않았다), 실제 Safari(WebKit 27.2로만 확인), 브라우저 자체의 ⌘F 막대.
 
 ## 디자인 draft
 
