@@ -26,7 +26,7 @@
 - [ ] `/tdd`: `publicTreeViolations`, `RELEASE_REPO`, `publicReleaseSteps` 테스트 추가, red 확인.
 - [ ] `/implement`: `releaseChecks.mjs`, `checkReleaseVersion.mjs`, `release.yml`의 `publish`(공개 레포 태그, 초안, 허용 목록 검사, `PUBLIC_RELEASE_TOKEN`), `ci.yml`의 self-hosted 라벨.
   - 확인: `node --test .agents/skills/verify/scripts/*.test.mjs`, `npm --prefix app test`, `node .agents/skills/verify/scripts/verify.mjs` 통과.
-- [ ] 공개 `releases` 브랜치 내용 준비(`.scratch/`에서): 바이너리 전용 README, `LICENSE`, `NOTICE`, `SECURITY.md`, `web/`(푸터 링크 `blob/releases/…`), `pages.yml`(트리거 `releases`, 배포는 별도 잡), `pr-guard.yml`.
+- [ ] 공개 `public` 브랜치 내용 준비(`.scratch/`에서): 바이너리 전용 README, `LICENSE`, `NOTICE`, `SECURITY.md`, `web/`(푸터 링크 `blob/public/…`), `pages.yml`(트리거 `public`, 배포는 별도 잡), `pr-guard.yml`.
   - 확인: 준비한 트리에서 `publicTreeViolations` 결과가 빈 배열.
 - 커밋 경계: tdd+implement 한 PR. 공개 트리 준비물은 커밋하지 않는다.
 
@@ -35,15 +35,15 @@
 - [ ] 비공개 레포를 만들고 모든 브랜치와 태그를 푸시한다(`git push --all`, `git push --tags`). 공개 레포의 `develop`은 이 시점부터 푸시를 멈춘다.
 - [ ] `release` 환경, 시크릿, 변수, `PUBLIC_RELEASE_TOKEN`, `develop`·`main` 보호, "Release tags are permanent" 규칙을 설정한다.
 - [ ] 전용 macOS 사용자 계정에 self-hosted runner를 등록하고, 비공개 레포 PR에서 `gate`가 통과하는지 본다.
-- [ ] 로컬 원격 변경: `origin` → 비공개, `public` → 공개.
+- [ ] 로컬 원격 변경: `origin` → 비공개, `public-repo` → 공개.
   - 확인: 비공개 레포의 `develop`·`main` SHA = `refs-before.txt`의 공개 `develop`·`main`. 비공개 레포의 PR 하나에서 `gh pr checks <n>` 통과.
 
 ## 5. 공개 레포 정리 (소유자 승인 후)
 
-- [ ] `releases` 고아 브랜치를 푸시하고 기본 브랜치로 지정한다. Pages 소스와 Actions 정책 경로를 바꾸고, `releases` 브랜치 보호를 건다.
-- [ ] doan.design이 `releases`에서 배포되는지 확인한다.
+- [ ] `public` 고아 브랜치를 푸시하고 기본 브랜치로 지정한다. Pages 소스와 Actions 정책 경로를 바꾸고, `public` 브랜치 보호를 건다.
+- [ ] doan.design이 `public`에서 배포되는지 확인한다.
 - [ ] 공개 레포의 `develop`·`main`을 지우고, 협업자 teeroz·eatnows를 제거한다.
-  - 확인: `git ls-remote public`을 `refs-before.txt`와 비교해 `develop`·`main` 두 줄만 다르다. `gh api repos/SinhyeokKang/doan-design/collaborators`에 소유자만 남는다. 공개 레포 기본 브랜치에서 `publicTreeViolations` 결과가 빈 배열.
+  - 확인: `git ls-remote public-repo`을 `refs-before.txt`와 비교해 `develop`·`main` 두 줄만 다르다. `gh api repos/SinhyeokKang/doan-design/collaborators`에 소유자만 남는다. 공개 레포 기본 브랜치에서 `publicTreeViolations` 결과가 빈 배열.
 
 ## 6. 하네스와 문서 (비공개 `develop`에서)
 
@@ -53,7 +53,7 @@
 
 ## 7. 첫 릴리스 (소유자 승인 후)
 
-- [ ] `/release`로 비공개 레포에서 다음 버전을 낸다. 초안이 공개 레포에 생기는지, 태그가 `releases` HEAD를 가리키는지, 에셋이 모두 있는지 확인한 뒤 게시한다.
+- [ ] `/release`로 비공개 레포에서 다음 버전을 낸다. 초안이 공개 레포에 생기는지, 태그가 `public` HEAD를 가리키는지, 에셋이 모두 있는지 확인한 뒤 게시한다.
 - [ ] 전환 전 마지막 릴리스를 설치한 copy가 새 버전으로 자동 업데이트되는지 확인한다(macOS, Windows). `releases/latest/download/` 링크 두 개가 새 버전을 받는지도 확인한다.
   - 확인: `/runtime-test`로 업데이트 확인. 다운로드는 `curl -sIL`의 최종 URL에 새 버전 태그가 들어 있다.
 
