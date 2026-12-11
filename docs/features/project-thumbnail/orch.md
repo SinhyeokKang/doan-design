@@ -57,3 +57,7 @@
 - R-B: 🔴0 🟡2 ⚪6(`.scratch/review-B.md`). 🟡 둘 고침(fix round 1), 하위 root 부모 없음·Windows 핸들은 design.md 한계에 적음, 끌어놓은 UNC 경로는 받는다(design.md '끌어놓기')
 - B 통합: `4515d2dc6`·`39772b346`·`99f2f5eb8`(fix 1회). 작업자 release, `pt-b` worktree·branch 삭제. handoff는 `.scratch/handoff-B.md`
 - C 시작: dispatch `ctx_5dabebaa61f8`, worktree `pt-c`, Opus medium, base `99f2f5eb8`
+- B 통합 HEAD(`99f2f5eb8`) gate: typecheck·lint PASS, `npm --prefix app test` 22028/22029 — 실패 둘(`ConversationThread.lists.dom` app close timeout, `quickOpen` 성능 측정)은 부하 flake로 따로 돌려 74/74 PASS. B가 건드리지 않은 파일
+- C 완료: `e5f3e039c`..`2d75e79ad`(8 commits, design-sync 216행, 남은 10행은 표본 데이터 차이로 기록). D로 넘길 것: controlDispatch가 ImageWell 작업 중(`imageWork`)에도 거절해야 함. R-C: dispatch `ctx_8f9162e8cd93`
+- E 시작: dispatch `ctx_a6c8d7624c7f`, worktree `pt-e`, Sonnet high. 형제 feature는 아직 PR 없음(develop merge 불필요)
+- R-C: 🔴0 🟡2 ⚪5(`.scratch/review-C.md`). 🟡1·⚪1 고침(fix round 1), `unavailable` 문구 재사용은 받아들이고 design.md에 적음, 🟡2(실행 때 빈 타일)는 lead에 질문(추천: 받아들이고 runtime-test에서 잰다). ⚪3(실제 Finder 끌기 MIME)은 T 항목

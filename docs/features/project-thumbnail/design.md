@@ -66,7 +66,7 @@
   - 비활성(메인 미설정): "Set up the main checkout (<~ 경로>) to add a project image." / (메인이 지워짐): "Doan can't find the main checkout (<~ 경로>), so you can't add a project image."
   - Git이 메인 checkout을 알려 주지 않을 때(bare repository, 읽을 수 없는 Git 정보): 경로 없이 "Doan can't find the main checkout, so you can't add a project image."
   - 파일 선택 창: 제목 "Choose Project Image", 버튼 "Choose". 이미지 형식만 고를 수 있다. Windows 대화상자 규칙(PRODUCT 'Panels')을 따른다.
-  - 실패: "Couldn't use this image. Choose a PNG, JPEG, WebP or GIF file." / "Couldn't use this image because it's larger than 20 MB." / "Couldn't use this image because it's larger than 8192 × 8192 pixels." / "Couldn't use this image because it's animated. Choose a still image." / "Couldn't read this image. Choose another file." / "Couldn't save the project image: <이유>" / "Couldn't remove the project image: <이유>"
+  - 실패: "Couldn't use this image. Choose a PNG, JPEG, WebP or GIF file." / "Couldn't use this image because it's larger than 20 MB." / "Couldn't use this image because it's larger than 8192 × 8192 pixels." / "Couldn't use this image because it's animated. Choose a still image." / "Couldn't read this image. Choose another file." / "Couldn't save the project image: <이유>" / "Couldn't remove the project image: <이유>" / 파일 선택이나 쓰기 사이에 worktree가 바뀐 경우(`unavailable`): 다른 Project Settings 섹션과 같은 "This worktree changed. Choose again."
 - 메뉴는 출시된 메뉴 primitive(`contextMenu.tsx`, ARCHITECTURE 'Shared context menu')를 쓴다. 메뉴가 열린 채 파일이 바깥에서 바뀌면 메뉴를 닫는다. Esc로 닫으면 포커스가 well로 돌아온다(트리거를 `display:none`으로 숨기지 않는다, postmortem 2026-11-03).
 - 끌어놓기:
   - 놓을 곳은 `settings-header` 전체이고 강조는 well에 그린다. forced-colors에서는 테두리로 보인다.
