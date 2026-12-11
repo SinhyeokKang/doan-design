@@ -1059,15 +1059,24 @@ describe("on Windows", () => {
     expect(window().setTitleBarOverlay.mock.calls).toEqual([[{ color: "#ffffff", symbolColor: "#0f0f0f", height: 56 }], [{ color: "#f1f1f2", symbolColor: "#0f0f0f", height: 56 }]]);
   });
 
-  // A page loaded again starts on Home, and Welcome's cleanup never ran in the page it replaced.
+  // A page loaded again starts on Home, and Welcome's cleanup never ran in the page it replaced. The reset waits for the
+  // new page to commit, and a window whose caption already has the header's surface is left alone: a setTitleBarOverlay
+  // while the first page loads left the window blank on Windows.
   test("a new page in the main window gives the caption buttons the header's surface again", async () => {
     await invoke("window:chrome-surface", window().webContents, null, "panel");
     window().setTitleBarOverlay.mockClear();
-    window().webContents.emit("did-start-navigation", {}, "file:///index.html#x", true, true);
-    window().webContents.emit("did-start-navigation", {}, "https://frame.example/", false, false);
-    expect(window().setTitleBarOverlay).not.toHaveBeenCalled();
     window().webContents.emit("did-start-navigation", {}, "file:///index.html", false, true);
+    window().webContents.emit("did-navigate-in-page", {}, "file:///index.html#x", true);
+    expect(window().setTitleBarOverlay).not.toHaveBeenCalled();
+    window().webContents.emit("did-navigate", {}, "file:///index.html");
+    window().webContents.emit("did-navigate", {}, "file:///index.html");
     expect(window().setTitleBarOverlay.mock.calls).toEqual([[{ color: "#f1f1f2", symbolColor: "#0f0f0f", height: 56 }]]);
+  });
+
+  test("the first page's load leaves the caption buttons alone", () => {
+    window().webContents.emit("did-start-navigation", {}, "file:///index.html", false, true);
+    window().webContents.emit("did-navigate", {}, "file:///index.html");
+    expect(window().setTitleBarOverlay).not.toHaveBeenCalled();
   });
 
   test("Open Notification Settings opens Windows Settings' Notifications page", async () => {

@@ -80,7 +80,7 @@ import { createLocalSeen, type LocalSeen } from "./canvasSeen";
 import { compositingEnabled, createGpuLog } from "./gpuLog";
 import { createOpaqueFallback } from "./opaqueFallback";
 import { PLATFORM } from "./platform";
-import { APP_USER_MODEL_ID, MENU_ANCHOR, overlayFor, windowChrome, windowsFrame } from "./windowChrome";
+import { APP_USER_MODEL_ID, MENU_ANCHOR, overlayFor, windowChrome, windowsFrame, type ChromeSurface } from "./windowChrome";
 import { createReadState, parseMarkRead, type ReadState } from "./readState";
 import { copyCanvasPath } from "./canvasCopyPath";
 import { createFingerprints } from "./seenFingerprint";
@@ -732,6 +732,13 @@ function systemClockHour12(): boolean {
 }
 
 // buddy: the saved buddy, passed in the renderer's query for the first paint.
+// The main window's caption buttons' surface (Windows), as main last set it.
+let captionSurface: ChromeSurface = "app";
+function setCaptionSurface(window: BrowserWindow, surface: ChromeSurface): void {
+  captionSurface = surface;
+  window.setTitleBarOverlay(overlayFor(surface));
+}
+
 function createWindow(buddy: BuddyId): BrowserWindow {
   // Launched by `onboarding start` behind the app in use: create hidden and wait, unless Doan became active during
   // startup (a Dock click or ⌘Tab), which shows it as usual.
@@ -759,6 +766,7 @@ function createWindow(buddy: BuddyId): BrowserWindow {
       additionalArguments: [clockArgument(systemClockHour12())],
     },
   });
+  captionSurface = "app";
   window.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) controlOperations.rendererGone(); });
   window.webContents.on("render-process-gone", () => controlOperations.rendererGone());
   window.webContents.on("destroyed", () => controlOperations.rendererGone());
@@ -838,8 +846,9 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   });
   opaqueFallback.adopt(window);
   if (PLATFORM === "win32") windowsFrame(window, () => void popupAppMenu(window));
-  // A page loaded again starts on Home, and the page it replaced never ran Welcome's cleanup.
-  if (PLATFORM === "win32") window.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace && !window.isDestroyed()) window.setTitleBarOverlay(overlayFor("app")); });
+  // A page loaded again starts on Home, and the page it replaced never ran Welcome's cleanup. Only after the new page
+  // commits, and only off Welcome's surface: a setTitleBarOverlay while the first page loads left the window blank.
+  if (PLATFORM === "win32") window.webContents.on("did-navigate", () => { if (captionSurface === "panel" && !window.isDestroyed()) setCaptionSurface(window, "app"); });
   // A background launch on Windows shows the window behind the app in use and flashes its taskbar button.
   if (hidden && PLATFORM === "win32") { window.showInactive(); window.flashFrame(true); windowShown = true; revealPending = false; syncThumbnailPause(); }
   return window;
@@ -1930,7 +1939,7 @@ async function start(): Promise<void> {
     return null;
   });
   handle("window:chrome-surface", null, (_event, value: unknown) => {
-    if (PLATFORM === "win32" && (value === "panel" || value === "app") && win && !win.isDestroyed()) win.setTitleBarOverlay(overlayFor(value));
+    if (PLATFORM === "win32" && (value === "panel" || value === "app") && win && !win.isDestroyed()) setCaptionSurface(win, value);
     return null;
   });
   handle("notifications:open-settings", false, async (_event, value: unknown) => {
