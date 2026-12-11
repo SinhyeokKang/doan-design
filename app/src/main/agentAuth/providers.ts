@@ -92,14 +92,15 @@ function grokAuthEntry(profileDir: string): Record<string, unknown> | null {
     return null;
   } catch { return null; }
 }
-// `grok models` reports login state on stdout; ~/.grok/auth.json holds the OIDC user_id, team_id, name and email.
+// `grok models` reports login state on stdout (1.x signs in with grok.com, 2.x through cursor.com); ~/.grok/auth.json
+// holds the user_id, and 1.x also the team_id, name and email.
 function grokStatus(run: StatusRun): CheckResult {
   if (run.code !== 0) return failed;
   if (/^You are not authenticated\.[ \t]*\r?$/m.test(run.stdout)) {
     const entry = grokAuthEntry(run.profileDir);
     return { status: typeof entry?.refresh_token === "string" && entry.refresh_token.length > 0 ? "expired" : "disconnected" };
   }
-  if (!/^You are logged in with grok\.com\.[ \t]*\r?$/m.test(run.stdout)) return failed;
+  if (!/^You are logged in with (?:grok|cursor)\.com\.[ \t]*\r?$/m.test(run.stdout)) return failed;
   const entry = grokAuthEntry(run.profileDir) ?? {};
   const name = [entry.first_name, entry.last_name].filter(part => typeof part === "string" && part).join(" ");
   return { status: "connected", account: account(entry.user_id, entry.team_id, name, entry.email) };
