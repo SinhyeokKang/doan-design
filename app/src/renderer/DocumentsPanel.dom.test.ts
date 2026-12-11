@@ -115,7 +115,14 @@ test("a render failure offers Retry, which draws the document again", { timeout:
 });
 
 test("a panel squeezed far below its minimum stays inside its column, its handle on the column's end", { timeout: 60_000 }, async () => {
-  const frame = await probe({ docs: [SPEC], shown: SPEC.path, width: 36 });
+  const frame = await probe({ docs: [NOTES], shown: NOTES.path, width: 36 });
+  // The status keeps its own width and is cut at the panel's edge, below the head, rather than rewrapped over it.
+  const cut = await frame.evaluate(() => {
+    const body = document.querySelector(".doan-docs-body")!.getBoundingClientRect(), head = document.querySelector(".doan-docs-head")!.getBoundingClientRect();
+    const status = document.querySelector(".doan-docs-body > .canvas-status")!.getBoundingClientRect();
+    return { status: Math.round(status.width), headBottom: Math.round(head.bottom), bodyTop: Math.round(body.top), overflow: getComputedStyle(document.querySelector(".doan-docs-body")!).overflow };
+  });
+  expect(cut).toEqual({ status: 279, headBottom: cut.bodyTop, bodyTop: cut.bodyTop, overflow: "hidden" });
   const boxes = await frame.evaluate(() => {
     const rect = (selector: string) => { const r = document.querySelector(selector)!.getBoundingClientRect(); return { left: Math.round(r.left), right: Math.round(r.right) }; };
     const panel = document.querySelector<HTMLElement>(".doan-docs-panel")!;

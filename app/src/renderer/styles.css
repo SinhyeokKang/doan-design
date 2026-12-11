@@ -1771,8 +1771,11 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .right.doan-docs-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 0; border-right: 1px solid var(--border-standard); border-radius: var(--radius-container) 0 0 var(--radius-container); overflow: hidden; }
 .doan-docs-title > svg.lead { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
 .doan-docs-title > svg.lead.warn { color: var(--text-warning); }
-.doan-docs-body { position: relative; flex: 1; min-height: 0; }
-.doan-docs-body > .doc-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: var(--surface-panel); }
+.doan-docs-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+/* A panel the narrow-window rule squeezed below its 280 minimum cuts the document and its status off at its edge
+   instead of rewrapping them a few letters wide over the head. */
+.doan-docs-body > :is(.doc-frame, .canvas-status) { right: auto; width: max(100%, 279px); }
+.doan-docs-body > .doc-frame { position: absolute; inset: 0 auto 0 0; height: 100%; border: 0; background: var(--surface-panel); }
 .doan-docs-body > .doc-frame[data-pending] { visibility: hidden; }
 /* The shared handle, on the panel's end edge instead of its start. */
 .doan-panel-handle.doan-docs-handle { left: auto; right: calc(-1 * var(--space-1)); }

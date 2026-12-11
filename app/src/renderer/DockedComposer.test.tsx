@@ -450,4 +450,7 @@ test("the Viewing line names the document the documents panel shows, under the s
   expect(html.indexOf("queue-schedule")).toBeLessThan(html.indexOf("composer-viewing"));
   expect(html.indexOf("composer-viewing")).toBeLessThan(html.indexOf("composer-input"));
   for (const viewing of [null, undefined]) expect(render(viewing === undefined ? {} : { viewing })).not.toContain("composer-viewing");
+  // The line takes the buddy's floor above the card, as the queue does: the buddy steps aside.
+  expect(html).toMatch(/class="docked-buddy-slot"[^>]*data-queue=""/);
+  expect(render()).not.toMatch(/class="docked-buddy-slot"[^>]*data-queue=""/);
 });

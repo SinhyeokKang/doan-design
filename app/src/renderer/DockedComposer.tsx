@@ -685,7 +685,8 @@ export function DockedComposer(props: DockedComposerProps) {
     <ComposerCard readonly={isSending}>
       {/* The docked buddy's floor on the card's top edge; the buddy reads its reasons from these attributes. */}
       <div className="docked-buddy-slot" ref={dockedBuddy.dockSlot} aria-hidden="true" data-accepts={locked ? "false" : undefined}
-        data-queue={props.queued.length > 0 || !!props.agentQueue?.length ? "" : undefined}
+        // The Viewing line sits where the queue does, on the card's top edge, so the buddy steps aside for it too.
+        data-queue={props.queued.length > 0 || !!props.agentQueue?.length || !!props.viewing ? "" : undefined}
         data-waiting={props.stepAside?.waiting ? "" : undefined} data-notice={props.stepAside?.notice ? "" : undefined} data-popover={slashOpen ? "" : undefined} />
       {presetHeld && <div className="composer-chips command-notice"><Info aria-hidden="true" /><span>{PRESET_NOTICE}</span></div>}
       <ComposerChips lead={playing && <Tooltip><TooltipTrigger asChild><span className="anchor-chip pw-playing" data-kind="frame"><span className="sr-only">Frame </span><Frame aria-hidden="true" /><span>{playing.name}</span></span></TooltipTrigger>
