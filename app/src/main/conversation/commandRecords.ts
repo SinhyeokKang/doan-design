@@ -2,7 +2,9 @@ import { COMMAND_ALIASES } from "./providerCommands";
 
 // Provider records that stand for a command's effect: a context boundary the thread draws, or a record it leaves out.
 // Boundaries are never stored (ARCHITECTURE §7 'Provider built-in commands').
-export type BoundaryKind = "compacted" | "cleared";
+// continued, continuedEmpty: a turn that went on in a new session of another sign-in, with or without an excerpt
+// (continuation.ts); never a command's.
+export type BoundaryKind = "compacted" | "cleared" | "continued" | "continuedEmpty";
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

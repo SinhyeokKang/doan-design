@@ -563,6 +563,12 @@ export class AuthManager {
       return { code: 0, stdout: "", stderr: "" };
     } catch (error) {
       if (error instanceof Cancelled || error instanceof Failure) throw error;
+      // Windows status runs cannot launch a browser (acpPath), so a missing login comes back as this refusal instead.
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- the status callback sets this during the exchange
+      if (!asked && error instanceof ServerError && /couldn't open a web browser/i.test(error.message)) {
+        console.error(`doan: ${provider} status check found no usable login: the server could not open a browser for a new sign-in`);
+        return { code: 2, stdout: "", stderr: "" };
+      }
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- the status callback sets this during the exchange
       console.error(`doan: ${provider} status check ${asked ? "found no usable login: the server asked for a new browser sign-in" : `failed: ${exchangeReason(error)}`}`);
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- the status callback sets this during the exchange
@@ -603,7 +609,7 @@ export class AuthManager {
       : fenceMissing(this.options.fence, this.options.fenceRule) ? null : { command, args: acpArgs };
     if (!launch) { hooked.close(); throw new Error("the fence could not be built"); }
     let child: AuthProcess;
-    try { child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env: { ...env, ...hooked.env, PATH: `${dirname(shim)}${this.delimiter}${env.PATH}` }, input: true }); }
+    try { child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env: { ...env, ...hooked.env, PATH: acpPath(this.platform, dirname(shim), env.PATH ?? "", timeoutMs !== null) }, input: true }); }
     catch (error) { hooked.close(); throw error; }
     const owned = this.processes.get(attemptId) ?? new Set();
     owned.add(child); this.processes.set(attemptId, owned);
@@ -893,6 +899,12 @@ export class AuthManager {
     }
     return result;
   }
+}
+
+// agy opens a sign-in link with `open` on macOS (the hook) but with rundll32 on Windows, which no hook catches safely, so
+// a timed (status or logout) run there gets only the hook directory: a missing login then fails fast instead of opening a browser.
+export function acpPath(platform: Platform, hookDir: string, path: string, timed: boolean): string {
+  return platform === "win32" && timed ? hookDir : `${hookDir}${pathFor(platform).delimiter}${path}`;
 }
 
 // Doan's own temporary directory: under agent-auth, which the fence closes, so a fenced agent can neither write a sign-in's

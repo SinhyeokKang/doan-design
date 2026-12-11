@@ -227,14 +227,14 @@ describe("main-window-only buttons go to main as reveals", () => {
   });
 });
 
-// A send to a conversation another sign-in owns offers "Start a new conversation" here too, as the main window does; a new
+// A conversation whose session is unavailable offers "Start a new conversation" here too, as the main window does; a new
 // conversation does not end another one.
 describe("refusals in the prototype window", () => {
-  test("a conversation refused for a sign-in mismatch offers a new conversation", async () => {
+  test("a conversation refused because its session is unavailable offers a new conversation", async () => {
     await playing();
     const panel = render(true) as El & { inner: ReactNode };
     const composer = all(panel.inner).find(named("DockedComposer"))!.props as { refuse(code: string, provider: string, resets: string | null): Record<string, unknown> };
-    expect(composer.refuse("account_changed", "claude", null)).toMatchObject({ kind: "notice", startNew: true });
+    expect(composer.refuse("session_unavailable", "claude", null)).toMatchObject({ kind: "notice", startNew: true });
   });
 });
 
