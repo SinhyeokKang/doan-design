@@ -80,7 +80,6 @@ import { createLocalSeen, type LocalSeen } from "./canvasSeen";
 import { compositingEnabled, createGpuLog } from "./gpuLog";
 import { createOpaqueFallback } from "./opaqueFallback";
 import { logRendererFailures } from "./bootLog";
-import { createBootTrace, debugBootOn } from "./bootDebug";
 import { PLATFORM } from "./platform";
 import { APP_USER_MODEL_ID, MENU_ANCHOR, overlayFor, windowChrome, windowsFrame, type ChromeSurface } from "./windowChrome";
 import { createReadState, parseMarkRead, type ReadState } from "./readState";
@@ -178,10 +177,6 @@ const folderRequests = new Map<string, number>();
 function dropFolderRequests(contentsId: number): void {
   for (const [token, owner] of folderRequests) if (owner === contentsId) folderRequests.delete(token);
 }
-
-const bootTrace = createBootTrace(debugBootOn());
-bootTrace.process(process);
-bootTrace.ipc(ipcMain);
 
 // The window only ever shows the bundled UI; canvases live in a sandboxed iframe whose navigation stays on the local
 // server. Anything else a page tries to open or navigate to is refused.
@@ -769,10 +764,9 @@ function createWindow(buddy: BuddyId): BrowserWindow {
       sandbox: true,
       // CJS: a sandboxed preload cannot load ESM, and package.json is "type": "module".
       preload: fileURLToPath(new URL("../preload/index.cjs", import.meta.url)),
-      additionalArguments: [clockArgument(systemClockHour12()), ...bootTrace.windowArguments()],
+      additionalArguments: [clockArgument(systemClockHour12())],
     },
   });
-  bootTrace.contents(window.webContents);
   captionSurface = "app";
   window.webContents.on("did-start-navigation", (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) controlOperations.rendererGone(); });
   window.webContents.on("render-process-gone", () => controlOperations.rendererGone());
@@ -995,7 +989,6 @@ function storedPath(value: unknown): string | null {
 
 // Initializes main-owned services, registered renderer IPC and the app window lifecycle.
 async function start(): Promise<void> {
-  bootTrace.step("ready, start()");
   // The UI has one light theme. Native controls, scrollbars and the canvas iframe's
   // prefers-color-scheme follow this instead of the macOS appearance.
   nativeTheme.themeSource = "light";
@@ -1061,7 +1054,6 @@ async function start(): Promise<void> {
   }
   // The CLI's git for Keep out of Git outside Git is found as clone finds its git (cli.ts CliEnv).
   const gitEnv = async (): Promise<CliEnv> => { const probe = await shellForFacts(); return cliEnv(probe.ok ? probe.path : null, process.env); };
-  bootTrace.step("folders: loading");
   const ready = await startShell(join(userData, "folders.json"), cliCommand(process.env, app.isPackaged, process.resourcesPath), (entries, focus) => {
     const refreshes = folderRefreshes(conversationLists, entries);
     conversationLists = refreshes.next;
@@ -1240,7 +1232,6 @@ async function start(): Promise<void> {
   handle(PROTOTYPE_CHANNELS.revealExport, undefined, (_event, value: unknown) => { prototypeExport.reveal(value); });
   // `doan active` is an extra; the app works without it, and the CLI then
   // reports that the app is not running.
-  bootTrace.step("folders: loaded; runtime: starting");
   runtime = await startRuntime(userData, {
     isOpen, selection: () => selections.at(-1) ?? null, selections: () => selections,
     work(request) { updateWork(applyWork(workState, request, Date.now())); },
@@ -1288,7 +1279,6 @@ async function start(): Promise<void> {
     console.error("doan: cannot start the runtime socket", error);
     return undefined;
   });
-  bootTrace.step(`runtime: ${runtime ? "listening" : "unavailable"}`);
 
   prepareTempDir(authTempDir(userData));
   try { removeLegacyAntigravity(userData); } catch (error) { console.error("doan: could not remove the obsolete Antigravity runtime", error); }
@@ -1321,7 +1311,6 @@ async function start(): Promise<void> {
   const executable = (path: string) => { try { accessSync(path, fsConstants.X_OK); return statSync(path).isFile(); } catch { return false; } };
   // Agent setup (ARCHITECTURE §7 'Agent setup') runs once per launch, beside the window. About waits for its result; a
   // run that throws becomes a crashed item, so About never shows it as "every agent was set up".
-  bootTrace.step("agent setup: starting");
   const agentSetup = shellForFacts().then(probe => runAgentSetup({
     home: homeDirectory(), resources: process.resourcesPath, isPackaged: app.isPackaged, loginPath: probe.ok ? probe.path : null,
     shell: process.env.SHELL ?? "", userData, runAdmin: osascriptAdmin,
@@ -1603,11 +1592,9 @@ async function start(): Promise<void> {
   let control: AppControl | undefined;
   // Credentials are issued only after the services are wired; a failed control socket leaves the ordinary app available.
   if (runtime) try {
-    bootTrace.step("control pipe: starting");
     controlTransport = await startControlTransport(runtime.controlSocket, controlAuthority, (server, caller) => {
       if (!control) throw new Error("not_ready"); control.register(server, caller);
     });
-    bootTrace.step("control pipe: listening");
   } catch (error) { console.error("doan: app control unavailable", error); }
   const conversationService = new ConversationService(conversationStore, prepareConversation, openRunner, (event, deferNotice) => { broadcast({ channel: "conversation:event", value: event }); if (!deferNotice) notify.event(event); updates?.conversationsChanged(); starPrompt?.event(event); }, (root, canvas, start) => {
     const project = ready.entries().find(entry => entry.path === root);
@@ -2159,13 +2146,9 @@ async function start(): Promise<void> {
   const launchPreferences = preferences.read();
   buddyIntroOpen = buddyIntroShown({ completed, notice: launchPreferences.notice, buddyKey: preferences.buddyKey(), onboardingOpen });
   setMenu();
-  bootTrace.step(`onboarding: completed=${completed} open=${onboardingOpen} buddyIntro=${buddyIntroOpen}`);
   win = createWindow(windowBuddy(launchPreferences));
-  bootTrace.step("window: created");
   onboardingReady(onboardingService);
   updateService.start();
-  bootTrace.step("update: started");
-  void agentSetup.then(result => bootTrace.step(`agent setup: done (${result.items.length} items)`));
 }
 
 // A second launch only brings the first window back, so two apps never

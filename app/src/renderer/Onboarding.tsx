@@ -31,7 +31,6 @@ import { preferencesNotice } from "./SettingsNotifications";
 import { DEVICE, parentPath, windowPlatform } from "./windowPlatform";
 import { baseName } from "../platform/labels";
 import { MenuButton } from "./ChromeStart";
-import { bootDebug } from "./bootDebug";
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
 
@@ -974,7 +973,6 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
   const welcome = scene.scene === "welcome";
   // Windows: the caption buttons sit on the screen's surface, Welcome's panel or the header's app background.
   useEffect(() => {
-    bootDebug(window.doan, `onboarding scene=${scene.scene}`);
     if (windowPlatform() !== "win32") return;
     void window.doan.setChromeSurface(welcome ? "panel" : "app");
     return () => { void window.doan.setChromeSurface("app"); };
@@ -984,7 +982,7 @@ export function Wizard({ session, projects, autoRegistered = [], homeDirectory, 
   // A modal <dialog> sits above any app dialog already open (such as setup),
   // which would otherwise stay on top and leave both unclickable.
   return <dialog className={welcome ? "ob-overlay ob-welcome" : "ob-overlay"} aria-label="Set up Doan"
-    ref={node => { overlay.current = node; openOverlay(node, heading.current); if (node) bootDebug(window.doan, `overlay ref: open=${node.open} modal=${node.matches(":modal")}`); }}
+    ref={node => { overlay.current = node; openOverlay(node, heading.current); }}
     onCancel={event => event.preventDefault()}>
     <div className="ob-chrome">
       {windowPlatform() === "win32" && <MenuButton popupMenu={at => window.doan.popupAppMenu(at)} />}

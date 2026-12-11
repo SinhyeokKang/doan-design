@@ -151,7 +151,6 @@ import type { PreferencesPatch, PreferencesSnapshot } from "../main/preferences"
 import { preferenceAfterPick, rememberChoice, rememberFast, rememberPermission, shouldTurnOffFast, withFastChanges, type ComposerChoice } from "./rememberChoice";
 import { FILE_MANAGER, keyLabel, OTHER_MODIFIER, PRIMARY, windowPlatform } from "./windowPlatform";
 import { baseName } from "../platform/labels";
-import { bootDebug } from "./bootDebug";
 
 // Each command names its handler; one App does not know does nothing.
 export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void; find: (name: FindCommand) => void; undoSelection: () => void; redoSelection: () => void }): void {
@@ -820,7 +819,6 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   useEffect(() => {
     let current = true;
     window.doan.startOnboardingSession().then(reply => {
-      bootDebug(window.doan, `first screen: onboarding session reply ${JSON.stringify(reply)} (current=${current}) -> ${current && reply.ok && "sessionId" in reply.result && !reply.result.completed ? "first run (Welcome)" : "Home"}`);
       if (!current || !reply.ok || !("sessionId" in reply.result) || reply.result.completed) return;
       const active = document.activeElement;
       beforeWizard.current = active instanceof HTMLElement && active !== document.body ? active : null;
