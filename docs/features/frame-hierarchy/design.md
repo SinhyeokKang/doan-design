@@ -114,7 +114,7 @@ PRODUCT §3 Out of scope 2(최소 규약)에 닿지 않는다. 계층은 이미 
 
 ## 다른 feature와의 관계
 
-- canvas-docs가 진행 중이다(`feat/canvas-docs`). 겹치는 파일: `cli/internal/cli/skill.md`(guide 용량), `controlTools.ts`, `cli/internal/export/viewer/`, `TestExportOutputIsPinned`. 이 feature는 canvas-docs가 merge된 뒤 시작한다.
+- canvas-docs가 진행 중이다(`feat/canvas-docs`). 겹치는 파일: `cli/internal/cli/skill.md`(guide 용량), `controlTools.ts`(`doan_list_canvases`), `cli/internal/export/viewer/`, `TestExportOutputIsPinned`. 두 feature를 병렬로 진행한다. 겹치는 batch(guide, `doan_list_canvases`, export viewer)는 이 run의 마지막에 두고, canvas-docs가 develop에 들어가면 `origin/develop`을 merge한 뒤 진행한다. guide 용량은 나중에 merge되는 쪽이 맞춘다.
 
 ## 관련 postmortem
 
@@ -135,3 +135,5 @@ PRODUCT §3 Out of scope 2(최소 규약)에 닿지 않는다. 계층은 이미 
 - `quick-open`: 최상위·중첩·이름 없는 상위·긴 경로가 잘린 frame 결과, 상위 이름으로 찾은 결과.
 - `viewer`: export viewer의 drawer와 라벨.
 - `prototype`: 프로토타입 창 drawer와 메인 창 Play drawer의 번호.
+
+**확정**: 사용자가 draft를 확정했다(`8b984c79b`). 남은 Open choices(들여쓰기 단계 24 px, 상한 3단계)는 draft 안대로 간다.

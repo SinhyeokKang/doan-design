@@ -1,11 +1,11 @@
 # frame-hierarchy — tasks
 
-canvas-docs(`feat/canvas-docs`)가 develop에 merge된 뒤 시작한다(design.md '다른 feature와의 관계').
+canvas-docs(`feat/canvas-docs`)와 병렬로 진행한다. 겹치는 batch는 마지막에 두고 canvas-docs merge 뒤 `origin/develop`을 merge해 진행한다(design.md '다른 feature와의 관계').
 
 ## 0 — 시작 전
 
 1. `/design-draft frame-hierarchy`로 draft를 그리고, 독립 리뷰 뒤 사용자가 확정한다.
-   - Verify: design.md에 확정 기록(커밋 해시). `doan check --json .doan/canvases/00-upcoming/frame-hierarchy.html` errors 0.
+   - 완료: 사용자가 확정했다(`8b984c79b`, design.md 기록).
 
 ## 커밋 1: 공유 fixture (`test:`)
 
