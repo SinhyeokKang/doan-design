@@ -18,6 +18,7 @@
 | 프로토타입 보고 모양 | F1-TS 결정 — 스크립트는 frame마다 `index`와 앞 1,000개 frame의 `parents` 트리를 보고하고, `reports.ts`가 `parent`와 번호를 만든다. 목록에서 빠진 frame도 형제 자리를 차지하므로 걸러진 `parent`만으로는 보드 번호를 만들 수 없다 |
 | 라벨 겹침 판정 기준 | conductor 판단 — frame 폭 띠로 두고 design.md 한계에 적는다. draft가 보이는 라벨은 모두 그려지고, 글자 폭 측정은 순수 함수 경계와 reload 재측정 비용을 만든다 |
 | F3 전 develop merge·tester build | 하지 않는다 — viewer drawer(`lib.js`)는 F3 전까지 위치 번호라 라벨과 어긋난다. PR은 F3 뒤 하나만 연다 |
+| guide 용량 | lead 지시 — develop의 `skill.md`가 출력 한도(5760/5760)에 찼다. guide 줄은 짧게 쓴다. guide 커밋이 들어가지 않으면 그 커밋만 feat/project-thumbnail PR(약 200 token 확보)이 merge될 때까지 보류하고, `origin/develop`을 merge한 뒤 비워진 자리에 맞춘다. 그 PR이 다시 쓰는 줄을 따로 압축하지 않는다. PR이 막히면 lead에 mail |
 | task 14 문서 승격 | conductor가 문서 커밋으로 한다(orchestrate §5) |
 | 결정 경로 | lead 지시: 제품·범위·구현 질문은 선택지와 추천을 붙여 lead에 mail로 묻는다. 사용자에게 직접 묻는 것은 PRODUCT·ARCHITECTURE에 적힌 것을 바꿀 때, 확정 draft와 사용자에게 보이게 다를 때, 실제 계정·로그인·사용자 기기 상태에 닿을 때뿐이다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
