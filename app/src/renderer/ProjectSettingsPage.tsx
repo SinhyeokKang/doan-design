@@ -1,12 +1,12 @@
 import type { ControlExecution, ControlProjectConfigChange } from "../main/controlOperations";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
 import { Check, CircleAlert, Copy, File as FileIcon, Folder as FolderIcon, GitBranch } from "lucide-react";
 import type { ConfigChoice, ConfigKind, ConfigReply, ConfiguredSource, ServePick } from "../main/configBridge";
 import type { FolderFocus } from "../main/shell";
 import { homeOrAbove, projectKeepsLocal } from "../main/storage";
 import type { FolderEntry } from "../main/view";
-import type { ConfigWrite } from "../preload";
+import type { ConfigWrite, ProjectImageWrite } from "../preload";
 import type { AddPageOrigin } from "./addProjectsNav";
 import { useActivationFocus } from "./activationFocus";
 import { AlertIcon } from "./AlertIcon";
@@ -24,7 +24,9 @@ import { SourceRepositoryMenu } from "./SourceRepositoryMenu";
 import {
   alreadyLinked, configuredFor, linkedRepositories, removeSourceCopy, sameSource, sourceActionLabels, sourceId, sourceRowView, sourceWriteError, type SourceRow,
 } from "./sourcePresentation";
-import { projectHue, projectInitial } from "./shellNavigation";
+import type { MenuPoint } from "./contextMenu";
+import { ProjectImageWell } from "./ProjectImageWell";
+import { imageDragAccepted, imageDropFile, imageWellView, projectImageFailure } from "./projectImageRules";
 import { StorageDescription } from "./StorageChoice";
 import { STORAGE_LABELS, storageSectionView, storedNote, switchNote, type StorageChoice, type SwitchNote } from "./storageRules";
 import { DEVICE, FILE_MANAGER, picksFileOrFolder } from "./windowPlatform";
@@ -112,6 +114,12 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   // Details expands the config error in place, and a recovery's feedback shows under the notice.
   const [details, setDetails] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // The ImageWell's own pick or write, its failure line, an accepted drag over the header, and its menu.
+  const [imageWork, setImageWork] = useState<"pick" | "write" | null>(null);
+  const [imageFailure, setImageFailure] = useState<string | null>(null);
+  const [imageDrop, setImageDrop] = useState(false);
+  const [imageMenu, setImageMenu] = useState<{ open: boolean; at: MenuPoint | null }>({ open: false, at: null });
+  const imageWell = useRef<HTMLButtonElement | null>(null), imageFocus = useRef(false), dragDepth = useRef(0);
   const live = useRef(true), epoch = useRef(0), started = useRef<Promise<void> | null>(null), seenReroot = useRef(reroot?.seq ?? 0);
   // Bumped when the page moves to another root or turns into a problem: a picker or write that began before it is stale.
   const generation = useRef(0), gone = useRef(false), lastEntry = useRef<FolderEntry | undefined>(initial);
@@ -132,7 +140,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   // Config order and membership come from the last read; state and folder from the listing.
   const sourceRows: SourceRow[] = (config?.sources ?? []).map(item => ({ ...listedSources.find(listed => sameSource(listed, item)), ...item }));
   const confirming = !!choice || creating || !!sourcePick || removingSource !== null;
-  const locked = projectSettingsLocked({ picking, confirming, writing: !!busy });
+  const locked = projectSettingsLocked({ picking: picking || imageWork === "pick", confirming, writing: !!busy || imageWork === "write" });
   const home = homeDirectory !== null && homeOrAbove(root, homeDirectory);
 
   // A worktree changed by an agent's CLI redraws the page or cancels its confirmation with the window in the background,
@@ -207,7 +215,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     const rerooted = next.root !== root;
     setView({ root: next.root, view: next.view });
     setDetails(false); setNotice(null);
-    if (rerooted) { setConfig(null); setError(null); setSaved(null); setGuidance(null); }
+    if (rerooted) { setConfig(null); setError(null); setSaved(null); setGuidance(null); setImageFailure(null); }
     // A problem shows no settings; ones kept from before would show again while the healthy worktree is read anew.
     else if (next.view === "problem") setConfig(null);
     if (next.cancelConfirm) {
@@ -263,7 +271,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   // A press writes at once, with no confirmation: nothing is moved or deleted and it can be switched back (PRODUCT §5 item 0
   // 'Project Settings'). Keep out of Git outside Git creates a repository, so it asks first.
   function writeStorage(storage: StorageChoice, input: HTMLInputElement) {
-    if (busy || picking || reading || confirming) return;
+    if (busy || picking || reading || confirming || imageWork) return;
     returnFocus.current = { button: input, section: "storage" };
     if (storage === "local" && config && storageSectionView(config, null, home)?.createsRepository) { setCreating(true); return; }
     setWritingStorage(storage);
@@ -292,7 +300,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   // Runs a section’s native path choice and keeps its resulting write on the inspected root.
   async function choose(kind: ConfigKind, target: SourceTarget = { kind: "add" }, pick?: ServePick) {
     // The confirmation counts: its controls are drawn enabled and only the modal dialog keeps a press from getting here.
-    if (busy || picking || reading || confirming) return;
+    if (busy || picking || reading || confirming || imageWork) return;
     rememberFocus(kind);
     const active = controlActive.current;
     const stale = generation.current;
@@ -336,7 +344,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   }
   // The controls behind an open confirmation stay drawn enabled: the modal dialog already makes the page inert, and the lock is
   // `locked`, not this.
-  const disabled = !!busy || picking || reading;
+  const disabled = !!busy || picking || reading || imageWork !== null;
   const waiting = disabled || confirming;
   const sourceError = error?.section === "source" ? error.message : null;
   useEffect(() => {
@@ -396,6 +404,84 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     if (action === "retry" && entry?.kind === "list") { if (!reading) void read(root, false, true); return; }
     setNotice(null);
     onAction(action, root, text => { if (live.current) setNotice(text); });
+  }
+
+  // The image is the main checkout's file, so it shows on a problem worktree too, but only a listed one changes it.
+  const imageView = imageWellView({ image: entry?.projectImage, readonly: entry?.kind !== "list", locked: !!busy || picking || reading || confirming, working: imageWork !== null, home: homeDirectory });
+  const imageBlocked = imageView.kind !== "button" || imageView.disabled;
+  async function chooseImage() {
+    if (imageBlocked) return;
+    const stale = generation.current;
+    imageFocus.current = true; setImageFailure(null); setImageMenu({ open: false, at: null }); setImageWork("pick");
+    try {
+      const selected = await window.doan.chooseConfigPath(root, "thumbnail");
+      if (!live.current || stale !== generation.current) return;
+      if (selected.kind === "selected") await writeImage({ root, op: "setThumbnail", choiceId: selected.choiceId }, stale);
+      else if (selected.kind === "unavailable") setImageFailure(projectImageFailure("set", selected));
+    } catch (failure) { if (live.current && stale === generation.current) setImageFailure(projectImageFailure("set", { kind: "error", message: failure instanceof Error ? failure.message : String(failure) })); }
+    finally { if (live.current) setImageWork(null); }
+  }
+  // A drop and Remove Image write at once, with no confirmation (design.md 'Remove').
+  async function changeImage(request: ProjectImageWrite) {
+    if (imageBlocked) return;
+    const stale = generation.current;
+    imageFocus.current = true; setImageFailure(null); setImageMenu({ open: false, at: null });
+    try { await writeImage(request, stale); }
+    catch (failure) { if (live.current && stale === generation.current) setImageFailure(projectImageFailure(request.op === "clearThumbnail" ? "clear" : "set", { kind: "error", message: failure instanceof Error ? failure.message : String(failure) })); }
+    finally { if (live.current) setImageWork(null); }
+  }
+  async function writeImage(request: ProjectImageWrite, stale: number) {
+    setImageWork("write");
+    const reply = await window.doan.writeProjectImage(request);
+    if (!live.current || stale !== generation.current || reply.kind === "thumbnail") return;
+    setImageFailure(projectImageFailure(request.op === "clearThumbnail" ? "clear" : "set", reply));
+  }
+  // Focus goes back to the well once its pick or write ends, also after a cancelled pick.
+  useEffect(() => {
+    if (imageWork !== null || !imageFocus.current) return;
+    imageFocus.current = false;
+    const frame = requestAnimationFrame(() => handFocus(() => imageWell.current?.focus()));
+    return () => cancelAnimationFrame(frame);
+  }, [imageWork, handFocus]);
+  // A file changed outside while the menu is open closes it: its items were for the image it showed.
+  const imageHash = entry?.projectImage?.kind === "available" ? entry.projectImage.hash ?? "" : null;
+  const shownHash = useRef(imageHash);
+  useEffect(() => {
+    if (shownHash.current === imageHash) return;
+    shownHash.current = imageHash;
+    setImageMenu({ open: false, at: null });
+  }, [imageHash]);
+  // The whole header takes one dragged image file; the highlight is the well's. Anything else is refused while it is
+  // still dragged (App's window handler leaves an event this one prevented alone).
+  const dragItems = (event: DragEvent) => Array.from(event.dataTransfer.items, item => ({ kind: item.kind, type: item.type }));
+  const draggingFiles = (event: DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
+  const imageDropHandlers = {
+    onDragEnter: (event: DragEvent) => {
+      if (!draggingFiles(event)) return;
+      event.preventDefault(); dragDepth.current++;
+      setImageDrop(imageDragAccepted(dragItems(event), imageBlocked));
+    },
+    onDragOver: (event: DragEvent) => {
+      if (!draggingFiles(event)) return;
+      event.preventDefault();
+      const accepted = imageDragAccepted(dragItems(event), imageBlocked);
+      event.dataTransfer.dropEffect = accepted ? "copy" : "none";
+      if (!accepted) setImageDrop(false);
+    },
+    onDragLeave: (event: DragEvent) => { if (draggingFiles(event) && --dragDepth.current <= 0) { dragDepth.current = 0; setImageDrop(false); } },
+    onDrop: (event: DragEvent) => {
+      if (!draggingFiles(event)) return;
+      event.preventDefault(); dragDepth.current = 0; setImageDrop(false);
+      const items = dragItems(event), fileItems = Array.from(event.dataTransfer.items).filter(item => item.kind === "file");
+      const files = Array.from(event.dataTransfer.files, (file, index) => ({ type: file.type, isDirectory: !!fileItems[index]?.webkitGetAsEntry()?.isDirectory, path: window.doan.droppedPath(file) ?? "" }));
+      const path = imageDropFile(files, items, imageBlocked);
+      if (path !== null) void changeImage({ root, op: "setThumbnail", path });
+    },
+  };
+  function openImageMenu(open: boolean, at: MenuPoint | null) {
+    if (open && imageBlocked) return;
+    if (open) setImageFailure(null);
+    setImageMenu({ open, at: open ? at : null });
   }
 
   const lastCommon = new Map(entries.flatMap(item => item.lastCommon ? [[item.path, item.lastCommon] as const] : []));
@@ -530,13 +616,18 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     {sidebar}
     <main className="home-panel settings-panel doan-scroll" aria-labelledby="project-settings-title">
       <div className="settings-page">
-        <header className="settings-header">
+        <header className="settings-header" {...imageDropHandlers}>
           <div className="settings-header-copy">
-            <h1 className="settings-title project-settings-title" id="project-settings-title" tabIndex={-1} ref={node => { heading.current = node; }}>
-              <span className={`shell-thumbnail project-settings-thumbnail hue-${projectHue(title)}`} aria-hidden="true">{projectInitial(title)}</span>{title}
-              {branch && <span className="doan-chip shell-branch" data-ui-variant="translucent"><GitBranch aria-hidden="true" /><span className="selectable">{branch}</span></span>}
-            </h1>
+            <div className="project-settings-title-row">
+              <ProjectImageWell name={title} root={root} view={imageView} dropping={imageDrop} menu={imageMenu} onMenu={openImageMenu}
+                onChoose={() => void chooseImage()} onRemove={() => void changeImage({ root, op: "clearThumbnail" })} wellRef={node => { imageWell.current = node; }} />
+              <h1 className="settings-title project-settings-title" id="project-settings-title" tabIndex={-1} ref={node => { heading.current = node; }}>
+                {title}
+                {branch && <span className="doan-chip shell-branch" data-ui-variant="translucent"><GitBranch aria-hidden="true" /><span className="selectable">{branch}</span></span>}
+              </h1>
+            </div>
             {entry && <p className="settings-lead selectable">{displayPath(entry.path, homeDirectory)}{page?.storedNote && STORED_NOTES[storedNote(config?.storage)]}</p>}
+            {imageFailure && <p className="settings-msg error project-image-msg selectable" role="alert"><AlertIcon /><span>{imageFailure}</span></p>}
           </div>
           <div className="settings-header-actions">
             {page?.showInFinder && <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" onClick={() => void window.doan.revealProject(root).catch(console.error)}>Show in {FILE_MANAGER}</button>}

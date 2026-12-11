@@ -41,7 +41,7 @@ import type { LastRequest } from "./homeConversations";
 import { restoreRequest } from "./homeConversations";
 import { displayPath } from "./projectDisplay";
 import { sourceProviderNote } from "./sourcePresentation";
-import { projectHue, projectInitial } from "./shellNavigation";
+import { ProjectImageThumb } from "./ProjectImageThumb";
 import type { SettingsTarget } from "./settingsSections";
 import type { ComposerChoice } from "./rememberChoice";
 import { defaultPermission, permissionChoices, permissionPickerView } from "./permissionPicker";
@@ -725,7 +725,7 @@ export function HeroComposer(props: HeroComposerProps) {
     <div className="home-composer" ref={homeBox}>
       {hasProjects ? <DropdownMenu.Root open={projectMenu} onOpenChange={setProjectMenu}>
         <NameTip text={project}><DropdownMenu.Trigger asChild><button type="button" className="home-project doan-button" data-ui-size="sm" data-ui-variant="trigger" aria-label={`Project: ${project}`} disabled={sending}>
-          <span className={`shell-thumbnail hue-${projectHue(project)}`} aria-hidden="true">{projectInitial(project)}</span><span className="home-project-name">{project}</span><ChevronDown className="chev" aria-hidden="true" />
+          <ProjectImageThumb name={project} root={entry?.path ?? card?.rows[0]?.path} /><span className="home-project-name">{project}</span><ChevronDown className="chev" aria-hidden="true" />
         </button></DropdownMenu.Trigger></NameTip>
         <TooltipEscape value={() => setProjectMenu(false)}><DropdownMenu.Portal><DropdownMenu.Content className="doan-floating doan-menu project-popover" aria-label="Projects" side="bottom" align="start" sideOffset={4} collisionPadding={8}>
           {/* Radix calls onValueChange even for a radio item whose onSelect was prevented, so a down project is ignored here too. */}
@@ -739,7 +739,7 @@ export function HeroComposer(props: HeroComposerProps) {
               return <Fragment key={item.key}>
                 <DropdownMenu.RadioItem value={item.key} className="doan-menu-item project-item" {...(down ? { "aria-disabled": true, "aria-label": item.name, "aria-describedby": noteId } : {})}
                   onSelect={event => { if (down) event.preventDefault(); }}>
-                  <span className={`shell-thumbnail hue-${projectHue(item.name)}`} aria-hidden="true">{projectInitial(item.name)}</span>
+                  <ProjectImageThumb name={item.name} root={item.rows[0]?.path} />
                   <NameTip text={item.name}><span className="model-name">{item.name}</span></NameTip>
                   {chip && <span className={chipClass(chip)}>{chip}</span>}<span className="check-slot">{item.key === card?.key && <Check className="check" aria-hidden="true" />}</span>
                 </DropdownMenu.RadioItem>

@@ -13,7 +13,8 @@ import { contextMenu, returnMenuFocus, type MenuPoint } from "./contextMenu";
 import { cardRow, ROW_ACTION_ICONS as icons, ROW_ACTION_LABELS as labels, type HomeCard, type RowAction } from "./homeCards";
 import { worktreeLabel, worktreeSwitchModel } from "./worktreeSwitchModel";
 import { WorktreeSwitch } from "./WorktreeSwitch";
-import { projectExpanded, projectHue, projectInitial } from "./shellNavigation";
+import { projectExpanded } from "./shellNavigation";
+import { ProjectImageThumb } from "./ProjectImageThumb";
 import { rowProblem, typeaheadNext } from "./canvasTree";
 import { ResizeHandle } from "./ConversationPanel";
 import type { PanelBounds } from "./rightPanelSize";
@@ -881,7 +882,7 @@ export function ShellSidebar(props: Props) {
           <div ref={rowRef(card.key)} onPointerDown={event => drag.onPointerDown(event, card.key)} className={`shell-project-row row${card.rows.some(row => props.highlight?.includes(row.path)) ? " flash" : ""}`} role="treeitem" data-key={card.key} aria-label={card.name} aria-describedby={layout.state ? stateId : undefined} aria-disabled={locked} aria-level={1} aria-expanded={listed ? expanded : undefined} aria-current={current && !canvas && !props.unlisted ? "location" : undefined} tabIndex={active === card.key ? 0 : -1} {...place(card.key)} onFocus={event => { if (event.target === event.currentTarget) setFocused(card.key); }} onKeyDown={event => keyboard(event, card.key)} onClick={event => { if (!drag.consumeClick() && !contextClick(event)) props.toggle(card.key); }}
             onContextMenu={event => openAt(event, "project", card.key, false, openingProject)}>
             {/* The chevron takes the thumbnail's place on hover and focus; tabIndex -1 because the row is the tree's stop and ←/→ fold it. */}
-            <span className="shell-lead"><span className={`shell-thumbnail hue-${projectHue(card.name)}`} aria-hidden="true">{projectInitial(card.name)}</span>
+            <span className="shell-lead"><ProjectImageThumb name={card.name} root={card.rows[0]?.path} />
               {listed && <button type="button" className="shell-disclosure" aria-label={`${expanded ? "Collapse" : "Expand"} ${card.name}`} tabIndex={-1} onClick={event => { event.stopPropagation(); if (!contextClick(event)) props.disclose(card.key); }}><ChevronDown aria-hidden="true" /></button>}</span>
             <NameTip text={card.name}><span className="shell-project-name">{card.name}</span></NameTip>
             {worktrees && <WorktreeSwitch sidebar model={worktrees} reason={lock?.reason ?? null}
@@ -1040,7 +1041,7 @@ export function ShellSidebar(props: Props) {
       {(() => {
         const card = cards.find(item => item.key === drag.view!.key);
         return card && <div ref={drag.ghost} className="project-drag-ghost" aria-hidden="true" style={{ left: drag.view.left, top: drag.view.top, width: drag.view.width }}>
-          <span className={`shell-thumbnail hue-${projectHue(card.name)}`}>{projectInitial(card.name)}</span><span className="shell-project-name">{card.name}</span></div>;
+          <ProjectImageThumb name={card.name} root={card.rows[0]?.path} /><span className="shell-project-name">{card.name}</span></div>;
       })()}
     </>, document.body)}
   </aside>);
