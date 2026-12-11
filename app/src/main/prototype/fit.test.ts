@@ -41,6 +41,18 @@ describe("prototypeSideLayout on Windows", () => {
     expect(prototypeSideLayout(1024, 320, "win32")).toEqual({ left: 696, right: 104, rows: 1, overflow: false });
     expect(prototypeSideLayout(640, 280, "win32")).toEqual({ left: 352, right: 32, rows: 2, overflow: true });
   });
+  // F-DS-9: the group still ends 16 before the caption inset with the panel open, so with the default 320 panel the
+  // window keeps it from 790 (360 + 138 + 320 - 36 + 8); r10 measured the flip between 789.3 and 788.7.
+  test("with the default panel open the group stays from 790, and the capture's header follows the same rows", () => {
+    expect(prototypePanelBounds(790).default).toBe(320);
+    expect(prototypeSideLayout(790, 320, "win32")).toMatchObject({ left: 462, right: 104, overflow: false });
+    expect(prototypeSideLayout(789, 320, "win32")).toMatchObject({ left: 461, right: 32, overflow: true });
+    for (const width of [789, 790]) {
+      const { rows } = prototypeSideLayout(width, 320, "win32");
+      const header = PROTOTYPE_CHROME.header + (rows === 2 ? PROTOTYPE_NAME_ROW_HEIGHT : 0);
+      expect(prototypeCaptureRect({ width, height: 700 }, { width: 300, height: 200 }, "fit", 320, "win32")?.rect.y).toBe(header + Math.floor((700 - header - PROTOTYPE_CHROME.bottom - 200) / 2));
+    }
+  });
   test("macOS never overflows", () => {
     for (const [width, panel] of [[360, null], [600, 280], [640, 280]] as const) expect(prototypeSideLayout(width, panel).overflow).toBe(false);
   });

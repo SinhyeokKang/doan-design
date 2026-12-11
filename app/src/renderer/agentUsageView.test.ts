@@ -162,4 +162,16 @@ describe("the update button's fold (Windows)", () => {
     expect(updateIconOnly(176.8, 0, 168.9)).toBe(true);
     expect(updateIconOnly(Number.NaN, 4, 168.9)).toBe(false);
   });
+  // F-DS-8, r10 geometry: the tabs are centred, so the free width is half the window less 338 (half the tabs, the
+  // header's right padding and the caption buttons), and the full button is 169.3. Nothing in it is the button's own
+  // width, so each width has one answer whichever way the button is drawn.
+  const free = (width: number) => width / 2 - 338;
+  it("decides by the window width and the provider count alone, at 1166 to 1169", () => {
+    const at = (width: number, count: number) => updateIconOnly(free(width), count, 169.3);
+    for (const count of [2, 3, 4, 5]) expect([1166, 1167, 1168, 1169].map(width => at(width, count))).toEqual([true, false, false, false]);
+    // One ring: 28 narrower when folded, so the full button holds 28 px further down.
+    expect([1110, 1111, 1112].map(width => at(width, 1))).toEqual([true, false, false]);
+    // No usage button: only the anchor's 8 before the tabs.
+    expect([1030, 1031, 1166].map(width => at(width, 0))).toEqual([true, false, false]);
+  });
 });
