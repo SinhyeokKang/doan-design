@@ -72,6 +72,10 @@ func TestValidationFixtures(t *testing.T) {
 		{"app-socket-v13/response", ValidateRenderCheckV13Response},
 		{"app-socket-v14/request", ValidateActiveV14Request},
 		{"app-socket-v14/response", ValidateActiveV14Response},
+		{"app-socket-v15/request", ValidateActiveV15Request},
+		{"app-socket-v15/response", ValidateActiveV15Response},
+		{"app-socket-v16/request", ValidateOpenV16Request},
+		{"app-socket-v16/response", ValidateOpenV16Response},
 	}
 	for _, group := range groups {
 		for _, validity := range []string{"valid", "invalid"} {
@@ -287,6 +291,63 @@ func TestActiveV14SocketStaysApart(t *testing.T) {
 	reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v14", "response", "invalid", "v1-bad-request.json"))
 	if ValidateActiveV14Response(reply) == nil || ValidateSocketResponse(reply) != nil {
 		t.Error("v1-bad-request.json is not an earlier app's v1 bad_request")
+	}
+}
+
+// v15 (active with doc) and v16 (open with doc) stay apart from every other version and from each other, so an earlier
+// CLI never takes their replies and an earlier app's v1 refusal is the only answer the CLI reads as "older app".
+func TestDocSocketsStayApart(t *testing.T) {
+	type version struct {
+		label             string
+		request, response func(any) error
+	}
+	versions := []version{
+		{"app-socket", ValidateSocketRequest, ValidateSocketResponse},
+		{"app-socket-v2", ValidateOnboardingRequest, ValidateOnboardingResponse},
+		{"app-socket-v3", ValidateWorkRequest, ValidateWorkResponse},
+		{"app-socket-v4", ValidateOpenRequest, ValidateOpenResponse},
+		{"app-socket-v6", ValidatePrototypeRequest, ValidatePrototypeResponse},
+		{"app-socket-v7", ValidateRemoveRequest, ValidateRemoveResponse},
+		{"app-socket-v10", ValidateRenderRequest, ValidateRenderResponse},
+		{"app-socket-v11", ValidateRenderCheckRequest, ValidateRenderCheckResponse},
+		{"app-socket-v13", ValidateRenderCheckV13Request, ValidateRenderCheckV13Response},
+		{"app-socket-v14", ValidateActiveV14Request, ValidateActiveV14Response},
+		{"app-socket-v15", ValidateActiveV15Request, ValidateActiveV15Response},
+		{"app-socket-v16", ValidateOpenV16Request, ValidateOpenV16Response},
+	}
+	for _, mine := range versions[len(versions)-2:] {
+		for _, other := range versions {
+			if other.label == mine.label {
+				continue
+			}
+			for _, kind := range []string{"request", "response"} {
+				own, theirs := mine.request, other.request
+				if kind == "response" {
+					own, theirs = mine.response, other.response
+				}
+				for _, file := range fixtureFiles(t, other.label+"/"+kind, "valid") {
+					if own(readJSON(t, file)) == nil {
+						t.Errorf("%s %s %s validates as %s", other.label, kind, filepath.Base(file), mine.label)
+					}
+				}
+				for _, file := range fixtureFiles(t, mine.label+"/"+kind, "valid") {
+					if theirs(readJSON(t, file)) == nil {
+						t.Errorf("%s %s %s validates as %s", mine.label, kind, filepath.Base(file), other.label)
+					}
+				}
+			}
+		}
+		reply := readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", mine.label, "response", "invalid", "v1-bad-request.json"))
+		if mine.response(reply) == nil || ValidateSocketResponse(reply) != nil {
+			t.Errorf("%s v1-bad-request.json is not an earlier app's v1 bad_request", mine.label)
+		}
+	}
+	// A v14 reply carrying doc is not a v14 reply: an app must answer doc only over v15.
+	if ValidateActiveV14Response(readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v15", "response", "invalid", "v14-with-doc.json"))) == nil {
+		t.Error("a v14 reply with doc validates as v14")
+	}
+	if ValidateOpenRequest(readJSON(t, filepath.Join("..", "..", "..", "schema", "fixtures", "app-socket-v16", "request", "invalid", "v4-with-doc.json"))) == nil {
+		t.Error("a v4 open request with doc validates as v4")
 	}
 }
 
