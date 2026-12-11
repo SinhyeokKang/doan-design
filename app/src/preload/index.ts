@@ -2,6 +2,8 @@ import type { ControlUiRequest, ControlTerminal, ControlReceipt } from "../main/
 import type { Platform } from "../platform/labels";
 import type { WorkItem } from "../main/workState";
 import type { ConversationWork } from "../main/conversationWork";
+import type { PullOutcome } from "../main/onboarding/gitPull";
+import type { PullState } from "../main/worktreePull";
 import type { OpenAnswer, OpenAsk, OpenLinkResult } from "../main/deepLinks";
 import type { SidebarSnapshot } from "../main/sidebarSnapshot";
 import type { AuthCheckReply, AuthPromptEvent, AuthReply, AuthSnapshot, AuthStartReply } from "../main/agentAuth/ipc";
@@ -474,6 +476,15 @@ const api = {
   markAllRead: (request: MarkReadRequest): Promise<{ canvases: ReadTarget[]; conversations: EndingTarget[] } | false> => ipcRenderer.invoke("read-state:mark-read", request),
   // Copies the canvas's path; stale when the root or the canvas is not listed now, leaving the clipboard alone.
   copyCanvasPath: (request: { root: string; path: string }): Promise<CopyResult> => ipcRenderer.invoke("canvas:copy-path", request),
+  // The project menu's Pull of a registered root; refused at once when it cannot run now.
+  pull: (root: string): Promise<PullOutcome> => ipcRenderer.invoke("pull:run", { path: root }),
+  // The registered roots a running pull holds up. Subscribe first, as for getWork.
+  getPulling: (): Promise<PullState[]> => ipcRenderer.invoke("pull:get"),
+  onPullChanged(listener: (items: PullState[]) => void): () => void {
+    const receive = (_event: Electron.IpcRendererEvent, items: PullState[]) => listener(items);
+    ipcRenderer.on("pull:changed", receive);
+    return () => ipcRenderer.removeListener("pull:changed", receive);
+  },
   // The project list (folders.json) could not be saved; saveFoldersAgain writes the list main holds now, true once saved.
   onFoldersSaveFailed(listener: () => void): () => void {
     const receive = () => listener();

@@ -21,6 +21,8 @@ const mainOnly = new Set([
   "onboarding:separate-preview", "onboarding:choose-doan-folder", "onboarding:new-folder", "onboarding:new-folder-cancel",
   // The canvas page says which canvas it shows, the read-state toast's Retry, and the sidebar's Mark all as read and Copy path.
   "read-state:showing", "read-state:retry", "read-state:mark-read", "canvas:copy-path",
+  // The project menu's Pull and the roots a running pull holds up.
+  "pull:run", "pull:get",
   "window:visible",
   // The header drops the traffic-light space in fullscreen.
   "window:fullscreen",

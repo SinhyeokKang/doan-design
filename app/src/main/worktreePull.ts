@@ -11,6 +11,9 @@ export interface AgentSignals {
   work: readonly { root: string }[];
 }
 
+// A registered root a running pull holds up: its own worktree's, or another worktree's of the same repository.
+export interface PullState { root: string; state: "pulling" | "otherPulling" }
+
 export function pullAgentState(roots: readonly string[], signals: AgentSignals): "working" | "waiting" | null {
   let waiting = false;
   for (const root of roots) {

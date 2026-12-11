@@ -36,6 +36,9 @@ import { ADD_PAGE_CHANNELS, AddPageSession } from "./addPage";
 import { addPageRequest } from "./addPageRequest";
 import { onboardingComplete, readCompletion, writeCompletion } from "./onboarding/completion";
 import { cloneEnv, locateGit } from "./onboarding/clone";
+import { gitDirs } from "./onboarding/gitConfig";
+import { PullRunner, runPull, worktreeTop, type PullOutcome } from "./onboarding/gitPull";
+import { pullAgentState, pullDecision, worktreeRoots, type PullState } from "./worktreePull";
 import type { SeparatePreview } from "./onboarding/separatePlan";
 import { parseGitHubUrl, repositoryKey } from "./onboarding/repository";
 import { previewSeparate, selectSeparate } from "./onboarding/separate";
@@ -981,6 +984,23 @@ function isFolder(path: string): boolean {
   try { return statSync(path).isDirectory(); } catch { return false; }
 }
 
+// The project menu's Pull, one per repository. The menu reads which registered roots it holds up.
+const pulls = new PullRunner(() => send("pull:changed", pullStates()));
+function pullKey(top: string): { top: string; common: string } | null {
+  const dirs = gitDirs(top);
+  return "commonDir" in dirs ? { top, common: dirs.commonDir } : null;
+}
+function pullStates(): PullState[] {
+  const running = pulls.pulling();
+  if (running.length === 0) return [];
+  return (shell?.entries() ?? []).flatMap((entry): PullState[] => {
+    const top = worktreeTop(entry.path), key = top === null ? null : pullKey(top);
+    if (!key) return [];
+    if (running.some(item => item.top === key.top)) return [{ root: entry.path, state: "pulling" as const }];
+    return running.some(item => item.common === key.common) ? [{ root: entry.path, state: "otherPulling" as const }] : [];
+  });
+}
+
 function storedPath(value: unknown): string | null {
   if (typeof value !== "object" || value === null || Object.keys(value).length !== 1 || !("path" in value) || typeof value.path !== "string") return null;
   const path = value.path;
@@ -1781,6 +1801,28 @@ async function start(): Promise<void> {
     return accepted;
   });
   handle("read-state:retry", false, (event, value: unknown) => fromWindow(event) ? seen.retry(value) : false);
+  handle("pull:get", [], (event, value: unknown) => fromWindow(event) && value === undefined ? pullStates() : []);
+  handle("pull:run", { kind: "refused", reason: "unavailable" }, async (event, value: unknown): Promise<PullOutcome> => {
+    const root = storedPath(value);
+    if (!fromWindow(event) || root === null) return { kind: "refused", reason: "unavailable" };
+    const entries = shellEntries(), entry = entries.find(item => item.path === root);
+    const group = worktreeRoots(root, entries.map(item => item.path), worktreeTop);
+    const key = group && pullKey(group.top);
+    const running = pulls.pulling();
+    const inFlight = !key ? null : running.some(item => item.top === key.top) ? "pulling" : running.some(item => item.common === key.common) ? "otherPulling" : null;
+    const agent = pullAgentState(group?.roots ?? [root], { pending: conversationService.pendingRoots(), conversations: at => conversationService.list(at), work: workItems(workState) });
+    const refused = pullDecision({ entry, agent, inFlight });
+    if (refused) return { kind: "refused", reason: refused };
+    if (!group || !key) return { kind: "failed", code: "pull_failed" };
+    const run = pulls.run(key, async (signal): Promise<PullOutcome> => {
+      const git = await cloneGit();
+      return git ? runPull({ git: git.git, env: git.env, top: key.top, home: homeDirectory(), signal }) : { kind: "failed", code: "git_missing" };
+    });
+    if (run === "busy") return { kind: "refused", reason: "pulling" };
+    const outcome = await run;
+    if (outcome.kind === "pulled") ready.reread(group.roots);
+    return outcome;
+  });
   handle("canvas:copy-path", { kind: "stale" }, (event, value: unknown) => fromWindow(event) ? copyCanvasPath(shellEntries(), value, text => clipboard.writeText(text)) : { kind: "stale" });
   const flow = createAddFlow({
     ls: async target => folderState(await runLs(cli, target)),
@@ -2219,6 +2261,10 @@ app.on("before-quit", (event) => {
     // After conversations: their runs hold auth leases whose working credentials are written back here.
     try { await agentAuth?.quit(); } catch (error) {
       console.error("doan: agent sign-in cleanup failed during quit", error);
+    }
+    // A fetch stops; a fast-forward already under way finishes, so the worktree is never left half-updated.
+    try { await pulls.quit(); } catch (error) {
+      console.error("doan: pull cleanup failed during quit", error);
     }
     // Each adder owns only its clones; stopping them removes their temporary directories.
     const projects = await Promise.allSettled([onboarding, addPage].map(async adder => { await adder?.quit(); }));
