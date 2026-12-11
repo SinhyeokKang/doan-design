@@ -859,7 +859,20 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   if (PLATFORM === "win32") window.webContents.on("did-navigate", () => { if (captionSurface === "panel" && !window.isDestroyed()) setCaptionSurface(window, "app"); });
   // A background launch on Windows shows the window behind the app in use and flashes its taskbar button.
   if (hidden && PLATFORM === "win32") { window.showInactive(); window.flashFrame(true); windowShown = true; revealPending = false; syncThumbnailPause(); }
+  else if (PLATFORM === "win32") focusOnLaunch(window);
   return window;
+}
+
+// Windows can open a launched window behind the app in use, where Chromium does not paint it. The foreground lock may
+// refuse focus to a process another one started (the installer's auto-launch); the taskbar button then flashes instead.
+const LAUNCH_FOCUS_CHECK_MS = 1000;
+function focusOnLaunch(window: BrowserWindow): void {
+  window.focus();
+  setTimeout(() => {
+    if (window.isDestroyed() || window.isFocused()) return;
+    window.flashFrame(true);
+    window.once("focus", () => { if (!window.isDestroyed()) window.flashFrame(false); });
+  }, LAUNCH_FOCUS_CHECK_MS);
 }
 
 // Windows: the header's menu button and F10 open the application menu as a popup under the button. Settles when the

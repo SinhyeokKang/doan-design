@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import type { BrowserWindowConstructorOptions, MenuItemConstructorOptions } from "electron";
 import { SCREENS } from "./menuState";
 
@@ -4266,6 +4266,63 @@ describe("background onboarding launch and start", () => {
     mocks.app.isActive.mockReturnValue(true);
     expect(() => mocks.app.emit("did-become-active")).not.toThrow();
     expect(window().show).not.toHaveBeenCalled();
+  });
+});
+
+// A launch on Windows brings its first window forward; where the foreground lock refuses focus, the taskbar button
+// flashes until the window gets it.
+describe("the first window's focus at launch", () => {
+  const CHECK_MS = 1000;
+  async function launch({ platform, background }: { platform: "darwin" | "win32"; background: boolean }) {
+    vi.resetModules();
+    vi.clearAllMocks();
+    mocks.app.removeAllListeners();
+    mocks.Window.instances.length = 0;
+    mocks.ipc.clear();
+    mocks.notifications.clear();
+    mocks.app.isActive.mockReturnValue(false);
+    launchPlatform.value = platform;
+    const argv = process.argv;
+    process.argv = background ? [...argv, "--doan-launch=background"] : argv;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await import("./index");
+      await vi.waitFor(() => expect(mocks.Window.instances).toHaveLength(1));
+    } finally { process.argv = argv; }
+  }
+  afterEach(() => { vi.useRealTimers(); launchPlatform.value = "darwin"; });
+
+  test("a Windows launch focuses the window and flashes it when focus is refused, until it gets focus", async () => {
+    await launch({ platform: "win32", background: false });
+    expect(window().focus).toHaveBeenCalled();
+    expect(window().showInactive).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(CHECK_MS);
+    expect(window().flashFrame).toHaveBeenCalledExactlyOnceWith(true);
+    window().emit("focus");
+    expect(window().flashFrame).toHaveBeenLastCalledWith(false);
+  });
+
+  test("a Windows launch whose window got focus does not flash", async () => {
+    await launch({ platform: "win32", background: false });
+    window().isFocused.mockReturnValue(true);
+    vi.advanceTimersByTime(CHECK_MS);
+    expect(window().flashFrame).not.toHaveBeenCalled();
+  });
+
+  test("a Windows background launch shows the window inactive and flashes without taking focus", async () => {
+    await launch({ platform: "win32", background: true });
+    expect(window().showInactive).toHaveBeenCalledOnce();
+    expect(window().flashFrame).toHaveBeenCalledExactlyOnceWith(true);
+    vi.advanceTimersByTime(CHECK_MS);
+    expect(window().focus).not.toHaveBeenCalled();
+    expect(window().flashFrame).toHaveBeenCalledOnce();
+  });
+
+  test("a macOS launch neither focuses nor flashes the window", async () => {
+    await launch({ platform: "darwin", background: false });
+    vi.advanceTimersByTime(CHECK_MS);
+    expect(window().focus).not.toHaveBeenCalled();
+    expect(window().flashFrame).not.toHaveBeenCalled();
   });
 });
 
