@@ -8,6 +8,8 @@ export interface PanelBounds {
 // The narrowest either right panel goes: its head, composer and cards still fit at 280.
 export const PANEL_MIN = 280;
 export const OVERVIEW_PANEL_DEFAULT = 280;
+// The documents panel's default is fixed, not a share of the window like the conversation's.
+export const DOCUMENTS_PANEL_DEFAULT = 320;
 const DEFAULT_FLOOR = 320;
 const DEFAULT_WINDOW_SHARE = 0.28;
 const WINDOW_SHARE_MAX = 0.5;
@@ -27,6 +29,8 @@ export interface CanvasPanelsInput {
   // A missing width is the panel's default.
   conversation: { open: boolean; width?: number };
   inspector: { open: boolean; width?: number };
+  // Absent on a canvas without documents.
+  documents?: { open: boolean; width?: number };
 }
 
 export interface CanvasPanelsLayout {
@@ -34,6 +38,8 @@ export interface CanvasPanelsLayout {
   conversation: { width: number; bounds: PanelBounds };
   // `bounds` is null when it does not fit.
   inspector: { width: number; bounds: PanelBounds | null };
+  // Its bounds leave the conversation and the inspector out.
+  documents: { width: number; bounds: PanelBounds };
   // Show inspector is unavailable while it does not, and a saved open flag stays.
   inspectorFits: boolean;
 }
@@ -43,15 +49,18 @@ export function inspectorBounds(shellWidth: number, conversationWidth = 0): Pane
   return max >= PANEL_MIN ? { min: PANEL_MIN, max } : null;
 }
 
-// The conversation is sized first, so a narrow window costs the inspector, never the conversation in use.
-export function canvasPanelsLayout({ windowWidth, shellWidth, conversation, inspector }: CanvasPanelsInput): CanvasPanelsLayout {
+// The conversation is sized first, so a narrow window costs the inspector, never the conversation in use. The documents
+// panel comes next and narrows by panelBounds' rule (below 280 too) to keep the board's 360; the inspector takes what is left.
+export function canvasPanelsLayout({ windowWidth, shellWidth, conversation, inspector, documents }: CanvasPanelsInput): CanvasPanelsLayout {
   const alone = panelBounds(windowWidth, shellWidth);
   const conversationWidth = conversation.open ? panelWidth(conversation.width, alone, canvasPanelDefault(windowWidth)) : 0;
-  const bounds = inspectorBounds(shellWidth, conversationWidth);
+  const documentsWidth = documents?.open ? panelWidth(documents.width, panelBounds(windowWidth, shellWidth, conversationWidth), DOCUMENTS_PANEL_DEFAULT) : 0;
+  const bounds = inspectorBounds(shellWidth, conversationWidth + documentsWidth);
   const inspectorWidth = bounds && inspector.open ? panelWidth(inspector.width, bounds, PANEL_MIN) : 0;
   return {
-    conversation: { width: conversationWidth, bounds: inspectorWidth > 0 ? panelBounds(windowWidth, shellWidth, inspectorWidth) : alone },
+    conversation: { width: conversationWidth, bounds: panelBounds(windowWidth, shellWidth, inspectorWidth + documentsWidth) },
     inspector: { width: inspectorWidth, bounds },
+    documents: { width: documentsWidth, bounds: panelBounds(windowWidth, shellWidth, conversationWidth + inspectorWidth) },
     inspectorFits: bounds !== null,
   };
 }
