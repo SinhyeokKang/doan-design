@@ -9,7 +9,7 @@ export type DocPageState = "shown" | "missing" | "unreadable" | "failed";
 
 // Page → window. `ready`: the page listens (send `render` and `anchor` again after it, POSTMORTEM 2026-12-07 srcdoc);
 // `state` answers the render of `rev`; `link` is a click on a link, as the page rendered its href; `escape` is Esc
-// outside an IME composition; `touch` is a click, scroll or key in the page, for stage 2's find target.
+// outside an IME composition; `touch` is a click, scroll or key in the page, for find to tell which area the person last used.
 export type DocPageMessage =
   | { type: typeof DOC_MESSAGE; kind: "ready" }
   | { type: typeof DOC_MESSAGE; kind: "state"; state: DocPageState; rev: number }
