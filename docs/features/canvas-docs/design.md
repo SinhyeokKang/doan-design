@@ -118,6 +118,12 @@ PRODUCT §3 Out of scope 2(Enforcing a canvas format)는 Doan이 읽는 최소 �
 
 `/design-draft canvas-docs`로 그린다. 파일은 `.doan/canvases/00-upcoming/canvas-docs.html`(canvas id `canvas-docs`)이고, 구현 뒤 `03-canvas/`로 옮긴다. frame은 다음과 같다.
 - **헤더 탭**: 문서 없음, 문서 2개, 넘침. 탭 스타일은 사용자가 Chrome 브라우저 탭 같은 모양을 선호한다. 그래서 Chrome형을 포함해 여러 스타일을 나란히 그려 보여 주고, 사용자가 고른다.
+  - 사용자 요청: 배치와 스타일을 최대한 다양하게 나란히 보여 준다. 최소한 다음 안을 그린다.
+    - 헤더 위 별도 탭 줄(Chrome형, 선택 탭이 헤더와 이어짐)
+    - 헤더 아래 별도 탭 줄(밑줄형, segmented형)
+    - 브레드크럼의 캔버스 이름 자리를 탭으로 바꾸는 안
+    - 그 밖에 draft 작성자가 볼 만하다고 판단한 안
+  - 확대·축소 컨트롤러(zoom과 Reload)는 헤더에 남기기 애매하면 보드 위에 겹치는 요소로 옮겨도 된다(사용자 허용). 기존 floating toolbar 근처 등 옮긴 안도 함께 그린다. 옮기면 shipped 헤더가 바뀌므로 docs/design/canvas.md 측정값 갱신이 tasks의 문서 task에 들어간다.
 - **문서 탭 본문**: 표, 체크리스트, 코드, mermaid, 이미지, 긴 문서
 - **보드 도구**: 문서 탭에서 숨기거나 비활성
 - **오류 탭**: 없음, 범위 밖, 렌더 실패
