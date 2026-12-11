@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { lstatSync } from "node:fs";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { drainOutput, OwnedGroup } from "../conversation/process";
 import { spawnOptions } from "../platform";
 import { readRegularFileSync } from "../regularFile";
@@ -45,17 +45,28 @@ export function gitArgs(top: string, step: PullStep): string[] {
   }
 }
 
-// Settings git documents as naming a program to run. A credential helper by bare name with plain arguments runs
-// git-credential-<name> from the person's PATH and stays allowed, as do Git LFS filters; git runs that line through the
-// shell, so anything a shell would read as more than words is refused.
+// Settings git or Git LFS documents as naming a program to run, and those that move where the fast-forward writes.
+// Allowed: a credential helper by bare name (git-credential-<name> from the person's PATH) and the standard Git LFS
+// filter lines exactly as `git lfs install` writes them.
+const LFS_FILTERS: Record<string, readonly string[]> = {
+  clean: ["git-lfs clean -- %f"],
+  smudge: ["git-lfs smudge -- %f", "git-lfs smudge --skip -- %f"],
+  process: ["git-lfs filter-process", "git-lfs filter-process --skip"],
+};
+const GIT_TRUE = ["true", "yes", "on", "1"];
 export function unsafeRepoConfig(entries: readonly ConfigEntry[]): string | null {
   for (const { section, subsection, key, value, name } of entries) {
+    const lfs = section === "lfs" && subsection !== null;
     const unsafe =
-      (section === "core" && subsection === null && ["sshcommand", "gitproxy", "askpass", "alternaterefscommand"].includes(key)) ||
+      (section === "core" && subsection === null && ["sshcommand", "gitproxy", "askpass", "alternaterefscommand", "worktree"].includes(key)) ||
+      (section === "core" && subsection === null && key === "bare" && GIT_TRUE.includes(value.toLowerCase())) ||
       (section === "remote" && subsection !== null && ["uploadpack", "receivepack", "vcs"].includes(key)) ||
-      (section === "filter" && subsection !== null && ["clean", "smudge", "process"].includes(key) && !/^git-lfs(\s|$)/.test(value)) ||
+      (section === "filter" && subsection !== null && key in LFS_FILTERS && !LFS_FILTERS[key]!.includes(value.trim())) ||
       (section === "gpg" && key === "program") ||
-      (section === "credential" && key === "helper" && value !== "" && !/^[A-Za-z0-9][\w.-]*( +[\w.=:@+-]+)*$/.test(value));
+      (section === "credential" && key === "helper" && value !== "" && !/^[A-Za-z0-9][\w.-]*$/.test(value)) ||
+      (section === "lfs" && subsection === null && key === "standalonetransferagent" && value !== "") ||
+      (lfs && /^customtransfer\./i.test(subsection) && key === "path") ||
+      (lfs && /^extension\./i.test(subsection) && (key === "clean" || key === "smudge"));
     if (unsafe) return name;
   }
   return null;
@@ -119,7 +130,8 @@ export function readRepoConfig(top: string, home: string): RepoRead {
     for (const entry of parsed) {
       entries.push(entry);
       if (entry.key !== "path" || !((entry.section === "include" && entry.subsection === null) || entry.section === "includeif")) continue;
-      if (entry.value.startsWith("~") && !entry.value.startsWith("~/")) return false;
+      // `%(prefix)/` points under git's installation, outside the files this reader can vouch for.
+      if ((entry.value.startsWith("~") && !entry.value.startsWith("~/")) || entry.value.startsWith("%(prefix)/")) return false;
       const path = entry.value.startsWith("~/") ? join(home, entry.value.slice(2)) : isAbsolute(entry.value) ? resolve(entry.value) : resolve(dirname(file), entry.value);
       if (chain.length >= MAX_INCLUDE_DEPTH || chain.includes(path) || ++reads > MAX_INCLUDE_READS) return false;
       // git skips a missing include, so it adds nothing.
@@ -169,11 +181,24 @@ export interface PullRequest {
   signal?: AbortSignal;
 }
 
-export async function runPull(request: PullRequest): Promise<PullOutcome> {
+// The config as git will read it, or why Pull refuses it.
+function checkedConfig(request: PullRequest): Extract<RepoRead, { ok: true }> | PullOutcome {
   const repo = readRepoConfig(request.top, request.home);
   if (!repo.ok) return { kind: "failed", code: repo.reason === "unreadable" ? "repository_config" : "pull_failed" };
   const key = unsafeRepoConfig(repo.entries);
-  if (key !== null) return { kind: "failed", code: "repository_config", key };
+  return key === null ? repo : { kind: "failed", code: "repository_config", key };
+}
+
+// Relative entries would resolve helpers and remote programs against the repository git runs in.
+function absolutePath(env: Record<string, string>): Record<string, string> {
+  return env.PATH === undefined ? env : { ...env, PATH: env.PATH.split(delimiter).filter(entry => entry !== "" && isAbsolute(entry)).join(delimiter) };
+}
+
+export async function runPull(request: PullRequest): Promise<PullOutcome> {
+  const stopped: PullOutcome = { kind: "failed", code: "pull_failed" };
+  if (request.signal?.aborted) return stopped;
+  const repo = checkedConfig(request);
+  if (!("ok" in repo)) return repo;
   if ("detached" in repo.head) return { kind: "refused", reason: "detached" };
   const branch = repo.head.branch;
   // The last value wins, as in git.
@@ -182,7 +207,7 @@ export async function runPull(request: PullRequest): Promise<PullOutcome> {
   if (!remote || !ref) return { kind: "failed", code: "no_upstream", branch };
   const remoteBranch = ref.replace(/^refs\/heads\//, "");
   // English messages, so pullFailure can read them.
-  const env = { ...request.env, LC_ALL: "C" };
+  const env = { ...absolutePath(request.env), LC_ALL: "C" };
   const start = request.spawn ?? spawnGit;
   const git = async (step: PullStep, limitMs?: number) => {
     const run = start(request.git, gitArgs(request.top, step), env);
@@ -204,11 +229,17 @@ export async function runPull(request: PullRequest): Promise<PullOutcome> {
   const before = await git({ kind: "head" });
   if (before.code === null) return failed("fetch", before);
   const from = before.code === 0 ? before.stdout : null;
+  // A quit is checked between steps too: its abort may have come before this step's listener existed.
+  if (request.signal?.aborted) return stopped;
   const fetched = await git({ kind: "fetch", remote, ref }, request.fetchTimeoutMs ?? FETCH_TIMEOUT_MS);
   if (fetched.code !== 0 || fetched.timedOut) return failed("fetch", fetched);
   const named = await git({ kind: "upstream" });
   if (named.code !== 0) return failed("merge", named);
   const upstream = named.stdout;
+  // The shared config can change during a long fetch (an agent in another worktree), so it is judged again.
+  const again = checkedConfig(request);
+  if (!("ok" in again)) return again;
+  if (request.signal?.aborted) return stopped;
   const merged = await git({ kind: "merge" });
   if (merged.code !== 0) return failed("merge", merged, upstream);
   const after = await git({ kind: "head" });

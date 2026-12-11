@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { configEntries } from "./gitConfig";
 import { cloneEnv } from "./clone";
@@ -49,17 +49,33 @@ describe("unsafeRepoConfig", () => {
       ["[credential]\n\thelper = /usr/local/bin/helper", "credential.helper"],
       ["[credential \"https://example.com\"]\n\thelper = ./helper", "credential.https://example.com.helper"],
       ["[credential]\n\thelper = C:\\\\tools\\\\helper.exe", "credential.helper"],
-      // git runs a helper by name through the shell as `git credential-<value>`.
-      ["[credential]\n\thelper = \"x; touch /tmp/p\"", "credential.helper"],
-      ["[credential]\n\thelper = \"x $(touch p)\"", "credential.helper"],
-      ["[credential]\n\thelper = x | sh", "credential.helper"],
-      ["[remote \"origin\"]\n\tvcs = evil", "remote.origin.vcs"],
+      // Only a bare helper name passes.
+      ["[credential]\n\thelper = \"x; y\"", "credential.helper"],
+      ["[credential]\n\thelper = \"x $(y)\"", "credential.helper"],
+      ["[credential]\n\thelper = x | y", "credential.helper"],
+      ["[credential]\n\thelper = cache --timeout=3600", "credential.helper"],
+      ["[credential]\n\thelper = store --file=x", "credential.helper"],
+      ["[remote \"origin\"]\n\tvcs = other", "remote.origin.vcs"],
+      // Filters other than the standard Git LFS lines.
+      ["[filter \"lfs\"]\n\tsmudge = \"git-lfs smudge -- %f; true\"", "filter.lfs.smudge"],
+      ["[filter \"lfs\"]\n\tclean = git-lfs clean -- %f && true", "filter.lfs.clean"],
+      ["[filter \"lfs\"]\n\tprocess = git-lfs filter-process | cat", "filter.lfs.process"],
+      ["[filter \"lfs\"]\n\tprocess = git-lfs", "filter.lfs.process"],
+      // Git LFS's own programs.
+      ["[lfs \"customtransfer.x\"]\n\tpath = /tmp/agent", "lfs.customtransfer.x.path"],
+      ["[lfs]\n\tstandalonetransferagent = x", "lfs.standalonetransferagent"],
+      ["[lfs \"extension.x\"]\n\tclean = x %f", "lfs.extension.x.clean"],
+      ["[lfs \"extension.x\"]\n\tsmudge = x %f", "lfs.extension.x.smudge"],
+      // Where the fast-forward writes.
+      ["[core]\n\tworktree = /elsewhere", "core.worktree"],
+      ["[core]\n\tbare = true", "core.bare"],
     ] as const) expect(unsafeRepoConfig(entries(text)), text).toBe(name);
   });
 
   it("allows Git LFS filters, credential helpers by name, a helper reset and keys that run nothing", () => {
     const text = "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\tprocess = git-lfs filter-process\n\trequired = true\n" +
-      "[credential]\n\thelper =\n\thelper = osxkeychain\n\thelper = cache --timeout=3600\n[remote \"origin\"]\n\turl = git@example.com:a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[core]\n\tbare = false\n";
+      "[filter \"lfs\"]\n\tsmudge = git-lfs smudge --skip -- %f\n\tprocess = git-lfs filter-process --skip\n[lfs]\n\turl = https://example.com/lfs\n" +
+      "[credential]\n\thelper =\n\thelper = osxkeychain\n\thelper = manager-core\n[remote \"origin\"]\n\turl = git@example.com:a/b.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n[core]\n\tbare = false\n";
     expect(unsafeRepoConfig(entries(text))).toBeNull();
     expect(unsafeRepoConfig([])).toBeNull();
   });
@@ -163,6 +179,12 @@ describe("readRepoConfig and worktreeTop", () => {
     expect(read.ok && read.entries.some(entry => entry.name === "core.askPass")).toBe(true);
     mkdirSync(join(base, "dir.config"));
     run(local, "config", "include.path", join(base, "dir.config"));
+    expect(readRepoConfig(local, temp())).toEqual({ ok: false, reason: "unreadable" });
+  });
+
+  it("calls an include relative to git's install prefix unreadable, since it lies outside the repository's files", () => {
+    const { local } = repos();
+    run(local, "config", "include.path", "%(prefix)/etc/extra.config");
     expect(readRepoConfig(local, temp())).toEqual({ ok: false, reason: "unreadable" });
   });
 
@@ -302,6 +324,46 @@ describe("runPull with real git and a local bare remote", () => {
     expect(run(local, "status", "--porcelain")).toBe("");
     const pid = Number(readFileSync(pidFile, "utf8"));
     expect(() => process.kill(pid, 0)).toThrow();
+  });
+
+  it("reads the config again before the fast-forward, and refuses one that changed to run a program meanwhile", async () => {
+    const { local, push } = repos();
+    push("b.txt", "2\n");
+    const before = head(local), calls: string[][] = [];
+    const spy: GitSpawn = (command, args, environment) => {
+      calls.push(args);
+      if (args.includes("fetch")) run(local, "config", "core.sshCommand", "ssh -i k");
+      return spawnGit(command, args, environment);
+    };
+    expect(await pull(local, { spawn: spy })).toEqual({ kind: "failed", code: "repository_config", key: "core.sshCommand" });
+    expect(calls.some(args => args.includes("merge"))).toBe(false);
+    expect(head(local)).toBe(before);
+  });
+
+  it("starts neither the fetch nor the fast-forward once quit aborted it, between steps too", async () => {
+    const { local, push } = repos();
+    push("b.txt", "2\n");
+    const aborted = new AbortController(); aborted.abort();
+    const calls: string[][] = [];
+    const spy: GitSpawn = (command, args, environment) => { calls.push(args); return spawnGit(command, args, environment); };
+    await pull(local, { spawn: spy, signal: aborted.signal });
+    expect(calls).toEqual([]);
+    const late = new AbortController(), after: string[][] = [];
+    const abortOnFetch: GitSpawn = (command, args, environment) => { after.push(args); const started = spawnGit(command, args, environment); if (args.includes("fetch")) void started.exit.then(() => late.abort()); return started; };
+    const before = head(local);
+    await pull(local, { spawn: abortOnFetch, signal: late.signal });
+    expect(after.some(args => args.includes("merge"))).toBe(false);
+    expect(head(local)).toBe(before);
+  });
+
+  it("runs git with only the absolute PATH entries, so nothing resolves inside the repository", async () => {
+    const { local } = repos();
+    const seen: string[] = [];
+    const spy: GitSpawn = (command, args, environment) => { seen.push(environment.PATH ?? ""); return spawnGit(command, args, environment); };
+    const absolute = (process.env.PATH ?? "/usr/bin:/bin").split(delimiter).filter(entry => isAbsolute(entry)).join(delimiter);
+    await pull(local, { spawn: spy, env: { ...env, PATH: ["bin", ".", "", absolute].join(delimiter) } });
+    expect(seen.length).toBeGreaterThan(0);
+    for (const path of seen) expect(path).toBe(absolute);
   });
 
   it("calls a git that cannot start missing", async () => {

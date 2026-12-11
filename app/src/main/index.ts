@@ -986,9 +986,11 @@ function isFolder(path: string): boolean {
 
 // The project menu's Pull, one per repository. The menu reads which registered roots it holds up.
 const pulls = new PullRunner(() => send("pull:changed", pullStates()));
+// Real paths, so two worktrees reaching one repository through different links share one pull.
 function pullKey(top: string): { top: string; common: string } | null {
   const dirs = gitDirs(top);
-  return "commonDir" in dirs ? { top, common: dirs.commonDir } : null;
+  if (!("commonDir" in dirs)) return null;
+  try { return { top: realpathSync.native(top), common: realpathSync.native(dirs.commonDir) }; } catch { return null; }
 }
 function pullStates(): PullState[] {
   const running = pulls.pulling();
