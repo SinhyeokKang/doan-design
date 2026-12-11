@@ -1734,3 +1734,154 @@ test("on macOS the same button opens the one combined dialog, with no menu", asy
   click("Add file or folder");
   expect(doan.chooseConfigPath).toHaveBeenCalledExactlyOnceWith(ROOT, "serve");
 });
+
+// The ImageWell beside the title (design.md 'renderer — Project Settings ImageWell').
+const { ProjectImageWell } = await import("./ProjectImageWell");
+describe("the project image well", () => {
+  const IMAGE = { kind: "available" as const, root: ROOT, path: `${ROOT}/.doan/thumbnail.png` };
+  const withImage = (hash?: string): FolderEntry => ({ ...listed(), projectImage: { ...IMAGE, ...(hash ? { hash } : {}) } });
+  const well = () => all(tree).find(element => element.type === ProjectImageWell)!;
+  const wellProps = () => well().props as Parameters<typeof ProjectImageWell>[0];
+  const header = () => all(tree).find(element => element.type === "header" && classes(element).includes("settings-header"))!;
+  const failure = () => byClass("project-image-msg")[0];
+  const drag = (types: { kind: string; type: string }[], files: { type: string; path: string; directory?: boolean }[] = []) => {
+    const event = {
+      preventDefault: vi.fn(), stopPropagation: vi.fn(),
+      dataTransfer: { types: ["Files"], dropEffect: "copy", items: types.map(item => ({ ...item, webkitGetAsEntry: () => ({ isDirectory: files.find(file => file.type === item.type)?.directory ?? false }) })), files: files.map(file => ({ type: file.type, path: file.path })) },
+    };
+    return event;
+  };
+  beforeEach(() => {
+    doan.writeProjectImage = vi.fn(async (request: { root: string }) => ({ kind: "thumbnail", root: request.root, path: IMAGE.path, cleared: false }));
+    doan.chooseConfigPath = vi.fn(async () => ({ kind: "selected", choiceId: "img1", path: "/Users/alex/Desktop/cover.png" }));
+    doan.droppedPath = vi.fn((file: { path: string }) => file.path);
+  });
+
+  test("sits outside the h1 in the title row; the h1, its id and the main's name are unchanged", async () => {
+    await open({ entries: [withImage()] });
+    const row = byClass("project-settings-title-row")[0]!;
+    const children = all(row.props.children as ReactNode);
+    expect(children.some(element => element.type === ProjectImageWell)).toBe(true);
+    expect(children.some(element => element.type === "h1")).toBe(true);
+    expect(heading().props.id).toBe("project-settings-title");
+    expect(all(heading().props.children as ReactNode).some(element => classes(element).includes("shell-thumbnail"))).toBe(false);
+    expect(words(heading().props.children)).toBe("acme-webmain");
+    expect(all(tree).find(element => element.type === "main")!.props["aria-labelledby"]).toBe("project-settings-title");
+  });
+
+  test("an empty well adds an image; one with an image is the menu button", async () => {
+    await open({ entries: [withImage()] });
+    expect(wellProps().view).toMatchObject({ kind: "button", label: "Add project image", menu: false, disabled: false });
+    render({ entries: [withImage("h1")] });
+    expect(wellProps().view).toMatchObject({ kind: "button", label: "Project image", menu: true });
+    expect(wellProps().root).toBe(ROOT);
+  });
+
+  test("a press picks a file with the page locked and the well busy, then writes it through the opened worktree", async () => {
+    let pick!: (value: unknown) => void;
+    doan.chooseConfigPath = vi.fn(() => new Promise(resolve => { pick = resolve; }));
+    await open({ entries: [withImage()] });
+    wellProps().onChoose(); render();
+    expect(doan.chooseConfigPath).toHaveBeenCalledExactlyOnceWith(ROOT, "thumbnail");
+    expect(wellProps().view).toMatchObject({ busy: true, disabled: true });
+    expect(onState().at(-1)).toBe(true);
+    pick({ kind: "selected", choiceId: "img1", path: "/Users/alex/Desktop/cover.png" }); await flush(); render();
+    expect(doan.writeProjectImage).toHaveBeenCalledExactlyOnceWith({ root: ROOT, op: "setThumbnail", choiceId: "img1" });
+    expect(wellProps().view).toMatchObject({ busy: false, disabled: false });
+    expect(onState().at(-1)).toBe(false);
+    expect(failure()).toBeUndefined();
+  });
+
+  test("a cancelled pick writes nothing", async () => {
+    doan.chooseConfigPath = vi.fn(async () => ({ kind: "cancelled" }));
+    await open({ entries: [withImage()] });
+    wellProps().onChoose(); await flush(); render();
+    expect(doan.writeProjectImage).not.toHaveBeenCalled();
+    expect(failure()).toBeUndefined();
+  });
+
+  test("a refused image leaves its line in the header, under the lead, until the next action starts", async () => {
+    doan.writeProjectImage = vi.fn(async () => ({ kind: "error", code: "image_too_large", message: "too large" }));
+    await open({ entries: [withImage()] });
+    wellProps().onChoose(); await flush(); render();
+    expect(failure()!.props.role).toBe("alert");
+    expect(words(failure()!.props.children)).toBe("Couldn’t use this image because it’s larger than 20 MB.");
+    expect(all(header().props.children as ReactNode)).toContain(failure());
+    doan.chooseConfigPath = vi.fn(() => new Promise(() => {}));
+    wellProps().onChoose(); render();
+    expect(failure()).toBeUndefined();
+  });
+
+  test("Remove Image clears the file with no confirmation; a failure says remove", async () => {
+    doan.writeProjectImage = vi.fn(async () => ({ kind: "error", code: "thumbnail_write_failed", message: "permission denied" }));
+    await open({ entries: [withImage("h1")] });
+    wellProps().onRemove(); await flush(); render();
+    expect(doan.writeProjectImage).toHaveBeenCalledExactlyOnceWith({ root: ROOT, op: "clearThumbnail" });
+    expect(confirmation()).toBeUndefined();
+    expect(words(failure()!.props.children)).toBe("Couldn’t remove the project image: permission denied");
+  });
+
+  test("the whole header takes one dragged image; the highlight is the well's; a drop writes the file's path", async () => {
+    await open({ entries: [withImage()] });
+    const over = drag([{ kind: "file", type: "image/png" }]);
+    (header().props.onDragEnter as (event: unknown) => void)(over); render();
+    (header().props.onDragOver as (event: unknown) => void)(over); render();
+    expect(over.preventDefault).toHaveBeenCalled();
+    expect(over.dataTransfer.dropEffect).toBe("copy");
+    expect(wellProps().dropping).toBe(true);
+    const dropped = drag([{ kind: "file", type: "image/png" }], [{ type: "image/png", path: "/Users/alex/Desktop/cover.png" }]);
+    (header().props.onDrop as (event: unknown) => void)(dropped); await flush(); render();
+    expect(dropped.preventDefault).toHaveBeenCalled();
+    expect(wellProps().dropping).toBe(false);
+    expect(doan.writeProjectImage).toHaveBeenCalledExactlyOnceWith({ root: ROOT, op: "setThumbnail", path: "/Users/alex/Desktop/cover.png" });
+  });
+
+  test("two files, a folder or another type are refused while dragging, with no highlight and nothing written", async () => {
+    await open({ entries: [withImage()] });
+    for (const types of [[{ kind: "file", type: "image/png" }, { kind: "file", type: "image/png" }], [{ kind: "file", type: "" }], [{ kind: "file", type: "image/svg+xml" }]]) {
+      const over = drag(types);
+      (header().props.onDragEnter as (event: unknown) => void)(over); render();
+      (header().props.onDragOver as (event: unknown) => void)(over); render();
+      expect(over.preventDefault).toHaveBeenCalled();
+      expect(over.dataTransfer.dropEffect).toBe("none");
+      expect(wellProps().dropping).toBe(false);
+      (header().props.onDragLeave as (event: unknown) => void)(over); render();
+    }
+    const folder = drag([{ kind: "file", type: "image/png" }], [{ type: "image/png", path: "/Users/alex/Desktop/pics.png", directory: true }]);
+    (header().props.onDrop as (event: unknown) => void)(folder); await flush(); render();
+    expect(doan.writeProjectImage).not.toHaveBeenCalled();
+  });
+
+  test("an unavailable well takes no drop and opens nothing", async () => {
+    await open({ entries: [{ ...listed(), projectImage: { kind: "unavailable", reason: "mainNotSetUp", main: "/Users/alex/code/acme" } }] });
+    expect(wellProps().view).toMatchObject({ disabled: true, description: "Set up the main checkout (~/code/acme) to add a project image." });
+    const over = drag([{ kind: "file", type: "image/png" }]);
+    (header().props.onDragOver as (event: unknown) => void)(over); render();
+    expect(over.dataTransfer.dropEffect).toBe("none");
+    wellProps().onChoose(); await flush();
+    expect(doan.chooseConfigPath).not.toHaveBeenCalledWith(ROOT, "thumbnail");
+  });
+
+  test("another section's write locks the well", async () => {
+    let finish!: (value: unknown) => void;
+    doan.writeConfig = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    await open({ entries: [withImage("h1")] });
+    click("Clear"); render();
+    expect(wellProps().view).toMatchObject({ disabled: true, busy: false });
+    finish({ ...CONFIG, tokenCss: undefined }); await flush(); render();
+    expect(wellProps().view).toMatchObject({ disabled: false });
+  });
+
+  test("a problem worktree shows the image as a plain thumbnail", async () => {
+    await open({ entries: [{ ...missing(), projectImage: { ...IMAGE, hash: "h1" } }] });
+    expect(wellProps().view).toEqual({ kind: "static" });
+  });
+
+  test("the menu closes when the file changes outside", async () => {
+    await open({ entries: [withImage("h1")] });
+    wellProps().onMenu(true, null); render();
+    expect(wellProps().menu.open).toBe(true);
+    render({ entries: [withImage("h2")] }); render();
+    expect(wellProps().menu.open).toBe(false);
+  });
+});

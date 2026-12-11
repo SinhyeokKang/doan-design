@@ -991,3 +991,16 @@ describe("focus recovery with folders", () => {
     expect(recoveryKey(previous, [project, ds, top], inputs.key)).toBe(ds.key);
   });
 });
+
+// A project image sits in the same `.shell-thumbnail` directly in `.shell-lead`, so the hover and keyboard-focus rule
+// above hides it for the chevron exactly as it hides the hue and initial.
+it("gives a project row's image thumbnail the chevron's place on hover, as the hue and initial", async () => {
+  const { projectImages } = await import("./projectImageStore");
+  vi.stubGlobal("window", { doan: { getProjectImage: vi.fn(async () => ({ hash: "h1", bytes: new Uint8Array([1]) })) } });
+  vi.stubGlobal("URL", Object.assign(Object.create(URL) as typeof URL, { createObjectURL: vi.fn(() => "blob:demo"), revokeObjectURL: vi.fn() }));
+  try {
+    projectImages.setFolders([{ ...entry, projectImage: { kind: "available", root: "/repo", path: "/repo/.doan/thumbnail.png", hash: "h1" } }]);
+    for (let i = 0; i < 4; i++) await Promise.resolve();
+    expect(render(null)).toContain('<span class="shell-lead"><span class="shell-thumbnail has-image" aria-hidden="true"><img src="blob:demo" alt="" draggable="false"/></span><button type="button" class="shell-disclosure"');
+  } finally { projectImages.setFolders([]); vi.unstubAllGlobals(); }
+});
