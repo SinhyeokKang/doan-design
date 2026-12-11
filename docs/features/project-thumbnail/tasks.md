@@ -1,11 +1,11 @@
 # project-thumbnail — tasks
 
-`doan_change_project_config`(`controlTools.ts`), export(`cli/internal/export/`), guide(`skill.md`)는 canvas-docs(`feat/canvas-docs`)와 겹친다. 구현은 canvas-docs가 develop에 merge된 뒤 시작한다(`gh pr list --head feat/canvas-docs --state merged`로 확인).
+`doan_change_project_config`(`controlTools.ts`), export(`cli/internal/export/`), guide(`skill.md`)는 canvas-docs(`feat/canvas-docs`)와 겹치고, guide(`skill.md`)와 `controlTools.ts`는 frame-hierarchy(`feat/frame-hierarchy`)와도 겹친다. 세 feature를 병렬로 진행한다. 겹치는 batch(guide, 앱 제어, export)는 이 run의 마지막에 두고, 먼저 merge된 feature가 있으면 `origin/develop`을 merge한 뒤 진행한다. guide 용량은 나중에 merge되는 쪽이 맞춘다.
 
 ## 0 — 시작 전
 
 1. `/design-draft project-thumbnail`로 draft(`project-image-well`)를 그리고, 독립 리뷰 뒤 사용자가 확정한다.
-   - Verify: design.md에 확정 기록(커밋 해시). `doan check --json .doan/canvases/00-upcoming/project-image-well.html` errors 0.
+   - 완료: 독립 리뷰 PASS 뒤 사용자가 확정했다(`b9d1a739b`, design.md 기록).
 
 ## 커밋 1: Go 순수 함수 (`test:` 뒤 `feat:`)
 
@@ -49,7 +49,7 @@
 ## 확인과 eval
 
 12. `/runtime-test`
-    - 넣기(클릭, 끌어놓기), 바꾸기, 지우기, 실패(SVG, 큰 파일, 손상 파일, 여러 파일), 잠김, 비활성(메인 미설정), 읽기 전용(problem worktree).
+    - 넣기(클릭, 끌어놓기), 바꾸기, 지우기, 실패(SVG, 큰 파일, 손상 파일, 애니메이션), 끄는 동안 거절(여러 파일, 폴더), 잠김, 비활성(메인 미설정), 읽기 전용(problem worktree).
     - 다른 worktree에서 바꿔도 모든 worktree와 표면이 같은 이미지를 보인다. 두 worktree에서 거의 동시에 쓸 때 마지막 쓰기가 남는다. 파일을 바깥에서 바꾸거나 지우거나 git pull할 때(Project Settings가 열린 상태 포함) 다시 그려진다. 앱이 꺼진 동안 쓴 파일이 다음 실행에 보인다. 실행 때 깜박이지 않는다.
     - Keep out of Git과 Include in Git 각각에서 `git status`가 메인 checkout에만 나온다.
     - 앱 제어 `thumbnail_set`(범위 안 경로, 밖 경로 거절)과 `thumbnail_clear`.
