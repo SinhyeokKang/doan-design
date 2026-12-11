@@ -4,7 +4,8 @@ import type { McpAddReply, McpFailure, McpRowDto, McpServerDto, McpSnapshot } fr
 import type { ConnectorAction, ConnectorStatus } from "../main/mcpConnectors/state";
 import { MCP_PROVIDERS, PRESETS, type McpProvider } from "../main/mcpConnectors/presets";
 import type { PreferencesNotice, PreferencesSnapshot } from "../main/preferences";
-import { PROVIDER_NAMES, windowPlatform, type Button, type Notice } from "./agentAuthView";
+import { PROVIDER_NAMES, type Button, type Notice } from "./agentAuthView";
+import { windowPlatform } from "./windowPlatform";
 
 // States come from main (service.ts, state.ts connectorState), never re-judged here; this only words them.
 

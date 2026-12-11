@@ -1,18 +1,11 @@
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { authStatus, initialAuthState } from "../main/agentAuth/state";
 import type { ToolFacts } from "../main/agentAuth/types";
-import { installRowView, providerView, windowPlatform } from "./agentAuthView";
+import { installRowView, providerView } from "./agentAuthView";
 import { mcpFailureText } from "./mcpConnectorsView";
 
-const host = globalThis as { doan?: { platform: string } };
-afterEach(() => { delete host.doan; });
+afterEach(() => { vi.unstubAllGlobals(); });
 const FACTS: ToolFacts = { cli: "found", version: "supported", tools: "ready" };
-
-test("reads the window's platform from preload, darwin without it", () => {
-  expect(windowPlatform()).toBe("darwin");
-  host.doan = { platform: "win32" };
-  expect(windowPlatform()).toBe("win32");
-});
 
 test("an npm-only Claude Code reads as needing the native install, with the same Install button", () => {
   const view = providerView(authStatus(initialAuthState("claude", null), { ...FACTS, cli: "missing", npmOnly: true }, 1));
@@ -30,8 +23,16 @@ test("Windows install guidance names PowerShell and Enter", () => {
 });
 
 test("Windows storage failures say to try again instead of naming the Keychain", () => {
-  host.doan = { platform: "win32" };
+  vi.stubGlobal("window", { doan: { platform: "win32" } });
   const state = { ...initialAuthState("claude", null), error: { code: "storage_failed" as const }, phase: "error" as const };
   expect(providerView(authStatus(state, FACTS, 1)).notice?.body).toBe("Couldn’t save this connection securely. Sign in again.");
   expect(mcpFailureText("storage_failed", "claude", "Notion")).toBe("Couldn’t save this connection securely. Try again.");
+});
+
+test("the prototype window's preload counts as Windows too", () => {
+  vi.stubGlobal("window", { doanPrototype: { platform: "win32" } });
+  const state = { ...initialAuthState("claude", null), error: { code: "storage_failed" as const }, phase: "error" as const };
+  expect(providerView(authStatus(state, FACTS, 1)).notice?.body).toBe("Couldn’t save this connection securely. Sign in again.");
+  expect(installRowView({ cause: "cli_missing" }, { provider: "codex", action: "install", result: "terminal", checked: false }, "Codex").helper)
+    .toBe("PowerShell is open with the install command. Press Enter there, then come back to Doan.");
 });

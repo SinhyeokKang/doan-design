@@ -27,7 +27,7 @@ const MESSAGES: Record<OnboardingSocketErrorCode, string> = {
   destination_exists: "Something already exists at that destination.",
 };
 // The renderer imports these messages, so the platform is read where each process has it: main's process.platform,
-// the window's preload value (platform.ts and agentAuthView.ts windowPlatform make the same darwin/win32 split).
+// the window's preload value (platform.ts and renderer/windowPlatform.ts make the same darwin/win32 split).
 const host = globalThis as { process?: { platform?: string }; doan?: { platform?: unknown } };
 const WINDOWS = host.process?.platform === "win32" || host.doan?.platform === "win32";
 export const OPERATION_MESSAGES: Record<OnboardingOperationErrorCode, string> = {

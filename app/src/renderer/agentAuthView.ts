@@ -3,6 +3,7 @@ import type { AuthAttempt, AuthErrorCode, AuthStatusDto, Provider, StoredProvide
 import type { InstallResult } from "../main/installCommand";
 import type { SettingsTarget } from "./settingsSections";
 import type { Platform } from "../platform/labels";
+import { windowPlatform } from "./windowPlatform";
 
 // Shared by onboarding, Settings, Home and conversations. States come from agent-auth DTOs only, never re-judged here.
 export const PROVIDER_NAMES: Record<Provider, string> = { claude: "Claude Code", codex: "Codex", grok: "Grok Build", antigravity: "Antigravity", copilot: "GitHub Copilot" };
@@ -38,8 +39,6 @@ function button<C extends string>(command: C, label: string, variant: Button["va
 }
 function alert<C extends string>(body: string, actions: Button<C>[], title?: string): Notice<C> { return { role: "alert", spinner: false, ...(title ? { title } : {}), body, actions }; }
 function progress(title: string, actions: AuthButton[], body?: string): Notice { return { role: "status", spinner: true, title, ...(body ? { body } : {}), actions }; }
-// The window's platform from preload (window.doan.platform); darwin where there is none.
-export function windowPlatform(): Platform { return (globalThis as { doan?: { platform?: unknown } }).doan?.platform === "win32" ? "win32" : "darwin"; }
 
 function disable(view: ProviderView): ProviderView {
   const off = (b: AuthButton): AuthButton => ({ ...b, disabled: true });
