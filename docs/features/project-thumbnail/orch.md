@@ -71,3 +71,9 @@
 - develop merge: PR #617(hold-Z zoom) → `26e54c73d`(충돌 없음). E export 커밋은 #617의 viewer·digest와 겹치므로 G가 rebase하며 맞춘다
 - R-E: 🔴0 🟡1 ⚪3. 🟡1(메인의 `.doan`이 링크면 export가 바깥 PNG를 넣음) 고침 — G의 후속 작업. digest 변경은 받아들임
 - merge 뒤 HEAD: `viewerInspect --check`·`go test ./cli/...`·typecheck PASS
+- G 완료: `ddf7e83d2` guide 압축(최악 5760→5553, 썸네일 줄 포함 5591, 여유 169). `TestSkillGuideOpenCommand` 고정 5개 제거(CLI nextSteps가 같은 문장을 낸다는 근거). eval 후보 O1·O2·O4·R8e·R13b·W6b·W12·W13·W25. 후속: rebase + export 🟡1(dispatch `ctx_cb97f85ced1b`). R-G: dispatch `ctx_6055014bf793`
+- 사용량 한도로 멈춘 지점(다음 세션이 여기서 잇는다):
+  - D 완료(미통합): `pt-d`의 `9cbdebb23`·`07df338d9`·`7bbbb6632`, 전체 app test 22205 PASS(작업자 보고). `controlOperations.ts`를 최소로 고침(소유 밖), begin과 CLI 읽기 사이 틈은 deferred. 독립 리뷰 아직 안 함.
+  - E/G(미통합): `pt-e`를 `feat/project-thumbnail` 위로 rebase함. export·guide 줄·guide 압축·`f661c7bbe` fix(export, `.doan` 링크 거절). 전체 Go gate·viewerInspect·exportViewer 566 PASS(작업자 보고).
+  - R-G: 🔴0 🟡2(`.scratch/review-G.md`): `inspection_stale` 회복 문장과 `(changed args: request_conflict)` 제거를 되돌려야 함 → G에 fix 보내기. 권장 eval: O1·O2·O4·O5·O6·R8e·R13b·W6b·W7·W8·W9·W12·W13·W25.
+  - 남은 것: G fix → D 리뷰 → D·E/G cherry-pick 통합 → `/verify --eval` → T(runtime-test, 빈 칸 200 ms 측정 포함) → V(agent-eval·control-eval) → Z(문서 승격·draft 이동) → push·PR·lead mail.
