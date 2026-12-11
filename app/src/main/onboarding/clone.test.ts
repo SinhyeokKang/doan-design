@@ -257,6 +257,15 @@ describe("runClone on Windows", () => {
     expect(readFileSync(join(destination, ".git", "HEAD"), "utf8")).toBe("ref");
   });
 
+  it("keeps a clone whose emptied temporary folder cannot go, and logs only the error code", async () => {
+    windows.on = true; failing.rmdir = "EBUSY";
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const parent = temp(), destination = join(parent, "studio");
+    expect(await clone(destination)).toEqual({ kind: "cloned", destination });
+    expect(error).toHaveBeenCalledExactlyOnceWith("doan: cannot remove the clone's emptied temporary folder (EBUSY)");
+    error.mockRestore();
+  });
+
   it("refuses a folder made while it cloned, and keeps what is there", async () => {
     windows.on = true;
     const parent = temp(), destination = join(parent, "studio");

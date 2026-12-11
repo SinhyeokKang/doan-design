@@ -145,7 +145,7 @@ async function publishWindows(temp: string, destination: string, signal: AbortSi
   }
   if (failure === null) {
     // The emptied temporary directory; one that cannot go yet stays for the user, the clone is already in place.
-    await rmdir(temp).catch(() => {});
+    await rmdir(temp).catch(error => { console.error(`doan: cannot remove the clone's emptied temporary folder (${errno(error) || "unknown"})`); });
     return { kind: "moved" };
   }
   // Undo: what this run moved goes back for the temporary directory's cleanup, or is removed where it is. The claim goes
