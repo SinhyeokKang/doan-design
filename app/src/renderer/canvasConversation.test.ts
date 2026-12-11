@@ -108,19 +108,6 @@ describe("canvasConversationError", () => {
     expect(canvasConversationError("rate_limited", { ...EXISTING, provider: "grok" }, "grok", "acme-web")).toEqual({ kind: "notice", text: "Grok Build reached a usage limit. Send again after it resets.", retry: false, startNew: false });
   });
 
-  test("a send to a conversation of another account or an earlier sign-in offers a new conversation, not Retry", () => {
-    const other = "This conversation’s session belongs to another Claude Code account, so it can’t continue here. To continue it, sign out, then sign in to that account in Settings > Agents.";
-    const earlier = "This conversation’s session belongs to an earlier Claude Code sign-in, so it can’t continue here.";
-    for (const mode of [EXISTING]) {
-      expect(canvasConversationError("account_changed", mode, "claude", "acme-web")).toEqual({ kind: "notice", text: other, retry: false, startNew: true });
-      expect(canvasConversationError("sign_in_changed", mode, "claude", "acme-web")).toEqual({ kind: "notice", text: earlier, retry: false, startNew: true });
-    }
-  });
-
-  test("a send to a conversation of another organization of the account offers a new conversation, not Retry", () => {
-    const text = "This conversation’s session belongs to another organization of your Claude Code account, so it can’t continue here. To continue it, sign in to the organization this conversation started in.";
-    for (const mode of [EXISTING]) expect(canvasConversationError("workspace_changed", mode, "claude", "acme-web")).toEqual({ kind: "notice", text, retry: false, startNew: true });
-  });
 
 
   test("a canvas not in the list, or sharing its id, blocks the composer with the draft kept", () => {

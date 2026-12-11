@@ -7,7 +7,6 @@ vi.mock("../onboarding/machine", () => ({ probeShell: mocks.probe, runProcess: m
 import { createAccountPrepare, routePrepare, type AccountRuntime, type VersionRecords } from "./prepare";
 import { ConversationService, type OpenRunner, type Runner } from "./service";
 import { PRESET_GUIDANCE } from "./prompt";
-import { dockedRefusal } from "../../renderer/dockedRules";
 import { ConversationStore, type ConversationMetadata } from "./store";
 import { initialAuthState } from "../agentAuth/state";
 import { PROVIDER_AUTH } from "../agentAuth/providers";
@@ -197,23 +196,26 @@ it("asks for the provider's tool facts again when a run finds its CLI missing or
   (h.auth.runtime.acquire as ReturnType<typeof vi.fn>).mockImplementationOnce(async () => { throw new Error("busy"); });
   await expect(start(h, "grok")).rejects.toThrow("busy");
   h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2", account: { id: "other", workspace: null } }, generation: 2 });
-  await expect(h.service.send(conversationId, "other account", [])).rejects.toThrow("account_changed");
+  await h.service.send(conversationId, "other account", []);
+  expect(h.open.mock.calls.at(-1)![0].sessionId).toBeUndefined();
   expect(h.toolsFailed).not.toHaveBeenCalled();
 });
 
-it("resumes a doan Claude conversation only for the same account, profile and an existing free session", async () => {
+it("resumes a doan Claude conversation only for the same account, profile and an existing free session, and continues another account's on a new session", async () => {
   const h = harness("claude");
   const { conversationId } = await start(h, "claude"); h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
   claudeTranscript(h.profile);
   await h.service.send(conversationId, "again", []);
   expect(h.open).toHaveBeenCalledTimes(2); expect(h.open.mock.calls[1]![0].sessionId).toBe(CLAUDE_SESSION);
   h.service.receive(conversationId, { type: "turn.done" }); h.exits[1]!();
-  // Another account signed in on the same profile: the old conversation does not run on it.
+  // Another account signed in on the same profile: the conversation goes on in a new session of that account.
   h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2", account: { id: "acct-2", workspace: null } }, generation: 2 });
   const before = readFileSync(join(h.data, "conversations", `${conversationId}.jsonl`), "utf8");
-  await expect(h.service.send(conversationId, "other account", [])).rejects.toThrow("account_changed");
-  expect(readFileSync(join(h.data, "conversations", `${conversationId}.jsonl`), "utf8")).toBe(before);
-  expect(h.open).toHaveBeenCalledTimes(2); await Promise.resolve(); expect(h.auth.leases.open).toBe(0);
+  await h.service.send(conversationId, "other account", []);
+  expect(readFileSync(join(h.data, "conversations", `${conversationId}.jsonl`), "utf8").startsWith(before)).toBe(true);
+  expect(h.open).toHaveBeenCalledTimes(3); expect(h.open.mock.calls[2]![0].sessionId).toBeUndefined();
+  expect(h.store.list()[0]).toMatchObject({ conversationId, owner: { connectionId: "conn-2", accountId: "acct-2" }, continuedTurns: [expect.any(String)] });
+  expect(vi.mocked(h.runners[2]!.send).mock.calls[0]![0]).toContain("previousConversation");
 });
 
 it("rebinds a conversation to a new connection of the same account after its session is verified", async () => {
@@ -241,30 +243,29 @@ it("resumes a Codex conversation without a stable account ID only on its own con
   await h.service.send(conversationId, "after restart", []);
   expect(h.open).toHaveBeenCalledTimes(2); expect(h.open.mock.calls[1]![0].sessionId).toBe(CODEX_SESSION);
   h.service.receive(conversationId, { type: "turn.done" }); h.exits[1]!();
-  // A reauth stores a new connection; without an ID it cannot be proven to hold the same login.
+  // A reauth stores a new connection; without an ID it cannot be proven to hold the same login, so it goes on in a new session.
   h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2" }, generation: 2 });
-  await expect(h.service.send(conversationId, "after reauth", [])).rejects.toThrow("sign_in_changed");
-  expect(h.open).toHaveBeenCalledTimes(2); expect(h.store.list()[0]?.owner).toMatchObject({ connectionId: "conn-1" });
+  await h.service.send(conversationId, "after reauth", []);
+  expect(h.open).toHaveBeenCalledTimes(3); expect(h.open.mock.calls[2]![0].sessionId).toBeUndefined();
+  expect(h.store.list()[0]?.owner).toMatchObject({ connectionId: "conn-2" });
 });
 
 // A Codex replacement stages a new Doan profile (manager.ts), so the stored session's directory is no longer the one
-// the account runs in: that, and only a change of the Doan profile, reads as sign_in_changed.
-it("reads a Codex replacement's new profile as sign_in_changed and the same profile in another directory as session_unavailable", async () => {
+// the account runs in: that, and only a change of the Doan profile, continues the conversation in a new session there.
+it("continues after a Codex replacement's new profile, and refuses the same profile in another directory as session_unavailable", async () => {
   const h = harness("codex");
   const { conversationId } = await start(h, "codex"); h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
   codexRollout(h.profile, h.root);
   const staged = join(temp(), "codex-staged"); mkdirSync(staged);
   const original = vi.mocked(h.auth.runtime.acquire).getMockImplementation()!;
   vi.mocked(h.auth.runtime.acquire).mockImplementation(async (...args) => ({ ...await original(...args), profileDir: staged }));
-  h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2", profile: "codex-2b7f" }, generation: 2 });
-  const refused = await h.service.send(conversationId, "after a replacement", []).catch((error: Error) => error);
-  expect(refused).toBeInstanceOf(Error); expect((refused as Error).message).toBe("sign_in_changed");
-  // The composer reads the earlier sign-in, never "another account" and never the sign-out instruction.
-  expect(dockedRefusal("sign_in_changed", { kind: "existing", conversationId, provider: "codex" } as never, "codex", "doan-design"))
-    .toEqual({ kind: "notice", text: "This conversation’s session belongs to an earlier Codex sign-in, so it can’t continue here.", startNew: true });
-  h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-1", profile: "codex" }, generation: 3 });
   await expect(h.service.send(conversationId, "same profile elsewhere", [])).rejects.toThrow("session_unavailable");
   expect(h.open).toHaveBeenCalledOnce();
+  h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2", profile: "codex-2b7f" }, generation: 2 });
+  await h.service.send(conversationId, "after a replacement", []);
+  expect(h.open).toHaveBeenCalledTimes(2);
+  expect(h.open.mock.calls[1]![0]).toMatchObject({ configDir: staged }); expect(h.open.mock.calls[1]![0].sessionId).toBeUndefined();
+  expect(h.store.list()[0]).toMatchObject({ owner: { connectionId: "conn-2", profile: "codex-2b7f" }, session: { configDir: staged } });
 });
 
 it("resumes a Codex conversation with a stable account ID and releases the extra lease when the owning server is reused", async () => {
@@ -379,7 +380,9 @@ it("runs an unchecked Copilot connection without a status request and lets the r
   expect(h.open.mock.calls[1]![0].sessionId).toBe(ACP_SESSION);
   h.service.receive(conversationId, { type: "turn.done" }); h.exits[1]!();
   h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2", account: { id: "other", workspace: null } }, generation: 2 });
-  await expect(h.service.send(conversationId, "other account", [])).rejects.toThrow("account_changed");
+  await h.service.send(conversationId, "other account", []);
+  expect(h.open.mock.calls[2]![0].sessionId).toBeUndefined();
+  h.service.receive(conversationId, { type: "turn.done" }); h.exits[2]!();
   // A failed write-back or check on an unchecked Copilot connection is not run past.
   h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-1", account: { id: "acct-1", workspace: null } }, error: { code: "storage_failed" } });
   await expect(h.service.send(conversationId, "after a failed write-back", [])).rejects.toThrow("not_logged_in");
@@ -450,14 +453,51 @@ it("cancels a send waiting for the previous Claude process when its provider's r
   expect(h.open).toHaveBeenCalledOnce();
 });
 
-it("checks the account again after waiting for the previous Claude process", async () => {
+it("checks the account again after waiting for the previous Claude process, and continues on a new session of the new one", async () => {
   const h = harness("claude"); claudeTranscript(h.profile);
   const { conversationId } = await start(h, "claude"); h.service.receive(conversationId, { type: "turn.done" });
   const pending = h.service.send(conversationId, "after an account change", []);
   await new Promise(resolve => setTimeout(resolve, 0));
   h.auth.set({ generation: 2, connection: { ...h.auth.get().connection!, connectionId: "conn-2", account: { id: "acct-2", workspace: null } } });
   h.exits[0]!();
-  await expect(pending).rejects.toThrow("account_changed");
+  await pending;
+  expect(h.open).toHaveBeenCalledTimes(2); expect(h.open.mock.calls[1]![0].sessionId).toBeUndefined();
+  expect(h.store.list()[0]?.owner).toMatchObject({ connectionId: "conn-2", accountId: "acct-2" });
+});
+
+// Every provider continues another sign-in's conversation in a new session of the current one, with the excerpt.
+it.each(["claude", "codex", "grok", "antigravity", "copilot"] as const)("continues a %s conversation another account started on a new session", async provider => {
+  const h = harness(provider);
+  const { conversationId } = await start(h, provider); h.service.receive(conversationId, { type: "message.done", messageId: "m", text: "Made the canvas" }); h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
+  if (provider === "claude") claudeTranscript(h.profile); else if (provider === "codex") codexRollout(h.profile, h.root); else acpSession(h.profile, provider);
+  h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2", account: { id: "acct-2", workspace: null } }, generation: 2 });
+  await h.service.send(conversationId, "keep going", []);
+  expect(h.open).toHaveBeenCalledTimes(2); expect(h.open.mock.calls[1]![0].sessionId).toBeUndefined();
+  const prompt = vi.mocked(h.runners[1]!.send).mock.calls[0]![0];
+  expect(prompt).toContain("previousConversation"); expect(prompt).toContain("Made the canvas"); expect(prompt).toContain("make a canvas");
+  expect(h.store.list()[0]).toMatchObject({ conversationId, owner: { connectionId: "conn-2", accountId: "acct-2" }, continuedTurns: [expect.any(String)] });
+});
+
+// A send into a live runner keeps the fence it started with, so it never continues on another sign-in.
+it("refuses a continuation that would reuse a live runner as session_unavailable", async () => {
+  const h = harness("codex");
+  const { conversationId } = await start(h, "codex"); h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
+  codexRollout(h.profile, h.root);
+  const stored = h.store.list()[0]! as ConversationMetadata & { owner: { kind: "doan" } };
+  h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2", account: { id: "acct-2", workspace: null } }, generation: 2 });
+  await expect(h.prepare({ root: h.root, mode: "send", text: "x", anchors: [] }, stored, undefined, true)).rejects.toThrow(/^session_unavailable$/);
+  const continued = await h.prepare({ root: h.root, mode: "send", text: "x", anchors: [] }, stored);
+  expect(continued).toMatchObject({ continued: true }); expect(continued.sessionId).toBeUndefined();
+  await continued.release?.();
+});
+
+it("keeps refusing a cwd outside the project when the sign-in changed", async () => {
+  const h = harness("claude");
+  const { conversationId } = await start(h, "claude"); h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
+  const elsewhere = temp();
+  h.store.save(h.store.list().map(m => ({ ...m, session: { ...m.session, cwd: elsewhere } }) as ConversationMetadata));
+  h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2", account: { id: "acct-2", workspace: null } }, generation: 2 });
+  await expect(h.service.send(conversationId, "x", [])).rejects.toThrow("outside_root");
   expect(h.open).toHaveBeenCalledOnce();
 });
 

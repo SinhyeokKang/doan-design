@@ -175,26 +175,12 @@ describe("dockedRefusal", () => {
     expect(dockedRefusal("rate_limited", { kind: "new", root: "/r" }, "grok", "doan-design")).toEqual({ kind: "notice", text: "Grok Build reached a usage limit. Send again after it resets." });
     expect(dockedRefusal("rate_limited", { ...EXISTING, provider: "copilot" }, "copilot", "doan-design")).toEqual({ kind: "notice", text: "GitHub Copilot reached a usage limit. Send again after it resets." });
   });
-  test("a conversation of another account or an earlier sign-in says so and offers a new conversation, not Retry", () => {
-    const other = "This conversation’s session belongs to another Claude Code account, so it can’t continue here. To continue it, sign out, then sign in to that account in Settings > Agents.";
-    const earlier = "This conversation’s session belongs to an earlier Codex sign-in, so it can’t continue here.";
-    for (const mode of [EXISTING]) {
-      expect(dockedRefusal("account_changed", mode, "claude", "doan-design")).toEqual({ kind: "notice", text: other, startNew: true });
-      expect(dockedRefusal("sign_in_changed", mode, "codex", "doan-design")).toEqual({ kind: "notice", text: earlier, startNew: true });
-    }
-  });
   // An old session (an Antigravity conversation from the former server) or a stored session a below-minimum CLI cannot
   // open: sending again gives the same refusal, so the notice offers a new conversation instead of a retry.
   test("a conversation whose session isn't available says it can't continue and offers a new conversation", () => {
     const text = "This conversation’s session isn’t available, so it can’t continue here.";
     expect(dockedRefusal("session_unavailable", { ...EXISTING, provider: "antigravity" }, "antigravity", "doan-design")).toEqual({ kind: "notice", text, startNew: true });
     expect(dockedRefusal("session_unavailable", EXISTING, "claude", "doan-design")).toEqual({ kind: "notice", text, startNew: true });
-  });
-  test("a conversation of another organization of a Claude Code account says so and offers a new conversation, not Retry", () => {
-    const text = "This conversation’s session belongs to another organization of your Claude Code account, so it can’t continue here. To continue it, sign in to the organization this conversation started in.";
-    for (const mode of [EXISTING]) {
-      expect(dockedRefusal("workspace_changed", mode, "claude", "doan-design")).toEqual({ kind: "notice", text, startNew: true });
-    }
   });
   // Sending again gets the same refusal until the queue empties or the key is removed, so neither says "Try again."
   test("a full queue and a project's own API key each get their own line, without Try again", () => {
