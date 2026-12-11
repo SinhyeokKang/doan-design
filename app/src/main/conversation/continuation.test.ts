@@ -93,7 +93,6 @@ describe("continuationDecision", () => {
       expect(continuationDecision({ decision: "reject", cause }), cause).toBe("continue");
     }
     expect(continuationDecision({ decision: "reject", cause: "workspace_mismatch", organizationsKnown: true })).toBe("continue");
-    expect(continuationDecision({ decision: "profile_changed" })).toBe("continue");
   });
   it("keeps every other refusal as it was", () => {
     expect(continuationDecision({ decision: "reject", cause: "session_unavailable" })).toBe("session_unavailable");

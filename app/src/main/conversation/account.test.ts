@@ -478,6 +478,38 @@ it.each(["claude", "codex", "grok", "antigravity", "copilot"] as const)("continu
   expect(h.store.list()[0]).toMatchObject({ conversationId, owner: { connectionId: "conn-2", accountId: "acct-2" }, continuedTurns: [expect.any(String)] });
 });
 
+// A continued turn that ended before its new session reached the provider leaves no session to resume: the next send
+// goes on in another new session, with the excerpt again, instead of stopping on session_unavailable.
+it("continues again when the unanswered continued turn's new session was never written", async () => {
+  const h = harness("claude"), NEW_SESSION = "9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718";
+  const { conversationId } = await start(h, "claude"); h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
+  claudeTranscript(h.profile);
+  const original = h.open.getMockImplementation()!;
+  h.open.mockImplementation(async (input, ...rest) => original({ ...input, sessionId: input.sessionId ?? NEW_SESSION }, ...rest));
+  h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2", account: { id: "acct-2", workspace: null } }, generation: 2 });
+  await h.service.send(conversationId, "other account", []);
+  expect(h.store.list()[0]?.session.sessionId).toBe(NEW_SESSION);
+  h.service.receive(conversationId, { type: "turn.failed", code: "process_exited" }); h.exits[1]!();
+  await h.service.send(conversationId, "again", []);
+  expect(h.open).toHaveBeenCalledTimes(3); expect(h.open.mock.calls[2]![0].sessionId).toBeUndefined();
+  expect(vi.mocked(h.runners[2]!.send).mock.calls[0]![0]).toContain("previousConversation");
+  expect(h.store.list()[0]?.continuedTurns).toHaveLength(2);
+});
+
+// Once a continued turn was answered, a missing session is a lost session as for any conversation.
+it("refuses a missing session of a continued conversation whose excerpt was answered", async () => {
+  const h = harness("claude"), NEW_SESSION = "9b1d2c3e-4f50-4a61-8b72-c3d4e5f60718";
+  const { conversationId } = await start(h, "claude"); h.service.receive(conversationId, { type: "turn.done" }); h.exits[0]!();
+  claudeTranscript(h.profile);
+  const original = h.open.getMockImplementation()!;
+  h.open.mockImplementation(async (input, ...rest) => original({ ...input, sessionId: input.sessionId ?? NEW_SESSION }, ...rest));
+  h.auth.set({ connection: { ...h.auth.get().connection!, connectionId: "conn-2", account: { id: "acct-2", workspace: null } }, generation: 2 });
+  await h.service.send(conversationId, "other account", []);
+  h.service.receive(conversationId, { type: "message.done", messageId: "m", text: "ok" }); h.service.receive(conversationId, { type: "turn.done" }); h.exits[1]!();
+  await expect(h.service.send(conversationId, "again", [])).rejects.toThrow("session_unavailable");
+  expect(h.open).toHaveBeenCalledTimes(2);
+});
+
 // A send into a live runner keeps the fence it started with, so it never continues on another sign-in.
 it("refuses a continuation that would reuse a live runner as session_unavailable", async () => {
   const h = harness("codex");

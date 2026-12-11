@@ -44,10 +44,9 @@ export function continuationExcerpt(events: readonly ConversationEvent[], bounda
   return kept.reverse().join("\n\n");
 }
 
-// The judgement of a stored conversation on the current sign-in: another account, organization, profile or an
-// unprovable sign-in continues it; profile_changed is a replacement that staged a new Doan profile.
-export function continuationDecision(judgment: Exclude<ConnectionJudgment, { decision: "resume" }> | { decision: "profile_changed" }): string {
-  if (judgment.decision === "profile_changed") return "continue";
+// The judgement of a stored conversation on the current sign-in: another account, organization or profile (a staged
+// replacement's included) or an unprovable sign-in continues it.
+export function continuationDecision(judgment: Exclude<ConnectionJudgment, { decision: "resume" }>): string {
   if (judgment.decision === "reauth") return "not_logged_in";
   if (["account_mismatch", "workspace_mismatch", "account_unverifiable", "profile_mismatch"].includes(judgment.cause)) return "continue";
   return ["busy", "session_in_use"].includes(judgment.cause) ? judgment.cause : ["sign_out_failed", "unverified"].includes(judgment.cause) ? "not_logged_in" : "session_unavailable";
@@ -77,13 +76,20 @@ export function withContinuation(metadata: ConversationMetadata, next: { session
 }
 
 // The continuation boundaries a read draws, for the continued turns found in the history; continuedEmpty when nothing
-// before the turn went into an excerpt.
+// before the turn would go into an excerpt. One pass: a read runs for every open thread.
 export function continuedBoundaries(events: readonly ConversationEvent[], continuedTurns: readonly string[] | undefined, boundaries: readonly { turnId: string; kind: BoundaryKind }[]): { turnId: string; kind: BoundaryKind }[] {
-  return (continuedTurns ?? []).flatMap(turnId => {
-    const at = events.findIndex(e => e.turnId === turnId);
-    if (at === -1) return [];
-    return [{ turnId, kind: continuationExcerpt(events.slice(0, at), boundaries) ? "continued" as const : "continuedEmpty" as const }];
-  });
+  const wanted = new Set(continuedTurns ?? []);
+  if (!wanted.size) return [];
+  const cleared = new Set(boundaries.filter(b => b.kind === "cleared").map(b => b.turnId)), found: { turnId: string; kind: BoundaryKind }[] = [];
+  let content = false, clearing: string | null = null;
+  for (const event of events) {
+    // A clear turn's own events come before the reset of what an excerpt would hold.
+    if (clearing !== null && event.turnId !== clearing) { content = false; clearing = null; }
+    if (wanted.has(event.turnId)) { wanted.delete(event.turnId); found.push({ turnId: event.turnId, kind: content ? "continued" : "continuedEmpty" }); }
+    if (cleared.has(event.turnId)) clearing = event.turnId;
+    else if (event.type === "user.message" || event.type === "message.done" || (event.type === "activity" && event.kind === "edit" && event.path)) content = true;
+  }
+  return found;
 }
 
 // The model a continued turn sends: the stored one when the current account lists it (or no list was read), else the

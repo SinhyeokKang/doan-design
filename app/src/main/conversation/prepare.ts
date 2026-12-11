@@ -198,7 +198,8 @@ export function createAccountPrepare(auth: AccountRuntime, cli: string, toolsFai
         // An unchecked Copilot connection runs as verified; recheck() already refused any check or write-back failure.
         const judgment = judgeConnection(stored.owner, adapter.verifyByRun && !current.error ? { ...current, verified: true } : current, { exists, occupancy });
         if (judgment.decision !== "resume") {
-          const decision = continuationDecision(judgment);
+          // A continued turn that ended before its new session was written left nothing to resume (unanswered).
+          const decision = judgment.decision === "reject" && judgment.cause === "session_unavailable" && !exists && request.mode === "send" && request.unanswered ? "continue" : continuationDecision(judgment);
           if (decision !== "continue") throw new Error(decision);
           continued = true;
         }

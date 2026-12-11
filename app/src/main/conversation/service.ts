@@ -165,7 +165,8 @@ export type OpenRunner = (input: Prepared, emit: (event: EventPayload) => void, 
 // use "listing": a list read (models, project skills), which a sign-out stops without asking (agentAuth/manager.ts acquire).
 // reusing: a send to this conversation's live Codex server, which keeps its thread open between turns.
 // What prepare reads: a start, or a send to a stored conversation (mode "send"), whose provider is the stored one.
-export type PrepareRequest = StartRequest | (Omit<StartRequest, "mode" | "runtime"> & { mode: "send" });
+// unanswered: the conversation's last continuation has no answered turn yet, so a session it never wrote continues anew.
+export type PrepareRequest = StartRequest | (Omit<StartRequest, "mode" | "runtime"> & { mode: "send"; unanswered?: true });
 export type Prepare = (request: PrepareRequest, stored?: ConversationMetadata, use?: "run" | "listing", reusing?: boolean) => Promise<Prepared>;
 // Reads a list (models, project skills) through a provider process opened only for that, reporting its spawn and
 // disappearance as OpenRunner does; it never releases the lease itself.
@@ -559,8 +560,9 @@ export class ConversationService {
       const reusing = !!live.runner && (runtime === "codex" || reused);
       // A reused Claude process still holds its reservation (ownership.ts reserves again only for a Codex server).
       if (!reused) { this.reserve(id, { runtime, configDir: metadata.session.configDir, sessionId: metadata.session.sessionId }, reusing); reserved = true; }
+      const unanswered = !!metadata.continuedTurns?.length && needsExcerpt(runtime, this.store.read(id), metadata.continuedTurns);
       // steerConsumed names no turn: a reused Codex server keeps the callback it opened with.
-      const prepared = await this.prepare({ root: metadata.root, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), mode: "send", text, anchors, ...(extras.attachments?.length ? { attachments: extras.attachments } : {}) }, metadata, undefined, reusing);
+      const prepared = await this.prepare({ root: metadata.root, ...(metadata.canvas ? { canvas: metadata.canvas } : {}), mode: "send", text, anchors, ...(extras.attachments?.length ? { attachments: extras.attachments } : {}), ...(unanswered ? { unanswered: true as const } : {}) }, metadata, undefined, reusing);
       // Another sign-in's conversation goes on in a new session; a model the current account does not list is not sent.
       const continued = prepared.continued === true;
       if (continued && !extras.model) chosen = { ...continuedChoice(choice(metadata), this.queueOptions.models?.(metadata.root, runtime)), ...mode(chosen.permissionMode) };
@@ -606,8 +608,8 @@ export class ConversationService {
 
       // The excerpt is rebuilt from the history for every send until a turn carrying it is answered (needsExcerpt); a
       // command goes out as its own text without it.
-      const record = continued || metadata.continuedTurns?.length ? this.store.read(id) : [];
-      const history = continued || needsExcerpt(runtime, record, metadata.continuedTurns) ? continuationExcerpt(record, commandTurns(runtime, record, this.commandRuns.get(id)).boundaries) : "";
+      const record = continued || unanswered ? this.store.read(id) : [];
+      const history = continued || unanswered ? continuationExcerpt(record, commandTurns(runtime, record, this.commandRuns.get(id)).boundaries) : "";
       const previous = history && !asIs ? { previousConversation: history } : {};
       // Home's paragraph only while the conversation has no canvas: one an earlier build promoted works on its canvas.
       const link = agent ? originLink(agent.origin) : undefined, chain = link?.chain ?? [];
