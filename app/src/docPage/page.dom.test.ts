@@ -157,3 +157,48 @@ test("the page loads the bundled Geist face and its text uses it", async () => {
   expect(face.check).toBe(true);
   expect(face.family.startsWith('Geist') || face.family.startsWith('"Geist"')).toBe(true);
 });
+
+// Mermaid runs in the page with securityLevel "strict"; the CSP's style-src 'unsafe-inline' lets its styles apply.
+test("a mermaid flowchart draws as a styled SVG in its block, and the page says shown once it is drawn", async () => {
+  writeFileSync(join(repo, ".doan/canvases/app/flow.md"), ["# Flow", "", "```mermaid", "flowchart TD", "  Cart --> Pay", "```", "", "After"].join("\n"));
+  const { page } = await show(".doan/canvases/app/flow.md");
+  expect(await page.locator("pre.doan-mermaid").count()).toBe(0);
+  const svg = page.locator(".doan-mermaid svg");
+  expect(await svg.count()).toBe(1);
+  expect(await page.locator(".doan-mermaid").textContent()).toContain("Cart");
+  // Without the inline styles mermaid's shapes fill black (the PoC's no-inline-style run).
+  const fill = await page.locator(".doan-mermaid svg .node rect, .doan-mermaid svg .node path").first().evaluate(node => getComputedStyle(node).fill);
+  expect(fill).not.toBe("rgb(0, 0, 0)");
+  expect(await page.locator("p").last().textContent()).toBe("After");
+});
+
+test("a broken mermaid block shows why and its source in place, and the rest still draws", async () => {
+  const source = "flowchart TD\n  Cart -- \n";
+  writeFileSync(join(repo, ".doan/canvases/app/broken.md"), ["# Broken", "", "```mermaid", source.trimEnd(), "```", "", "```mermaid", "flowchart TD", "  A --> B", "```", "", "After"].join("\n"));
+  const { outer, page } = await show(".doan/canvases/app/broken.md");
+  expect((await got(outer)).filter(message => message.kind === "state").map(message => message.state)).toEqual(["shown"]);
+  const error = page.locator(".doan-mermaid-error");
+  expect(await error.count()).toBe(1);
+  const reason = await error.locator("[role=note]").textContent();
+  expect(reason).toMatch(/^Couldn’t draw this diagram\. \S/);
+  expect(await error.locator("pre code").textContent()).toBe(source);
+  expect(await page.locator(".doan-mermaid svg").count()).toBe(1);
+  expect(await page.locator("p").last().textContent()).toBe("After");
+  // Mermaid's own error drawing never reaches the page.
+  expect(await page.locator("body > :not(#doc)").evaluateAll(nodes => nodes.filter(node => node.tagName !== "SCRIPT").length)).toBe(0);
+});
+
+test("a diagram's labels and click lines run nothing", async () => {
+  writeFileSync(join(repo, ".doan/canvases/app/hostile.md"), ["```mermaid", "flowchart TD", "  A[\"<img src=x onerror='window.ran=1'>\"] --> B", "  click A call ran()", "  click B \"javascript:window.ran=2\"", "```"].join("\n"));
+  const { page } = await show(".doan/canvases/app/hostile.md");
+  await page.locator(".doan-mermaid svg, .doan-mermaid-error").first().waitFor();
+  for (const node of await page.locator(".doan-mermaid svg .node").all()) await node.click({ force: true }).catch(() => undefined);
+  expect(await page.evaluate(() => (window as unknown as { ran?: unknown }).ran)).toBeUndefined();
+  expect(await page.locator("#doc img").count()).toBe(0);
+});
+
+test("a document without a diagram loads no mermaid chunk", async () => {
+  const { page } = await show(".doan/canvases/app/home.spec.md");
+  const scripts = await page.evaluate(() => performance.getEntriesByType("resource").map(entry => new URL(entry.name).pathname.split("/").pop()).filter(name => name!.endsWith(".js")));
+  expect(scripts).toEqual(["doc.js"]);
+});

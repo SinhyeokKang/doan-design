@@ -94,7 +94,8 @@ describe("docPageCsp", () => {
   test("allows nothing by default, the bundle's script and style, the folder's images and raw documents", () => {
     expect(directives.get("default-src")).toBe("'none'");
     expect(directives.get("script-src")).toBe(`http://127.0.0.1:4100/t/${token}/_doan/bundle/`);
-    expect(directives.get("style-src")).toBe(`http://127.0.0.1:4100/t/${token}/_doan/bundle/`);
+    // Mermaid writes a <style> into each diagram and style attributes on its shapes: without them it draws black shapes.
+    expect(directives.get("style-src")).toBe(`http://127.0.0.1:4100/t/${token}/_doan/bundle/ 'unsafe-inline'`);
     // The app's face, from the same fixed table: the page draws in Geist as the app does.
     expect(directives.get("font-src")).toBe(`http://127.0.0.1:4100/t/${token}/_doan/bundle/`);
     expect(directives.get("img-src")).toBe(`http://127.0.0.1:4100/t/${token}/${key}/ data:`);
@@ -102,15 +103,19 @@ describe("docPageCsp", () => {
     expect(directives.get("sandbox")).toBe("allow-scripts");
   });
 
-  test("has no inline style or eval until mermaid needs it", () => {
-    expect(docPageCsp("http://127.0.0.1:4100", token, key)).not.toMatch(/unsafe-inline|unsafe-eval/);
+  test("allows inline style for mermaid only, and never eval or inline script", () => {
+    const csp = docPageCsp("http://127.0.0.1:4100", token, key);
+    expect(csp.match(/'unsafe-inline'/g)).toHaveLength(1);
+    expect(csp).not.toMatch(/unsafe-eval|unsafe-hashes|wasm|style-src-(elem|attr)/);
+    expect(directives.get("script-src")).not.toContain("'");
   });
 });
 
 describe("docPageHtml", () => {
   test("loads only the bundle and names no document", () => {
     const html = docPageHtml(token);
-    expect(html).toContain(`<script src="/t/${token}/_doan/bundle/doc.js"></script>`);
+    // A module, so the page loads mermaid's chunks only for a document that has a diagram.
+    expect(html).toContain(`<script type="module" src="/t/${token}/_doan/bundle/doc.js"></script>`);
     expect(html).toContain(`href="/t/${token}/_doan/bundle/doc.css"`);
     expect(html).not.toMatch(/<script>|\son\w+=/);
   });

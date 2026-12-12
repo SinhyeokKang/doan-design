@@ -112,3 +112,11 @@ test("aligned table cells carry data-align and no style attribute", () => {
   expect(html).toContain('<th data-align="center">b</th>');
   expect(html).toContain('<td data-align="right">3</td>');
 });
+
+// The page draws each block (docPage/render.ts); until then, and in place of a block it cannot draw, the source shows.
+test("a mermaid fence is a placeholder holding its escaped source; other fences stay code", () => {
+  expect(html("```mermaid\nflowchart TD\n  A --> B<script>\n```")).toBe('<pre class="doan-mermaid"><code>flowchart TD\n  A --&gt; B&lt;script&gt;\n</code></pre>\n');
+  expect(html("```Mermaid  title\nflowchart TD\n```")).toBe('<pre class="doan-mermaid"><code>flowchart TD\n</code></pre>\n');
+  expect(html("```mermaidx\nA\n```")).toBe('<pre><code class="language-mermaidx">A\n</code></pre>\n');
+  expect(html("    flowchart TD")).toBe("<pre><code>flowchart TD\n</code></pre>\n");
+});

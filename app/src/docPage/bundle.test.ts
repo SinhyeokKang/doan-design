@@ -1,16 +1,37 @@
 import { describe, expect, test } from "vitest";
 import { DOC_BUNDLE } from "../main/docBundle";
 
-// The page runs under `script-src` of the bundle path only and `style-src` without 'unsafe-inline' (serve/docPage.ts).
+// The page runs under `script-src` of the bundle path only (serve/docPage.ts). The entry is a module; mermaid and its
+// diagrams are chunks it imports only for a document with a diagram, served from the same fixed name table.
 describe("document page bundle", () => {
   const script = DOC_BUNDLE.get("doc.js")!.body as string;
+  const chunks = [...DOC_BUNDLE.keys()].filter(name => name !== "doc.js" && name.endsWith(".js"));
 
-  test("is one classic script with the markdown renderer and no module loads", () => {
-    expect(script.length).toBeGreaterThan(1000);
-    expect(script).not.toMatch(/\bimport\s*\(|^\s*import\s|^\s*export\s/m);
+  test("the entry is a module with the markdown renderer, within the PoC's entry size", () => {
+    expect(script).toContain("user-content-");
+    expect(Buffer.byteLength(script)).toBeLessThanOrEqual(186_683);
+    expect(script).not.toMatch(/securityLevel|flowchart-v2/);
   });
 
-  test("never evaluates text and never sets an inline style", () => {
+  test("mermaid lives in chunks, and every import names a chunk of the table", () => {
+    expect(chunks.length).toBeGreaterThan(1);
+    const all = chunks.map(name => DOC_BUNDLE.get(name)!.body as string).join("\n");
+    expect(all).toContain("securityLevel");
+    for (const name of ["doc.js", ...chunks]) {
+      const body = DOC_BUNDLE.get(name)!.body as string;
+      expect(DOC_BUNDLE.get(name)!.type, name).toBe("text/javascript; charset=utf-8");
+      for (const [, target] of body.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)["'`]([^"'`]+)["'`]/g)) {
+        expect(target, `${name} imports ${target}`).toMatch(/^\.\/[A-Za-z0-9_-]+\.js$/);
+        expect(DOC_BUNDLE.has(target!.slice(2)), `${name} imports ${target}`).toBe(true);
+      }
+    }
+  });
+
+  test("every name is one plain path segment", () => {
+    for (const name of DOC_BUNDLE.keys()) expect(name).toMatch(/^[A-Za-z0-9_-]+\.(js|css|woff2)$/);
+  });
+
+  test("the app's own code never evaluates text and never sets an inline style", () => {
     expect(script).not.toMatch(/\beval\(|new Function\(/);
     expect(script).not.toMatch(/\.style\.|setAttribute\(["']style/);
   });
