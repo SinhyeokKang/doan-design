@@ -3036,7 +3036,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // pick or capture mode closes it. The query is remembered for this run only.
   // The document's bar also closes with the documents panel, or when the shown document has no page (a problem document:
   // Find in document is disabled then, so the bar would only count nothing). One bar at a time; the query is shared.
-  const documentFindable = documentsShown && !!shownDoc?.url;
+  const documentFindable = documentsShown && !!shownDoc.url;
   const findHost = canvasPageShown && !overlaid && !state.picking && !state.capturing ? findHostKey(state.open) : null;
   const documentFindLost = find?.target === "document" && documentsShown && !documentFindable;
   if (find !== null && (find.key !== findHost || (find.target === "document" && !documentsShown) || documentFindLost)) setFind(null);
