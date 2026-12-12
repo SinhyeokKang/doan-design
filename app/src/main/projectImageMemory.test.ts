@@ -10,7 +10,8 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 let n = 0;
 const file = () => join(tmp, `m${n++}.json`);
 const hash = "a".repeat(64);
-const available = (root: string, withHash = true) => ({ kind: "available" as const, root, path: join(root, ".doan", "thumbnail.png"), ...(withHash ? { hash } : {}) });
+const available = (root: string) => ({ kind: "available" as const, root, path: join(root, ".doan", "thumbnail.png") });
+const withHash = (root: string) => ({ ...available(root), hash });
 const entry = (path: string, projectImage?: FolderEntry["projectImage"]): FolderEntry => ({ path, kind: "loading", ...(projectImage ? { projectImage } : {}) });
 
 test("lives beside folders.json in userData", () => {
@@ -20,7 +21,7 @@ test("lives beside folders.json in userData", () => {
 test("remembers what the stored folders last showed, across runs", () => {
   const path = file();
   const first = openProjectImageMemory(path, []);
-  first.save([entry("/code/a", available("/code/a")), entry("/code/b", { kind: "unavailable", reason: "mainMissing", main: "/code/m" }), entry("/code/c")]);
+  first.save([entry("/code/a", withHash("/code/a")), entry("/code/b", { kind: "unavailable", reason: "mainMissing", main: "/code/m" }), entry("/code/c")]);
   const next = openProjectImageMemory(path, ["/code/a", "/code/b", "/code/c"]);
   expect(next.get("/code/a")).toEqual(available("/code/a"));
   expect(next.get("/code/b")).toEqual({ kind: "unavailable", reason: "mainMissing", main: "/code/m" });
@@ -45,7 +46,11 @@ test("is written only when what it holds changed, through a temporary file", () 
   memory.save(list);
   memory.save(list);
   expect(write).toHaveBeenCalledTimes(1);
-  memory.save([entry("/code/a", available("/code/a", false))]);
+  // The hash is not kept (the file is read again at launch), so a new image alone rewrites nothing.
+  memory.save([entry("/code/a", withHash("/code/a"))]);
+  expect(write).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ v: 1, folders: { "/code/a": available("/code/a") } });
+  memory.save([entry("/code/a", { kind: "unavailable", reason: "mainMissing" })]);
   expect(write).toHaveBeenCalledTimes(2);
   // The default writer leaves no temporary file behind.
   const real = file();
@@ -69,14 +74,14 @@ test("an unreadable file or entry is not remembered, and the next save replaces 
     "/code/ok": available("/code/ok"),
     "/code/relative": available("code/relative"),
     "/code/elsewhere": { ...available("/code/x"), path: "/etc/passwd" },
-    "/code/short-hash": { ...available("/code/y"), hash: "abc" },
+    "/code/hash": withHash("/code/y"),
     "/code/extra": { ...available("/code/z"), bytes: "x" },
     "/code/reason": { kind: "unavailable", reason: "nope" },
     "/code/kind": { kind: "other" },
   } }));
-  const read = openProjectImageMemory(mixed, ["/code/ok", "/code/relative", "/code/elsewhere", "/code/short-hash", "/code/extra", "/code/reason", "/code/kind"]);
+  const read = openProjectImageMemory(mixed, ["/code/ok", "/code/relative", "/code/elsewhere", "/code/hash", "/code/extra", "/code/reason", "/code/kind"]);
   expect(read.get("/code/ok")).toEqual(available("/code/ok"));
-  for (const path of ["/code/relative", "/code/elsewhere", "/code/short-hash", "/code/extra", "/code/reason", "/code/kind"]) expect(read.get(path)).toBeUndefined();
+  for (const path of ["/code/relative", "/code/elsewhere", "/code/hash", "/code/extra", "/code/reason", "/code/kind"]) expect(read.get(path)).toBeUndefined();
 });
 
 test("a later Doan's file is neither read nor overwritten", () => {
@@ -85,7 +90,7 @@ test("a later Doan's file is neither read nor overwritten", () => {
   writeFileSync(path, text);
   const memory = openProjectImageMemory(path, ["/code/a"]);
   expect(memory.get("/code/a")).toBeUndefined();
-  memory.save([entry("/code/a", available("/code/a", false))]);
+  memory.save([entry("/code/a", { kind: "unavailable", reason: "mainMissing" })]);
   expect(readFileSync(path, "utf8")).toBe(text);
 });
 

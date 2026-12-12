@@ -262,6 +262,7 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
       }
     }
     let mtimes: Map<string, number> | undefined;
+    let firstListing = false;
     if (view.kind === "list") {
       mtimes = await canvasMtimes(view.root, view.canvases.flatMap((canvas) => {
         const path: unknown = typeof canvas === "object" && canvas !== null ? Reflect.get(canvas, "path") : undefined;
@@ -269,6 +270,7 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
       }));
       if (folders.get(folder.path) !== folder || read !== folder.reads) return false;
       if (view.git) folder.common = projectKey(view.git);
+      firstListing = !folder.listed;
       setImage(folder, listingFacts(folder.path, view.git, view.storageReason), true);
     } else if (!folder.listed && view.kind !== "notFound") {
       // A missing folder has nothing on disk to read, so it keeps what it had.
@@ -286,6 +288,10 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
       folder.servedRev++;
     }
     folder.watch?.setScope(scope, watched);
+    // The image watcher was armed before this listing; a `.doan` created while the listing re-armed the watchers can
+    // lose its event to the FSEvents stream being rebuilt, so the candidate is read once more now.
+    const candidate = firstListing && folder.image ? thumbnailCandidate(folder.image) : null;
+    if (candidate !== null) images.recheck(candidate);
     folder.entry = withImage(folder, withAuto(withCommon(folder, withRevs(folder, folderEntry(folder.path, view, baseUrl(folder.key), folder.servedRev, mtimes)))));
     if (view.kind === "notFound") {
       // A watcher on a deleted root is dead and is never re-armed (watch.ts);
@@ -311,7 +317,7 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
   };
 
   // Without `read` the folder starts loading and is read; with it the folder is listed from that `doan ls` at once.
-  // remembered: the state a folder stored at launch went out with last run, drawn while it loads.
+  // remembered: the state a folder stored at launch went out with last run, drawn while it loads if the folder is gone.
   const add = (path: string, read?: Extract<FolderState, { kind: "list" }>, remembered?: ProjectImage): Folder => {
     const folder: Folder = {
       path,
@@ -335,14 +341,12 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
       setImage(folder, listingFacts(path, read.git, read.storageReason), true);
       folder.entry = withImage(folder, withAuto(withCommon(folder, folderEntry(path, read, baseUrl(folder.key), folder.servedRev))));
     } else {
-      // The tile is drawn before the first listing: an image root's file is read now, so the image is never first
-      // drawn as the hue and initial.
-      if (remembered?.kind === "available") setImage(folder, knownRootFacts(remembered.root), false);
+      // The tile is drawn before the first listing, from the disk (an image root's file read now, so an image is never
+      // first drawn as the hue and initial); only a folder that is gone falls back to what it showed last run.
+      const facts = diskFacts(path, hooks?.home ?? "");
+      if (facts) setImage(folder, facts, false);
+      else if (remembered?.kind === "available") setImage(folder, knownRootFacts(remembered.root), false);
       else if (remembered) folder.remembered = remembered;
-      else {
-        const facts = diskFacts(path, hooks?.home ?? "");
-        if (facts) setImage(folder, facts, false);
-      }
       folder.entry = withImage(folder, folder.entry);
     }
     // A listed entry stays listed while this re-read fills in the mtimes.

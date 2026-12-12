@@ -7,8 +7,8 @@ import type { FolderEntry } from "./view";
 const VERSION = 1;
 const REASONS: readonly unknown[] = ["mainEmpty", "mainMissing", "mainNotSetUp"];
 
-// `<userData>/project-images.json`: the project image state each stored folder last went out with, so a folder still
-// loading at launch draws its tile at once instead of waiting for its first `doan ls`.
+// `<userData>/project-images.json`: the project image state each stored folder last went out with, for a folder that is
+// gone at launch (nothing on disk to read). No hash: a remembered root's file is read again when it is shown.
 export interface ProjectImageMemory {
   // The state remembered from the last run for a stored folder.
   get(path: string): ProjectImage | undefined;
@@ -38,11 +38,10 @@ function readImage(value: unknown): ProjectImage | undefined {
   const keys = Object.keys(value);
   const field = (name: string): unknown => Reflect.get(value, name);
   if (field("kind") === "available") {
-    const root = field("root"), hash = field("hash");
-    if (typeof root !== "string" || !isAbsolute(root) || keys.some(key => !["kind", "root", "path", "hash"].includes(key))) return undefined;
+    const root = field("root");
+    if (typeof root !== "string" || !isAbsolute(root) || keys.some(key => !["kind", "root", "path"].includes(key))) return undefined;
     if (field("path") !== join(root, ".doan", PROJECT_IMAGE_NAME)) return undefined;
-    if (hash !== undefined && (typeof hash !== "string" || !/^[0-9a-f]{64}$/.test(hash))) return undefined;
-    return { kind: "available", root, path: join(root, ".doan", PROJECT_IMAGE_NAME), ...(hash === undefined ? {} : { hash }) };
+    return { kind: "available", root, path: join(root, ".doan", PROJECT_IMAGE_NAME) };
   }
   if (field("kind") === "unavailable") {
     const reason = field("reason"), main = field("main");
@@ -92,7 +91,11 @@ export function openProjectImageMemory(file: string, stored: readonly string[], 
     get: path => remembered.get(path),
     save(entries) {
       if (!writable) return;
-      const next = text(new Map(entries.flatMap(entry => entry.projectImage ? [[entry.path, entry.projectImage] as const] : [])));
+      const next = text(new Map(entries.flatMap(entry => {
+        const image = entry.projectImage;
+        if (!image) return [];
+        return [[entry.path, image.kind === "available" ? { kind: image.kind, root: image.root, path: image.path } : image] as const];
+      })));
       if (next === last) return;
       try {
         write(file, next);
