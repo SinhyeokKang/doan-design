@@ -588,7 +588,7 @@ export class AppControl {
     tool("doan_get_skills", "Read actual project skills and supported built-in commands for a provider. Defaults to this conversation's provider and project; name another provider to read its skills.", { root: root.optional(), provider: provider.optional() }, z.object({ data: z.unknown() }), true, async (args, caller) => {
       const at = args.root ?? caller.root; this.project(at); return { data: await this.host.skills.skills(at, args.provider ?? caller.provider) };
     });
-    tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state, attached markdown documents (docs: {path, title, problem?} as doan ls lists them; read their files directly) and inspected read proofs within an explicit project or folder (relative to the project or absolute).",
+    tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state, attached markdown documents (docs: {path, title, problem?, unseen?} as doan ls lists them, unseen when a document is new or changed since the person viewed it; read their files directly; unread also counts a canvas whose documents are unseen) and inspected read proofs within an explicit project or folder (relative to the project or absolute).",
       { root, folder: z.string().max(4096).optional(), query: z.string().max(500).optional(), unread: z.boolean().optional(), ...page }, pageOutput, true, async (args, caller) => {
         const entry = this.project(args.root); if (entry.kind !== "list") throw new Error("project_not_open");
         const { cursor, ...query } = args;
