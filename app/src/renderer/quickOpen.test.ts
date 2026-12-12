@@ -803,6 +803,8 @@ describe("quick open nested frames", () => {
     expect(detailRuns(info!, parts(info!).detail, "응답").map(run => run.text).join("")).toBe(parts(info!).detail);
     const top = { kind: "frame" as const, root: "/r", path: "a.html", canvasLabel: "a", label: "b", frameId: "b", frameIndex: 0, number: "1", ancestors: [] };
     expect(detailRuns(top, "a › 1", "b")).toEqual([{ text: "a › 1", match: false }]);
+    const byId = { kind: "frame" as const, root: "/r", path: "a.html", canvasLabel: "a", label: "Details", frameId: "sheet", frameIndex: 1, number: "1.1", ancestors: ["sheet list"] };
+    expect(detailRuns(byId, "a › sheet list › 1.1", "sheet").filter(run => run.match)).toEqual([]);
   });
 
   it("leaves a flat canvas's frames exactly as before: numbered by place, found by their own fields only", () => {

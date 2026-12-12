@@ -288,10 +288,11 @@ export function resultParts(result: SearchResult, title: string | undefined, now
   return { icon: result.kind, name: result.label, detail, accessibleName: `${result.label} — ${detail}${where}` };
 }
 
-// The detail line in runs: an enclosing frame's name is marked for the tokens the frame's own name does not show.
+// The detail line in runs: an enclosing frame's name is marked for the tokens the frame's own title or id does not match.
 export function detailRuns(result: SearchResult, detail: string, query: string): { text: string; match: boolean }[] {
   if (result.kind !== "frame" || result.ancestors.length === 0) return [{ text: detail, match: false }];
-  const tokens = queryTokens(query).filter(token => matchPositions(result.label, token).length === 0);
+  const own = (token: string) => matchPositions(result.label, token).length > 0 || matchPositions(result.frameId, token).length > 0;
+  const tokens = queryTokens(query).filter(token => !own(token));
   const runs: { text: string; match: boolean }[] = [{ text: `${result.canvasLabel} › `, match: false }];
   for (const name of result.ancestors) {
     runs.push(...(tokens.length === 0 ? [{ text: name, match: false }] : markRuns(name, matchPositions(name, tokens.join(" ")))));
