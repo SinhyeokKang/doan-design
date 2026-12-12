@@ -115,7 +115,8 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
   // The url whose page said ready, and a render asked before it did: a page whose listener was not up yet missed it.
   const ready = useRef<string | null>(null);
   const renderMissed = useRef(false);
-  const post = (command: DocPageCommand) => frame.current?.contentWindow?.postMessage(command, "*");
+  // One function for the panel's life: DocFindHost tells a disconnect from a later page's connect by it.
+  const post = useRef((command: DocPageCommand) => frame.current?.contentWindow?.postMessage(command, "*")).current;
   const render = () => {
     const command: DocPageCommand = { type: DOC_MESSAGE, kind: "render", rev: ++revs.current };
     if (ready.current !== url) renderMissed.current = true;
@@ -164,8 +165,11 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
     const findHost = latest.current.findHost;
     return () => { window.removeEventListener("message", receive); findHost.disconnect(post); };
   }, []);
-  // Another document's page starts fresh; a fragment meant for a document the person did not go to is dropped.
+  // Another document's page starts fresh; a fragment meant for a document the person did not go to is dropped. The find
+  // waits for the new page's answer (DocFindHost.disconnect), which comes after its ready.
+  const firstUrl = useRef(url);
   useEffect(() => {
+    if (firstUrl.current !== url) { firstUrl.current = url; latest.current.findHost.disconnect(post); }
     renderMissed.current = false;
     if (anchor.current?.url !== url) anchor.current = null;
   }, [url]);

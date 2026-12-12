@@ -210,7 +210,8 @@ test("Find in document sits before Hide documents, is named alone with no key, a
   await button.click();
   expect(await log(frame)).toContainEqual(["find"]);
   await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [SPEC], shown: SPEC.path, findOpen: true, findBar: true });
-  expect(await button.getAttribute("aria-expanded")).toBe("true");
+  // React renders the new setup after the evaluate returns.
+  await expect.poll(() => button.getAttribute("aria-expanded")).toBe("true");
   // The bar sits in the document area, over the page.
   expect(await frame.locator(".doan-docs-body > .probe-bar").count()).toBe(1);
 });
@@ -261,4 +262,13 @@ test("a changed or new document carries the dot on its menu row; the title carri
   // Only the shown document unseen (it is about to be seen): no title dot.
   await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [{ ...SPEC, unseen: "changed" }, { ...states, unseen: undefined }], shown: SPEC.path });
   await expect.poll(() => title.count()).toBe(0);
+});
+
+test("showing a document without a page drops the previous document's count until a page answers", { timeout: 60_000 }, async () => {
+  const doc = { ...SPEC, url: findPage };
+  const frame = await probe({ docs: [doc, NOTES], shown: doc.path });
+  await frame.evaluate(() => (window as unknown as { findHost: { find(query: string, safe: unknown): void } }).findHost.find("card", {}));
+  await expect.poll(() => log(frame)).toContainEqual(["view", "card", 2, 0]);
+  await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [doc, NOTES], shown: NOTES.path });
+  await expect.poll(async () => (await log(frame)).at(-1)).toEqual(["view", "card", 0, -1]);
 });

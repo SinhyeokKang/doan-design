@@ -22,8 +22,11 @@ export class DocFindHost implements FindHost {
     if (this.query !== null) this.sendFind(this.query);
   }
 
+  // The page went away (another document, or none): its count must not stay on the bar, and steps have nowhere to go
+  // until the next page answers.
   disconnect(send: (command: DocPageCommand) => void): void {
     if (this.send === send) this.send = null;
+    if (this.query !== null) this.listener?.({ query: this.query, matches: [], current: -1, pending: true });
   }
 
   receive(message: Extract<DocPageMessage, { kind: "found" }>): void {
