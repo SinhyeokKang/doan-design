@@ -16,7 +16,7 @@
 | 좁은 창에서 문서·대화 패널·보드 360이 다 안 들어갈 때 줄어드는 순서 | 사용자: S1-TS 안을 유지한다. 대화 패널을 먼저 잡고, 문서 패널은 보드 360을 지키려고 280 아래로도 줄어든다(출시된 'maximum wins'). 최소 창 960에 사이드바·대화 320이 열리면 문서 패널이 36px이 되는 것은 BACKLOG 한계로 적는다 |
 | markdown 변환기 | conductor 판단 — S1-TS가 240k 조작 입력에서 가장 덜 느린 markdown-it 15.0.3 + markdown-it-footnote 4.0.0을 골랐다. main은 돌리지 않고 문서 페이지에서만 돈다 |
 | NOTICE 갱신 | conductor 판단 — 루트 NOTICE는 제3자 패키지를 적지 않는 것이 지금 규약이다(react-markdown도 없다, ARCHITECTURE §9 'Notices'). 새 패키지로 NOTICE를 바꾸지 않는다 |
-| 문서 fingerprint 출처(task 19) | 2단계 `/tdd` 전에 S2-APP가 제안하고 conductor가 정한다. 제품 동작이 바뀌면 사용자에게 묻는다 |
+| 문서 fingerprint 출처(task 19) | conductor 판단(S2-APP 안 A) — main이 목록을 읽을 때 묶인 `.md` 바이트의 sha256(캔버스와 같은 identity 캐시, 1 MiB 상한)을 계산하고, 1단계 문서 통로 증명과 `documentShown`이 함께 있을 때만 seen을 기록한다. 키는 캔버스 ID + 캔버스 폴더 기준 상대 경로라서 함께 옮기면 점이 켜지지 않는다. `canvas-seen.json` v3에 `docs`를 더하고 버전은 그대로 둔다(alias 병합·손상·v>3 규칙을 똑같이 적용). 캔버스만 옮긴 경우와 문서 안 링크를 고친 이동은 changed가 되는 한계 |
 | `active`의 `doc`에 문제 있는 문서 | conductor 판단 — spec은 오류 상태 문서도 에이전트에게 알린다. v15 `docPath`는 `.md`를 요구하지 않는 깨끗한 레포 기준 경로로 넓히고, 그 모양이 아닌 경로(절대, URL, 빈 값)를 보일 때만 앱이 `doc: null`을 보낸다 |
 | 결정을 묻는 곳 | lead 지시: 제품·범위·구현 질문은 선택지와 권장안을 붙여 lead에게 Orca 메일로 보낸다(`term_270ab13c-ad2b-4436-94cb-2459f636322b`). 사용자에게 직접 묻는 것은 PRODUCT·ARCHITECTURE에 적힌 것을 바꿀 때, 확정 draft와 보이게 다를 때, 실제 계정·sign-in·실제 기기 상태에 닿을 때뿐이다. 그것도 답이 정말 열려 있을 때만 묻는다. PRODUCT·ARCHITECTURE·draft·feature 문서·AGENTS.md로 답이 분명하면 정하고 보고에 적는다. 분명한지 애매하면 lead에게 묻는다 |
 | 읽을 수 없는 문서 문구 | 사용자: 두 문구로 한다. 원문 경로가 413이면 draft의 '너무 큼' 문구, 415면 '텍스트 아님·UTF-8 아님'을 한 문구로. 로드 전 메뉴 행은 합친 문구. CLI 계약은 그대로 |
