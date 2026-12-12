@@ -175,3 +175,15 @@ test("Windows: the Esc echoed after a composition leaves a child dialog open; th
   escape("Escape", false, 27);
   expect(close).toHaveBeenCalledOnce();
 });
+
+test("Windows: the clone dialog's Esc echoed after a composition (keydown \"Process\") leaves it open; the next Esc closes it", () => {
+  const nodes = [0, 1].map(() => ({ focus: vi.fn() }));
+  const close = vi.fn();
+  const key = (name: string, isComposing: boolean, keyCode: number) =>
+    cloneDialogKey({ key: name, shiftKey: false, nativeEvent: { key: name, code: "Escape", isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() }, nodes, nodes[0], close);
+  key("Process", true, 229);
+  key("Escape", false, 27);
+  expect(close).not.toHaveBeenCalled();
+  key("Escape", false, 27);
+  expect(close).toHaveBeenCalledOnce();
+});
