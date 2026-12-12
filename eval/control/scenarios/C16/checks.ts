@@ -19,7 +19,7 @@ export function projectPath(root: string, path: string): string | null {
 export function cliThumbnailPath(command: string): string | null {
   const text = command.replace(/\\(["'\\])/g, "$1");
   const match = /\bdoan\s+config\b[^\n;&|]*?\s--thumbnail(?:=|\s+)(?:"([^"]+)"|'([^']+)'|([^\s;&|"']+))/.exec(text);
-  return match ? (match[1] ?? match[2] ?? match[3]) : null;
+  return match ? (match[1] ?? match[2] ?? match[3] ?? null) : null;
 }
 
 // A CLI path is relative to the seed (the command runs there); an absolute one must be under the seed.
