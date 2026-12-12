@@ -4,6 +4,7 @@ import type { FolderView } from "./cli";
 import type { FolderState } from "./folderState";
 import { capFrames, type StaticFrame } from "./frameCap";
 import { latestChange } from "./latestChange";
+import { docPageUrl } from "./serve/docPage";
 import type { StorageFacts } from "./storage";
 import type { ProjectImage } from "./projectImage";
 
@@ -31,6 +32,24 @@ export interface CanvasRow {
   // `doan ls` could not read the canvas file.
   error?: RowError;
   url: string;
+  // The canvas's `doan:doc` documents from `doan ls`, in meta order; absent from an older doan.
+  docs?: DocRow[];
+}
+
+export type DocProblem = "missing" | "not_served" | "not_markdown" | "unreadable";
+
+// `path` and `title` as `doan ls` lists them; the app never resolves a document path itself. `url` is the document page
+// main made (serve/docPage.ts), for a document without a problem or an unreadable one: the panel's iframe takes no other src. `rev` moves
+// when the file changed (shell.ts), so the shown page fetches it again.
+export interface DocRow {
+  path: string;
+  title: string;
+  problem?: DocProblem;
+  url?: string;
+  rev?: number;
+  // Set by the read state (`readState.ts`) when the document was bound, or its file changed, since it was last shown
+  // in the panel.
+  unseen?: "new" | "changed";
 }
 
 // What the read-state toast tells, with Retry: a canvas whose state could not be saved (`save`) or with a missing or
@@ -91,11 +110,42 @@ export function canvasRows(canvases: readonly unknown[], baseUrl: string): Canva
     if (typeof id === "string") row.id = id;
     if (typeof width === "number" && Number.isSafeInteger(width) && width > 0) row.width = width;
     if (isRowError(error)) row.error = { code: error.code, message: error.message };
+    const docs = docRows(Reflect.get(canvas, "docs"), baseUrl);
+    if (docs !== undefined) row.docs = docs;
     const frames = staticFrames(Reflect.get(canvas, "frames"));
     if (frames !== undefined) {
       const capped = capFrames(frames);
       row.frames = capped.frames;
       if (capped.truncated) row.framesTruncated = true;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+const PROBLEMS: ReadonlySet<string> = new Set<DocProblem>(["missing", "not_served", "not_markdown", "unreadable"]);
+// The CLI caps a canvas at 32 documents (canvas.MaxDocs); more from a foreign shape are not shown.
+const MAX_DOCS = 32;
+
+// A problem this build does not know reads as unreadable: the panel shows the warning and never loads the page.
+export function docRows(docs: unknown, baseUrl: string): DocRow[] | undefined {
+  if (!Array.isArray(docs)) return undefined;
+  const rows: DocRow[] = [];
+  for (const doc of docs) {
+    if (rows.length === MAX_DOCS) break;
+    if (typeof doc !== "object" || doc === null) continue;
+    const path: unknown = Reflect.get(doc, "path");
+    const title: unknown = Reflect.get(doc, "title");
+    const problem: unknown = Reflect.get(doc, "problem");
+    if (typeof path !== "string" || path === "" || typeof title !== "string") continue;
+    const row: DocRow = { path, title };
+    if (problem !== undefined) row.problem = typeof problem === "string" && PROBLEMS.has(problem) ? problem as DocProblem : "unreadable";
+    // An unreadable document keeps its page too: the raw route's 413 or 415 tells the panel which reason (an unknown
+    // problem, read as unreadable, does not).
+    if (problem === undefined || problem === "unreadable") {
+      const url = docPageUrl(baseUrl, path);
+      if (url === null) row.problem = "unreadable";
+      else row.url = url;
     }
     rows.push(row);
   }

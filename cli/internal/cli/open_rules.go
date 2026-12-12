@@ -4,22 +4,81 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/SinhyeokKang/doan-design/cli/internal/canvas"
+	"github.com/SinhyeokKang/doan-design/cli/internal/check"
+	"github.com/SinhyeokKang/doan-design/cli/internal/export"
 	"github.com/SinhyeokKang/doan-design/cli/internal/formats"
+	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
 )
 
 // openFrameMax and the control-character rule below are the frame limits of app-socket.v4.schema.json,
 // which the app applies again; a test reads the schema's maxLength.
 const openFrameMax = 200
 
-// openTarget is what the reply is read against: the resolved canvas the request named.
+// openTarget is what the reply is read against: the resolved canvas the request named, and the document for v16.
 type openTarget struct {
 	root, path string
 	frame      *string
+	doc        *check.Doc
+}
+
+// openDocPath is app-socket.v15's docPath; a listed path outside it, such as one with a colon, cannot be sent.
+var openDocPath = regexp.MustCompile(`^(?:(?:[^/\\:.\x00-\x1f\x7f][^/\\:\x00-\x1f\x7f]*|\.[^/\\:.\x00-\x1f\x7f][^/\\:\x00-\x1f\x7f]*|\.\.[^/\\:\x00-\x1f\x7f]+)/)*(?:[^/\\:.\x00-\x1f\x7f][^/\\:\x00-\x1f\x7f]*|\.[^/\\:.\x00-\x1f\x7f][^/\\:\x00-\x1f\x7f]*|\.\.[^/\\:\x00-\x1f\x7f]+)$`)
+
+// openDoc finds --doc among the documents the canvas attaches, as doan ls lists them. The path takes the canvas
+// argument's forms: repo-relative or absolute, links resolved, a source's virtual path included.
+func openDoc(r repo.Repository, canvasPath string, docs []string) (*check.Doc, *Error) {
+	if len(docs) > 1 {
+		return nil, usageError("open takes one --doc")
+	}
+	arg := docs[0]
+	if filepath.Ext(arg) != ".md" {
+		return nil, usageError("--doc takes the path of a .md document the canvas attaches: " + arg)
+	}
+	resolver := repo.NewSourceResolver(r.Root, r.Sources)
+	p, inside, err := checkCSSPath(r.Root, resolver, arg)
+	if err != nil {
+		return nil, internal(err)
+	}
+	if !inside {
+		return nil, usageError("--doc takes a path inside the repo: " + arg)
+	}
+	src, _, err := export.ReadFileBounded(r.Root, canvasPath, export.MaxBytes)
+	if errors.Is(err, export.ErrOverLimit) {
+		return nil, prototypeFailure("canvas_unreadable", "The canvas "+canvasPath+" is over "+export.FormatSize(export.MaxBytes))
+	} else if err != nil {
+		return nil, internal(err)
+	}
+	model, err := canvas.ParseListing(canvasPath, src)
+	if err != nil {
+		return nil, openFailure("canvas_unreadable", "Doan could not parse the canvas "+canvasPath)
+	}
+	scope, err := repo.Scope(r.Root, r.Config)
+	if err != nil {
+		return nil, internal(err)
+	}
+	served := append(scope, resolver.SourceScope()...)
+	attached, err := newDocReader(r.Root, resolver, func(p string) bool { return repo.Served(p, served) }).canvasDocs(model)
+	if err != nil {
+		return nil, internal(err)
+	}
+	for _, d := range attached {
+		if d.Path == p && !d.Duplicate {
+			if !openDocPath.MatchString(d.Path) {
+				return nil, usageError("Doan cannot open the document " + d.Path + ": its path has a colon, a backslash or a control character")
+			}
+			return &d, nil
+		}
+	}
+	return nil, &Error{Code: "doc_not_found", Message: canvasPath + " does not attach the document " + p,
+		NextSteps: []string{"Run `doan ls --json` and pass a path from that canvas's `docs`"}}
 }
 
 // openInput takes the positional arguments and every --frame given; --frame may appear once, and --prototype
@@ -73,6 +132,14 @@ func openRequest(root, resolved string, frame *string) (map[string]any, *Error) 
 	return request, nil
 }
 
+// openDocText follows openText for v16: the panel shows the document, or the app no longer lists it.
+func openDocText(doc check.Doc, found string) string {
+	if found == "shown" {
+		return ", showing the document " + doc.Title
+	}
+	return "; the document " + doc.Path + " is no longer attached, so the document panel was left as it was"
+}
+
 // openFailure builds message-adjacent guidance in Go per code; the app's own wording is not reused.
 func openFailure(code, message string) *Error {
 	steps := map[string][]string{
@@ -89,15 +156,23 @@ func openFailure(code, message string) *Error {
 // openReply turns one v4 reply line into the command result. not_ready comes back as a failure with that code, the signal
 // to ask again; launchable is true when the reply means the runtime file outlived its app.
 func openReply(line []byte, target openTarget, secrets []string) (map[string]any, *Error, bool) {
-	obj, mismatch, e := decodeOpenReply(line)
+	version, validate := 4, formats.ValidateOpenResponse
+	if target.doc != nil {
+		version, validate = 16, formats.ValidateOpenV16Response
+	}
+	obj, mismatch, e := decodeOpenReply(line, float64(version))
 	if e != nil {
 		return nil, internal(e), false
 	}
 	if mismatch {
+		if target.doc != nil {
+			// An earlier app answers v16 with its v1 bad_request: it has no document panel.
+			return nil, openFailure("app_protocol_mismatch", "This Doan cannot open documents; it answered with another protocol version"), false
+		}
 		return nil, openFailure("app_protocol_mismatch", "Doan answered with another protocol version"), false
 	}
-	if formats.ValidateOpenResponse(obj) != nil {
-		return nil, internal(errors.New("Doan sent a response that does not match app-socket v4")), false
+	if validate(obj) != nil {
+		return nil, internal(fmt.Errorf("Doan sent a response that does not match app-socket v%d", version)), false
 	}
 	if !withoutSecrets(obj, secrets) {
 		return nil, internal(errors.New("Doan sent a response that names its runtime token or file")), false
@@ -108,7 +183,11 @@ func openReply(line []byte, target openTarget, secrets []string) (map[string]any
 		if (obj["frame"] == "none") != (target.frame == nil) {
 			return nil, internal(errors.New("Doan sent a frame result that does not fit the request")), false
 		}
-		return map[string]any{"opened": true, "frame": obj["frame"]}, nil, false
+		reply := map[string]any{"opened": true, "frame": obj["frame"]}
+		if target.doc != nil {
+			reply["doc"] = obj["doc"]
+		}
+		return reply, nil, false
 	}
 	reply := obj["error"].(map[string]any)
 	message, _ := reply["message"].(string)
@@ -160,9 +239,9 @@ func notOpenSteps(after string) []string {
 	}
 }
 
-// decodeOpenReply reads exactly one JSON object; any numeric v other than 4, including an older app's v1
+// decodeOpenReply reads exactly one JSON object; any numeric v other than version, including an older app's v1
 // bad_request, is another protocol.
-func decodeOpenReply(line []byte) (obj map[string]any, mismatch bool, err error) {
+func decodeOpenReply(line []byte, version float64) (obj map[string]any, mismatch bool, err error) {
 	decoder := json.NewDecoder(bytes.NewReader(line))
 	decoder.UseNumber()
 	var value, extra any
@@ -174,10 +253,10 @@ func decodeOpenReply(line []byte) (obj map[string]any, mismatch bool, err error)
 		return nil, false, errors.New("Doan sent a response that is not a JSON object")
 	}
 	if n, ok := obj["v"].(json.Number); ok {
-		if v, e := n.Float64(); e != nil || v != 4 {
+		if v, e := n.Float64(); e != nil || v != version {
 			return obj, true, nil
 		}
-		obj["v"] = float64(4)
+		obj["v"] = version
 	}
 	return obj, false, nil
 }

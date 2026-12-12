@@ -67,8 +67,9 @@ type Flags struct {
 	// Thumbnail is the image config --thumbnail makes the project image from.
 	Thumbnail      string
 	ThumbnailClear bool
-	// Frames keeps every --frame so a repeated one is an error rather than the last one winning.
+	// Frames keeps every --frame so a repeated one is an error rather than the last one winning; Docs every --doc.
 	Frames []string
+	Docs   []string
 	Note   string
 
 	Session, Operation, Provider, Request, Path, URL, Destination, Inspection string
@@ -100,7 +101,7 @@ const usage = `Usage: doan <command> [--repo <path>] [--json]
   work start <canvas path>
   work update <canvas path> [--frame <id>] [--note <text>]
   work done [<canvas path>...]
-  open <canvas path> [--frame <id> [--prototype]]
+  open <canvas path> [--frame <id> [--prototype]] [--doc <document path>]
   remove
       (removes this project from Doan's list; files stay. Only when the user asks)
   export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]
@@ -227,6 +228,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.Func("add-serve", "", func(s string) error { f.AddServe = append(f.AddServe, s); return nil })
 	fs.Func("remove-serve", "", func(s string) error { f.RemoveServe = append(f.RemoveServe, s); return nil })
 	fs.Func("frame", "", func(s string) error { f.Frames = append(f.Frames, s); return nil })
+	fs.Func("doc", "", func(s string) error { f.Docs = append(f.Docs, s); return nil })
 	fs.Func("element", "", func(s string) error { f.Elements = append(f.Elements, s); return nil })
 	fs.StringVar(&f.Note, "note", "", "")
 	for name, target := range map[string]*string{"session": &f.Session, "operation": &f.Operation, "provider": &f.Provider, "request": &f.Request, "path": &f.Path, "url": &f.URL, "destination": &f.Destination, "inspection": &f.Inspection, "doan-folder": &f.DoanFolder} {
@@ -298,6 +300,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		case "open":
 			allowed["frame"] = true
 			allowed["prototype"] = true
+			allowed["doc"] = true
 		case "work":
 			if len(pos) > 1 && pos[1] == "update" {
 				allowed["frame"] = true

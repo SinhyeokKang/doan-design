@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { McpServer } from "@modelcontextprotocol/server";
-import { AppControl, canvasRefused, contextView, messageForm, shownCanvasAfter, type ControlHost } from "./controlTools";
+import { AppControl, CONTROL_FAILURE_CODES, canvasRefused, contextView, messageForm, shownCanvasAfter, type ControlHost } from "./controlTools";
 import { HANDOFF_TEXT_LIMIT } from "./conversation/handoff";
 import type { ControlCaller } from "./controlAuthority";
 import { parsePreferences } from "./preferences";
@@ -109,7 +109,7 @@ function registered(host: Partial<ControlHost> = {}, mode: NonNullable<ControlCa
   const tools = new Map<string, { config: { description: string; inputSchema: { safeParse(value: unknown): { success: boolean } } }; handler: Handler }>();
   const server = { registerTool: (name: string, config: never, handler: Handler) => { tools.set(name, { config, handler }); } } as unknown as McpServer;
   const operations = { run: vi.fn(), afterTurn: vi.fn(), request: vi.fn(), startFromUi: vi.fn() };
-  const full = { entries: () => [{ path: "/repo", kind: "ok" }], conversations: { list: () => [{ conversationId: "target" }] }, operations, ...host } as unknown as ControlHost;
+  const full = { entries: () => [{ path: "/repo", kind: "ok" }], conversations: { list: () => [{ conversationId: "target" }] }, operations, docFingerprint: async () => null, ...host } as unknown as ControlHost;
   new AppControl(full).register(server, () => caller(mode));
   return { tools, operations };
 }
@@ -710,6 +710,81 @@ describe("conversation search and wait", () => {
   it("refuses a conversation its project does not list", async () => {
     const { tools } = registered({ conversations: { lastSeq: () => null, read: vi.fn(), list: () => [] } } as unknown as Partial<ControlHost>);
     expect((await wait(tools.get("doan_wait_conversation")!.handler)).structuredContent).toEqual({ status: "blocked", error: { code: "conversation_not_found" } });
+  });
+});
+
+describe("documents panel control", () => {
+  const canvas = ".doan/canvases/a.html", doc = ".doan/canvases/a.spec.md";
+  const listed = () => registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [{ path: canvas, id: "a", url: "u", docs: [{ path: doc, title: "Spec", url: "d" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }] }] }],
+    fingerprint: async () => ({ fingerprint: "f" }) } as unknown as Partial<ControlHost>);
+
+  it("doan_change_panels opens, closes and sizes the documents panel", async () => {
+    const { tools, operations } = listed();
+    operations.request.mockReturnValue({ operationId: "op", status: "completed" });
+    await call(tools.get("doan_change_panels")!.handler, { documents: true, documentsWidth: 340 });
+    expect(operations.request).toHaveBeenCalledWith(expect.anything(), { kind: "panels", documents: true, documentsWidth: 340 });
+  });
+
+  it("doan_change_panels shows an attached document by its path relative to the project or absolute", async () => {
+    const { tools, operations } = listed();
+    operations.request.mockReturnValue({ operationId: "op", status: "completed" });
+    for (const given of [doc, `/repo/${doc}`]) await call(tools.get("doan_change_panels")!.handler, { root: "/repo", doc: given });
+    expect(operations.request.mock.calls.map(c => c[1])).toEqual([{ kind: "panels", doc: { root: "/repo", path: doc } }, { kind: "panels", doc: { root: "/repo", path: doc } }]);
+  });
+
+  it("doan_change_panels refuses a document no canvas attaches, and doc without root", async () => {
+    const { tools, operations } = listed();
+    expect((await call(tools.get("doan_change_panels")!.handler, { root: "/repo", doc: ".doan/canvases/other.md" })).structuredContent).toEqual({ status: "blocked", error: { code: "doc_not_attached" } });
+    expect((await call(tools.get("doan_change_panels")!.handler, { doc })).structuredContent).toMatchObject({ status: "blocked", error: { code: "bad_request" } });
+    expect(operations.request).not.toHaveBeenCalled();
+  });
+
+  it("doan_list_canvases gives each canvas its documents as doan ls lists them, without the page URL", async () => {
+    const { tools } = listed();
+    const listedCanvases = (await call(tools.get("doan_list_canvases")!.handler, { root: "/repo", limit: 10 })).structuredContent;
+    expect((listedCanvases.items as { docs?: unknown }[])[0]!.docs).toEqual([{ path: doc, title: "Spec" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }]);
+  });
+
+  // Stage 2: documents carry their own unread marks; an inspected canvas's read proof covers its documents as inspected.
+  it("doan_list_canvases lists a document's mark and counts it as unread; doan_mark_read marks its documents at the inspected content", async () => {
+    const markCanvas = vi.fn(async () => "marked");
+    const docFingerprint = vi.fn(async (_root: string, path: string) => path === doc ? "sha256:d" : null);
+    const { tools, operations } = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [
+      { path: canvas, id: "a", url: "u", docs: [{ path: doc, title: "Spec", url: "d", unseen: "changed" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }] },
+      { path: ".doan/canvases/b.html", id: "b", url: "v" },
+    ] }], fingerprint: async () => ({ fingerprint: "f" }), markCanvas, docFingerprint } as unknown as Partial<ControlHost>);
+    const unread = (await call(tools.get("doan_list_canvases")!.handler, { root: "/repo", unread: true, limit: 10 })).structuredContent as { items: { path: string; readToken?: string; docs?: unknown }[] };
+    expect(unread.items.map(item => item.path)).toEqual([canvas]);
+    expect(unread.items[0]!.docs).toEqual([{ path: doc, title: "Spec", unseen: "changed" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }]);
+    operations.run.mockImplementation(async (_caller: unknown, run: () => Promise<unknown>) => run());
+    await call(tools.get("doan_mark_read")!.handler, { root: "/repo", resource: "canvas", targets: [{ id: "a", readToken: unread.items[0]!.readToken }] });
+    expect(markCanvas).toHaveBeenCalledWith("/repo", canvas, "f", [{ path: doc, fingerprint: "sha256:d" }]);
+    expect(tools.get("doan_mark_read")!.config.description).toContain("documents");
+    expect(tools.get("doan_list_canvases")!.config.description).toContain("unseen?");
+    expect(tools.get("doan_list_canvases")!.config.description).toMatch(/unread.*document/);
+  });
+
+  it("descriptions tell the documents panel's markdown documents from a canvas load", () => {
+    const { tools } = registered();
+    expect(tools.get("doan_change_panels")!.config.description).toContain("documents panel");
+    expect(tools.get("doan_change_panels")!.config.description).toContain("never opens a canvas");
+    expect(tools.get("doan_get_view")!.config.description).toContain("documentsWidth");
+    expect(tools.get("doan_get_view")!.config.description).not.toContain("bound canvas document");
+    expect(tools.get("doan_set_hidden_ui")!.config.description).toContain("documents panel");
+    expect(tools.get("doan_list_canvases")!.config.description).toContain("docs");
+    for (const name of ["doan_change_view", "doan_change_selection", "doan_copy_selection_text", "doan_read_selection_text", "doan_locate"]) {
+      expect(tools.get(name)!.config.description, name).not.toMatch(/shown document\b/);
+    }
+  });
+});
+
+describe("doan_change_panels refusal codes", () => {
+  it("declares every refusal its description names", () => {
+    const description = registered().tools.get("doan_change_panels")!.config.description;
+    for (const code of ["doc_not_attached", "canvas_page_unavailable"]) {
+      expect(description).toContain(code);
+      expect(CONTROL_FAILURE_CODES.has(code), code).toBe(true);
+    }
   });
 });
 

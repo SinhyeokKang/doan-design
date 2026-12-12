@@ -1,12 +1,12 @@
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { MAX_SELECTIONS, type OnboardingRequest, type OnboardingResponse, type OpenResponse, type Selection } from "../formats/types";
-import { validateActiveV14Response, validateOnboardingResponse, validateRuntimeFile, validateSocketResponse } from "../formats/validate";
-import { activeResult, answerLine, answerRequest, CONVERSATION_RUNTIME, parseSocketRequest, runtimeFile, socketResponse, startRuntime, tokenMatches, type Runtime } from "./runtime";
+import { validateActiveV14Response, validateActiveV15Response, validateOnboardingResponse, validateOpenDocResponse, validateRuntimeFile, validateSocketResponse } from "../formats/validate";
+import { activeResult, activeV15Result, answerLine, answerRequest, CONVERSATION_RUNTIME, parseSocketRequest, runtimeFile, socketResponse, startRuntime, tokenMatches, type Runtime } from "./runtime";
 import type { FolderState } from "./folderState";
 
 const TOKEN = "a".repeat(64);
@@ -348,7 +348,7 @@ test("a v2 request outside the schema is refused before the token and the servic
 
 test("an unknown client version gets the v1 refusal it already understands", async () => {
   const { socket, token } = await start();
-  expect(await ask(socket, `${JSON.stringify({ v: 15, token, op: "start" })}\n`)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  expect(await ask(socket, `${JSON.stringify({ v: 99, token, op: "start" })}\n`)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
 });
 
 test("a failing onboarding service answers a generic v2 refusal without its message", async () => {
@@ -398,8 +398,8 @@ test("a v5, v8, v9, v12 or unknown-version line is a v1 bad_request that changes
   };
   const asked = [state.work, state.conversationWork, state.onboarding, state.open, state.playPrototype, state.remove, state.render, state.renderCheck, state.readRoot, state.adopt];
   const bodies: Record<number, object> = { 5: { handoff: "a".repeat(64), path: ".doan/canvases/new.html", text: "Continue." }, 8: { handoff: "a".repeat(64), path: ".doan/canvases/new.html", text: "Continue." },
-    9: { path: ".doan/ds", order: "name" }, 12: { path: ".doan/ds", order: "name-desc" }, 15: { path: ".doan/ds" } };
-  for (const v of [5, 8, 9, 12, 15]) {
+    9: { path: ".doan/ds", order: "name" }, 12: { path: ".doan/ds", order: "name-desc" }, 99: { path: ".doan/ds" } };
+  for (const v of [5, 8, 9, 12, 99]) {
     for (const credential of ["secret", "conversation"]) {
       const line = JSON.stringify({ v, token: credential, root: ROOT, ...bodies[v] });
       const answer = await answerLine(line, "secret", state, "conversation");
@@ -537,4 +537,79 @@ test("activeResult drops oldest items from the front and sets omitted when multi
     expect(kept[kept.length - 1]!.frame?.id, label).toBe(`f${MAX_SELECTIONS - 1}-${"x".repeat(190)}`);
     expect(kept[kept.length - 1]!.element, label).toMatchObject({ html: "h".repeat(2000), text: "x".repeat(500) });
   }
+});
+
+describe("app-socket v15 active and v16 open --doc", () => {
+  const unused = () => { throw new Error("unused"); };
+  const DOC = { path: ".doan/canvases/settings.spec.md", title: "Settings spec" };
+  const base = {
+    isOpen: (r: string) => r === ROOT, selection: () => SELECTION, selections: () => [SELECTION],
+    work: vi.fn(), conversationWork: vi.fn(), workOthers: () => [],
+    onboarding: unused, open: unused, playPrototype: unused, remove: unused,
+    render: unused, renderCheck: unused, roots: () => [ROOT], readRoot: unused, adopt: vi.fn(),
+  };
+
+  test("v15 answers the selections and the shown document, under either credential", async () => {
+    const state = { ...base, doc: vi.fn(() => DOC), openDoc: vi.fn(unused) };
+    for (const credential of [TOKEN, "c".repeat(64)]) {
+      const reply = await answerLine(JSON.stringify({ v: 15, token: credential, root: ROOT }), TOKEN, state, "c".repeat(64));
+      expect(validateActiveV15Response(reply)).toBe(true);
+      expect(reply).toEqual({ v: 15, ok: true, result: { ...activeResult([SELECTION], ROOT), doc: DOC } });
+    }
+    expect(state.doc).toHaveBeenCalledWith(ROOT);
+  });
+
+  test("v15 sends doc null for a folded panel and leaves it out for another root's canvas", async () => {
+    const folded = await answerLine(JSON.stringify({ v: 15, token: TOKEN, root: ROOT }), TOKEN, { ...base, doc: () => null, openDoc: unused });
+    expect(folded).toMatchObject({ v: 15, ok: true, result: { doc: null } });
+    const other = await answerLine(JSON.stringify({ v: 15, token: TOKEN, root: ROOT }), TOKEN, { ...base, doc: () => undefined, openDoc: unused });
+    expect(validateActiveV15Response(other)).toBe(true);
+    expect((other as { result: object }).result).not.toHaveProperty("doc");
+  });
+
+  test("v15 refuses a wrong token, a closed project and a malformed line without reading state", async () => {
+    const doc = vi.fn(() => DOC);
+    const state = { ...base, doc, openDoc: unused };
+    expect(await answerLine(JSON.stringify({ v: 15, token: "b".repeat(64), root: ROOT }), TOKEN, state)).toMatchObject({ v: 15, ok: false, error: { code: "bad_token" } });
+    expect(await answerLine(JSON.stringify({ v: 15, token: TOKEN, root: "/other" }), TOKEN, state)).toMatchObject({ v: 15, ok: false, error: { code: "project_not_open" } });
+    expect(await answerLine(JSON.stringify({ v: 15, token: TOKEN, root: ROOT, doc: "x" }), TOKEN, state)).toMatchObject({ v: 15, ok: false, error: { code: "bad_request" } });
+    expect(doc).not.toHaveBeenCalled();
+  });
+
+  test("v15 keeps the reply line within the socket limit with the document in it", () => {
+    const many: Selection[] = Array.from({ length: MAX_SELECTIONS }, (_, i) => ({ ...SELECTION, element: { ...SELECTION.element!, html: "x".repeat(3000), selector: `#a${i}` } }));
+    const doc = { path: `.doan/canvases/${"d".repeat(3000)}.md`, title: "t".repeat(200) };
+    const result = activeV15Result(many, ROOT, doc);
+    expect(result.doc).toEqual(doc);
+    expect(Buffer.byteLength(`${JSON.stringify({ v: 15, ok: true, result })}\n`)).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  test("v16 opens with the document under either credential, and refuses before asking the app", async () => {
+    const openDoc = vi.fn(async () => ({ v: 16 as const, ok: true as const, opened: true as const, frame: "none" as const, doc: "shown" as const }));
+    const state = { ...base, doc: () => null, openDoc };
+    const line = (token: string, extra: object = {}) => JSON.stringify({ v: 16, token, root: ROOT, path: ".doan/canvases/settings.html", doc: DOC.path, ...extra });
+    for (const credential of [TOKEN, "c".repeat(64)]) {
+      const reply = await answerLine(line(credential), TOKEN, state, "c".repeat(64));
+      expect(validateOpenDocResponse(reply)).toBe(true);
+      expect(reply).toEqual({ v: 16, ok: true, opened: true, frame: "none", doc: "shown" });
+    }
+    expect(openDoc).toHaveBeenCalledWith({ v: 16, token: TOKEN, root: ROOT, path: ".doan/canvases/settings.html", doc: DOC.path });
+    openDoc.mockClear();
+    expect(await answerLine(line("b".repeat(64)), TOKEN, state)).toMatchObject({ v: 16, ok: false, error: { code: "bad_token" } });
+    expect(await answerLine(line(TOKEN, { root: "/other" }), TOKEN, state)).toMatchObject({ v: 16, ok: false, error: { code: "project_not_open" } });
+    for (const doc of ["../x.md", "/abs.md", "a\\b.md", ""]) expect(await answerLine(line(TOKEN, { doc }), TOKEN, state), doc).toMatchObject({ v: 16, ok: false, error: { code: "bad_request" } });
+    expect(openDoc).not.toHaveBeenCalled();
+  });
+
+  test("an app state without the document panel answers v15 and v16 as an earlier app", async () => {
+    expect(await answerLine(JSON.stringify({ v: 15, token: TOKEN, root: ROOT }), TOKEN, base)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  });
+});
+
+test("a real round trip answers v15 and v16 under the conversation credential", async () => {
+  const userData = await mkdtemp(join(tmpdir(), "doan-runtime-v15-"));
+  const openDoc = vi.fn(async () => ({ v: 16 as const, ok: true as const, opened: true as const, frame: "none" as const, doc: "missing" as const }));
+  runtime = await startRuntime(userData, { isOpen: (root) => root === ROOT, selection: () => null, selections: () => [], doc: () => null, openDoc, work: () => {}, conversationWork: () => true, workOthers: () => [], ...NO_AUTO, renderCheck: vi.fn(), onboarding: noOnboarding, open: noOpen, playPrototype: () => ({ v: 6, ok: false, error: { code: "not_ready", message: "unused" } }), remove: async () => ({ v: 7 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }), render: () => ({ v: 10 as const, ok: false as const, error: { code: "bad_request" as const, message: "unused" } }) });
+  expect(JSON.parse((await exchange(runtime.socket, `${JSON.stringify({ v: 15, token: runtime.conversationToken, root: ROOT })}\n`)).text)).toEqual({ v: 15, ok: true, result: { doc: null } });
+  expect(JSON.parse((await exchange(runtime.socket, `${JSON.stringify({ v: 16, token: runtime.conversationToken, root: ROOT, path: ".doan/canvases/a.html", doc: ".doan/canvases/a.md" })}\n`)).text)).toEqual({ v: 16, ok: true, opened: true, frame: "none", doc: "missing" });
 });

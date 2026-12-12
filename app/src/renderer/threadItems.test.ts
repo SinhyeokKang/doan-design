@@ -938,3 +938,8 @@ describe("threadItems behavior the reveal relies on", () => {
     }
   });
 });
+
+test("a message sent while the documents panel showed a document keeps its title; one without has none", () => {
+  const items = threadItems([...turn("t1", "Does this match?", { viewing: { path: ".doan/canvases/a.spec.md", title: "Checkout spec" } }), ...turn("t2", "And now?")], ROOT, false);
+  expect(items.filter(item => item.kind === "user").map(item => item.kind === "user" ? item.viewing : null)).toEqual(["Checkout spec", undefined]);
+});

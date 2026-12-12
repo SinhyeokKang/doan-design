@@ -74,6 +74,9 @@ export interface UiState {
   // The canvas page's inspector, one per device like the conversation panel. Unlike it, a missing or unusable
   // `open` is closed: only the person opens the inspector. A missing `width` is the inspector's default.
   inspector?: { open: boolean; width?: number };
+  // The canvas page's documents panel, one per device for every canvas, read like the inspector: only the person,
+  // `doan open --doc` or doan_change_panels opens it, so anything but `open: true` is closed. A missing `width` is 320.
+  documents?: { open: boolean; width?: number };
   // The Overview's Conversations panel, apart from the canvas panel's. Missing is
   // its default.
   overviewPanel?: { width: number };
@@ -152,6 +155,7 @@ export function parseUiState(text: string, savedRoots: readonly string[], spelli
   const rightPanel = parseRightPanel(value["rightPanel"]);
   if (rightPanel !== undefined) state.rightPanel = rightPanel;
   if (isRecord(value["inspector"])) state.inspector = parseInspectorState(value["inspector"]);
+  if (isRecord(value["documents"])) state.documents = parseInspectorState(value["documents"]);
   const overviewWidth = isRecord(value["overviewPanel"]) ? value["overviewPanel"]["width"] : undefined;
   if (savedWidth(overviewWidth)) state.overviewPanel = { width: overviewWidth };
   if (isRecord(value["sidebar"])) {

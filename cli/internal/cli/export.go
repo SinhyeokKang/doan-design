@@ -81,13 +81,26 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	meta := export.Meta{Name: stem, Width: model.Width, External: len(inlined.External)}
 	var page []byte
 	var proto export.Proto
+	// nil for a canvas without documents, whose result keeps its shape.
+	var skipped []export.SkippedImage
 	if frame != nil {
 		proto = export.ProtoGroup(model, played.ID)
 		page, err = export.AssemblePrototype(meta, proto, inlined.HTML)
 	} else {
+		docs, failure := exportDocs(r, model, int64(len(inlined.HTML)))
+		if failure != nil {
+			return Outcome{}, failure
+		}
+		if docs.TooLarge {
+			return Outcome{}, tooLarge(append(assets, docs.Largest...))
+		}
+		assets = append(assets, docs.Assets...)
+		if len(model.Docs) > 0 {
+			skipped = docs.Skipped
+		}
 		meta.Project = exportProjectName(r.Root, repo.ReadGit(r.Root, ctx.Home))
 		meta.Thumbnail = exportThumbnail(r.Root, ctx.Home)
-		page, err = export.Assemble(meta, model, inlined.HTML)
+		page, err = export.AssembleDocs(meta, model, inlined.HTML, docs)
 	}
 	if err != nil {
 		return Outcome{}, exportInternal(err)
@@ -99,12 +112,58 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		return Outcome{}, failure
 	}
 	result := map[string]any{"path": canvasPath, "output": output, "bytes": len(page), "frames": len(model.Frames), "external": inlined.External, "links": inlined.Links}
+	var skippedText string
+	if skipped != nil {
+		list := []map[string]string{}
+		lines := []string{}
+		for _, img := range skipped {
+			list = append(list, map[string]string{"doc": img.Doc, "image": img.Image, "reason": img.Reason})
+			lines = append(lines, listLine(img.Image, img.Reason+" (in "+img.Doc+")"))
+		}
+		result["skippedDocImages"] = list
+		if len(lines) == 1 {
+			skippedText = "\nLeft out 1 document image, which shows as a broken image:\n" + lines[0]
+		} else if len(lines) > 1 {
+			skippedText = fmt.Sprintf("\nLeft out %d document images, which show as broken images:\n", len(lines)) + strings.Join(lines, "\n")
+		}
+	}
 	if frame != nil {
 		result["prototype"] = true
 		result["linkedFrames"] = len(proto.Frames) - 1
 		return Outcome{Result: result, Text: fmt.Sprintf("Exported %s frame %s to %s (%d bytes)", canvasPath, *frame, output, len(page))}, nil
 	}
-	return Outcome{Result: result, Text: fmt.Sprintf("Exported %s to %s (%d bytes)", canvasPath, output, len(page))}, nil
+	return Outcome{Result: result, Text: fmt.Sprintf("Exported %s to %s (%d bytes)", canvasPath, output, len(page)) + skippedText}, nil
+}
+
+// exportDocs reads the canvas's documents as ls lists them, a repeated one once; used is what the canvas already takes
+// of the size limit. A document that cannot show still goes in by title and path, and the viewer says why.
+func exportDocs(r repo.Repository, model canvas.Canvas, used int64) (export.Docs, *Error) {
+	if len(model.Docs) == 0 {
+		return export.Docs{}, nil
+	}
+	scope, err := repo.Scope(r.Root, r.Config)
+	if err != nil {
+		return export.Docs{}, exportInternal(err)
+	}
+	resolver := repo.NewSourceResolver(r.Root, r.Sources)
+	served := append(append([]string{}, scope...), resolver.SourceScope()...)
+	reader := newDocReader(r.Root, resolver, func(p string) bool { return repo.Served(p, served) })
+	reader.lenient = true
+	attached, err := reader.canvasDocs(model)
+	if err != nil {
+		return export.Docs{}, exportInternal(err)
+	}
+	var docs []export.Doc
+	for _, d := range attached {
+		if !d.Duplicate {
+			docs = append(docs, export.Doc{Path: d.Path, Title: d.Title, Problem: d.Problem})
+		}
+	}
+	out, err := export.InlineDocs(r.Root, r.Config, r.Sources, docs, used)
+	if err != nil {
+		return export.Docs{}, exportInternal(err)
+	}
+	return out, nil
 }
 
 // canvasArgLabel names the canvas argument without an absolute path, which an export message must not hold:

@@ -94,7 +94,7 @@ function reset() {
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setSidebarState: vi.fn(async () => {}), setMenuState: vi.fn(async () => {}),
     readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null),
-    readShellActivity: vi.fn(async () => []), setSelection: vi.fn(async () => {}), openSettings: vi.fn(async () => true),
+    readShellActivity: vi.fn(async () => []), setSelection: vi.fn(async () => {}), documentShown: vi.fn(async () => {}), openSettings: vi.fn(async () => true),
     showCanvas: vi.fn(async () => true), retryReadState: vi.fn(async () => null), onReadStateProblem: vi.fn(() => () => {}), onFoldersSaveFailed: vi.fn(() => () => {}),
     getPulling: vi.fn(async () => []), onPullChanged: vi.fn(() => () => {}), onWorkChanged: on("work"), onConversationWorkChanged: on("conversationWork"), getConversationWork: vi.fn(async () => []), onMcpConnectors: on("mcp"), onExportRunning: on("exportRunning"), onBoardExportRunning: on("boardExportRunning"), onPrototypeReveal: on("prototypeReveal"), onPrototypeLastUsed: on("prototypeLastUsed"), onFullScreen: on("fullScreen"), getWork: vi.fn(() => { calls.push("getWork"); return new Promise(() => {}); }),
     onOpenLink: on("openLink"), onQuitting: vi.fn(() => () => {}), openLinksReady: vi.fn(async () => { calls.push("openLinksReady"); }), onOpenRequest: on("openRequest"), onControlRequest: vi.fn(() => () => {}), onControlCancelled: vi.fn(() => () => {}), controlDecision: vi.fn(async () => {}), onConversationHandoff: on("handoff"), onFoldersRemoved: on("foldersRemoved"), answerOpenRequest: vi.fn(async () => {}),
@@ -434,6 +434,18 @@ test("Mark all as read never sends targets again without their versions: no repl
     expect(markRead().saving("/w/a")).toBe(false);
   }
   expect(harness.toast.retry).not.toHaveBeenCalled();
+});
+// A canvas whose documents failed comes back with each document's judged version: a Retry, not "run it again".
+test("a target left unread only for its documents keeps its Retry with their versions, beside the other targets'", async () => {
+  await start();
+  const docs = [{ path: ".doan/canvases/a.spec.md", hash: "d" }];
+  doan.markAllRead = vi.fn(async () => ({ canvases: [{ path: A, docs }, { path: B, hash: "h" }], conversations: [] }));
+  markRead().mark("/w/a", [A, B], []); await flush(); render();
+  expect(harness.toast.show).not.toHaveBeenCalled();
+  const attempt = harness.toast.retry.mock.calls[0]![4] as () => Promise<string | null>;
+  doan.markAllRead = vi.fn(async () => ({ canvases: [], conversations: [] }));
+  expect(await attempt()).toBeNull();
+  expect(doan.markAllRead).toHaveBeenCalledExactlyOnceWith({ root: "/w/a", canvases: [{ path: A, docs }, { path: B, hash: "h" }], conversations: [] });
 });
 test("a Retry that gets no reply keeps its versioned targets for the next press", async () => {
   await start();

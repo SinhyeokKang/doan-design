@@ -616,3 +616,43 @@ Reference: `.doan/canvases/03-canvas/board-multi-select.html` (frames `multi-sel
 ### Regression pointers
 
 `CanvasController.test.ts` (outlines, union box, bubble name and text, drag and drop), `bubbleItems.test.ts`, `boardMenu.test.ts` (items, reasons, "N selected menu"), `InspectorPanel.interaction.test.tsx` (tooltip `side="bottom" align="start"` with the value's offset and start for one and several), `inspectorRows.test.ts` (Mixed and its tooltip lines), `selection.test.ts` (toast sentences), `boardExport.test.ts` (export toasts).
+
+## Documents panel
+
+Reference: `.doan/canvases/03-canvas/canvas-docs.html` (frames `panel`, `doc` and `doc-states` were compared; the draft's `doc-find` and `export-viewer` frames and the mermaid and unseen parts are implemented but were not compared). Built app in an isolated profile (temporary userData, HOME and agent folders, real-state checked unchanged) at a 1440 × 900 window, whose content height came out 823; the draft read in its canvas iframe and the app by `getComputedStyle` on the same states. The fixture canvas attaches documents in every state: a shown one with a table, a task list, code, a link and an image, a missing one, a path outside the shared folders, a `.txt`, a 1.1 MB file and a binary file. Reached for real: the closed and open panel, the title menu with warning rows, each status block (the render-failed state by routing the raw fetch to a 500), the 300 ms "Reading document" state, the toast of a dropped document and the narrow window. The sent message's Viewing line was measured on markup injected with the thread's classes, since no agent turn ran.
+
+### Measured contracts
+
+| Element | Measured contract | Reason |
+|---|---|---|
+| Column | Grid column 2 of five (sidebar, documents, canvas, inspector, conversation): the panel's width plus an 8 px gap from a shown sidebar, 0 while folded; default 320 (`DOCUMENTS_PANEL_DEFAULT`). While it is open the canvas panel loses its start corners and margin | The panel and the board read as one surface split by a handle. |
+| Panel | White `--surface-panel`, 1 px `--border-standard` on its end edge, 24 px corners on the start side only | The sidebar's neighbour; the end edge meets the canvas panel. |
+| Head | The conversation head (`.doan-conv-head`): 56 high, 8 end padding. Title trigger `sm`, 32 high, 6 / 8 padding, 6 gap, label-sm 14/20 weight 500; the 16 px file icon in `--text-subtle` rgb(82, 82, 82) (`file-warning` in `--text-warning` rgb(79, 52, 34) for a document with a problem) and a 16 px chevron in `--text-metadata` rgb(95, 95, 95); Hide documents is a 32 × 32 icon button | Same head as the conversation panel, with the menu aligned to the panel's start. |
+| Handle | The shared 8 px `.doan-panel-handle` at `right: -4px`, the panel's full height | The conversation panel's handle, mirrored. |
+| Menu | The shared `.conv-menu`: 360 wide, 4 px padding, 24 px corners, `align="start"`; head row 28 high (12 caption in rgb(95, 95, 95)); document rows 350 × 54 (8 / 12 padding, 2 gap) with a 14 px icon in rgb(95, 95, 95) (warning rgb(79, 52, 34)), the title 14/20 regular and a second line 12/16 in rgb(82, 82, 82): the path, or the reason, which wraps | One menu look across panels. |
+| Status block | The shipped `.canvas-status-block`: 24 padding, 1 px rgb(232, 232, 232) edge, 24 px corners, a 20 px icon in rgb(82, 82, 82), the title 14/20 weight 500, the line 14/20 in rgb(82, 82, 82), the path or file name in mono caption (`.status-path`, 12/16 with the caption tracking) and Retry 32 high (6 / 16 padding, 8 gap) on the render-failed block only | The copy comes from `docPanel.ts`; unreadable has two blocks (too large, not text or UTF-8) and one combined menu line before the page answers. |
+| Loading | "Reading document" 14/20 in rgb(82, 82, 82) after 300 ms, with the 2 px rgb(232, 232, 232) spinner ring | Same loading shape as the other panels. |
+| Composer Viewing line | 16 high, 0 / 16 padding, 8 gap, caption 12/16 in rgb(82, 82, 82); a 16 px icon in rgb(95, 95, 95), the title in `--text-standard` rgb(15, 15, 15); margin 4 / 0 / 8, on the card's top edge | The queue line's place; the docked buddy steps aside while it shows. |
+| Sent Viewing line | 16 high, 6 gap, caption 12/16 in rgb(95, 95, 95), a 14 px icon | Quieter than the composer's, since it is history. |
+| Document page | Its own document in the sandbox: 14/20 Geist from the bundle (`document.fonts.check("14px Geist")`), padding 16 / 20 / 48 / 20, white; h1 20/28 weight 500 with −0.01em, h2 16/24 weight 500, h3–h6 label-sm; table cells 8 / 12 padding with 1 px rgb(232, 232, 232) borders and an rgb(245, 245, 246) header fill, aligned columns keeping left, centre and right; code block 12 / 16 padding, 12 px corners; inline code 2 / 4 padding, 4 px corners; a refused link has the same colour, underline and cursor as any link | The sandbox cannot read `tokens.css`, so `doc.css` keeps copies that `bundle.test.ts` checks against it. |
+| Narrow window | Below 280 px the body clips the page and the status block at 279 px instead of rewrapping them. At 960 × 600 with the sidebar shown and the conversation at 320: documents 36, board 360, Show inspector unavailable | The conversation is sized first, then the documents panel, which takes what leaves the board 360 (PRODUCT §5 item 2 'Documents panel'). |
+
+### Documented differences from the draft
+
+- **Inherited type.** Containers without text (Show documents, the header divider, the column, panel, head, Hide documents, handle, body, canvas panel, menu container, toast) compute letter-spacing `normal` where the draft's board body gives body-sm −0.035 px; the app's text elements set their own role.
+- **`.status-path` tracking.** The draft inherits body-sm (−0.035) under a caption size; the implementation sets the caption tracking (0.1596) because `ds/checks.test.ts` requires a role's size and tracking together.
+- **Document code block.** The draft puts the background and radius on a `.md-code` wrapper and the page on `pre` (`docMarkdown.ts` output): the same look on another element. Table cell widths follow the sample tables' different rows.
+- **Toast.** The shared `Toast.tsx` primitive (12 padding, its own type) replaces the draft's restated toast.
+- **Context, not deviations.** Heights follow the window (the draft stage is 900, the app's content 823); the breadcrumb, status block and line widths follow different text and stage widths (the draft's tiles are 344 wide); the menu container's font and position come from Radix's popper wrapper and its height from the longer unreadable reason line (the rows match); the loading spinner's box differs by ±0.3 as a rotating element's bounding box; a link's width and height follow the fixture's text.
+
+### Not verified
+
+- Hover, pressed and keyboard-focus states of Show documents, Hide documents and the handle (the shipped `.doan-icon-button` and `.doan-panel-handle`, unchanged).
+- The sent message's Viewing line from a real turn, and after a resume.
+- The 1.1 MB file's too-large block (the probe read its title only; both unreadable copies are pinned in `DocumentsPanel.dom.test.ts`) and the render-failed state through a real render error.
+- A 36 px panel at 960 × 600 beyond its measured box: the clipped content was seen, not read.
+- Dark appearance, forced colours, a 1x display and Windows.
+
+### Regression pointers
+
+`DocumentsPanel.dom.test.ts` (head, menu, status blocks, focus, Esc, the narrow cut, a menu closing with the fold), `documentsLayout.dom.test.ts` (the real grid at the app's CSS: board 360 beside the widest panel with the sidebar shown and hidden), `focusWithin.dom.test.ts`, `rightPanelSize.test.ts` (widths, the order that costs the inspector, the double-click reset), `docPanel.test.ts` (the copy), `headerShowButtons.test.ts`, `hideUi.test.ts`, `App.documents.test.tsx`, `docPage/page.dom.test.ts` (the page's type, the Geist face, alignment and links in a sandboxed iframe under the real CSP) and `docPage/bundle.test.ts` (the page's copies of the tokens). Geometry and the measured table are `.scratch/design-sync/canvas-docs/` (not committed).

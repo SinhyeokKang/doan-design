@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, test } from "vitest";
 import { PROMPT_MS, withFifo } from "./fifo.fixture";
-import { createFingerprints, fingerprintOf, rawHashOf } from "./seenFingerprint";
+import { DOC_MAX_BYTES } from "./serve/docPage";
+import { createFingerprints, docFingerprintOf, fingerprintOf, rawHashOf } from "./seenFingerprint";
 
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "doan-seen-fingerprint-")));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -79,4 +80,22 @@ test("long whitespace runs or many unclosed links fingerprint in linear time", (
     fp(text, "x/a.html");
     expect(performance.now() - started).toBeLessThan(500);
   }
+});
+
+// A document's fingerprint is the hash of its bytes as main reads them, within the size the panel shows.
+test("a document fingerprints its bytes; a file over the size limit, a folder or a FIFO has none", async () => {
+  writeFileSync(join(tmp, "a.md"), "# A\n");
+  writeFileSync(join(tmp, "big.md"), Buffer.alloc(DOC_MAX_BYTES + 1, 0x61));
+  writeFileSync(join(tmp, "edge.md"), Buffer.alloc(DOC_MAX_BYTES, 0x61));
+  mkdirSync(join(tmp, "dir.md"), { recursive: true });
+  const fingerprints = createFingerprints();
+  expect(await fingerprints.ofDoc(join(tmp, "a.md"))).toBe(`sha256:${createHash("sha256").update("# A\n").digest("hex")}`);
+  expect(docFingerprintOf(Buffer.from("# A\n"))).toBe(await fingerprints.ofDoc(join(tmp, "a.md")));
+  expect(await fingerprints.ofDoc(join(tmp, "edge.md"))).not.toBeNull();
+  expect(await fingerprints.ofDoc(join(tmp, "big.md"))).toBeNull();
+  expect(await fingerprints.ofDoc(join(tmp, "dir.md"))).toBeNull();
+  expect(await fingerprints.ofDoc(join(tmp, "gone.md"))).toBeNull();
+  const read = await withFifo(join(tmp, "pipe.md"), () => fingerprints.ofDoc(join(tmp, "pipe.md")));
+  expect(read.value).toBeNull();
+  expect(read.ms).toBeLessThan(PROMPT_MS);
 });

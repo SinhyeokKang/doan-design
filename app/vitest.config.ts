@@ -1,6 +1,10 @@
 import { configDefaults, defineConfig } from "vitest/config";
+// By URL with its extension, so Vite's native config loader takes it (as runtime/electronDom.ts loads harness.ts).
+const { docBundlePlugin }: typeof import("./src/docPage/bundlePlugin") = await import(new URL("./src/docPage/bundlePlugin.ts", import.meta.url).href);
 
 export default defineConfig({
+  // index.ts imports the document page bundle main serves.
+  plugins: [docBundlePlugin()],
   // As electron.vite.config.ts defines it for the renderer.
   define: { __DOAN_BUILD_YEAR__: JSON.stringify(new Date().getFullYear()) },
   test: {

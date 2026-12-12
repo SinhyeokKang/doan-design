@@ -78,6 +78,8 @@ export type DockedOutcome = { ok: true; itemId?: string; conversationId?: string
 
 export interface DockedComposerProps {
   mode: DockedMode;
+  // The title of the document the main window's documents panel shows: the next message carries it (main reads it at Send).
+  viewing?: string | null;
   // A continuation's line this run's signal drew, read out once: its seq keys the status text.
   joined?: { seq: number; text: string } | null;
   project: string; homeDirectory: string | null;
@@ -679,10 +681,12 @@ export function DockedComposer(props: DockedComposerProps) {
       announce={text => setAnnouncement(current => current === text ? `${text}\u00a0` : text)} />
     {/* Always drawn, empty when nothing waits for a reset, so the live region is registered before it speaks. */}
     <div className="queue-schedule" role="status">{scheduleLine && <>{scheduleLine.kind === "sending" ? <span className="doan-spinner" aria-hidden="true" /> : <Clock aria-hidden="true" />}<span>{scheduleLine.text}</span></>}</div>
+    {props.viewing && <div className="composer-viewing"><FileText aria-hidden="true" /><span>Viewing <span className="title">{props.viewing}</span></span></div>}
     <ComposerCard readonly={isSending}>
       {/* The docked buddy's floor on the card's top edge; the buddy reads its reasons from these attributes. */}
       <div className="docked-buddy-slot" ref={dockedBuddy.dockSlot} aria-hidden="true" data-accepts={locked ? "false" : undefined}
-        data-queue={props.queued.length > 0 || !!props.agentQueue?.length ? "" : undefined}
+        // The Viewing line sits where the queue does, on the card's top edge, so the buddy steps aside for it too.
+        data-queue={props.queued.length > 0 || !!props.agentQueue?.length || !!props.viewing ? "" : undefined}
         data-waiting={props.stepAside?.waiting ? "" : undefined} data-notice={props.stepAside?.notice ? "" : undefined} data-popover={slashOpen ? "" : undefined} />
       {presetHeld && <div className="composer-chips command-notice"><Info aria-hidden="true" /><span>{PRESET_NOTICE}</span></div>}
       <ComposerChips lead={playing && <Tooltip><TooltipTrigger asChild><span className="anchor-chip pw-playing" data-kind="frame"><span className="sr-only">Frame </span><Frame aria-hidden="true" /><span>{playing.name}</span></span></TooltipTrigger>

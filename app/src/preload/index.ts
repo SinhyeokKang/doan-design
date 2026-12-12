@@ -5,6 +5,8 @@ import type { ConversationWork } from "../main/conversationWork";
 import type { PullOutcome } from "../main/onboarding/gitPull";
 import type { PullState } from "../main/worktreePull";
 import type { OpenAnswer, OpenAsk, OpenLinkResult } from "../main/deepLinks";
+import type { DocLinkAnswer, DocLinkRequest } from "../main/docChannel";
+import type { ShownDocReport } from "../main/shownDoc";
 import type { SidebarSnapshot } from "../main/sidebarSnapshot";
 import type { AuthCheckReply, AuthPromptEvent, AuthReply, AuthSnapshot, AuthStartReply } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
@@ -408,6 +410,12 @@ const api = {
   reopenFolder: (path: string): Promise<void> => ipcRenderer.invoke("folders:reopen", path),
   // Main validates the whole list (1–32) and keeps it for `doan active`; empty array clears.
   setSelection: (selections: Selection[]): Promise<void> => ipcRenderer.invoke("selection:set", selections),
+  // The canvas page's open document panel: the canvas it shows and the document's listed path, doc null while the panel
+  // is folded or empty; null off the canvas page. Main reads `doan active`'s doc and the turn prompt's viewing from it.
+  documentShown: (report: ShownDocReport): Promise<void> => ipcRenderer.invoke("documents:shown", report),
+  // A link the document iframe posted (docPage/protocol.ts `link`), with the page URL the iframe was given (a DocRow.url).
+  // Main decides; an external link is already open in the browser when the answer comes.
+  docLink: (request: DocLinkRequest): Promise<DocLinkAnswer> => ipcRenderer.invoke("doc:link", request),
   // Main reads the shown canvas with CDP; values and token names are canvas text.
   inspect: (request: InspectBatchRequest): Promise<InspectBatchReply | InspectRefused> => ipcRenderer.invoke("inspect:get", request),
   onFolders(listener: (entries: FolderEntry[], focus?: FolderFocus) => void): () => void {

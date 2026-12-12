@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { join, posix } from "node:path";
+import { DOC_MAX_BYTES } from "./serve/docPage";
 
 const sha256 = (bytes: Uint8Array): string => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 
@@ -61,38 +62,47 @@ export const fingerprintOf = (bytes: Uint8Array, path: string): string => sha256
 
 export interface HtmlFingerprint { fingerprint: string; raw: string }
 
+// A document's fingerprint: the hash of its bytes as main reads them, never what a response recorded (a canvas can fetch
+// the `.md` itself). Linear; markdown is never parsed here.
+export const docFingerprintOf = sha256;
+
 export interface Fingerprints {
   // null when the file cannot be read, or changed while it was read (the listing that follows reads it again).
   of(root: string, path: string): Promise<HtmlFingerprint | null>;
+  // A document file by its absolute path; null as for `of`, and above DOC_MAX_BYTES (the panel shows no such document).
+  ofDoc(file: string): Promise<string | null>;
 }
 
 // Cached by the file's identity and times, so a listing re-hashes only files that changed. The cache only saves work:
 // a miss reads the file again, it never decides a verdict.
 export function createFingerprints(): Fingerprints {
   const cache = new Map<string, { key: string; hash: HtmlFingerprint }>();
+  const docs = new Map<string, { key: string; hash: string }>();
+  const keyOf = (stat: { ino: bigint; size: bigint; mtimeNs: bigint; ctimeNs: bigint }) => `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
+  // Opens `file` without blocking on a FIFO, hashes a regular file whose identity held through the read.
+  async function read<T>(file: string, known: Map<string, { key: string; hash: T }>, hash: (bytes: Buffer) => T, limit?: bigint): Promise<T | null> {
+    let handle;
+    // O_NONBLOCK so a FIFO opens at once and fails the isFile check instead of holding a libuv thread.
+    try { handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK); } catch { return null; }
+    try {
+      const before = await handle.stat({ bigint: true });
+      if (!before.isFile() || (limit !== undefined && before.size > limit)) return null;
+      const key = keyOf(before);
+      const cached = known.get(file);
+      if (cached?.key === key) return cached.hash;
+      const bytes = await handle.readFile();
+      if (keyOf(await handle.stat({ bigint: true })) !== key) return null;
+      const value = hash(bytes);
+      known.set(file, { key, hash: value });
+      return value;
+    } catch {
+      return null;
+    } finally {
+      await handle.close();
+    }
+  }
   return {
-    async of(root, path) {
-      const file = join(root, path);
-      let handle;
-      // O_NONBLOCK so a FIFO opens at once and fails the isFile check instead of holding a libuv thread.
-      try { handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK); } catch { return null; }
-      try {
-        const keyOf = (stat: { ino: bigint; size: bigint; mtimeNs: bigint; ctimeNs: bigint }) => `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
-        const before = await handle.stat({ bigint: true });
-        if (!before.isFile()) return null;
-        const key = keyOf(before);
-        const cached = cache.get(file);
-        if (cached?.key === key) return cached.hash;
-        const bytes = await handle.readFile();
-        if (keyOf(await handle.stat({ bigint: true })) !== key) return null;
-        const hash = { fingerprint: fingerprintOf(bytes, path), raw: rawHashOf(bytes) };
-        cache.set(file, { key, hash });
-        return hash;
-      } catch {
-        return null;
-      } finally {
-        await handle.close();
-      }
-    },
+    of: (root, path) => read(join(root, path), cache, bytes => ({ fingerprint: fingerprintOf(bytes, path), raw: rawHashOf(bytes) })),
+    ofDoc: file => read(file, docs, docFingerprintOf, BigInt(DOC_MAX_BYTES)),
   };
 }

@@ -1,5 +1,5 @@
 import type { ResponseRecord } from "./document/bindings";
-import { statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { projectKey } from "../renderer/homeCards";
@@ -9,7 +9,7 @@ import { configReply } from "./configBridge";
 import { sourceMetadata, withheld } from "./serve/path";
 import { acceptOrder, replaceAt } from "./folders";
 import { openFolderStore, type RootMigration } from "./folderStore";
-import { classifyDesignChange } from "./designChange";
+import { classifyDesignChange, docChanges } from "./designChange";
 import { folderState, homeOrAbove, initOutcome, reconcileFolders, type FolderState, type InitOutcome } from "./folderState";
 import { startServer, type LocalServer } from "./serve/server";
 import type { StorageMode, StorageReason } from "./storage";
@@ -18,7 +18,8 @@ import { diskFacts, knownRootFacts, listingFacts, projectImage, resolveRoot, thu
 import { openProjectImageMemory, projectImageMemoryFile } from "./projectImageMemory";
 import { createProjectImages } from "./projectImageWatch";
 import { watchFolder, type Change, type FolderWatch, type WatchedSource } from "./watch";
-import { sourcePrefix } from "./source";
+import { sourcePrefix, type ProjectSource } from "./source";
+import { docPageTarget, type DocBundle } from "./serve/docPage";
 
 export interface FolderFocus { from: string; root: string }
 export type ProjectInitResult = InitOutcome | { kind: "rerooted"; root: string; message: string } | { kind: "unavailable"; message: string };
@@ -26,6 +27,8 @@ export type ProjectInitResult = InitOutcome | { kind: "rerooted"; root: string; 
 export interface Shell {
   // `http://127.0.0.1:<port>/t/<token>/`: every canvas URL lives under it.
   readonly tokenBase: string;
+  // The text of the document a page URL main made names, read as the raw route reads it (serve/server.ts docText).
+  docText(url: string): Promise<string | null>;
   entries(): FolderEntry[];
   epoch(root: string): number | null;
   // The serving scope of the last `doan ls` (repo-relative); empty unless listed.
@@ -85,6 +88,8 @@ interface Folder {
   // Per canvas path (CanvasRow.rev), kept here for the same reason. Never
   // pruned: a canvas that comes back must not reuse a revision already seen.
   canvasRevs: Map<string, number>;
+  // Per bound document path (DocRow.rev), the same way.
+  docRevs: Map<string, number>;
   // The scope last given to the server.
   scope: string[];
   // The last project key seen; memory only.
@@ -141,6 +146,15 @@ export interface ShellHooks {
   cliEnv?(): Promise<CliEnv>;
   // A folders.json write failed: the list in memory changed anyway, so the window says so and offers Retry (saveAgain).
   saveFailed?(): void;
+  // The document page's script and style, served from a fixed name table (serve/docPage.ts).
+  docBundle?: DocBundle;
+}
+
+// A listed document's file on disk: a source's `.doan/source/` paths live in that source's folder. Only asks whether the
+// file is there, to tell a bound document that came or went (designChange.ts docChanges).
+export function docFile(root: string, sources: readonly ProjectSource[], path: string): string {
+  const source = sources.find(candidate => candidate.path && path.startsWith(sourcePrefix(candidate)));
+  return source?.path ? join(source.path, path.slice(sourcePrefix(source).length)) : join(root, path);
 }
 
 export async function startShell(foldersFile: string, cli: string, publish: (entries: FolderEntry[], focus?: FolderFocus) => void, hooks?: ShellHooks): Promise<Shell> {
@@ -150,7 +164,7 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
     memory.save(list);
     publish(list, focus);
   };
-  const server: LocalServer = await startServer(hooks?.response);
+  const server: LocalServer = await startServer(hooks?.response, hooks?.docBundle);
   // Insertion order is folders.json order, which is the order the human opened them.
   let nextEpoch = 0;
   const folders = new Map<string, Folder>();
@@ -181,15 +195,26 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
     if (change.git) hooks?.git?.(folder.path);
     // Only the git signal changed: nothing is listed, served or reloaded.
     if (!change.reread && !change.served && change.names === undefined) return false;
-    // Decided before the read: names say what changed, the listing does not.
-    const design = change.names === undefined ? undefined : classifyDesignChange(change.names);
-    if (change.served || design?.bumpServed) folder.servedRev++;
+    // Decided before the read: names say what changed, the listing does not. A served change without its names reloads.
+    const names = change.names === undefined && change.servedNames === undefined ? (change.served ? null : undefined)
+      : change.names === null ? null : [...change.names ?? [], ...change.servedNames ?? []];
+    const design = names === undefined ? undefined : classifyDesignChange(names);
+    if ((change.served && change.servedNames === undefined) || design?.bumpServed) folder.servedRev++;
     for (const path of design?.revPaths ?? []) folder.canvasRevs.set(path, (folder.canvasRevs.get(path) ?? 0) + 1);
-    if (!change.reread) {
+    let reread = change.reread;
+    if (names !== undefined && folder.entry.kind === "list") {
+      const listed = folder.entry.canvases.flatMap(row => row.docs ?? []);
+      const sources = folder.entry.sources ?? [];
+      // A served change without its names may have replaced a bound document's folder.
+      const docs = docChanges(change.served && change.servedNames === undefined ? null : names, listed, path => existsSync(docFile(folder.path, sources, path)));
+      for (const path of docs.revs) folder.docRevs.set(path, (folder.docRevs.get(path) ?? 0) + 1);
+      reread ||= docs.reread;
+    }
+    if (!reread) {
       // A `tokenCss`/`serve` change leaves the list as it is, so it goes out
       // without waiting for `doan ls`.
       if (folder.entry.kind !== "list") return false;
-      folder.entry = { ...folder.entry, servedRev: folder.servedRev };
+      folder.entry = withRevs(folder, { ...folder.entry, servedRev: folder.servedRev });
       onChange(entries());
       return null;
     }
@@ -327,6 +352,7 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
       reads: 0,
       servedRev: 0,
       canvasRevs: new Map(),
+      docRevs: new Map(),
       scope: [],
       common: undefined,
       image: null,
@@ -393,12 +419,17 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
     return { ...entry, projectImage: projectImage(resolved, resolved.kind === "root" ? images.state(resolved.root).hash : null) };
   };
 
-  // A row whose file never changed while the folder was open has no `rev`.
+  // A row or document whose file never changed while the folder was open has no `rev`.
   const withRevs = (folder: Folder, entry: FolderEntry): FolderEntry => {
     if (entry.kind !== "list") return entry;
     const canvases = entry.canvases.map((row) => {
       const rev = folder.canvasRevs.get(row.path);
-      return rev === undefined ? row : { ...row, rev };
+      const docs = row.docs?.map(doc => {
+        const docRev = folder.docRevs.get(doc.path);
+        return docRev === undefined ? doc : { ...doc, rev: docRev };
+      });
+      const revised = docs === undefined ? row : { ...row, docs };
+      return rev === undefined ? revised : { ...revised, rev };
     });
     return { ...entry, canvases };
   };
@@ -444,6 +475,10 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
 
   return {
     tokenBase: `http://${server.host}:${server.port}/t/${server.token}/`,
+    async docText(url) {
+      const target = docPageTarget(url, `http://${server.host}:${server.port}/t/${server.token}/`);
+      return target === null ? null : server.docText(target.folderKey, target.rel);
+    },
     entries,
     epoch(root) { return folders.get(root)?.epoch ?? null; },
     scope(root) { return [...(folders.get(root)?.scope ?? [])]; },

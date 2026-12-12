@@ -40,6 +40,8 @@ func ExitCode(code string) int {
 		// export --webp: the element judged in the file, and the app's judgment of the target it loaded.
 		"render_refused", "render_too_large", "viewport_too_large", "session_not_found", "selector_invalid", "selector_not_found", "selector_ambiguous", "target_hidden",
 		"element_not_found", "target_not_found", "target_empty", "target_too_large",
+		// open --doc names a document the canvas does not attach.
+		"doc_not_found",
 		// config --thumbnail: an image the caller can replace, or a main checkout to set up first.
 		"image_unsupported", "image_too_large", "image_too_many_pixels", "image_animated", "image_unreadable", "thumbnail_unavailable":
 		return 2

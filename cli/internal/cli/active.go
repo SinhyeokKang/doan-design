@@ -110,40 +110,56 @@ func readResponse(line []byte, root string) (map[string]any, *Error) {
 	return selection, nil
 }
 
-// readResponseV14 reads an app-socket v14 reply and returns the ordered selections list (nil when empty) and any omitted count.
-func readResponseV14(line []byte, root string) ([]any, int, *Error) {
-	obj, mismatch, e := decodeVersionedFor(line, 14)
+// activeReply is a v14 or v15 active result: the ordered selections (nil when empty), any omitted count, and for v15
+// the shown document (nil for a folded panel) when hasDoc.
+type activeReply struct {
+	selections []any
+	omitted    int
+	doc        any
+	hasDoc     bool
+}
+
+// readResponseActive reads an app-socket v14 or v15 active reply.
+func readResponseActive(line []byte, root string, version int) (activeReply, *Error) {
+	validate := formats.ValidateActiveV14Response
+	if version == 15 {
+		validate = formats.ValidateActiveV15Response
+	}
+	obj, mismatch, e := decodeVersionedFor(line, float64(version))
 	if mismatch {
-		return nil, 0, appError("app_protocol_mismatch", "Doan answered with another protocol version")
+		return activeReply{}, appError("app_protocol_mismatch", "Doan answered with another protocol version")
 	}
 	if e != nil {
-		return nil, 0, internal(errors.New("Doan sent a response that is not a JSON object"))
+		return activeReply{}, internal(errors.New("Doan sent a response that is not a JSON object"))
 	}
-	if e := formats.ValidateActiveV14Response(obj); e != nil {
-		return nil, 0, internal(errors.New("Doan sent a response that does not match app-socket v14"))
+	if e := validate(obj); e != nil {
+		return activeReply{}, internal(fmt.Errorf("Doan sent a response that does not match app-socket v%d", version))
 	}
 	if obj["ok"] == false {
 		switch obj["error"].(map[string]any)["code"] {
 		case "bad_token":
-			return nil, 0, appError("app_not_running", "Doan rejected the token in its runtime file")
+			return activeReply{}, appError("app_not_running", "Doan rejected the token in its runtime file")
 		case "project_not_open":
-			return nil, 0, appError("project_not_open", notOpenMessage(root))
+			return activeReply{}, appError("project_not_open", notOpenMessage(root))
 		default:
-			return nil, 0, internal(errors.New("Doan rejected the request as malformed"))
+			return activeReply{}, internal(errors.New("Doan rejected the request as malformed"))
 		}
 	}
 	res := obj["result"].(map[string]any)
+	reply := activeReply{}
+	// The app leaves doc out when the shown canvas belongs to another root, so it is not this repository's.
+	reply.doc, reply.hasDoc = res["doc"]
 	selections, ok := res["selections"].([]any)
 	if !ok {
-		return nil, 0, nil
+		return reply, nil
 	}
-	omitted := 0
+	reply.selections = selections
 	if n, ok := res["omitted"].(json.Number); ok {
 		if v, err := n.Int64(); err == nil && v > 0 {
-			omitted = int(v)
+			reply.omitted = int(v)
 		}
 	}
-	return selections, omitted, nil
+	return reply, nil
 }
 
 func activeRequestLine(ctx Context, rt runtimeFile, root string, v int, deadline time.Time) ([]byte, *Error) {
@@ -187,7 +203,15 @@ func formatSelectionItem(item map[string]any) string {
 	return fmt.Sprintf("- %s (%s)", path, strings.Join(parts, ", "))
 }
 
-func activeText(selections []any, selection map[string]any, omitted int) string {
+func activeText(selections []any, selection map[string]any, omitted int, doc any) string {
+	text := selectionText(selections, selection, omitted)
+	if d, ok := doc.(map[string]any); ok {
+		text += fmt.Sprintf("\nViewing document: %s (%s)", d["title"], d["path"])
+	}
+	return text
+}
+
+func selectionText(selections []any, selection map[string]any, omitted int) string {
 	items := selections
 	if len(items) == 0 && selection != nil {
 		items = []any{selection}
@@ -262,9 +286,18 @@ func Active(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		return Outcome{}, appError(code, "The Doan runtime file is not valid: "+ctx.RuntimePath)
 	}
 	deadline := ctx.Now().Add(activeTimeout)
-	line, failure := activeRequestLine(ctx, rt, r.Root, 14, deadline)
+	// v15 adds doc; an earlier app refuses it with its v1 bad_request, then v14 the same way, all within one budget.
+	version := 15
+	line, failure := activeRequestLine(ctx, rt, r.Root, version, deadline)
 	if failure != nil {
 		return Outcome{}, failure
+	}
+	if earlierAppRefusal(line) {
+		version = 14
+		line, failure = activeRequestLine(ctx, rt, r.Root, version, deadline)
+		if failure != nil {
+			return Outcome{}, failure
+		}
 	}
 	if earlierAppRefusal(line) {
 		line, failure = activeRequestLine(ctx, rt, r.Root, 1, deadline)
@@ -279,23 +312,26 @@ func Active(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		if selection != nil {
 			result["selection"] = selection
 		}
-		return Outcome{Result: result, Text: activeText(nil, selection, 0)}, nil
+		return Outcome{Result: result, Text: activeText(nil, selection, 0, nil)}, nil
 	}
-	selections, omitted, failure := readResponseV14(line, r.Root)
+	reply, failure := readResponseActive(line, r.Root, version)
 	if failure != nil {
 		return Outcome{}, failure
 	}
 	result := map[string]any{"repo": r.Root}
 	var last map[string]any
-	if len(selections) > 0 {
-		result["selections"] = selections
-		if m, ok := selections[len(selections)-1].(map[string]any); ok {
+	if len(reply.selections) > 0 {
+		result["selections"] = reply.selections
+		if m, ok := reply.selections[len(reply.selections)-1].(map[string]any); ok {
 			last = m
 			result["selection"] = m
 		}
-		if omitted > 0 {
-			result["omitted"] = omitted
+		if reply.omitted > 0 {
+			result["omitted"] = reply.omitted
 		}
 	}
-	return Outcome{Result: result, Text: activeText(selections, last, omitted)}, nil
+	if reply.hasDoc {
+		result["doc"] = reply.doc
+	}
+	return Outcome{Result: result, Text: activeText(reply.selections, last, reply.omitted, reply.doc)}, nil
 }

@@ -88,7 +88,7 @@ function reset() {
     homeDirectory: vi.fn(async () => "/Users/ada"), startOnboardingSession: vi.fn(async () => ({ ok: true, result: { sessionId: "s", completed: true } })), readBuddyIntro: vi.fn(async () => false),
     readUiState: vi.fn(() => new Promise(resolve => { readUiState = resolve; })), saveUiState: vi.fn(async () => true), setSidebarState: vi.fn(async () => {}), setMenuState: vi.fn(async () => {}),
     readPreferences: vi.fn(async () => PREFS), savePreferences: vi.fn(async () => null),
-    readShellActivity: vi.fn(async () => []), setSelection: vi.fn(async () => {}), showCanvas: vi.fn(async () => true), retryReadState: vi.fn(async () => null), onReadStateProblem: vi.fn(() => () => {}), onFoldersSaveFailed: vi.fn(() => () => {}), openSettings: vi.fn(async () => true),
+    readShellActivity: vi.fn(async () => []), setSelection: vi.fn(async () => {}), documentShown: vi.fn(async () => {}), showCanvas: vi.fn(async () => true), retryReadState: vi.fn(async () => null), onReadStateProblem: vi.fn(() => () => {}), onFoldersSaveFailed: vi.fn(() => () => {}), openSettings: vi.fn(async () => true),
   };
   vi.stubGlobal("window", { doan, addEventListener: (name: string, listener: (event: never) => void) => { windowListeners[name] = listener; }, removeEventListener: vi.fn() });
   vi.stubGlobal("document", { hasFocus: () => true, documentElement: { setAttribute: vi.fn(), removeAttribute: vi.fn(), style: { setProperty: vi.fn() } }, addEventListener: vi.fn(), removeEventListener: vi.fn(), activeElement: null, body: {}, querySelector: () => null, querySelectorAll: () => [] });
@@ -281,9 +281,10 @@ test("a hidden sidebar places the auto-placed panels in their own columns", asyn
   const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
   expect(css).toContain(':root[data-sidebar="hidden"] .home-shell > .home-panel { grid-column: 2; }');
   // The workspace's right columns keep their numbers whether or not the sidebar shows.
-  expect(css).toContain(".workspace > :is(.doan-conv-column, .right-stack) { grid-column: 4; }");
-  expect(css).toContain(".workspace > .doan-insp-column { grid-column: 3;");
-  expect(css).not.toMatch(/:root\[data-sidebar="hidden"\] \.workspace > [^{]*(doan-conv-column|right-stack|doan-insp-column)[^{]*\{ grid-column/);
+  expect(css).toContain(".workspace > :is(.doan-conv-column, .right-stack) { grid-column: 5; }");
+  expect(css).toContain(".workspace > .doan-insp-column { grid-column: 4;");
+  expect(css).toContain(".workspace > .doan-docs-column { grid-column: 2;");
+  expect(css).not.toMatch(/:root\[data-sidebar="hidden"\] \.workspace > [^{]*(doan-conv-column|right-stack|doan-insp-column|doan-docs-column)[^{]*\{ grid-column/);
 });
 
 // main's fullscreen value marks the root element, and the header's traffic-light space collapses under it.

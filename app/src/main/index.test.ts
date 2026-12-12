@@ -1660,7 +1660,7 @@ describe("menus", () => {
   // renderer's state, a page lock keeps it, a modal turns it off.
   test("View > Hide/Show Sidebar follows the validated sidebar state and tells the renderer", async () => {
     const contents = window().webContents;
-    expect(submenu("View").slice(0, 4).map((entry) => [entry.label ?? entry.type, entry.accelerator])).toEqual([["Hide Sidebar", "CmdOrCtrl+B"], ["Collapse All Projects", undefined], ["Hide UI", "CmdOrCtrl+\\"], ["separator", undefined]]);
+    expect(submenu("View").slice(0, 4).map((entry) => [entry.label ?? entry.type, entry.accelerator])).toEqual([["Hide Sidebar", "CmdOrCtrl+B"], ["Show Documents", "Shift+CmdOrCtrl+D"], ["Collapse All Projects", undefined], ["Hide UI", "CmdOrCtrl+\\"]]);
     // The test app starts in first run, which turns it off.
     expect(menuEnabled("Hide Sidebar")).toBe(false);
     await completeFirstRun();
@@ -1693,15 +1693,36 @@ describe("menus", () => {
     click("Hide UI");
     expect(contents.send).toHaveBeenCalledWith("menu-command", "toggleUi");
     await invoke("menu:state", contents, null, { ...state("canvas"), sidebarHidden: true, uiHidden: true });
-    expect(submenu("View")[2]).toMatchObject({ label: "Show UI", accelerator: "CmdOrCtrl+\\" });
+    expect(submenu("View")[3]).toMatchObject({ label: "Show UI", accelerator: "CmdOrCtrl+\\" });
     expect(menuEnabled("Show UI")).toBe(true);
     await invoke("menu:state", contents, null, { ...state("canvas", true), uiHidden: true });
     expect(menuEnabled("Show UI")).toBe(false);
     await invoke("menu:state", contents, null, { ...state("canvas"), uiHidden: "true" });
-    expect(submenu("View")[2]?.label).toBe("Show UI");
+    expect(submenu("View")[3]?.label).toBe("Show UI");
     expect(menuEnabled("Show UI")).toBe(false);
     await invoke("menu:state", contents, null, state("canvas"));
-    expect(submenu("View")[2]?.label).toBe("Hide UI");
+    expect(submenu("View")[3]?.label).toBe("Hide UI");
+  });
+
+  // View > Show/Hide Documents (⇧⌘D) is on only on the canvas page of a canvas with documents; its name follows the panel.
+  test("View > Show/Hide Documents follows the validated documents state, on a canvas with documents only", async () => {
+    const contents = window().webContents;
+    await completeFirstRun();
+    await invoke("menu:state", contents, null, state("canvas"));
+    expect(menuEnabled("Show Documents")).toBe(false);
+    await invoke("menu:state", contents, null, { ...state("canvas"), documentsAvailable: true });
+    expect(menuEnabled("Show Documents")).toBe(true);
+    click("Show Documents");
+    expect(contents.send).toHaveBeenCalledWith("menu-command", "toggleDocuments");
+    await invoke("menu:state", contents, null, { ...state("canvas"), documentsAvailable: true, documentsOpen: true });
+    expect(submenu("View")[1]).toMatchObject({ label: "Hide Documents", accelerator: "Shift+CmdOrCtrl+D" });
+    expect(menuEnabled("Hide Documents")).toBe(true);
+    await invoke("menu:state", contents, null, { ...state("canvas", true), documentsAvailable: true, documentsOpen: true });
+    expect(menuEnabled("Hide Documents")).toBe(false);
+    await invoke("menu:state", contents, null, { ...state("workspace"), documentsAvailable: true });
+    expect(menuEnabled("Show Documents")).toBe(false);
+    await invoke("menu:state", contents, null, { ...state("canvas"), documentsAvailable: "true" });
+    expect(menuEnabled("Show Documents")).toBe(false);
   });
 
   // View > Collapse All Projects has no key equivalent: the renderer takes ⌥L outside text fields, which a macOS key

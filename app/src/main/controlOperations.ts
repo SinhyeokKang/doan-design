@@ -39,7 +39,9 @@ export type ControlUiAction =
   | { kind: "composer_choice"; root: string; target: ControlComposerTarget; change: ControlComposerChoice }
   | { kind: "view"; root: string; path: string; document: string; change: ControlViewChange }
   | { kind: "navigation"; destination: "home" | "overview" | "back" | "forward" | "quick_open" | "conversation"; root?: string; conversationId?: string }
-  | { kind: "panels"; sidebar?: boolean; sidebarWidth?: number; inspector?: boolean; inspectorWidth?: number; conversation?: boolean; conversationWidth?: number; frameDrawer?: boolean }
+  // documents/doc: the documents panel; a doc names a listed document of root's canvases, which the renderer shows only
+  // when the shown canvas attaches it. Unfolding the panel ends Hide UI and saves it open.
+  | { kind: "panels"; sidebar?: boolean; sidebarWidth?: number; inspector?: boolean; inspectorWidth?: number; conversation?: boolean; conversationWidth?: number; frameDrawer?: boolean; documents?: boolean; documentsWidth?: number; doc?: { root: string; path: string } }
   | { kind: "sidebar"; root?: string; expanded?: boolean; folders?: { paths: string[]; open: boolean }; slot?: number; sort?: { path: string; order: "name" | "name-desc" | "edited" }; collapseAll?: true }
   | { kind: "export"; root: string; path: string; format: "html" | "prototype" | "webp"; frame?: string; element?: string }
   | { kind: "selection"; root: string; path: string; document: string; change: ControlSelectionChange }

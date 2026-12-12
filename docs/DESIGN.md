@@ -290,6 +290,7 @@ Each screen's measured values, documented differences and Not verified list are 
 | Canvas frame labels | [design/canvas.md](design/canvas.md) |
 | Frame hierarchy | [design/canvas.md](design/canvas.md) |
 | Board context menu | [design/canvas.md](design/canvas.md) |
+| Documents panel | [design/canvas.md](design/canvas.md#documents-panel) |
 | Answer popover | [design/conversation.md](design/conversation.md) |
 | Composer fade | [design/conversation.md](design/conversation.md) |
 | Permission request | [design/conversation.md](design/conversation.md) |

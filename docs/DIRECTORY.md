@@ -26,7 +26,7 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 - `cli/internal/canvas/`: the pure HTML canvas model and CSS scanner. Its `testdata/` directory holds the CSS scanner golden fixture.
 - `cli/internal/check/`: the pure `doan check` rules.
 - `cli/internal/export/`: the `doan export` pipeline — local references resolved against the serving scope, HTML and CSS rewritten into data, the size cap and the viewer page assembly (`ARCHITECTURE.md` §3 'Exported canvas and viewer').
-  - `viewer/`: the embedded page files of the exported canvas viewer and the exported prototype player; `app/src/main/exportViewer.test.ts` pins their copies of app code.
+  - `viewer/`: the embedded page files of the exported canvas viewer and the exported prototype player, with its documents panel and the document renderer and mermaid bundles that `app/scripts/docViewerBundle.mjs` generates (`ARCHITECTURE.md` §3 'Exported canvas and viewer' 'Documents'); `app/src/main/exportViewer.test.ts` pins their copies of app code.
   - `exporttest/`: seed repository fixtures that only tests import.
 - `cli/internal/thumbnail/`: the project image — the shared thumbnail root, the image header checks, decoding, orientation, centre crop and resize, and the atomic write and clear behind `doan config --thumbnail` (`ARCHITECTURE.md` §12 'Project image').
   - `testdata/`: CMYK JPEG and WebP decoding fixtures copied from Go and `golang.org/x/image`; its `README` names their origin and license.
@@ -39,6 +39,8 @@ Where things live, one entry per directory. File-level detail is in the code; ru
   - `control-auth-v1/`: private app-control proxy authentication request/reply cases shared by both validators.
   - `config-v2/`: project configuration fixtures for one linked source and virtual source paths.
   - `git-remote/`: shared remote identity, config include and worktree cases for both Git config readers.
+  - `app-socket-v15/`, `app-socket-v16/`: valid and invalid requests and replies of the `active` reply with `doc` and of `open --doc`, read by both validators and the eval's fake app.
+  - `doc-ref/`: `cases.json`, the `doan:doc` meta paths Go resolves and the Markdown link hrefs TypeScript resolves, with the document size limit both hold.
 
 ## App (Electron + TypeScript)
 
@@ -53,8 +55,9 @@ Where things live, one entry per directory. File-level detail is in the code; ru
   - `onboarding/`: first run and the session shared with the Add Projects page, clone, the skill stub `SKILL.md`, and completion-record and earlier-stub `fixtures/`.
   - `playSession/`: agent play sessions — hidden prototype play windows, their actions, untrusted canvas answers and lifetime (`playWindow.ts` is the Electron shell; the other modules are Electron-free).
   - `prototype/`: the prototype window's Electron-free contract — the mark, playability, window fit, targets, request validation, the lifecycle transitions and their controller, history and the IPC types, and the prototype window's conversation scope and the relays and reports it shares with main — which the renderer also imports.
-  - `serve/`: the local canvas server.
+  - `serve/`: the local canvas server and the document page's routes, CSP and bundle table.
   - `update/`: in-app updates — pure eligibility, schedule, state, error and view rules the renderer shares, and the electron-updater service (only `app/src/main/update/service.ts` drives the updater).
+- `app/src/docPage/`: the source of the document page that the panel's sandboxed iframe loads — its renderer (markdown and mermaid, also bundled into exported files), find, script, message protocol and stylesheet, and the build plugin that bundles them into main (`ARCHITECTURE.md` §3 'Document page'); it imports only pure main modules (`main/docMarkdown.ts`, `main/canvasScript.ts`'s find functions).
 - `app/src/preload/`: the main window's `window.doan` API and the prototype window's `window.doanPrototype`.
 - `app/src/renderer/`: the React renderer (`main.ts` is the entry, `App.tsx` the root) — screens, the canvas controller, the conversation UI, pure view rules with their tests; `prototype/` the prototype window's UI (its page is `prototype.html`, beside `index.html`), `ds/` the design-system CSS and checks, `components/ui/` shadcn components, `public/` static assets (fonts, provider and MCP preset marks, `doany/` and `buddies/` buddy files).
 - `app/src/formats/`, `app/src/restore/`: pure modules shared by main and renderer (TypeScript format validation, UI-state restore planning).

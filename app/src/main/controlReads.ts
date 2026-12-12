@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 export type ControlRead = { kind: "conversation"; root: string; id: string; seq: number }
-  | { kind: "canvas"; root: string; id: string; path: string; fingerprint: string };
+  | { kind: "canvas"; root: string; id: string; path: string; fingerprint: string; docs?: { path: string; fingerprint: string }[] };
 
 // Binds explicit read marking to an inspected sequence or content fingerprint instead of a later resource version.
 export class ControlReads {

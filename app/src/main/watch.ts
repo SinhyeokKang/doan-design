@@ -6,6 +6,7 @@ import type { ProjectSource } from "./source";
 import { gitDirOf } from "./gitSignal";
 import { isProjectImageName } from "./projectImage";
 import { slashed } from "./platform";
+import { sourcePrefix } from "./source";
 
 const DEBOUNCE_MS = 200;
 
@@ -18,6 +19,10 @@ export interface Change {
   // Repo-relative paths under the canvas directories, so a merged set keeps `.doan/canvases/a.html` and `.doan/ds/a.html`
   // apart; `null` when an event had no name, absent when no canvas directory event is in the change.
   names?: readonly string[] | null;
+  // With `served`: the served files that changed, repo-relative as `doan ls` spells them (a source's under its
+  // `.doan/source/` prefix), so the shell can tell a document's change from one that reloads canvases. Absent while any
+  // served event in the change had no known name, which reloads as before.
+  servedNames?: readonly string[];
   // HEAD, FETCH_HEAD or ORIG_HEAD in the root's gitdir changed: only the read state's git signal is read again
   // (gitSignal.ts). No `doan ls`, no served bump, no canvas reload.
   git?: boolean;
@@ -53,6 +58,8 @@ export function createRefresher(run: (change: Change) => Promise<void>, delayMs 
   let closed = false;
   let pending: Change = { reread: false, served: false };
   let names: Set<string> | null | undefined;
+  // undefined: no served event yet; null: one had no name.
+  let servedNames: Set<string> | null | undefined;
 
   const schedule = () => {
     clearTimeout(timer);
@@ -61,9 +68,11 @@ export function createRefresher(run: (change: Change) => Promise<void>, delayMs 
   const start = async () => {
     timer = undefined;
     running = true;
-    const change: Change = names === undefined ? pending : { ...pending, names: names === null ? null : [...names] };
+    const named: Change = names === undefined ? pending : { ...pending, names: names === null ? null : [...names] };
+    const change: Change = pending.served && servedNames ? { ...named, servedNames: [...servedNames] } : named;
     pending = { reread: false, served: false };
     names = undefined;
+    servedNames = undefined;
     try {
       await run(change);
     } catch (error) {
@@ -80,6 +89,7 @@ export function createRefresher(run: (change: Change) => Promise<void>, delayMs 
     pending = { reread: pending.reread || change.reread, served: pending.served || change.served, ...(pending.git || change.git ? { git: true } : {}) };
     if (change.names === null) names = null;
     else if (change.names !== undefined && names !== null) names = new Set([...(names ?? []), ...change.names]);
+    if (change.served) servedNames = change.servedNames === undefined || servedNames === null ? null : new Set([...(servedNames ?? []), ...change.servedNames]);
     if (running) {
       again = true;
       return;
@@ -111,7 +121,11 @@ interface Target {
   canvasDir?: string;
   // Named entries inside a recursive served directory whose presence also changes the listing.
   rereadNames?: Set<string>;
+  // For a served target: the repo-relative path (as `doan ls` spells it) its events' names are below.
+  servedPrefix?: string;
 }
+
+const below = (prefix: string, filename: string) => prefix === "" ? slashed(filename) : `${prefix}/${slashed(filename)}`;
 
 // Watches what `doan ls` reads, the served paths and the gitdir. Git replaces HEAD by rename, ending a watcher on the
 // file, so directories are watched; a watcher on a deleted directory keeps the old inode, so sub-watchers re-arm.
@@ -121,7 +135,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
   const canvasDirs: Target[] = Object.values(CANVAS_DIRS).map((dir) => ({ path: join(root, dir), recursive: true, change: REREAD, canvasDir: dir }));
   // `.doan` events under these names mean a canvas or asset directory itself came or went.
   const doanDirs = new Set(["assets", ...Object.values(CANVAS_DIRS).map((dir) => basename(dir))]);
-  const assetsDir: Target = { path: join(root, ".doan/assets"), recursive: true, change: SERVED };
+  const assetsDir: Target = { path: join(root, ".doan/assets"), recursive: true, change: SERVED, servedPrefix: ".doan/assets" };
   const fixed: Target[] = [
     ...canvasDirs,
     assetsDir,
@@ -146,7 +160,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
       if (filename === null || filename === ".doan") return BOTH;
       // Any other root event still re-reads: deleting the root itself arrives
       // only as an event named after the root.
-      return rootNames.has(filename) ? SERVED : REREAD;
+      return rootNames.has(filename) ? { ...SERVED, servedNames: [filename] } : REREAD;
     }
     if (path === join(root, ".doan") && (filename === null || doanDirs.has(filename))) return BOTH;
     // The project image and the CLI's temporary files for it are not read by `doan ls`; projectImageWatch.ts watches them.
@@ -158,7 +172,9 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
       const own = classifyTarget(target, filename);
       if (!own) continue;
       const names = change?.names !== undefined ? change.names : own.names;
-      change = !change ? own : { reread: change.reread || own.reread, served: change.served || own.served, ...(change.git || own.git ? { git: true } : {}), ...(names === undefined ? {} : { names }) };
+      const served = change?.served || own.served ? [change, own].filter(item => item?.served) : [];
+      const servedNames = served.every(item => item!.servedNames !== undefined) ? served.flatMap(item => item!.servedNames!) : undefined;
+      change = !change ? own : { reread: change.reread || own.reread, served: change.served || own.served, ...(change.git || own.git ? { git: true } : {}), ...(names === undefined ? {} : { names }), ...(served.length && servedNames ? { servedNames } : {}) };
     }
     return change;
   };
@@ -168,6 +184,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
     // Names are judged only here, never on the root watcher: the root's own deletion arrives there under the root's name.
     if (target.canvasDir !== undefined) return { ...REREAD, names: filename === null ? null : [`${target.canvasDir}/${slashed(filename)}`] };
     if (target.rereadNames && (filename === null || target.rereadNames.has(filename))) return BOTH;
+    if (target.servedPrefix !== undefined && target.change.served && filename !== null) return { ...target.change, servedNames: [below(target.servedPrefix, filename)] };
     return target.change;
   };
 
@@ -269,7 +286,7 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
           for (const [dir, names] of sourceGitTargets(path)) sourceGit.set(dir, new Set([...sourceGit.get(dir) ?? [], ...names]));
         }
         if (source.state === "mapped") {
-          const external = servedTargets(path, source.scope, true, source.configured);
+          const external = servedTargets(path, source.scope, true, source.configured, sourcePrefix(source));
           for (const target of external.targets) served.push(target);
           served.push({ path, recursive: false, change: BOTH, names: new Set([...external.rootNames, ".git"]) });
         }
@@ -335,7 +352,8 @@ function inside(path: string, dir: string): boolean {
 
 // Scope entries are real repo-relative paths. Only canvas and asset events may reload, never settings. A served file
 // is watched through its directory, since an atomic save replaces the file and ends a watcher on it.
-function servedTargets(root: string, scope: readonly string[], external = false, configured: readonly string[] = []): { targets: Target[]; rootNames: Set<string> } {
+// `prefix`: how `doan ls` spells this root's paths (a source's `.doan/source/<name>/`, empty for the project).
+function servedTargets(root: string, scope: readonly string[], external = false, configured: readonly string[] = [], prefix = ""): { targets: Target[]; rootNames: Set<string> } {
   const dirs: string[] = [];
   const files: string[] = [];
   for (const rel of scope) {
@@ -350,7 +368,7 @@ function servedTargets(root: string, scope: readonly string[], external = false,
   }
   const covered = (rel: string) => dirs.some((dir) => dir !== rel && inside(rel, dir));
   const top = dirs.filter((dir) => !covered(dir));
-  const targets: Target[] = top.map((dir) => ({ path: join(root, dir), recursive: true, change: SERVED }));
+  const targets: Target[] = top.map((dir) => ({ path: join(root, dir), recursive: true, change: SERVED, servedPrefix: `${prefix}${dir}` }));
   const rootNames = new Set<string>();
   const parents = new Map<string, Set<string>>();
   // Every ancestor below the root is watched too, for the next name down only: once a directory is deleted its own
@@ -384,7 +402,7 @@ function servedTargets(root: string, scope: readonly string[], external = false,
       const reread = covering.rereadNames ??= new Set<string>();
       for (const name of names) reread.add(join(path, name).slice(covering.path.length + 1));
     } else {
-      targets.push({ path, recursive: false, change: external ? BOTH : SERVED, names });
+      targets.push({ path, recursive: false, change: external ? BOTH : SERVED, names, servedPrefix: `${prefix}${parent}` });
     }
   }
   return { targets, rootNames };

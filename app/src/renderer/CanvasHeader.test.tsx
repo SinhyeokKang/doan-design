@@ -19,7 +19,7 @@ const opened = (over: Partial<CanvasState> = {}): CanvasState => ({ ...initialCa
 type Inspector = { open: boolean; fits: boolean; show(): void };
 const navigation: CanvasHeaderNavigation = { card: { key: "c", name: "Demo", rows: [{ kind: "list", path: "/repo", servedRev: 0, canvases: [row], git: { branch: "main", common: "c", worktrees: [] } }] },
   root: "/repo", homeDirectory: null, worktree: vi.fn() };
-const html = (state: CanvasState, panel?: { open: boolean; show(): void; badge?: Pick<CanvasSignal, "kind" | "label"> | null }, view: CanvasViewFields = canvasViewFields(state), inspector?: Inspector) => renderToStaticMarkup(<TooltipProvider>{<CanvasHeader navigation={navigation} state={state} view={new CanvasViewStore(view)} command={vi.fn()} zoomTo={vi.fn()} selectFrame={vi.fn()} {...(panel ? { panel } : {})} {...(inspector ? { inspector } : {})} /> as ReactElement}</TooltipProvider>);
+const html = (state: CanvasState, panel?: { open: boolean; show(): void; badge?: Pick<CanvasSignal, "kind" | "label"> | null }, view: CanvasViewFields = canvasViewFields(state), inspector?: Inspector, documents?: { open: boolean; show(): void; changed?: boolean } | null) => renderToStaticMarkup(<TooltipProvider>{<CanvasHeader navigation={navigation} state={state} view={new CanvasViewStore(view)} command={vi.fn()} zoomTo={vi.fn()} selectFrame={vi.fn()} {...(panel ? { panel } : {})} {...(inspector ? { inspector } : {})} {...(documents !== undefined ? { documents } : {})} /> as ReactElement}</TooltipProvider>);
 const button = (markup: string, label: string) => markup.match(new RegExp(`<button[^>]*aria-label="${label}"[^>]*>`))?.[0] ?? "";
 
 describe("CanvasHeader", () => {
@@ -252,4 +252,30 @@ it("uses the same switch in the sidebar, Overview and canvas header", async () =
     expect(source, file).toContain('from "./WorktreeSwitch"');
     expect(source, file).toContain("<WorktreeSwitch ");
   }
+});
+
+describe("CanvasHeader documents", () => {
+  it("leads with Show documents and its divider only while a canvas with documents has the panel folded", () => {
+    const folded = html(opened(), undefined, undefined, undefined, { open: false, show: vi.fn() });
+    const show = button(folded, "Show documents");
+    for (const attribute of ['class="doan-icon-button doan-panel-show"', 'data-panel-target="documents"', 'aria-expanded="false"', 'aria-controls="doan-docs-panel"', 'aria-keyshortcuts="Shift+Meta+D"']) expect(show).toContain(attribute);
+    expect(folded.indexOf("Show documents")).toBeLessThan(folded.indexOf("doan-docs-sep"));
+    expect(folded.indexOf("doan-docs-sep")).toBeLessThan(folded.indexOf("doan-canvas-trail"));
+    for (const markup of [html(opened(), undefined, undefined, undefined, { open: true, show: vi.fn() }), html(opened(), undefined, undefined, undefined, null), html(opened())]) {
+      expect(markup).not.toContain("Show documents");
+      expect(markup).not.toContain("doan-docs-sep");
+    }
+  });
+  // As the badged Show conversation: the dot, and a name that is also the tooltip; the tooltip keeps its ⇧⌘D chip.
+  it("badges Show documents when a document changed, naming it so", () => {
+    const markup = html(opened(), undefined, undefined, undefined, { open: false, show: vi.fn(), changed: true });
+    const show = button(markup, "Show documents, a document changed");
+    expect(show).toContain('data-badge="unseen"');
+    expect(show).toContain('data-panel-target="documents"');
+    expect(button(html(opened(), undefined, undefined, undefined, { open: false, show: vi.fn() }), "Show documents")).not.toContain("data-badge");
+  });
+  it("names the documents in Show inspector's reason while the documents panel is open", () => {
+    const markup = html(opened(), undefined, undefined, { open: true, fits: false, show: vi.fn() }, { open: true, show: vi.fn() });
+    expect(markup).toContain("No room for the inspector. Widen the window, or narrow or hide the conversation or documents.");
+  });
 });

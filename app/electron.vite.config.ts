@@ -2,6 +2,7 @@ import { defineConfig } from "electron-vite";
 import type { Plugin } from "vite";
 import tailwindcss from "@tailwindcss/vite";
 import { fileURLToPath } from "node:url";
+import { docBundlePlugin } from "./src/docPage/bundlePlugin";
 
 // Canvas iframes come from the local server (new port per run) and thumbnails are blob: URLs; only dev adds its origin.
 // Under file:, 'self' covers local files, so <base>, plugins and form submits are refused outright.
@@ -21,6 +22,8 @@ function contentSecurityPolicy(): Plugin {
 
 export default defineConfig({
   main: {
+    // The document page's bundle, served by main from memory (src/docPage/bundlePlugin.ts).
+    plugins: [docBundlePlugin()],
     // Only node-pty is externalized (native binary); the rest is bundled because Node's ESM resolver rejects
     // ajv's extensionless `ajv/dist/2020` import.
     build: { externalizeDeps: false, rolldownOptions: { external: ["node-pty"], input: { index: fileURLToPath(new URL("./src/main/index.ts", import.meta.url)) } } },

@@ -95,11 +95,15 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 	if e != nil {
 		return Outcome{}, internal(e)
 	}
+	resolver := repo.NewSourceResolver(r.Root, r.Sources)
+	served := append(append([]string{}, scope...), resolver.SourceScope()...)
+	docs := newDocReader(r.Root, resolver, func(p string) bool { return repo.Served(p, served) })
+	docs.lenient = true
 	items := []map[string]any{}
 	for _, file := range canvases {
 		c := file.Model
 		frames := []any{}
-		item := map[string]any{"path": c.Path, "frames": frames}
+		item := map[string]any{"path": c.Path, "frames": frames, "docs": []any{}}
 		if file.ReadError != nil {
 			item["error"] = readFailure("unreadable_canvas", c.Path, file.ReadError)
 		} else if file.ParseError == nil {
@@ -127,6 +131,11 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 				frames = append(frames, v)
 			}
 			item["frames"] = frames
+			listed, e := listDocs(docs, c)
+			if e != nil {
+				return Outcome{}, internal(e)
+			}
+			item["docs"] = listed
 		}
 		items = append(items, item)
 	}
@@ -161,4 +170,24 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		result["git"] = git
 	}
 	return Outcome{Result: result}, nil
+}
+
+// listDocs is a canvas's ls docs: each document once, in meta order, without check's duplicates.
+func listDocs(docs *docReader, c canvas.Canvas) ([]any, error) {
+	resolved, err := docs.canvasDocs(c)
+	if err != nil {
+		return nil, err
+	}
+	listed := []any{}
+	for _, d := range resolved {
+		if d.Duplicate {
+			continue
+		}
+		v := map[string]any{"path": d.Path, "title": d.Title}
+		if d.Problem != "" {
+			v["problem"] = d.Problem
+		}
+		listed = append(listed, v)
+	}
+	return listed, nil
 }

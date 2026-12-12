@@ -1,0 +1,49 @@
+/* ── Documents panel ─────────────────────────────────────────────────────────── */
+/* The panel clips with start radii only, never four equal ones, so the document iframe escapes Chromium's 8192 px
+   clip (POSTMORTEM 2026-11-11); the canvas panel's cover keeps only its end corners. */
+:root { --doan-docs-warn: #4f3422; --doan-docs-mono: ui-monospace, "SF Mono", Menlo, monospace; }
+html[data-docs] body { flex-direction: row; }
+.doan-docs-column { position: relative; display: flex; flex: none; min-width: 0; min-height: 0; margin: var(--space-2) 0 var(--space-2) var(--space-2); }
+html[data-docs="closed"] .doan-docs-column { display: none; }
+html[data-docs="open"] .doan-canvas-panel { margin-left: 0; }
+html[data-docs="open"] .doan-canvas-panel::after { border-radius: 0 var(--radius-container) var(--radius-container) 0; }
+.right.doan-docs-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 0; border-right: 1px solid var(--border-standard); border-radius: var(--radius-container) 0 0 var(--radius-container); overflow: hidden; }
+.doan-docs-head { flex: none; gap: var(--space-1); padding-left: var(--space-2); }
+.doan-docs-head .doan-conv-title { flex: 1; min-width: 0; }
+.doan-docs-title > svg.lead { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
+.doan-docs-title > svg.lead.warn { color: var(--doan-docs-warn); }
+.doan-docs-head .vw-head-tip { right: 0; }
+.doan-docs-show .vw-head-tip { left: 0; right: auto; }
+html[data-docs="open"] :is(.doan-docs-show, .doan-docs-sep) { display: none; }
+.doan-canvas-head .doan-docs-sep { margin-inline: 0; }
+.doan-docs-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+.doan-docs-body > :is(.doc-frame, .canvas-status) { position: absolute; inset: 0 auto 0 0; width: max(100%, 279px); height: 100%; }
+.doan-docs-body > .doc-frame { display: block; border: 0; background: var(--surface-panel); }
+.doan-docs-body > .doc-frame[data-pending] { visibility: hidden; }
+
+.doan-docs-menu { position: absolute; z-index: 20; top: calc(var(--size-chrome) + var(--space-1)); left: var(--space-2); width: 360px; max-width: calc(100vw - 16px); max-height: calc(100vh - 80px); overflow-y: auto; }
+.doan-docs-menu[hidden] { display: none; }
+.doan-docs-menu .conv-row { position: relative; }
+.doan-docs-menu .conv-item { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-half); width: 100%; padding-block: var(--space-2); text-align: left; }
+.doan-docs-menu .conv-item.current { background: var(--affordance-backdrop-pressed); }
+.doan-docs-menu .conv-row + .conv-row > .conv-item::before { content: ""; position: absolute; top: 0; left: var(--space-3); right: var(--space-3); height: 1px; background: var(--border-standard); }
+.doan-docs-menu .conv-row:is(:has(> .conv-item.current), :has(> :focus-visible), :hover) > .conv-item::before,
+.doan-docs-menu .conv-row:is(:has(> .conv-item.current), :has(> :focus-visible), :hover) + .conv-row > .conv-item::before { display: none; }
+.doan-docs-menu .conv-item:hover:not(.current) { background: var(--affordance-floating-hover); }
+.doan-docs-menu .cv-head { display: flex; align-items: center; gap: var(--space-1h); min-width: 0; }
+.doan-docs-menu .cv-head > svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-metadata); }
+.doan-docs-menu .cv-head > svg.warn { color: var(--doan-docs-warn); }
+.doan-docs-menu .cv-head b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.doan-docs-menu .conv-preview { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+
+.doan-docs-body .canvas-status { display: flex; align-items: center; justify-content: center; padding: var(--space-4); text-align: center; color: var(--text-subtle); }
+.doan-docs-body .canvas-status[hidden] { display: none; }
+.doan-docs-body .canvas-status-block { display: flex; flex-direction: column; align-items: center; gap: var(--space-1); max-width: 320px; padding: var(--space-6); border: 1px solid var(--border-standard); border-radius: var(--radius-container); background: var(--surface-panel); overflow-wrap: anywhere; }
+.doan-docs-body .canvas-status-block .doan-alert-icon { margin: 0 0 var(--space-1); }
+.doan-docs-body .canvas-status-block h2 { color: var(--text-standard); font-size: var(--type-label-sm-size); line-height: var(--type-label-sm-line-height); letter-spacing: var(--type-label-sm-letter-spacing); font-weight: var(--type-weight-medium); }
+.doan-docs-body .status-path { font-family: var(--doan-docs-mono); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-standard); overflow-wrap: anywhere; }
+
+.doan-panel-handle.doan-docs-handle { position: absolute; z-index: 4; top: 0; bottom: 0; right: calc(-1 * var(--space-1)); width: var(--space-2); background: transparent; touch-action: none; outline: none; cursor: col-resize; }
+.doan-docs-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: var(--space-1); transform: translateX(-50%); background: linear-gradient(to bottom, transparent, var(--affordance-accent), transparent); opacity: 0; }
+.doan-docs-handle:is([data-ui-state="hover"], [data-ui-state="drag"], :focus-visible)::after { opacity: 0.7; }
+.doan-docs-handle:focus-visible { box-shadow: 0 0 0 2px var(--border-focus); }

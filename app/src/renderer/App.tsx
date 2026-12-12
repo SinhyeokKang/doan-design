@@ -13,7 +13,7 @@ import { afterRemoved } from "./afterRemoved";
 import { foldersToOpen, openGroup, toggleGroup, withFolders, type GroupId, type ShownCanvas } from "./sidebarGroups";
 import { canvasLabel, moveExpanded } from "./canvasTree";
 import type { Selection } from "../formats/types";
-import type { CanvasRow, FolderEntry, ReadStateProblem } from "../main/view";
+import type { CanvasRow, DocRow, FolderEntry, ReadStateProblem } from "../main/view";
 import type { MarkReadRequest } from "../main/readState";
 import { projectKeepsLocal } from "../main/storage";
 import type { WorkItem } from "../main/workState";
@@ -86,8 +86,14 @@ import { captureAvailability } from "./canvasCapture";
 import { canvasUnlistedText, DUPLICATE_CANVAS_TEXT, sidebarRowRequest } from "./canvasConversation";
 import { overlayOpen } from "./canvasTool";
 import { FindBar } from "./FindBar";
-import { findAllowed, findHostKey, findMenuAction, type FindAsk } from "./findRules";
+import { DocFindHost } from "./docFind";
+import { findAllowed, findHostKey, findMenuAction, findTarget, type FindAsk, type FindTarget } from "./findRules";
 import { keptColumns, toggleUi, uiHidden, type UiColumns } from "./hideUi";
+import { roomReason } from "./headerShowButtons";
+import { docSelection } from "./docSelection";
+import { docDroppedText } from "./docPanel";
+import { DocumentsPanel } from "./DocumentsPanel";
+import { trackFocusWithin } from "./focusWithin";
 import { canvasStrongestSignal, panelOpenFor, type CanvasSignal, type PanelArrival, type PanelFocus, type PanelTrigger } from "./rightPanelOpen";
 import { HANDOFF_WAIT_MS, handoffArrival, handoffGoneText, handoffMultiStep, handoffToastText, type HandoffScreen } from "./handoffView";
 import { ListedGrace, listedTitle } from "./canvasCardText";
@@ -107,7 +113,7 @@ import type { ReplyAnchor } from "../main/conversation/replyAnchor";
 import { distinctTargets } from "./anchorField";
 import type { ScrollTo } from "./overviewRun";
 import { ConversationPanel, ResizeHandle } from "./ConversationPanel";
-import { canvasPanelDefault, canvasPanelsLayout, OVERVIEW_PANEL_DEFAULT, PANEL_MIN, panelBounds, panelWidth } from "./rightPanelSize";
+import { canvasPanelDefault, canvasPanelsLayout, documentsColumnWidth, measuredShell, DOCUMENTS_PANEL_DEFAULT, OVERVIEW_PANEL_DEFAULT, PANEL_MIN, panelBounds, panelWidth } from "./rightPanelSize";
 import { InspectorColumn, type ElementTreeSource } from "./InspectorPanel";
 import { refocusOnActivation } from "./activationFocus";
 import type { InspectorSelection } from "./inspectorReads";
@@ -158,7 +164,7 @@ import { FILE_MANAGER, keyLabel, OTHER_MODIFIER, PRIMARY, windowPlatform } from 
 import { baseName } from "../platform/labels";
 
 // Each command names its handler; one App does not know does nothing.
-export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; collapseAll: () => void; find: (name: FindCommand) => void; undoSelection: () => void; redoSelection: () => void }): void {
+export function menuCommand(name: MenuCommand | (string & {}), to: { home: () => void; quickOpen: () => void; newConversation: () => void; pickFromCanvas: () => void; toggleSidebar: () => void; toggleUi: () => void; toggleDocuments?: () => void; collapseAll: () => void; find: (name: FindCommand) => void; undoSelection: () => void; redoSelection: () => void }): void {
   if (name === "home") to.home();
   else if (name === "find") to.find("find");
   else if (name === "findNext") to.find("findNext");
@@ -166,6 +172,7 @@ export function menuCommand(name: MenuCommand | (string & {}), to: { home: () =>
   else if (name === "collapseAll") to.collapseAll();
   else if (name === "toggleSidebar") to.toggleSidebar();
   else if (name === "toggleUi") to.toggleUi();
+  else if (name === "toggleDocuments") to.toggleDocuments?.();
   else if (name === "newConversation") to.newConversation();
   else if (name === "pickFromCanvas") to.pickFromCanvas();
   else if (name === "quickOpen") to.quickOpen();
@@ -207,8 +214,8 @@ function openShown(project: ShellProject, open: { group: GroupId; folders: reado
   const grouped = project.groups?.[open.group] === false ? withGroups(project, groups => openGroup(groups, open.group)) : project;
   return open.folders.every(path => project.folders?.includes(path)) ? grouped : withOpenFolders(grouped, folders => withFolders(folders, open.folders, true));
 }
-export function savedUiState(input: { screen: "home" | "workspace"; loadedRoot: string | null; open: CanvasState["open"]; expanded: Record<string, string[]>; shellProjects: Record<string, ShellProject>; home: HomeMemory | null; view: UiState["view"] & {}; memory: UiState["lastByRoot"]; settingsSection?: SettingsSection; conversationByRoot?: Record<string, string> | null; conversationByCanvas?: Record<string, Record<string, string>> | null; rightPanel?: UiState["rightPanel"]; inspector?: UiState["inspector"]; overviewPanel?: UiState["overviewPanel"]; sidebar?: UiState["sidebar"]; canvasTool?: CanvasState["tool"] }): UiState | null {
-  const { screen, loadedRoot, open, expanded, shellProjects, home, view, settingsSection, rightPanel, inspector, overviewPanel, sidebar, canvasTool } = input;
+export function savedUiState(input: { screen: "home" | "workspace"; loadedRoot: string | null; open: CanvasState["open"]; expanded: Record<string, string[]>; shellProjects: Record<string, ShellProject>; home: HomeMemory | null; view: UiState["view"] & {}; memory: UiState["lastByRoot"]; settingsSection?: SettingsSection; conversationByRoot?: Record<string, string> | null; conversationByCanvas?: Record<string, Record<string, string>> | null; rightPanel?: UiState["rightPanel"]; inspector?: UiState["inspector"]; overviewPanel?: UiState["overviewPanel"]; sidebar?: UiState["sidebar"]; canvasTool?: CanvasState["tool"]; documents?: UiState["documents"] }): UiState | null {
+  const { screen, loadedRoot, open, expanded, shellProjects, home, view, settingsSection, rightPanel, inspector, overviewPanel, sidebar, canvasTool, documents } = input;
   const conversationByRoot = input.conversationByRoot && Object.keys(input.conversationByRoot).length ? input.conversationByRoot : undefined;
   const conversationByCanvas = input.conversationByCanvas && Object.keys(input.conversationByCanvas).length ? input.conversationByCanvas : undefined;
   if (home === null) return null;
@@ -216,7 +223,7 @@ export function savedUiState(input: { screen: "home" | "workspace"; loadedRoot: 
   const canvasId = canvas ? open?.row.id : undefined;
   // The loaded root's canvas is in `lastByRoot` too, so a restart on Home still reopens it on entry.
   const lastByRoot = { ...input.memory, ...(loadedRoot && canvas ? { [loadedRoot]: { canvas, view } } : {}) };
-  return { screen, expanded, shellProjects, lastByRoot, home, ...(loadedRoot ? { root: loadedRoot } : {}), ...(canvas ? { canvas, view, ...(canvasId ? { canvasId } : {}) } : {}), ...(settingsSection ? { settingsSection } : {}), ...(conversationByRoot ? { conversationByRoot } : {}), ...(conversationByCanvas ? { conversationByCanvas } : {}), ...(rightPanel ? { rightPanel } : {}), ...(inspector ? { inspector } : {}), ...(overviewPanel ? { overviewPanel } : {}), ...(sidebar ? { sidebar } : {}), ...(canvasTool === "hand" ? { canvasTool } : {}) };
+  return { screen, expanded, shellProjects, lastByRoot, home, ...(loadedRoot ? { root: loadedRoot } : {}), ...(canvas ? { canvas, view, ...(canvasId ? { canvasId } : {}) } : {}), ...(settingsSection ? { settingsSection } : {}), ...(conversationByRoot ? { conversationByRoot } : {}), ...(conversationByCanvas ? { conversationByCanvas } : {}), ...(rightPanel ? { rightPanel } : {}), ...(inspector ? { inspector } : {}), ...(overviewPanel ? { overviewPanel } : {}), ...(sidebar ? { sidebar } : {}), ...(canvasTool === "hand" ? { canvasTool } : {}), ...(documents ? { documents } : {}) };
 }
 
 // The start's ui-state read under what the run wrote before it: a root the run set, cleared (New) or
@@ -296,6 +303,10 @@ export function validHistoryVisit(entries: readonly FolderEntry[], visit: Visit)
 
 // One identity, so the inspector's selection memo holds while nothing is applied.
 const NO_SELECTIONS: CanvasState["selections"] = [];
+const NO_DOCS: readonly DocRow[] = [];
+// A document has no frames: the document's find status names none.
+const NO_FRAMES: readonly { id: string; title?: string }[] = [];
+const HEADER_SHOW_DOCUMENTS = '.doan-canvas-head .doan-panel-show[data-panel-target="documents"]';
 const HEADER_SHOW_INSPECTOR = '.doan-canvas-head .doan-panel-show[data-panel-target="inspector"]';
 // The Overview's Conversations list and its open header menu, asked by role and name: the canvas page's panel shares
 // their classes, and a class rename would silently turn the check off.
@@ -556,6 +567,17 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const [inspectorPanel, setInspectorState] = useState<NonNullable<UiState["inspector"]>>({ open: false });
   const inspectorTouched = useRef(false);
   const changeInspector = (change: (previous: NonNullable<UiState["inspector"]>) => NonNullable<UiState["inspector"]>) => { inspectorTouched.current = true; setInspectorState(change); };
+  // The documents panel, the same way: open state and width on this device for every canvas, closed until the person,
+  // doan open --doc or doan_change_panels opens it, and a change before the read wins.
+  const [documentsPanel, setDocumentsState] = useState<NonNullable<UiState["documents"]>>({ open: false });
+  const documentsTouched = useRef(false);
+  const changeDocuments = (change: (previous: NonNullable<UiState["documents"]>) => NonNullable<UiState["documents"]>) => { documentsTouched.current = true; setDocumentsState(change); };
+  // The document each canvas showed last in this run, by root and canvas path (POSTMORTEM 2026-11-01), with the list it
+  // was picked from, so a document that leaves hands over to the one after it.
+  const docMemory = useRef(new Map<string, { path: string; docs: readonly DocRow[] }>());
+  // Canvases (root and path) whose panel stays folded this run though the saved flag is open (documentsShown).
+  const docsHeld = useRef(new Set<string>());
+  const [, setDocTick] = useState(0);
   // The Overview's Conversations panel width on this device (undefined: its default), apart from the canvas
   // panel's, the same way: a resize before the read wins.
   const [overviewSaved, setOverviewSaved] = useState<number | undefined>(undefined);
@@ -604,6 +626,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const [panelMotion, setPanelMotion] = useState(false);
   // The inspector's own, so the docked buddy, which follows the conversation column, is not told it folds.
   const [inspectorMotion, setInspectorMotion] = useState(false);
+  const [documentsMotion, setDocumentsMotion] = useState(false);
+  // The documents panel's: Show documents after it folds, its title after Show documents opened it, Hide documents
+  // after Show UI took away the Show button focus was on.
+  const documentsFocus = useRef<"show" | "title" | "hide" | null>(null);
   // The inspector element menu's answers, from the controller App makes after its children have mounted.
   const treeListener = useRef<((message: ElementTreeMessage) => void) | null>(null);
   const overviewRun = useRef<OverviewRun | null>(null);
@@ -664,8 +690,13 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Problem overlay (ARCHITECTURE §7): set by the render below, read by effects and listeners declared before it.
   // Whether a problem or reading overlay shows, whether it is a problem scene, and the body under it.
   const overlaidRef = useRef(false), sceneRef = useRef<{ key: string } | null>(null);
-  const [find, setFind] = useState<{ key: string; initial: string; ask: FindAsk } | null>(null);
+  // `target`: the area the bar searches; `opener`: Find in document's press, which takes focus back when the bar closes.
+  const [find, setFind] = useState<{ key: string; initial: string; ask: FindAsk; target: FindTarget; opener: "menu" | "button" } | null>(null);
   const lastFind = useRef("");
+  // The area the person last clicked, scrolled or typed in: ⌘F finds there (findTarget). Not focus: a scroll counts.
+  const findTouched = useRef<FindTarget>("canvas");
+  const docFindHost = useRef<DocFindHost | null>(null);
+  docFindHost.current ??= new DocFindHost(() => getComputedStyle(document.documentElement).getPropertyValue("--affordance-accent"));
   const bodyRef = useRef<"overview" | "canvas" | null>(null);
   // Whether an overlay showed at the last commit, so its going can hand focus on.
   const overlayCommitted = useRef(false);
@@ -803,6 +834,27 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const stopCommands = window.doan.onViewCommand(name => { if (currentScreen.current === "workspace" && !overlaidRef.current) instance.command(name); });
     return () => { navigationIntent.current++; stopFolders(); stopCommands(); instance.dispose(); controller.current = null; };
   }, []);
+  // Outside the documents column and its menu is the board's for find; the canvas iframe's presses arrive as its messages.
+  const canvasTouched = controller.current?.canvasTouch;
+  useEffect(() => canvasTouched?.(() => { findTouched.current = "canvas"; }), [canvasTouched]);
+  useEffect(() => {
+    const touched = (event: Event) => {
+      const target = event.target;
+      if (typeof Element !== "undefined" && target instanceof Element && target.closest(".doan-docs-column, .doan-docs-menu") !== null) return;
+      findTouched.current = "canvas";
+    };
+    // The window sees a menu shortcut's keydown before the accelerator runs: ⌘F itself touches nothing.
+    const keyed = (event: KeyboardEvent) => { if (!event.metaKey && !event.ctrlKey) touched(event); };
+    const options = { capture: true, passive: true };
+    window.addEventListener("pointerdown", touched, options);
+    window.addEventListener("wheel", touched, options);
+    window.addEventListener("keydown", keyed, options);
+    return () => {
+      window.removeEventListener("pointerdown", touched, options);
+      window.removeEventListener("wheel", touched, options);
+      window.removeEventListener("keydown", keyed, options);
+    };
+  }, []);
   // After the effect above, which makes the controller: the inspector's element menu subscribes before it exists.
   useEffect(() => controller.current?.onElementTree(message => treeListener.current?.(message)), []);
   // App's focus hand-offs also run with the window in the background, so each is made again on activation
@@ -926,6 +978,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       if (active && state?.settingsSection && !sectionChosen.current) setSettings({ ...settingsRef.current, section: state.settingsSection });
       if (active && state?.rightPanel && !panelTouched.current) setRightPanelState(state.rightPanel);
       if (active && state?.inspector && !inspectorTouched.current) setInspectorState(state.inspector);
+      if (active && state?.documents && !documentsTouched.current) setDocumentsState(state.documents);
       if (active && state?.overviewPanel && !overviewTouched.current) setOverviewSaved(state.overviewPanel.width);
       if (active && state?.sidebar && !sidebarTouched.current) setSidebarSaved(state.sidebar.width);
       if (active && state?.sidebar?.hidden && !sidebarHiddenTouched.current) setSidebarHidden(true);
@@ -989,10 +1042,11 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const overviewPanelState = overviewSaved === undefined ? undefined : { width: overviewSaved };
   // Closed at its default width is what a missing value reads as, so it is not written.
   const inspectorState = inspectorPanel.open || inspectorPanel.width !== undefined ? inspectorPanel : undefined;
-  const persisted = useRef({ screen: savedScreen, loadedRoot, open: state.open, expanded, shellProjects, home: homeMemory, settingsSection: settings.section, rightPanel, inspector: inspectorState, overviewPanel: overviewPanelState, sidebar: sidebarState, canvasTool: state.tool });
-  persisted.current = { screen: savedScreen, loadedRoot, open: state.open, expanded, shellProjects, home: homeMemory, settingsSection: settings.section, rightPanel, inspector: inspectorState, overviewPanel: overviewPanelState, sidebar: sidebarState, canvasTool: state.tool };
+  const documentsState = documentsPanel.open || documentsPanel.width !== undefined ? documentsPanel : undefined;
+  const persisted = useRef({ screen: savedScreen, loadedRoot, open: state.open, expanded, shellProjects, home: homeMemory, settingsSection: settings.section, rightPanel, inspector: inspectorState, overviewPanel: overviewPanelState, sidebar: sidebarState, canvasTool: state.tool, documents: documentsState });
+  persisted.current = { screen: savedScreen, loadedRoot, open: state.open, expanded, shellProjects, home: homeMemory, settingsSection: settings.section, rightPanel, inspector: inspectorState, overviewPanel: overviewPanelState, sidebar: sidebarState, canvasTool: state.tool, documents: documentsState };
   // At commit, so a change already on screen has been sent.
-  useLayoutEffect(save, [restore, savedScreen, loadedRoot, state.open, expanded, shellProjects, homeMemory, settings.section, memoryTick, rightPanel, inspectorPanel, overviewSaved, sidebarSaved, sidebarHidden, conversationsFolded, state.tool]);
+  useLayoutEffect(save, [restore, savedScreen, loadedRoot, state.open, expanded, shellProjects, homeMemory, settings.section, memoryTick, rightPanel, inspectorPanel, documentsPanel, overviewSaved, sidebarSaved, sidebarHidden, conversationsFolded, state.tool]);
   const completeNavigation = (root: string, cursor?: number) => {
     const visit = controller.current?.destination(root);
     if (!visit || !entriesRef.current.some(entry => entry.path === root)) return;
@@ -1318,8 +1372,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // itself is not modal (POSTMORTEM 2026-10-25).
   const toastHeld = modal || (screen === "projectSettings" && projectSettings.locked);
   useLayoutEffect(() => { toast.setModal(toastHeld); }, [toastHeld]);
-  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, collapseAll: () => {}, findCommand: (_name: FindCommand) => {}, undoSelection: () => {}, redoSelection: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
-  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, collapseAll: () => collapseAllProjects(), findCommand, undoSelection: () => controller.current?.undoSelection({ modal: live.current.modal, overlay: overlayOpen(document), pageLocked }), redoSelection: () => controller.current?.redoSelection({ modal: live.current.modal, overlay: overlayOpen(document), pageLocked }), playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
+  const live = useRef({ action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: (root: string) => root, askConversation, openConversationCanvas, openCanvasConversation, newConversation: () => {}, pickFromCanvas: () => {}, toggleSidebar: () => {}, toggleHiddenUi: () => {}, toggleDocuments: () => {}, collapseAll: () => {}, findCommand: (_name: FindCommand) => {}, undoSelection: () => {}, redoSelection: () => {}, playKey: () => {}, pickEnded: (_result: PickResult) => {}, addToMessage: () => {}, showBubbleInspector: () => {}, captured: (_rect: Rect): (() => Promise<unknown>) | null => null, followMode: (_provider: Provider, _mode: PermissionModeId) => {}, openLink: (_result: OpenLinkResult) => {}, openCanvasRequest: (_request: OpenAsk) => {}, controlRequest: (_request: ControlUiRequest, _admitted?: boolean) => {}, prototypeReveal: (_request: PrototypeReveal) => {}, prototypeLastUsed: (_choice: ComposerChoice) => {}, conversationHandoff: (_notice: ConversationHandoffNotice) => {}, handoffCheck: () => {}, forgetRemoved: (_paths: readonly string[]) => {} });
+  live.current = { action, home, enter, toast, modal, save, completeNavigation, openShellCanvas, removeNow, search, openAddProjects, leavePage, openSettings, openProjectSettings, notificationClick, leaveVanished, projectLabel: root => projectLabelRef.current(root), askConversation, openConversationCanvas, openCanvasConversation, newConversation, pickFromCanvas, toggleSidebar, toggleHiddenUi, toggleDocuments, collapseAll: () => collapseAllProjects(), findCommand, undoSelection: () => controller.current?.undoSelection({ modal: live.current.modal, overlay: overlayOpen(document), pageLocked }), redoSelection: () => controller.current?.redoSelection({ modal: live.current.modal, overlay: overlayOpen(document), pageLocked }), playKey, pickEnded, addToMessage, showBubbleInspector, captured, followMode, openLink, openCanvasRequest, controlRequest, prototypeReveal, prototypeLastUsed, conversationHandoff, handoffCheck, forgetRemoved };
   const rememberFocus = () => { beforeModal.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; };
   const modalClosed = () => { focusAfterModal.current = true; };
   useEffect(() => {
@@ -2030,7 +2084,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const reply = await window.doan.markAllRead(request).catch(() => null);
     setMarkingRoots(previous => { const next = new Set(previous); next.delete(root); return next; });
     if (reply === false) return null;
-    if (reply === null || reply.canvases.some(item => item.hash === undefined) || reply.conversations.some(item => item.seq === undefined)) return "unjudged";
+    // A target with its hash or its documents' versions is a Retry; one with neither was never judged.
+    if (reply === null || reply.canvases.some(item => item.hash === undefined && item.docs === undefined) || reply.conversations.some(item => item.seq === undefined)) return "unjudged";
     return reply.canvases.length || reply.conversations.length ? { root, ...reply } : null;
   }
   async function markAllRead(root: string, canvases: string[], conversations: string[]) {
@@ -2166,6 +2221,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       pickFromCanvas: () => live.current.pickFromCanvas(),
       toggleSidebar: () => live.current.toggleSidebar(),
       toggleUi: () => live.current.toggleHiddenUi(),
+      toggleDocuments: () => live.current.toggleDocuments(),
       collapseAll: () => live.current.collapseAll(),
       find: name => live.current.findCommand(name),
       undoSelection: () => live.current.undoSelection(),
@@ -2328,7 +2384,16 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     controller.current?.openCanvas(request.root, decision.row, request.frame === undefined ? undefined : { frame: request.frame }, { opened: () => { opened = true; completeNavigation(request.root); } });
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- the openCanvas callback sets opened
     if (!opened) { answer({ kind: "canvas_not_found" }); return; }
-    answer({ kind: "opened", frame: request.frame === undefined ? "none" : decision.row.frames?.some(frame => frame.id === request.frame) ? "found" : "missing" });
+    const frame = request.frame === undefined ? "none" : decision.row.frames?.some(frame => frame.id === request.frame) ? "found" : "missing";
+    if (request.doc === undefined) { answer({ kind: "opened", frame }); return; }
+    // The panel unfolds on the document (ending Hide UI and saving it open) when this listing still binds it.
+    const listed = decision.row.docs?.some(doc => doc.path === request.doc) === true;
+    if (listed) {
+      docMemory.current.set(JSON.stringify([request.root, decision.row.path]), { path: request.doc, docs: decision.row.docs ?? NO_DOCS });
+      setDocTick(tick => tick + 1);
+      foldDocuments(true, null, JSON.stringify([request.root, decision.row.path]));
+    }
+    answer({ kind: "opened", frame, doc: listed ? "shown" : "missing" });
   }
   // App control never closes an unrelated modal or takes over a protected page.
   function controlRequest(request: ControlUiRequest, admitted = false): void {
@@ -2344,7 +2409,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     }
     if (action.kind === "read_view") {
       complete("completed", { screen: currentScreen.current, canvas: controller.current?.controlFacts() ?? null, protected: page.locked || !!modal || !!topDialog(),
-        composer: shownComposer(), canvasComposerKey: canvasRun.current?.composerKey() ?? null, capturing: state.capturing, hiddenUi: canvasPageShown && uiHidden(shownColumns), panels: { sidebar: !sidebarHiddenRef.current, sidebarWidth: shownSidebar, inspector: inspectorPanel.open, inspectorWidth: shownInspector, conversation: rightPanelRef.current.open, conversationWidth: shownPanel, frameDrawer: playOpen },
+        composer: shownComposer(), canvasComposerKey: canvasRun.current?.composerKey() ?? null, capturing: state.capturing, hiddenUi: canvasPageShown && uiHidden(shownColumns), panels: { sidebar: !sidebarHiddenRef.current, sidebarWidth: shownSidebar, inspector: inspectorPanel.open, inspectorWidth: shownInspector, conversation: rightPanelRef.current.open, conversationWidth: shownPanel, frameDrawer: playOpen, documents: documentsShown, documentsWidth: shownDocuments },
+        doc: documentsShown ? { path: shownDoc.path, title: shownDoc.title } : null,
         canBack: back !== null, canForward: forward !== null }); return;
     }
     if (action.kind === "sidebar") { sidebarRequest(request, action, admitted, complete); return; }
@@ -2481,6 +2547,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       complete("completed", { hidden: action.hidden }); return;
     }
     if (action.kind === "panels") {
+      const wantsDocuments = action.documents !== undefined || action.documentsWidth !== undefined || action.doc !== undefined;
+      if (wantsDocuments && (!canvasPageShown || overlaidRef.current || !state.open)) { complete("blocked", { reason: "canvas_page_unavailable" }); return; }
+      if (action.doc !== undefined && (action.doc.root !== state.open?.folder || !canvasDocs.some(doc => doc.path === action.doc?.path))) { complete("blocked", { reason: "doc_not_attached" }); return; }
+      if ((action.documents !== undefined || action.documentsWidth !== undefined) && !documentsAvailable) { complete("blocked", { reason: "doc_not_attached" }); return; }
       if (action.inspector === true && (!canvasPage || !canvasPanels.inspectorFits)) { complete("blocked", { reason: "panel_unavailable" }); return; }
       if (action.frameDrawer !== undefined && !playDrawerState) { complete("blocked", { reason: "frame_drawer_unavailable" }); return; }
       if (action.sidebar !== undefined && action.sidebar === sidebarHiddenRef.current) toggleSidebar();
@@ -2490,6 +2560,11 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       if (action.conversation !== undefined) foldPanel(action.conversation);
       if (action.conversationWidth !== undefined) resizePanel(Math.max(conversationLimits.min, Math.min(conversationLimits.max, action.conversationWidth)));
       if (action.frameDrawer !== undefined) setPlayOpen(action.frameDrawer);
+      if (action.doc !== undefined) chooseDoc(action.doc.path);
+      // Choosing a document unfolds the panel on it; never moves focus or opens a canvas.
+      const unfold = action.documents ?? (action.doc !== undefined ? true : undefined);
+      if (unfold !== undefined && unfold !== documentsShown) foldDocuments(unfold, null);
+      if (action.documentsWidth !== undefined) resizeDocuments(Math.max(documentsLimits.min, Math.min(documentsLimits.max, action.documentsWidth)));
       complete("completed", { applied: action }); return;
     }
     if (action.kind === "export") {
@@ -2888,25 +2963,116 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Edit > Pick from Canvas follows the canvas toolbar's Picker: the canvas page, with the picker available (the
   // composer takes input and the canvas is loaded).
   const canvasPageShown = screen === "workspace" && !!state.open && shownOverview === null;
+  // The shown canvas's documents in doan:doc order, and the one its panel shows (docSelection).
+  const docsKey = state.open ? JSON.stringify([state.open.folder, state.open.canvas]) : null;
+  const docsRow = state.open && !state.unlisted && entry?.kind === "list" && entry.path === state.open.folder ? entry.canvases.find(row => row.path === state.open?.canvas) : undefined;
+  const canvasDocs = docsRow?.docs ?? NO_DOCS;
+  const docMemoryNow = docsKey === null ? undefined : docMemory.current.get(docsKey);
+  const docPick = docSelection(canvasDocs, docMemoryNow?.path, docMemoryNow?.docs);
+  const shownDoc = canvasDocs.find(doc => doc.path === docPick.path) ?? null;
+  // Show documents and ⇧⌘D exist only on a canvas page whose canvas has documents; the saved flag stays elsewhere.
+  const documentsAvailable = canvasPageShown && shownDoc !== null;
+  // The canvas on screen going from no documents to some (an agent binds its first one) never unfolds the panel: it stays
+  // folded on that canvas for this run until something unfolds it, and the saved flag is left as it is.
+  const docsBefore = useRef<{ key: string | null; listed: boolean; empty: boolean }>({ key: null, listed: false, empty: true });
+  if (docsKey !== null && docsRow && docsBefore.current.key === docsKey && docsBefore.current.listed && docsBefore.current.empty && canvasDocs.length > 0) docsHeld.current.add(docsKey);
+  useLayoutEffect(() => { docsBefore.current = { key: docsKey, listed: docsRow !== undefined, empty: canvasDocs.length === 0 }; });
+  const documentsShown = documentsAvailable && documentsPanel.open && !(docsKey !== null && docsHeld.current.has(docsKey));
+  const documentsShownRef = useRef(documentsShown); documentsShownRef.current = documentsShown;
+  // Folded, Show documents carries a document's change and shows the first changed one in doan:doc order: only one whose
+  // dot showing clears (a problem document's only Mark all as read clears).
+  const changedDoc = documentsShown ? undefined : canvasDocs.find(doc => doc.unseen !== undefined && doc.problem === undefined);
+  // Only a document that left while its canvas showed is told; one that left while another canvas showed hands over quietly.
+  const docsKeyBefore = useRef(docsKey);
+  const docsShownBefore = useRef(false);
+  // The documents column or its title menu had focus, even after a removed document iframe dropped it to the body:
+  // recorded here, in the render before the commit removes it.
+  const docsFocus = useRef<ReturnType<typeof trackFocusWithin> | null>(null);
+  docsFocus.current?.capture();
+  useEffect(() => {
+    const tracker = trackFocusWithin(document, ".doan-docs-column, .doan-docs-menu");
+    docsFocus.current = tracker;
+    return () => { tracker.dispose(); docsFocus.current = null; };
+  }, []);
+  useLayoutEffect(() => {
+    const sameCanvas = docsKeyBefore.current === docsKey;
+    docsKeyBefore.current = docsKey;
+    if (docsKey === null || !docsRow) return;
+    const before = docMemory.current.get(docsKey);
+    if (docPick.path === null) docMemory.current.delete(docsKey);
+    else docMemory.current.set(docsKey, { path: docPick.path, docs: canvasDocs });
+    if (docPick.dropped === undefined || !sameCanvas || !docsShownBefore.current) return;
+    const title = before?.docs.find(doc => doc.path === docPick.dropped)?.title ?? docPick.dropped;
+    toast.show(docDroppedText(title));
+    if (docsFocus.current?.inside()) {
+      if (docPick.path === null) viewport.current?.focus();
+      else queueMicrotask(() => document.querySelector<HTMLElement>(".doan-docs-title")?.focus());
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new list or canvas hands over; the rest is read as it stands then.
+  }, [docsKey, canvasDocs]);
+  // Whether the panel showed in the last commit: the commit that drops the last document no longer shows it.
+  useLayoutEffect(() => { docsShownBefore.current = documentsShown; });
+  function chooseDoc(path: string) {
+    if (docsKey === null || !canvasDocs.some(doc => doc.path === path)) return;
+    docMemory.current.set(docsKey, { path, docs: canvasDocs });
+    setDocTick(tick => tick + 1);
+  }
+  // Show documents (focus to the title), Hide documents (focus to Show documents), ⇧⌘D (focus stays unless it was in
+  // the panel), doan open --doc and doan_change_panels (focus stays). Unfolding ends Hide UI (keptColumns).
+  function foldDocuments(open: boolean, focus: "show" | "title" | "hide" | null, key = docsKey) {
+    documentsFocus.current = focus;
+    setDocumentsMotion(true);
+    if (open && key !== null && docsHeld.current.delete(key)) setDocTick(tick => tick + 1);
+    changeDocuments(previous => ({ ...previous, open }));
+  }
+  function toggleDocuments() {
+    if (!documentsAvailable || live.current.modal || overlaidRef.current) return;
+    const active = document.activeElement;
+    const inside = typeof Element !== "undefined" && active instanceof Element && active.closest(".doan-docs-column, .doan-docs-menu") !== null;
+    foldDocuments(!documentsShown, documentsShown && inside ? "show" : null);
+  }
   const menuPicker = canvasPageShown && pickerReady;
   // The find bar belongs to one canvas on the shown page (following its canvas ID): another canvas, leaving the page, a
   // pick or capture mode closes it. The query is remembered for this run only.
+  // The document's bar also closes with the documents panel, or when the shown document has no page (a problem document:
+  // Find in document is disabled then, so the bar would only count nothing). One bar at a time; the query is shared.
+  const documentFindable = documentsShown && !!shownDoc.url;
   const findHost = canvasPageShown && !overlaid && !state.picking && !state.capturing ? findHostKey(state.open) : null;
-  if (find !== null && find.key !== findHost) setFind(null);
+  const documentFindLost = find?.target === "document" && documentsShown && !documentFindable;
+  if (find !== null && (find.key !== findHost || (find.target === "document" && !documentsShown) || documentFindLost)) setFind(null);
+  // The disabled Find in document button cannot take the focus a closed bar gives up: the board gets it, unless it was elsewhere.
+  const lostFindFocus = useRef(false);
+  if (documentFindLost) lostFindFocus.current = true;
+  useEffect(() => {
+    if (!lostFindFocus.current) return;
+    lostFindFocus.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body || (typeof Element !== "undefined" && active instanceof Element && active.closest(".doan-docs-column") !== null)) viewport.current?.focus();
+  });
   function findCommand(name: FindCommand) {
     const allowed = findAllowed({ canvasPage: canvasPageShown, covered: overlaidRef.current, modal: live.current.modal, overlay: overlayOpen(document), picking: state.picking, capturing: state.capturing });
-    const action = findMenuAction(name, { allowed, open: find !== null, remembered: lastFind.current });
+    const target = findTarget(findTouched.current, documentFindable);
+    const action = findMenuAction(name, { allowed, open: find?.target === target, remembered: lastFind.current });
     if (action === null || findHost === null) return;
-    setFind(current => current === null || action.kind === "open"
-      ? { key: findHost, initial: lastFind.current, ask: { seq: (current?.ask.seq ?? 0) + 1, step: action.step } }
+    setFind(current => current === null || current.target !== target || action.kind === "open"
+      ? { key: findHost, initial: lastFind.current, ask: { seq: (current?.ask.seq ?? 0) + 1, step: action.step }, target, opener: "menu" }
       : { ...current, ask: { seq: current.ask.seq + 1, step: action.step } });
   }
+  // Find in document: opens the document's bar whatever was touched last, or closes it.
+  function toggleDocumentFind() {
+    if (find?.target === "document") { closeFind(); return; }
+    if (findHost === null || !documentsShown || live.current.modal) return;
+    setFind(current => ({ key: findHost, initial: lastFind.current, ask: { seq: (current?.ask.seq ?? 0) + 1, step: 0 }, target: "document", opener: "button" }));
+  }
+  // Closed with Esc or Close find: focus to the area it searched (the document iframe), or back to Find in document.
   function closeFind() {
+    const closed = find;
     setFind(null);
-    viewport.current?.focus();
+    if (closed?.target !== "document") { viewport.current?.focus(); return; }
+    document.querySelector<HTMLElement>(closed.opener === "button" ? ".doan-docs-find" : ".doan-docs-body > .doc-frame")?.focus();
   }
   // View > Hide UI reads Show UI while the canvas page's three columns are all folded.
-  const shownColumns: UiColumns = { sidebar: !sidebarHidden, conversation: rightPanel.open, inspector: inspectorPanel.open };
+  const shownColumns: UiColumns = { sidebar: !sidebarHidden, conversation: rightPanel.open, inspector: inspectorPanel.open, ...(documentsAvailable ? { documents: documentsShown } : {}) };
   const menuUiHidden = canvasPageShown && uiHidden(shownColumns);
   const exportTarget = state.open;
   const exportReason = canvasExportReason(exportTarget?.row ?? null, !!exportTarget && exporting.has(`${exportTarget.folder}\n${exportTarget.row.path}`), state.unlisted);
@@ -3153,8 +3319,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // sentence. Under the overlay there are no canvas or Overview items (ARCHITECTURE §7 'Problem overlay').
     void window.doan.setMenuState({ screen: onPage ? "addProjects" : onSettings || onProjectSettings ? "settings" : screen === "home" ? "home" : state.open && !overlaid ? "canvas" : "workspace", modal,
       ...(onPage && page.choose ? { choose: true } : {}), ...(pageLocked ? { locked: true } : {}), ...(shownOverview !== null && !overlaid ? { overview: true } : {}),
-      ...(menuPicker && !overlaid ? { pickerAvailable: true } : {}), ...(sidebarHidden ? { sidebarHidden: true } : {}), ...(menuUiHidden ? { uiHidden: true } : {}), ...(onProjectSettings ? { projectSettings: true } : {}), ...(collapsible ? { collapsible: true } : {}) });
-  }, [screen, state.open, modal, page.choose, pageLocked, shownOverview, menuPicker, sidebarHidden, menuUiHidden, overlaid, onProjectSettings, collapsible]);
+      ...(menuPicker && !overlaid ? { pickerAvailable: true } : {}), ...(sidebarHidden ? { sidebarHidden: true } : {}), ...(menuUiHidden ? { uiHidden: true } : {}), ...(onProjectSettings ? { projectSettings: true } : {}), ...(collapsible ? { collapsible: true } : {}),
+      ...(documentsAvailable && !overlaid ? { documentsAvailable: true } : {}), ...(documentsShown ? { documentsOpen: true } : {}) });
+  }, [screen, state.open, modal, page.choose, pageLocked, shownOverview, menuPicker, sidebarHidden, menuUiHidden, overlaid, onProjectSettings, collapsible, documentsAvailable, documentsShown]);
   // A covered Overview's thread is not seen (PRODUCT §5 item 3 'Problem states').
   useLayoutEffect(() => { overviewRun.current!.show(overlaid ? null : shownOverview); }, [shownOverview, overlaid]);
   // The window's focus decides whether the shown conversation is seen; the focus listener is the
@@ -3192,7 +3359,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const panelLimits = panelBounds(panelBox.window, panelBox.shell);
   // The canvas page sizes the conversation first and gives the inspector what is left beside a 360px board; a window
   // too narrow for the inspector's minimum hides it and keeps its saved open flag.
-  const canvasPanels = canvasPanelsLayout({ windowWidth: panelBox.window, shellWidth: panelBox.shell, conversation: rightPanel, inspector: inspectorPanel });
+  const canvasPanels = canvasPanelsLayout({ windowWidth: panelBox.window, shellWidth: panelBox.shell, conversation: rightPanel, inspector: inspectorPanel, ...(documentsAvailable ? { documents: documentsPanel } : {}) });
   const conversationLimits = canvasPanels.conversation.bounds;
   const shownPanel = panelWidth(rightPanel.width, conversationLimits, canvasPanelDefault(panelBox.window));
   const shownOverviewPanel = panelWidth(overviewSaved, panelLimits, OVERVIEW_PANEL_DEFAULT);
@@ -3202,6 +3369,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const shownInspector = panelWidth(inspectorPanel.width, inspectorLimits, PANEL_MIN);
   const inspectorColumn = inspectorShown ? `${shownInspector}px` : "0px";
   const inspectorShownRef = useRef(inspectorShown); inspectorShownRef.current = inspectorShown;
+  const documentsLimits = canvasPanels.documents.bounds;
+  const shownDocuments = documentsShown ? canvasPanels.documents.width : panelWidth(documentsPanel.width, documentsLimits, DOCUMENTS_PANEL_DEFAULT);
+  const documentsColumn = `${documentsColumnWidth(shownDocuments, documentsShown, sidebarHidden)}px`;
   // The docked buddy lives while the workspace is the screen; Home, Settings and Add Projects give its WebGL context back.
   // The <main> is its stable container: slots fold and leave, the shell stays.
   const inWorkspace = screen === "workspace";
@@ -3259,7 +3429,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       if (!main || !canvas) return;
       // The shell column runs from the canvas panel's left edge to the workspace's right padding.
       const right = main.getBoundingClientRect().left + main.clientWidth - (Number.parseFloat(getComputedStyle(main).paddingRight) || 0);
-      const next = { window: window.innerWidth, shell: Math.round(right - canvas.getBoundingClientRect().left) };
+      // An open documents panel sits before the canvas panel inside the same shell, so the shell starts at its own start.
+      const documents = main.querySelector<HTMLElement>(":scope > .doan-docs-column")?.getBoundingClientRect().width ?? 0;
+      const next = { window: window.innerWidth, shell: measuredShell(right, canvas.getBoundingClientRect().left, documents) };
       setPanelSize(previous => previous?.window === next.window && previous.shell === next.shell ? previous : next);
     };
     measure();
@@ -3284,6 +3456,24 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   useLayoutEffect(() => {
     shellRoot.current?.style.setProperty("--doan-inspector-width", inspectorColumn);
   }, [inspectorColumn]);
+  useLayoutEffect(() => {
+    shellRoot.current?.style.setProperty("--doan-docs-column", documentsColumn);
+  }, [documentsColumn]);
+  const previewDocuments = (width: number) => shellRoot.current?.style.setProperty("--doan-docs-column", `${documentsColumnWidth(width, true, sidebarHidden)}px`);
+  const resizeDocuments = (width: number | undefined) => changeDocuments(previous => width === undefined ? { open: previous.open } : { ...previous, width });
+  useEffect(() => {
+    const to = documentsFocus.current;
+    documentsFocus.current = null;
+    if (to) document.querySelector<HTMLElement>(to === "show" ? HEADER_SHOW_DOCUMENTS : to === "title" ? ".doan-docs-title" : ".doan-docs-panel .doan-panel-hide")?.focus();
+  }, [documentsShown]);
+  useEffect(() => {
+    if (!documentsMotion) return;
+    const timer = setTimeout(() => setDocumentsMotion(false), 250);
+    return () => clearTimeout(timer);
+  }, [documentsMotion, documentsShown]);
+  // Main reads doan active's doc and the turn prompt's viewing from this report.
+  const shownDocReport = canvasPageShown && state.open ? JSON.stringify({ root: state.open.folder, canvas: state.open.canvas, doc: documentsShown ? shownDoc.path : null }) : "null";
+  useEffect(() => { void window.doan.documentShown(JSON.parse(shownDocReport) as Parameters<typeof window.doan.documentShown>[0]).catch(console.error); }, [shownDocReport]);
   // A canvas opened under the Overview was fitted to the Overview's layout; fit it again once this commit has applied
   // the canvas page's column. The controller does it once per opened canvas.
   useLayoutEffect(() => { if (panelSize && canvasPage) controller.current?.settleFit(); });
@@ -3362,7 +3552,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       sidebarFocus.current = within(".shell-side, .doan-sidebar-handle, .shell-side-menu");
       panelFocus.current = within(".doan-conv-panel") ? "show" : null;
       inspectorFocus.current = within(".doan-insp-panel") ? "show" : null;
-      uiFocusReturn.current = sidebarFocus.current || panelFocus.current !== null || inspectorFocus.current !== null ? active : null;
+      documentsFocus.current = within(".doan-docs-column") ? "show" : null;
+      uiFocusReturn.current = sidebarFocus.current || panelFocus.current !== null || inspectorFocus.current !== null || documentsFocus.current !== null ? active : null;
       if (rightPanel.open) controller.current?.cancelPick();
     } else {
       // Focus Hide UI moved, still on the Show button it went to, goes back where it was.
@@ -3374,6 +3565,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       const fallback = uiFocusAfter.current === null;
       panelFocus.current = fallback && next.shown.conversation && within('.doan-panel-show[data-panel-target="conversation"]') ? "hide" : null;
       inspectorFocus.current = fallback && next.shown.inspector && within('.doan-panel-show[data-panel-target="inspector"]') ? "hide" : null;
+      documentsFocus.current = fallback && next.shown.documents === true && within('.doan-panel-show[data-panel-target="documents"]') ? "hide" : null;
     }
     if (next.shown.sidebar === sidebarHidden) {
       sidebarHiddenTouched.current = true;
@@ -3388,13 +3580,16 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       setInspectorMotion(true);
       changeInspector(previous => ({ ...previous, open: next.shown.inspector }));
     }
+    // Absent on a canvas without documents, whose Hide UI leaves the panel's saved flag alone.
+    const documents = next.shown.documents;
+    if (documents !== undefined && documents !== documentsShown) foldDocuments(documents, documentsFocus.current);
     return true;
   }
   useEffect(() => {
     const to = uiFocusAfter.current;
     uiFocusAfter.current = null;
     if (to?.isConnected && to.closest("[inert]") === null) to.focus({ preventScroll: true });
-  }, [sidebarHidden, rightPanel.open, inspectorPanel.open]);
+  }, [sidebarHidden, rightPanel.open, inspectorPanel.open, documentsShown]);
   useEffect(() => {
     const to = inspectorFocus.current;
     inspectorFocus.current = null;
@@ -3697,23 +3892,32 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     mainCheckout={path => isMainCheckout(entries, path)} choose={page.chooseSeq} onState={pageReport} onCancel={() => leavePage({ kind: "cancel" })} onAdded={pageAdded} />}
   <main ref={shellRoot} className={`app-shell workspace${overlaid ? " overlaid" : ""}${strip ? " with-strip" : ""}`}
     style={{ visibility: screen !== "workspace" ? "hidden" : "visible" }}
-    data-panel={canvasPage && !rightPanel.open && !inspectorShown ? "collapsed" : undefined} data-conv={canvasPage && !rightPanel.open ? "collapsed" : undefined} data-panel-motion={panelMotion || inspectorMotion ? "" : undefined}
+    data-panel={canvasPage && !rightPanel.open && !inspectorShown ? "collapsed" : undefined} data-conv={canvasPage && !rightPanel.open ? "collapsed" : undefined} data-docs={documentsShown ? "open" : undefined} data-panel-motion={panelMotion || inspectorMotion || documentsMotion ? "" : undefined}
     inert={screen !== "workspace"} aria-hidden={screen !== "workspace"}>
     {topBar(false)}
     {sidebar(false)}
+    {documentsAvailable && state.open && <DocumentsPanel key={docsKey} open={documentsShown} width={shownDocuments} bounds={documentsLimits} onHide={() => foldDocuments(false, "show")} onResize={resizeDocuments} preview={previewDocuments}
+      root={state.open.folder} canvas={state.open.canvas} canvasName={canvasLabel(state.open.row)} docs={canvasDocs} shown={shownDoc}
+      revision={`${shownDoc.rev ?? 0}:${entry?.kind === "list" ? entry.servedRev : 0}`} onChoose={chooseDoc}
+      onCanvasLink={(path, frame) => { if (state.open) openLink({ kind: "navigate", root: state.open.folder, canvas: path, ...(frame === undefined ? {} : { frame }) }); }}
+      onEscape={() => { if (find?.target === "document") setFind(null); else viewport.current?.focus(); }} covered={overlaid}
+      findHost={docFindHost.current} findOpen={find?.target === "document"} onFind={toggleDocumentFind} onTouch={() => { findTouched.current = "document"; }}
+      findBar={find?.target === "document" ? <FindBar key={find.key} target="document" host={docFindHost.current} initial={find.initial} ask={find.ask} frames={NO_FRAMES}
+        remember={query => { lastFind.current = query; }} close={closeFind} ended={() => setFind(null)} boardEscape={() => {}} /> : null} />}
     {strip}
     <CanvasPane navigation={card && loadedRoot ? { card, root: loadedRoot, homeDirectory, slots: shellSlots, worktree: switchCanvasWorktree } : null}
       viewport={viewport} board={board} overlay={overlay} dragLayer={dragLayer} state={state} view={canvasView.current} command={command} covered={overview !== null || overlaid} overlaid={overlaid}
       zoomTo={scale => controller.current?.zoomTo(scale)} onToolbarEscape={event => controller.current?.toolbarEscape(event)} selectFrame={(index, id) => controller.current?.selectFrame(index, id)} conversation={{ open: rightPanel.open, show: showPanel, badge: panelBadge }}
+      documents={documentsAvailable ? { open: documentsShown, show: () => { if (changedDoc) chooseDoc(changedDoc.path); foldDocuments(true, "title"); }, ...(changedDoc ? { changed: true } : {}) } : null}
       inspector={{ open: inspectorPanel.open, fits: canvasPanels.inspectorFits, show: () => foldInspector(true), focused: node => { inspectorShowFocused.current = node; } }}
       agent={{ list: state.open ? run.listState(state.open.folder) : undefined, shown: canvasRun.current!.showing()?.conversationId ?? null, canvas: workingCanvas(state.open, state.unlisted, entry), buddy: buddySelection.shown, running: screen === "workspace" && overview === null, work, entries,
         conversationWork, frames: state.layout?.frames ?? null, onWork: target => controller.current?.setWork(target),
         onOpen: openRequest, onOpenSibling }}
-      findBar={find !== null && controller.current !== null ? <FindBar key={find.key} host={controller.current} initial={find.initial} ask={find.ask} frames={state.layout?.frames ?? []}
+      findBar={find?.target === "canvas" && controller.current !== null ? <FindBar key={find.key} target="canvas" host={controller.current} initial={find.initial} ask={find.ask} frames={state.layout?.frames ?? []}
         remember={query => { lastFind.current = query; }} close={closeFind} ended={() => setFind(null)} boardEscape={event => controller.current?.toolbarEscape(event)} /> : null}
       shield={screen === "workspace" && canvasDragging()} picking={picking} capturing={state.capturing} tool={state.tool} onTool={chooseTool} picker={{ enabled: pickerReady, reason: pickerView.reason, ...(pickerView.description ? { description: pickerView.description } : {}), onToggle: pickFromCanvas, button: pickerButton }} capture={capture} player={player} exporter={exporter} />
     {bubbleHost && <BubbleAdd host={bubbleHost} enabled={bubbleAddView.enabled} reason={bubbleAddView.reason} {...(bubbleAddView.description ? { description: bubbleAddView.description } : {})} button={bubbleAddButton}
-      items={bubbleItems({ count: selectedList.length, play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits })}
+      items={bubbleItems({ count: selectedList.length, play: false, inspectorOpen: inspectorPanel.open, inspectorFits: canvasPanels.inspectorFits }).map(item => item.kind === "inspect" ? roomReason(item, documentsShown) : item)}
       inspectButton={bubbleInspectButton} focused={node => { inspectorShowFocused.current = node; }} onEscape={event => controller.current?.toolbarEscape(event)} />}
     <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{selectionStatus ? `${selectionStatus.text}${selectionStatus.seq % 2 ? "" : "\u00a0"}` : ""}</span>
     <BoardContextMenu open={boardMenuAt !== null && selectedList.length > 0} at={boardMenuAt} locked={!toolPage} label={selectedList.length > 0 ? boardMenuLabel(selectedList) : ""}
@@ -3746,6 +3950,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
         title={panelTarget && <Clocked calls={window.doan} at={now => ({ now })}><CanvasConversationTitle run={canvasRun.current!} list={panelList} canvasName={panelCanvasName} now={clock} seen={run.seenPending()}
           title={panelTitle.title} current={panelTitle.current} onChoose={() => controller.current?.dropPendingLocate()} onDelete={openDelete} onPicked={() => queueMicrotask(() => focusConversation(document.querySelector(".doan-conv-panel"), field => field.focus()))} /></Clocked>}>
         {panelTarget && entry?.kind === "list" && <Clocked calls={window.doan} at={now => ({ now })}><CanvasConversation calls={window.doan} run={canvasRun.current!} support={support.current!} target={panelTarget} canvasName={panelCanvasName}
+          viewing={documentsShown && state.open?.folder === panelTarget.root && state.open.canvas === panelTarget.canvas.path ? shownDoc.title : null}
           project={panelProject} entry={entry} list={panelList} seen={run.seenPending()} prefs={homeMemory}
           defaults={preferences ? preferences.preferences.newConversation : undefined} now={clock} blocked={panelBlocked} onRemember={rememberPick}
           frames={state.layout?.frames} locateDisabled={state.status !== null || state.unlisted} arrival={arrival} onArrived={seq => { panelArrived.current = seq; setArrival(current => current?.seq === seq ? null : current); }}
@@ -3849,11 +4054,11 @@ export function CanvasLoading() {
 // The window draws one canvas pane, so the failure line's id is fixed.
 const CANVAS_FAILED_ID = "doan-canvas-failed";
 
-function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, view, command, covered, overlaid, zoomTo, onToolbarEscape, selectFrame, conversation, inspector, agent, findBar, shield, picking, capturing, tool, onTool, picker, capture, player, exporter }: {
+function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, view, command, covered, overlaid, zoomTo, onToolbarEscape, selectFrame, conversation, inspector, documents, agent, findBar, shield, picking, capturing, tool, onTool, picker, capture, player, exporter }: {
   navigation: CanvasHeaderNavigation | null; viewport: RefObject<HTMLDivElement | null>; board: RefObject<HTMLDivElement | null>; overlay: RefObject<HTMLDivElement | null>; dragLayer: RefObject<HTMLDivElement | null>;
   // covered: the Overview or a problem's overlay is over the pane. overlaid: the overlay, which names the problem itself.
   state: CanvasState; view: CanvasViewStore; command: (name: ViewCommand) => void; covered: boolean; overlaid: boolean;
-  zoomTo(scale: number): void; onToolbarEscape(event: KeyboardEvent): void; selectFrame(index: number, id: string): void; conversation: { open: boolean; show(): void; badge: CanvasSignal | null }; inspector: { open: boolean; fits: boolean; show(): void; focused(node: Element): void }; agent: AgentProps;
+  zoomTo(scale: number): void; onToolbarEscape(event: KeyboardEvent): void; selectFrame(index: number, id: string): void; conversation: { open: boolean; show(): void; badge: CanvasSignal | null }; inspector: { open: boolean; fits: boolean; show(): void; focused(node: Element): void }; documents: { open: boolean; show(): void } | null; agent: AgentProps;
   // Over the top column; App owns its state.
   findBar: ReactNode;
   // A sidebar canvas row is dragged: the board takes no drop, and the canvas never sees the drag.
@@ -3868,7 +4073,7 @@ function CanvasPane({ navigation, viewport, board, overlay, dragLayer, state, vi
   if (retry !== pressedRetry) setRetry(retry);
   // Stays laid out under the Overview: opening a canvas fits it to this size at once.
   return <div className="doan-canvas-panel" ref={panel} inert={covered}>
-    <CanvasHeader navigation={navigation} state={state} view={view} canvasKey={canvasKey} command={command} zoomTo={zoomTo} selectFrame={selectFrame} fallbackFocus={() => viewport.current?.focus()} panel={conversation} inspector={inspector} />
+    <CanvasHeader navigation={navigation} state={state} view={view} canvasKey={canvasKey} command={command} zoomTo={zoomTo} selectFrame={selectFrame} fallbackFocus={() => viewport.current?.focus()} panel={conversation} inspector={inspector} documents={documents} />
     <section className="area" role="region" aria-label="Canvas" tabIndex={-1} ref={viewport} data-picking={picking ? "" : undefined}>
     <div className="board" ref={board} hidden />
     <div className="overlay" ref={overlay} />

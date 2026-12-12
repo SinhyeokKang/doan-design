@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { CANVAS_DIRS, canvasDir } from "../../formats/canvasPath";
 import { canonicalDirectory, openRegular, readRegular, readDescriptor, CONVERSATION_HISTORY_BYTES } from "./io";
 import { absolutePath, object, sameCanvas } from "./sessions";
-import { anchorTokens, LIMITS, validAnchor } from "./prompt";
+import { anchorTokens, LIMITS, validAnchor, validViewing } from "./prompt";
 import { validAuthId, validOwner } from "../agentAuth/metadata";
 import { claudeRunModeId, permissionModeId, type ClaudeRunMode, type PermissionModeId } from "./permissionMode";
 import { QUESTION_LIMITS } from "./question";
@@ -131,7 +131,8 @@ function payload(value: Record<string, unknown>, read = false): value is Record<
     // A handoff's first message holds the earlier agent's text as written, so its markers are not anchor tokens.
     case "user.message": return str(value.text) && Array.isArray(value.anchors) && [...value.anchors].every(validAnchor) &&
       (value.origin === undefined ? anchorTokens(value.text, value.anchors) !== null : validOrigin(value.origin) && value.anchors.length <= LIMITS.anchors && bounded(value.text, LIMITS.text)) &&
-      (value.attachments === undefined || (Array.isArray(value.attachments) && (value.origin === undefined || value.attachments.length <= LIMITS.attachments) && [...value.attachments].every(validAttachment)));
+      (value.attachments === undefined || (Array.isArray(value.attachments) && (value.origin === undefined || value.attachments.length <= LIMITS.attachments) && [...value.attachments].every(validAttachment))) &&
+      (value.viewing === undefined || (value.origin === undefined && validViewing(value.viewing)));
     case "handoff.requested": return object(value.canvas) && bounded(value.canvas.path, LIMITS.path) && bounded(value.text, LIMITS.text) && via(value.via);
     case "handoff.resolved":
       if ((value.canvas !== undefined && !(object(value.canvas) && bounded(value.canvas.path, LIMITS.path))) || !via(value.via)) return false;

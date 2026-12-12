@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { classifyDesignChange } from "./designChange";
+import { classifyDesignChange, docChanges } from "./designChange";
 
 const quiet = (...revPaths: string[]) => ({ bumpServed: false, revPaths });
 const bump = (...revPaths: string[]) => ({ bumpServed: true, revPaths });
@@ -118,5 +118,71 @@ describe("classifyDesignChange", () => {
       expect(classifyDesignChange([".doan/ds/a.html.tmp.1.ab", ".doan/ds/a.html"])).toEqual(quiet(".doan/ds/a.html"));
       expect(classifyDesignChange([".doan/ds/a.html.tmp.1.ab", ".doan/canvases/a.html"])).toEqual(bump(".doan/canvases/a.html"));
     });
+  });
+});
+
+describe("documents", () => {
+  test("a .md change never reloads a canvas: its path goes to the shell to classify", () => {
+    expect(classify(["app/home.spec.md"])).toEqual({ bumpServed: false, revPaths: [] });
+    expect(classifyDesignChange(["docs/guide.md", ".doan/assets/brief.md"])).toEqual({ bumpServed: false, revPaths: [] });
+  });
+
+  test("an atomic save's temp sibling pairs with the document", () => {
+    expect(classify(["a.md.tmp.123.ab", "a.md"])).toEqual({ bumpServed: false, revPaths: [] });
+    expect(classify([".a.md.tmp-77", "a.md"]).bumpServed).toBe(false);
+    expect(classify(["a.md.tmp.123.ab"]).bumpServed).toBe(true);
+  });
+
+  test("an upper-case .MD is no document and reloads as any other file", () => {
+    expect(classify(["notes.MD"])).toEqual(bump());
+  });
+
+  test("a document beside an image still reloads for the image", () => {
+    expect(classify(["a.md", "logo.png"])).toEqual({ bumpServed: true, revPaths: [] });
+  });
+});
+
+describe("docChanges", () => {
+  const listed = [{ path: "a.md" }, { path: "b.md", problem: "missing" }, { path: "a.md" }, { path: "c.md", problem: "unreadable" }];
+
+  test("a bound document's content change redraws it without a new listing, and one with a problem re-reads it", () => {
+    expect(docChanges(["a.md"], listed, () => true)).toEqual({ revs: ["a.md"], reread: false });
+    expect(docChanges(["c.md"], listed, () => true)).toEqual({ revs: ["c.md"], reread: true });
+  });
+
+  test("a bound document that came or went reads the listing again", () => {
+    expect(docChanges(["a.md"], listed, () => false)).toEqual({ revs: ["a.md"], reread: true });
+    expect(docChanges(["b.md"], listed, () => true)).toEqual({ revs: ["b.md"], reread: true });
+  });
+
+  test("an unbound .md changes nothing", () => {
+    expect(docChanges(["other.md", "A.md"], listed, () => { throw new Error("not asked"); })).toEqual({ revs: [], reread: false });
+  });
+
+  test("two canvases binding one document give it one revision", () => {
+    expect(docChanges(["a.md", "a.md"], listed, () => true)).toEqual({ revs: ["a.md"], reread: false });
+  });
+});
+
+describe("docChanges sees a document through its folders and its problem", () => {
+  const listed = [{ path: "docs/a.md" }, { path: "docs/sub/b.md", problem: "missing" }, { path: ".doan/canvases/app/c.md", problem: "unreadable" }, { path: "docsx/d.md" }];
+
+  test("a changed folder above a bound document (a wiped and recreated directory) re-reads the listing", () => {
+    expect(docChanges(["docs"], listed, () => true)).toEqual({ revs: ["docs/a.md", "docs/sub/b.md"], reread: true });
+    expect(docChanges(["docs/sub"], listed, () => true)).toEqual({ revs: ["docs/sub/b.md"], reread: true });
+    expect(docChanges(["doc"], listed, () => true)).toEqual({ revs: [], reread: false });
+  });
+
+  test("a change whose names are unknown re-reads the listing when anything is bound", () => {
+    expect(docChanges(null, listed, () => true)).toEqual({ revs: ["docs/a.md", "docs/sub/b.md", ".doan/canvases/app/c.md", "docsx/d.md"], reread: true });
+    expect(docChanges(null, [], () => true)).toEqual({ revs: [], reread: false });
+  });
+
+  test("a bound document with a problem other than missing that changes re-reads the listing", () => {
+    expect(docChanges([".doan/canvases/app/c.md"], listed, () => true)).toEqual({ revs: [".doan/canvases/app/c.md"], reread: true });
+  });
+
+  test("a bound document's content change alone still redraws without a listing", () => {
+    expect(docChanges(["docs/a.md", "logo.png"], listed, () => true)).toEqual({ revs: ["docs/a.md"], reread: false });
   });
 });

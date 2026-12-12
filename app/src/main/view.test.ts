@@ -323,3 +323,42 @@ describe("openDecision", () => {
     expect(openDecision(broken, "/broken", null)).toEqual({ refuse: "bad config" });
   });
 });
+
+describe("canvas documents", () => {
+  const folderBase = "http://127.0.0.1:4000/t/tok/0123456789abcdef0123456789abcdef/";
+  const docBase = "http://127.0.0.1:4000/t/tok/_doan/doc/0123456789abcdef0123456789abcdef/";
+
+  test("lists ls docs in meta order with a document page URL only when there is no problem", () => {
+    const [row] = canvasRows([{ path: ".doan/canvases/a.html", frames: [], docs: [
+      { path: ".doan/canvases/a.spec.md", title: "Spec" },
+      { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" },
+      { path: ".doan/assets/docs/%2e%2e/b #1.md", title: "B" },
+      { path: "/etc/passwd", title: "passwd", problem: "not_served" },
+    ] }], folderBase);
+    expect(row!.docs).toEqual([
+      { path: ".doan/canvases/a.spec.md", title: "Spec", url: `${docBase}.doan/canvases/a.spec.md` },
+      { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" },
+      { path: ".doan/assets/docs/%2e%2e/b #1.md", title: "B", url: `${docBase}.doan/assets/docs/%252e%252e/b%20%231.md` },
+      { path: "/etc/passwd", title: "passwd", problem: "not_served" },
+    ]);
+  });
+
+  test("an unknown problem reads as unreadable, malformed entries are dropped, and an older doan lists none", () => {
+    const [row] = canvasRows([{ path: ".doan/canvases/a.html", frames: [], docs: [
+      { path: ".doan/canvases/a.md", title: "A", problem: "too_new" }, { path: 1, title: "x" }, { path: "", title: "x" }, { path: "b.md" }, null,
+    ] }], folderBase);
+    expect(row!.docs).toEqual([{ path: ".doan/canvases/a.md", title: "A", problem: "unreadable" }]);
+    expect(canvasRows([{ path: ".doan/canvases/a.html", frames: [] }], folderBase)[0]!.docs).toBeUndefined();
+  });
+
+  // The page asks the raw route, whose 413 or 415 tells the panel which of the reasons ls folds into "unreadable".
+  test("an unreadable document still gets its page URL, so the page can say why", () => {
+    const [row] = canvasRows([{ path: ".doan/canvases/a.html", frames: [], docs: [{ path: ".doan/canvases/log.md", title: "Log", problem: "unreadable" }] }], folderBase);
+    expect(row!.docs).toEqual([{ path: ".doan/canvases/log.md", title: "Log", problem: "unreadable", url: `${docBase}.doan/canvases/log.md` }]);
+  });
+
+  test("keeps at most 32 documents, as the CLI does", () => {
+    const docs = Array.from({ length: 40 }, (_, i) => ({ path: `.doan/canvases/d${i}.md`, title: `D${i}` }));
+    expect(canvasRows([{ path: ".doan/canvases/a.html", frames: [], docs }], folderBase)[0]!.docs).toHaveLength(32);
+  });
+});

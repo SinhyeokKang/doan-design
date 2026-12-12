@@ -157,14 +157,15 @@ describe("styles", () => {
   const controls = readFileSync(new URL("./ds/controls.css", import.meta.url), "utf8");
   const surfaces = readFileSync(new URL("./ds/surfaces.css", import.meta.url), "utf8");
 
-  // A fourth column, placed by number, for every rule the third column answered.
-  test("the inspector is the shell's third column; the conversation and the Overview's list take the fourth", () => {
-    expect(css).toContain(".workspace.app-shell { grid-template-columns: var(--doan-sidebar-width) minmax(0, 1fr) var(--doan-inspector-width) var(--doan-right-width);");
-    expect(css).toContain(':root[data-sidebar="hidden"] .workspace.app-shell { grid-template-columns: 0px minmax(0, 1fr) var(--doan-inspector-width) var(--doan-right-width); }');
-    expect(css).toContain(".workspace > .doan-insp-column { grid-column: 3; grid-row: -2;");
-    expect(css).toContain(".workspace > :is(.doan-conv-column, .right-stack) { grid-column: 4; }");
+  // Placed by number: the documents panel second, the canvas third, the inspector fourth, the conversation and the
+  // Overview's list fifth.
+  test("the inspector is the shell's fourth column; the conversation and the Overview's list take the fifth", () => {
+    expect(css).toContain(".workspace.app-shell { grid-template-columns: var(--doan-sidebar-width) var(--doan-docs-column) minmax(0, 1fr) var(--doan-inspector-width) var(--doan-right-width);");
+    expect(css).toContain(':root[data-sidebar="hidden"] .workspace.app-shell { grid-template-columns: 0px var(--doan-docs-column) minmax(0, 1fr) var(--doan-inspector-width) var(--doan-right-width); }');
+    expect(css).toContain(".workspace > .doan-insp-column { grid-column: 4; grid-row: -2;");
+    expect(css).toContain(".workspace > :is(.doan-conv-column, .right-stack) { grid-column: 5; }");
     expect(css).toContain(".workspace.with-strip > :is(.doan-conv-column, .doan-insp-column) { grid-row: -3 / -1; }");
-    expect(css).toContain(".doan-panel-handle.doan-overview-handle { grid-column: 4 / 5;");
+    expect(css).toContain(".doan-panel-handle.doan-overview-handle { grid-column: 5 / 6;");
     expect(css).toContain(":root { --doan-inspector-width: 0px; }");
   });
 

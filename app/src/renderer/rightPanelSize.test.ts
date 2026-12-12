@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { canvasPanelDefault, canvasPanelsLayout, nudgePanel, OVERVIEW_PANEL_DEFAULT, panelBounds, panelWidth } from "./rightPanelSize";
+import { canvasPanelDefault, canvasPanelsLayout, DOCUMENTS_PANEL_DEFAULT, nudgePanel, OVERVIEW_PANEL_DEFAULT, panelBounds, panelWidth } from "./rightPanelSize";
 
 // 960 → 716 is where the shell (window minus the 220 sidebar and margins) leaves the 356 max.
 const W960 = { window: 960, shell: 716 };
@@ -199,4 +199,76 @@ test("the inspector fits only when 280 is left beside the conversation and the c
   // 1036 − 396 − 360 = 280: just fits.
   expect(canvasPanelsLayout({ ...shown(1280), conversation: { open: true, width: 396 }, inspector: open }).inspector.width).toBe(280);
   expect(canvasPanelsLayout({ ...shown(1280), conversation: { open: true, width: 397 }, inspector: open }).inspectorFits).toBe(false);
+});
+
+const documents = (open: boolean, width?: number) => (width === undefined ? { open } : { open, width });
+
+test("the documents panel defaults to 320, and the double-click reset is 320 whatever the window", () => {
+  expect(DOCUMENTS_PANEL_DEFAULT).toBe(320);
+  for (const window of [1280, 1512, 1920]) {
+    const layout = canvasPanelsLayout({ ...shown(window), conversation: closed, inspector: closed, documents: documents(true) });
+    expect(layout.documents.width).toBe(320);
+    expect(panelWidth(undefined, layout.documents.bounds, DOCUMENTS_PANEL_DEFAULT)).toBe(320);
+  }
+});
+
+test("the documents panel alone: minimum 280, maximum the smaller of 50% of the window and the width that leaves the board 360", () => {
+  expect(canvasPanelsLayout({ ...shown(1280), conversation: closed, inspector: closed, documents: documents(true) }).documents.bounds).toEqual({ min: 280, max: 640 });
+  expect(canvasPanelsLayout({ windowWidth: 1440, shellWidth: 1416, conversation: closed, inspector: closed, documents: documents(true) }).documents.bounds).toEqual({ min: 280, max: 720 });
+  expect(canvasPanelsLayout({ ...shown(960), conversation: closed, inspector: closed, documents: documents(true) }).documents.bounds).toEqual({ min: 280, max: 356 });
+  const drag = canvasPanelsLayout({ ...shown(1280), conversation: closed, inspector: closed, documents: documents(true, 5000) });
+  expect(drag.documents.width).toBe(640);
+  expect(canvasPanelsLayout({ ...shown(1280), conversation: closed, inspector: closed, documents: documents(true, 10) }).documents.width).toBe(280);
+});
+
+test("a folded or absent documents panel takes no width and changes nothing else", () => {
+  for (const docs of [undefined, documents(false), documents(false, 500)]) {
+    const layout = canvasPanelsLayout({ ...shown(1280), conversation: open, inspector: closed, ...(docs ? { documents: docs } : {}) });
+    expect(layout.documents.width).toBe(0);
+    expect(layout.conversation).toEqual({ width: 358, bounds: { min: 280, max: 640 } });
+    expect(layout.inspectorFits).toBe(true);
+  }
+});
+
+test("all three open in a wide window: conversation, then documents, then the inspector at 280 in what is left", () => {
+  const layout = canvasPanelsLayout({ ...shown(1920), conversation: open, inspector: open, documents: documents(true) });
+  expect(layout.conversation).toEqual({ width: 538, bounds: { min: 280, max: 716 } });
+  expect(layout.documents).toEqual({ width: 320, bounds: { min: 280, max: 498 } });
+  expect(layout.inspector).toEqual({ width: 280, bounds: { min: 280, max: 458 } });
+  expect(layout.inspectorFits).toBe(true);
+});
+
+test("the documents panel counts in the inspector's room: without room the inspector yields and its open flag stays", () => {
+  // 1512: the inspector fits beside the conversation alone (see above), not beside the conversation and the documents.
+  expect(canvasPanelsLayout({ ...shown(1512), conversation: open, inspector: open }).inspectorFits).toBe(true);
+  const inspector = { open: true, width: 300 };
+  const layout = canvasPanelsLayout({ ...shown(1512), conversation: open, inspector, documents: documents(true) });
+  expect(layout.inspectorFits).toBe(false);
+  expect(layout.inspector).toEqual({ width: 0, bounds: null });
+  expect(layout.documents).toEqual({ width: 320, bounds: { min: 280, max: 485 } });
+  expect(layout.conversation).toEqual({ width: 423, bounds: { min: 280, max: 588 } });
+  expect(inspector).toEqual({ open: true, width: 300 });
+  // The documents panel alone also leaves the inspector out when the board's 360 and 280 do not fit beside it.
+  expect(canvasPanelsLayout({ ...shown(960), conversation: closed, inspector: open, documents: documents(true) }).inspectorFits).toBe(false);
+});
+
+test("the conversation's maximum leaves the documents panel out", () => {
+  const layout = canvasPanelsLayout({ ...shown(1280), conversation: open, inspector: closed, documents: documents(true) });
+  expect(layout.conversation).toEqual({ width: 358, bounds: { min: 280, max: 358 } });
+  expect(layout.documents).toEqual({ width: 318, bounds: { min: 280, max: 318 } });
+  expect(layout.inspectorFits).toBe(false);
+});
+
+test("a window too narrow for both: the conversation keeps its width and the documents panel narrows to keep the board's 360", () => {
+  const layout = canvasPanelsLayout({ ...shown(960), conversation: open, inspector: open, documents: documents(true) });
+  expect(layout.conversation).toEqual({ width: 320, bounds: { min: 280, max: 320 } });
+  expect(layout.documents).toEqual({ width: 36, bounds: { min: 36, max: 36 } });
+  expect(layout.inspector).toEqual({ width: 0, bounds: null });
+  // 716 shell = 320 + 36 + 360: the board keeps exactly its 360.
+  expect(716 - layout.conversation.width - layout.documents.width).toBe(360);
+  // A saved documents width comes back in full once the window widens again.
+  const saved = documents(true, 400);
+  expect(canvasPanelsLayout({ ...shown(960), conversation: open, inspector: closed, documents: saved }).documents.width).toBe(36);
+  expect(canvasPanelsLayout({ ...shown(1920), conversation: open, inspector: closed, documents: saved }).documents.width).toBe(400);
+  expect(saved.width).toBe(400);
 });
