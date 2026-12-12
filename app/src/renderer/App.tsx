@@ -3544,7 +3544,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       sidebarFocus.current = within(".shell-side, .doan-sidebar-handle, .shell-side-menu");
       panelFocus.current = within(".doan-conv-panel") ? "show" : null;
       inspectorFocus.current = within(".doan-insp-panel") ? "show" : null;
-      documentsFocus.current = within(".doan-docs-column") || active?.tagName === "IFRAME" && within(".doan-docs-column") ? "show" : null;
+      documentsFocus.current = within(".doan-docs-column") ? "show" : null;
       uiFocusReturn.current = sidebarFocus.current || panelFocus.current !== null || inspectorFocus.current !== null || documentsFocus.current !== null ? active : null;
       if (rightPanel.open) controller.current?.cancelPick();
     } else {
