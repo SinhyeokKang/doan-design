@@ -118,6 +118,24 @@ test("a render failure offers Retry, which draws the document again", { timeout:
   expect(await frame.locator(".canvas-status-block").count()).toBe(0);
 });
 
+test("a page that loads but never says ready fails with Retry, which loads it again", { timeout: 60_000 }, async () => {
+  const silent = `data:text/html,${encodeURIComponent("<p>404</p>")}`;
+  const frame = await probe({ docs: [{ ...SPEC, url: silent }], shown: SPEC.path });
+  const first = await frame.locator(".doc-frame").elementHandle();
+  await frame.locator(".canvas-status-block h2").filter({ hasText: "Doan couldn’t draw this document" }).waitFor({ timeout: 8_000 });
+  await frame.getByRole("button", { name: "Retry" }).click();
+  // A new iframe loads the page; it fails again after the same bound.
+  await expect.poll(() => first!.evaluate(node => node.isConnected)).toBe(false);
+  await frame.locator(".canvas-status-block h2").filter({ hasText: "Doan couldn’t draw this document" }).waitFor({ timeout: 8_000 });
+});
+
+test("Find in document is disabled while a problem document shows no page", { timeout: 60_000 }, async () => {
+  const frame = await probe({ docs: [SPEC, NOTES], shown: NOTES.path });
+  expect(await frame.getByRole("button", { name: "Find in document", exact: true }).isDisabled()).toBe(true);
+  await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [SPEC, NOTES], shown: SPEC.path });
+  await expect.poll(() => frame.getByRole("button", { name: "Find in document", exact: true }).isDisabled()).toBe(false);
+});
+
 test("a panel squeezed far below its minimum stays inside its column, its handle on the column's end", { timeout: 60_000 }, async () => {
   const frame = await probe({ docs: [NOTES], shown: NOTES.path, width: 36 });
   // The status keeps its own width and is cut at the panel's edge, below the head, rather than rewrapped over it.
