@@ -33,13 +33,25 @@ export interface DocumentsPanelProps {
   covered?: boolean;
   // Find in the document page. onTouch: a press, scroll or key in the column or the page, after which ⌘F finds there.
   findHost: DocFindHost; findOpen: boolean; findBar: ReactNode; onFind(): void; onTouch(): void;
+  // Whether the shown document has a drawn page to search: false while it shows a status (a problem, too large, not text,
+  // a failure), when ⌘F goes to the board.
+  onFindable(findable: boolean): void;
 }
+
+type PageReport = { url: string | null; state: DocPageState | null };
 
 // The documents panel: a column between the sidebar and the board. While folded it stays in the DOM, out of the Tab
 // order, so Show documents' aria-controls resolves.
 export function DocumentsPanel(props: DocumentsPanelProps) {
-  const { open, width, bounds, onHide, onResize, preview, docs, shown, canvasName, onChoose, covered = false, findOpen, onFind, onTouch } = props;
+  const { open, width, bounds, onHide, onResize, preview, docs, shown, canvasName, onChoose, covered = false, findOpen, onFind, onTouch, onFindable } = props;
   const reasonId = useId();
+  // The last state the page reported for the shown url; null until its first render answers.
+  const url = shown.url ?? null;
+  const [page, setPage] = useState<PageReport>({ url, state: null });
+  if (page.url !== url) setPage({ url, state: null });
+  const unavailable = docBody(shown, page.url === url ? page.state : null);
+  const findable = unavailable === null;
+  useEffect(() => { onFindable(findable); }, [findable, onFindable]);
   const reason = shown.problem ? docReason(shown.problem) : null;
   const keyDown = (event: KeyboardEvent<HTMLElement>) => {
     // The title menu is portalled but its keys bubble here through React; its Escape is the menu's own.
@@ -53,13 +65,13 @@ export function DocumentsPanel(props: DocumentsPanelProps) {
         <DocumentsTitle panelOpen={open} docs={docs} shown={shown} canvasName={canvasName} onChoose={onChoose} {...(reason ? { describedBy: reasonId } : {})} />
         {reason && <span className="sr-only" id={reasonId}>{reason}</span>}
         {/* Always the document's find, so no ⌘F chip: ⌘F follows the area touched last. */}
-        {/* No page to search while a problem document shows: the bar would only ever count nothing. */}
-        <Tooltip><TooltipTrigger asChild><button type="button" className="doan-icon-button doan-docs-find" aria-label="Find in document" aria-expanded={findOpen} disabled={!shown.url} onClick={onFind}>
+        {/* No page to search while a status shows: the bar would only ever count nothing. */}
+        <Tooltip><TooltipTrigger asChild><button type="button" className="doan-icon-button doan-docs-find" aria-label="Find in document" aria-expanded={findOpen} disabled={!findable} onClick={onFind}>
           <Search aria-hidden="true" /></button></TooltipTrigger><TooltipContent>Find in document</TooltipContent></Tooltip>
         <IconTip label="Hide documents" shortcut={keyLabel("⇧⌘D")}><button type="button" className="doan-icon-button doan-panel-hide" aria-label="Hide documents" aria-expanded={open} aria-controls={DOCUMENTS_PANEL_ID}
           aria-keyshortcuts={ariaKeys(DOCUMENTS_KEYS)} onClick={onHide}><PanelLeftClose aria-hidden="true" /></button></IconTip>
       </div>
-      <DocumentBody {...props} />
+      <DocumentBody {...props} page={page} setPage={setPage} unavailable={unavailable} />
     </aside>
     <ResizeHandle className="doan-docs-handle" edge="end" label="Resize documents" width={width} bounds={bounds} onResize={onResize} preview={preview} />
   </div>;
@@ -100,13 +112,10 @@ function DocumentsTitle({ panelOpen, docs, shown, canvasName, onChoose, describe
 
 // The document page in a sandboxed iframe (no allow-same-origin), whose src is only the url main made; its messages
 // count only from that iframe's window.
-function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasLink, onEscape, findHost, findBar, onTouch }: DocumentsPanelProps) {
+function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasLink, onEscape, findHost, findBar, onTouch, page, setPage, unavailable }: DocumentsPanelProps & { page: PageReport; setPage(page: PageReport): void; unavailable: ReturnType<typeof docBody> }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const url = shown.url ?? null;
-  // The last state the page reported for `url`; null until its first render answers.
-  const [page, setPage] = useState<{ url: string | null; state: DocPageState | null }>({ url, state: null });
   const pageState = page.url === url ? page.state : null;
-  if (page.url !== url) setPage({ url, state: null });
   const [retrying, setRetrying] = useState(false);
   const revs = useRef(0);
   // A heading to scroll to once the page that shows it is ready (a link to another document with a fragment).
@@ -169,7 +178,7 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
     window.addEventListener("message", receive);
     const findHost = latest.current.findHost;
     return () => { window.removeEventListener("message", receive); findHost.disconnect(post); };
-  }, [post]);
+  }, [post, setPage]);
   // Another document's page starts fresh; a fragment meant for a document the person did not go to is dropped. The find
   // waits for the new page's answer (DocFindHost.disconnect), which comes after its ready.
   const firstUrl = useRef(url);
@@ -187,7 +196,6 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
   // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new revision asks the page to draw again.
   }, [revision]);
 
-  const unavailable = docBody(shown, pageState);
   const status = unavailable ? docStatus(unavailable, shown.path) : null;
   const retry = () => {
     setRetrying(true);

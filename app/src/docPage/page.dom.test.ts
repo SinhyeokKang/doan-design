@@ -62,9 +62,10 @@ afterAll(async () => {
 
 type Message = { kind?: string; state?: string; rev?: number; href?: string };
 
-async function show(rel: string): Promise<{ outer: Frame; page: Frame; url: string }> {
+// `anchor` is posted the moment the page says ready, as the panel does for a link to another document with a fragment.
+async function show(rel: string, anchor?: string): Promise<{ outer: Frame; page: Frame; url: string }> {
   const url = docPageUrl(`http://127.0.0.1:${server.port}/t/${server.token}/${key}/`, rel)!;
-  await win.evaluate(src => {
+  await win.evaluate(([src, fragment]) => {
     document.body.innerHTML = "";
     const top = window as unknown as { got: unknown[] };
     top.got = [];
@@ -72,10 +73,14 @@ async function show(rel: string): Promise<{ outer: Frame; page: Frame; url: stri
     iframe.id = "doc";
     iframe.sandbox.add("allow-scripts");
     iframe.style.cssText = "width:600px;height:400px";
-    window.onmessage = event => { if (event.source === iframe.contentWindow) top.got.push(event.data); };
-    iframe.src = src;
+    window.onmessage = event => {
+      if (event.source !== iframe.contentWindow) return;
+      top.got.push(event.data);
+      if (fragment !== undefined && (event.data as { kind?: string }).kind === "ready") iframe.contentWindow!.postMessage({ type: "doan-doc", kind: "anchor", fragment }, "*");
+    };
+    iframe.src = src!;
     document.body.append(iframe);
-  }, url);
+  }, [url, anchor] as const);
   const outer = win.mainFrame();
   await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "state"));
   const page = outer.childFrames()[0]!;
@@ -149,6 +154,22 @@ test("Esc goes to the window; a render command draws the changed file in place",
   await outer.evaluate(() => (document.getElementById("doc") as HTMLIFrameElement).contentWindow!.postMessage({ type: "doan-doc", kind: "render", rev: 2 }, "*"));
   await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "state" && message.rev === 2));
   expect((await got(outer)).find(message => message.rev === 2)?.state).toBe("missing");
+});
+
+// The panel sends a fragment for another document right after that page's ready, before its first render has drawn
+// the heading; a mermaid block above it keeps that render slow.
+test("an anchor sent at ready scrolls to its heading once the first render has drawn it, also after a diagram", async () => {
+  writeFileSync(join(repo, ".doan/canvases/app/target.md"), [
+    "# Target", "", "```mermaid", "flowchart TD", "  A --> B", "```", "",
+    ...Array.from({ length: 60 }, (_, i) => `Line ${i}`), "", "## Section B", "", ...Array.from({ length: 60 }, (_, i) => `More ${i}`),
+  ].join("\n\n"));
+  const { outer, page } = await show(".doan/canvases/app/target.md", "section-b");
+  expect(await page.locator(".doan-mermaid svg").count()).toBe(1);
+  await expect.poll(() => page.evaluate(() => Math.round(document.getElementById("user-content-section-b")!.getBoundingClientRect().top)), { timeout: 3_000 }).toBe(0);
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  // Once drawn, an anchor (a link within the document) scrolls at once; "" is the top.
+  await send(outer, { kind: "anchor", fragment: "" });
+  await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 3_000 }).toBe(0);
 });
 
 // The page draws in the app's face: Geist from the bundle, allowed by the CSP's font-src, not a fallback.

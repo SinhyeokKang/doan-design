@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -175,6 +176,28 @@ func TestDocsScriptsAreSafeInline(t *testing.T) {
 		}
 		if lower := strings.ToLower(string(b)); strings.Contains(lower, "</script") || strings.Contains(lower, "<!--") {
 			t.Errorf("%s holds </script or <!--", name)
+		}
+	}
+}
+
+// The doc page's CSP allows its scripts by hash, and the HTML parser turns CRLF into LF before the browser hashes them:
+// a CRLF checkout (Windows core.autocrlf) of the embedded files would block every script. .gitattributes keeps the
+// viewer files as committed; the third-party notices keep their licences' own bytes.
+func TestEmbeddedViewerCodeHasNoCarriageReturn(t *testing.T) {
+	entries, err := viewerFS.ReadDir("viewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if ext := path.Ext(entry.Name()); ext != ".js" && ext != ".css" && ext != ".html" {
+			continue
+		}
+		b, err := viewerFS.ReadFile("viewer/" + entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(b, '\r') {
+			t.Errorf("viewer/%s contains a carriage return", entry.Name())
 		}
 	}
 }
