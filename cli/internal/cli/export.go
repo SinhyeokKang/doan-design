@@ -84,8 +84,16 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		proto = export.ProtoGroup(model, played.ID)
 		page, err = export.AssemblePrototype(meta, proto, inlined.HTML)
 	} else {
+		docs, failure := exportDocs(r, model, int64(len(inlined.HTML)))
+		if failure != nil {
+			return Outcome{}, failure
+		}
+		if docs.TooLarge {
+			return Outcome{}, tooLarge(append(append(assets, docs.Largest...), self))
+		}
+		assets = append(assets, docs.Assets...)
 		meta.Project = exportProjectName(r.Root, repo.ReadGit(r.Root, ctx.Home))
-		page, err = export.Assemble(meta, model, inlined.HTML)
+		page, err = export.AssembleDocs(meta, model, inlined.HTML, docs)
 	}
 	if err != nil {
 		return Outcome{}, exportInternal(err)
@@ -103,6 +111,37 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 		return Outcome{Result: result, Text: fmt.Sprintf("Exported %s frame %s to %s (%d bytes)", canvasPath, *frame, output, len(page))}, nil
 	}
 	return Outcome{Result: result, Text: fmt.Sprintf("Exported %s to %s (%d bytes)", canvasPath, output, len(page))}, nil
+}
+
+// exportDocs reads the canvas's documents as ls lists them, a repeated one once; used is what the canvas already takes
+// of the size limit. A document that cannot show still goes in by title and path, and the viewer says why.
+func exportDocs(r repo.Repository, model canvas.Canvas, used int64) (export.Docs, *Error) {
+	if len(model.Docs) == 0 {
+		return export.Docs{}, nil
+	}
+	scope, err := repo.Scope(r.Root, r.Config)
+	if err != nil {
+		return export.Docs{}, exportInternal(err)
+	}
+	resolver := repo.NewSourceResolver(r.Root, r.Sources)
+	served := append(append([]string{}, scope...), resolver.SourceScope()...)
+	reader := newDocReader(r.Root, resolver, func(p string) bool { return repo.Served(p, served) })
+	reader.lenient = true
+	attached, err := reader.canvasDocs(model)
+	if err != nil {
+		return export.Docs{}, exportInternal(err)
+	}
+	var docs []export.Doc
+	for _, d := range attached {
+		if !d.Duplicate {
+			docs = append(docs, export.Doc{Path: d.Path, Title: d.Title, Problem: d.Problem})
+		}
+	}
+	out, err := export.InlineDocs(r.Root, r.Config, r.Sources, docs, used)
+	if err != nil {
+		return export.Docs{}, exportInternal(err)
+	}
+	return out, nil
 }
 
 // canvasArgLabel names the canvas argument without an absolute path, which an export message must not hold:

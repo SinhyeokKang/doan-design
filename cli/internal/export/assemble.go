@@ -38,6 +38,12 @@ var byteOrderMark = []byte("\xef\xbb\xbf")
 // Assemble puts the canvas into a sandboxed iframe's srcdoc with the measure script first in its head. c is the canvas file
 // as parsed (frames are judged from it, not from canvasHTML); placeholders fill in one pass, so a value holding one is not expanded.
 func Assemble(m Meta, c canvas.Canvas, canvasHTML []byte) ([]byte, error) {
+	return AssembleDocs(m, c, canvasHTML, Docs{})
+}
+
+// AssembleDocs is Assemble with the canvas's documents (InlineDocs): the viewer gets its documents panel. Without
+// documents the page is byte for byte Assemble's (TestExportOutputIsPinned).
+func AssembleDocs(m Meta, c canvas.Canvas, canvasHTML []byte, docs Docs) ([]byte, error) {
 	if m.Width < 1 {
 		return nil, errors.New("canvas width must be a positive integer")
 	}
@@ -81,6 +87,10 @@ func Assemble(m Meta, c canvas.Canvas, canvasHTML []byte) ([]byte, error) {
 		return nil, err
 	}
 
+	docsScript, err := docsValue(m.Name, docs)
+	if err != nil {
+		return nil, err
+	}
 	values := map[string]string{
 		"{{NAME}}":    html.EscapeString(m.Name),
 		"{{WIDTH}}":   strconv.Itoa(m.Width),
@@ -92,7 +102,7 @@ func Assemble(m Meta, c canvas.Canvas, canvasHTML []byte) ([]byte, error) {
 		"{{META}}":   string(meta),
 		"{{FONT}}":   font,
 		"{{STYLE}}":  style,
-		"{{SCRIPT}}": shellScript,
+		"{{SCRIPT}}": docsScript + shellScript,
 	}
 	return fillPage(shell, values, srcdoc), nil
 }
