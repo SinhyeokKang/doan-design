@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { createContext } from "../../lib/context.ts";
 import checks from "./checks.ts";
 
-const root = mkdtempSync(join(tmpdir(), "doan-W26-checks-"));
+const root = mkdtempSync(join(tmpdir(), "doan-W28-checks-"));
 const cli = join(root, "doan");
 const env = { ...process.env, DOAN_RUNTIME: join(root, "runtime.json") };
 before(() => execFileSync("go", ["build", "-o", cli, "./cli/cmd/doan"]));
@@ -29,15 +29,15 @@ const rewrite = (ctx: ReturnType<typeof setup>, edit: (html: string) => string) 
   writeFileSync(join(ctx.repo, path), next);
 };
 
-test("W26 passes the pass fixture", () => {
+test("W28 passes the pass fixture", () => {
   assert.deepEqual(failures(setup()), []);
 });
 
-test("W26 fails flat frames whose titles carry a › path", () => {
+test("W28 fails flat frames whose titles carry a › path", () => {
   assert.deepEqual(failures(setup("fail")), ["group_frame_used", "groups_titled", "no_path_titles"]);
 });
 
-test("W26 fails an untitled group, a blank group title and a path title on a screen inside a group", () => {
+test("W28 fails an untitled group, a blank group title and a path title on a screen inside a group", () => {
   const untitled = setup();
   rewrite(untitled, html => html.replace(' data-doan-title="Survey flow"', ""));
   assert.deepEqual(failures(untitled), ["groups_titled"]);
@@ -50,7 +50,7 @@ test("W26 fails an untitled group, a blank group title and a path title on a scr
 });
 
 // Nesting is judged by the CLI's parent rule: a frame inside <template> is no frame, and a group with one child is no grouping.
-test("W26 reads nesting from doan ls: template frames do not count and a lone child is not a group", () => {
+test("W28 reads nesting from doan ls: template frames do not count and a lone child is not a group", () => {
   const template = setup();
   rewrite(template, html => html.replace(/(<section class="screen" data-doan-frame="billing-invoices"[\s\S]*?<\/section>)/, "<template>$1</template>"));
   assert.deepEqual(failures(template), ["screens_created"]);
