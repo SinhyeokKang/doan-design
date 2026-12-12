@@ -107,6 +107,21 @@ func TestOpenDocRefusesWithoutAskingTheApp(t *testing.T) {
 	}
 }
 
+// A canvas over the size limit is refused as canvas_unreadable, as it is for --prototype, not read whole into memory.
+func TestOpenDocRefusesACanvasOverTheSizeLimit(t *testing.T) {
+	root := docProject(t)
+	sparse(t, root, ".doan/canvases/huge.html", 50<<20+1)
+	h := newLaunchHarness(t)
+	app := docOpenedApp(t, h.dir, "none", "shown")
+	_, failure := h.openDoc(root, []string{".doan/canvases/huge.html"}, []string{".doan/canvases/home.spec.md"})
+	if failure == nil || failure.Code != "canvas_unreadable" || ExitCode(failure.Code) != 2 || !strings.Contains(failure.Message, "over 50.0 MiB") || len(failure.NextSteps) == 0 {
+		t.Fatalf("%+v", failure)
+	}
+	if len(app.received()) != 0 || len(h.launches) != 0 {
+		t.Fatalf("asked the app: %v %v", app.received(), h.launches)
+	}
+}
+
 // Only --doc speaks v16: an earlier app answers with its v1 refusal, which is a version mismatch, never a retry over v4.
 func TestOpenDocAppRefusals(t *testing.T) {
 	root := docProject(t)

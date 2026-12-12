@@ -50,8 +50,10 @@ func openDoc(r repo.Repository, canvasPath string, docs []string) (*check.Doc, *
 	if !inside {
 		return nil, usageError("--doc takes a path inside the repo: " + arg)
 	}
-	src, err := export.ReadFile(r.Root, canvasPath)
-	if err != nil {
+	src, _, err := export.ReadFileBounded(r.Root, canvasPath, export.MaxBytes)
+	if errors.Is(err, export.ErrOverLimit) {
+		return nil, prototypeFailure("canvas_unreadable", "The canvas "+canvasPath+" is over "+export.FormatSize(export.MaxBytes))
+	} else if err != nil {
 		return nil, internal(err)
 	}
 	model, err := canvas.ParseListing(canvasPath, src)
