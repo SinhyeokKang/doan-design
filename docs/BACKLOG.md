@@ -276,6 +276,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 ## Known defects
 
 - Project image through app control (ARCHITECTURE §4 'Built-in in-app control'): `thumbnail_set` checks the path at the request and when the page begins the operation, but the CLI opens it afterwards, so swapping the path for a link in those milliseconds writes a 256 px copy of an image outside the scope. Only image formats are taken, so no other content leaks, and it needs a process racing the turn's end. To close it, main would copy the image from a checked `O_NOFOLLOW` descriptor into a temporary file and pass that to the CLI.
+- Project image in the real app, macOS (PRODUCT §5 item 0 'Project image'): a drag from Finder was not made (a CDP drag of real files accepted PNG, JPEG, WebP and GIF; Finder's MIME types per format are unchecked), and the native image picker window itself was replaced in the probe (its title, button and filters were checked as arguments).
 
 - Worktree Pull limits: between the press's check and git's start an agent can begin work; a refusal only main sees (an unaccepted start) shows as the result toast after the menu closed; toasts name the project, never the worktree; a branch tracking a remote given by URL or `.`, or one whose upstream sits only in the global config, fails as `pull_failed` or `no_upstream`; a checkout made outside Doan updates the menu's detached state only when the listing is read again; `gc --auto` that git detaches after a fetch is not waited for; a reftable repository reads as detached.
 
