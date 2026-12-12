@@ -843,6 +843,8 @@ func TestSkillGuideShortenedLinesKeepConditions(t *testing.T) {
 		{"2. ", []string{"The id must match `^[a-z0-9]+(-[a-z0-9]+)*$`."}},
 		// The app draws a label just above each frame, nested ones included, at one screen size at any zoom; notes drawn there collide.
 		{"4. ", []string{"Leave 32 px above each frame, nested too, for app labels; notes go beside or below."}},
+		// external_url findings carry no message, so the guide must say a warning on an allowed CDN resource is not an error to fix.
+		{"9. ", []string{"External URLs warn;", "SVG `<use>` ones error (`svg_use_not_inline`)", "the app cannot draw them."}},
 		{"11. ", []string{"If a linked stylesheet uses them on something shown, override that property in px in the canvas."}},
 		{"12. ", []string{"For an icon only in a sprite file, copy the needed `<symbol>` elements into the canvas"}},
 		{"13. ", []string{"or register it with `@property` giving `syntax: \"<url>\"`, `inherits` and an `initial-value`."}},
