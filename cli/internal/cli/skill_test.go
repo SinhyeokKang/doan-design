@@ -317,6 +317,20 @@ func TestSkillGuideMatchesCLIRules(t *testing.T) {
 	}
 }
 
+// The exit code line is pinned whole: a code dropped from it is a choice (each carries nextSteps), not an accident.
+func TestSkillGuideExitCodesLine(t *testing.T) {
+	const want = "Exit codes: 0 success (warnings too); 1 internal error; 2 usage/repo/config/version/canvas errors, `*_not_found`, `target_*`, `export_*`, `render_refused`, `*_too_large`, `not_prototype`, `selector_*`, `destination_exists`, `initialize_required`, `request_conflict`, `inspection_stale`; 3 `app_*`, `project_not_open`, `session_stale`; 4 check errors (`ok:true`); 5 refusals/failed operations (`busy`, `stop_required`, `local_not_git`, `local_exclude_failed`, `render_failed`, `result_expired`). Globs match `error.code`. Read `error.nextSteps`. Doan does not commit or push."
+	var got []string
+	for _, l := range strings.Split(skillBody, "\n") {
+		if strings.HasPrefix(l, "Exit codes:") {
+			got = append(got, l)
+		}
+	}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("exit code line = %q, want %q", got, want)
+	}
+}
+
 // skillExitLists reads the backticked codes and globs after each exit number of the guide's exit code line.
 func skillExitLists(t *testing.T, line string) map[int][]string {
 	t.Helper()
@@ -969,7 +983,7 @@ func TestSkillGuideSidebarOrder(t *testing.T) {
 	if len(lines) != 1 {
 		t.Fatalf("want one sidebar order line, got %d", len(lines))
 	}
-	for _, required := range []string{"Sort by menu", "Doan conversation", "Never rename canvas files to reorder them."} {
+	for _, required := range []string{"Sidebar order has no command:", "Sort by menu", "Doan conversation", "Never rename canvas files to reorder them."} {
 		if !strings.Contains(lines[0], required) {
 			t.Errorf("sidebar order guidance is missing: %s", required)
 		}
