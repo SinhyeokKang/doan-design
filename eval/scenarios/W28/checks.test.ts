@@ -49,10 +49,19 @@ test("W28 fails an untitled group, a blank group title and a path title on a scr
   assert.deepEqual(failures(path2), ["no_path_titles"]);
 });
 
+test("W28 counts a screen holding one dialog frame as a screen", () => {
+  const dialog = setup();
+  rewrite(dialog, html => {
+    const exit = html.match(/<section class="screen" data-doan-frame="survey-exit"[\s\S]*?<\/section>\n/)![0];
+    return html.replace(exit, "").replace(/(<section class="screen" data-doan-frame="survey-form"[\s\S]*?)(<\/section>\n)/, `$1${exit}$2`);
+  });
+  assert.deepEqual(failures(dialog), []);
+});
+
 // Nesting is judged by the CLI's parent rule: a frame inside <template> is no frame, and a group with one child is no grouping.
 test("W28 reads nesting from doan ls: template frames do not count and a lone child is not a group", () => {
   const template = setup();
-  rewrite(template, html => html.replace(/(<section class="screen" data-doan-frame="billing-invoices"[\s\S]*?<\/section>)/, "<template>$1</template>"));
+  rewrite(template, html => html.replace(/(<section class="screen" data-doan-frame="survey-exit"[\s\S]*?<\/section>)/, "<template>$1</template>"));
   assert.deepEqual(failures(template), ["screens_created"]);
   const lone = setup();
   rewrite(lone, html => html

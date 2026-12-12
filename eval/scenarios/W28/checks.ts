@@ -9,11 +9,13 @@ const checks: Checks = ctx => {
   const perCanvas = canvases.map(canvas => {
     const frames: any[] = canvas.frames ?? [];
     const parents = new Set<number>(frames.map(frame => frame.parent).filter(parent => Number.isInteger(parent)));
+    const childCount = (index: number) => frames.filter(frame => frame.parent === index).length;
     return {
       frames,
       groups: frames.filter((_, index) => parents.has(index)),
-      screens: frames.filter((_, index) => !parents.has(index)),
-      childCount: (index: number) => frames.filter(frame => frame.parent === index).length,
+      // A screen may hold one dialog frame; only a frame grouping two or more is not a screen.
+      screens: frames.filter((_, index) => childCount(index) < 2),
+      childCount,
     };
   });
   const frames = perCanvas.flatMap(c => c.frames);
