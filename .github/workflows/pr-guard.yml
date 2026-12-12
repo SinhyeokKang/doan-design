@@ -1,0 +1,32 @@
+name: PR guard
+
+# The source is not in this repository, so every pull request but the owner's is closed.
+# pull_request_target gives a token that can close a fork's pull request, so nothing here may check out or
+# run the pull request's code, and its text reaches the script only through env.
+on:
+  pull_request_target:
+    types: [opened, reopened]
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close:
+    if: github.event.pull_request.user.login != github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          marker='<!-- pr-guard -->'
+          # A reopened pull request is closed again without a second comment.
+          said=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"$marker\"))) | .id")
+          if [ -z "$said" ]; then
+            gh pr comment "$PR" --repo "$REPO" --body "$marker
+          This repository holds Doan's releases and website, not its source, so it does not take pull requests and this one is closed. To report a bug or suggest a change, open an issue: https://github.com/$REPO/issues"
+          fi
+          gh pr close "$PR" --repo "$REPO"

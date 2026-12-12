@@ -1,0 +1,447 @@
+/* Design tokens shared by the app renderer and the draft canvases in .doan/canvases/
+   (drafts link this file; .doan/config.json points tokenCss here). One light theme.
+   Three layers, top to bottom:
+   1. Palette: the only literal colours (neutral ramp, violet and buddy accent ramps, status hues).
+      A buddy switch (--buddy-*) between the palette and the roles points the accent roles at the
+      chosen buddy's ramp.
+   2. Roles: what a value is for. Renderer code reads roles only, never palette steps.
+   3. Legacy names: var() aliases of roles that keep old drafts
+      resolving. The renderer does not read them.
+   Keep plain :root variables only: the file is served to canvases as-is and scanned by
+   `doan check`, so Tailwind directives or CSS imports would break both (an imported file is
+   outside the serving scope). */
+
+/* 1. Palette */
+:root {
+  --neutral-1: #ffffff;
+  --neutral-quiet-hover: #f1f1f2;
+  --neutral-2: #f5f5f6;
+  --neutral-3: #e8e8e8;
+  --neutral-4: #dadada;
+  --neutral-5: #cccccc;
+  --neutral-6: #b3b3b3;
+  --neutral-7: #959595;
+  --neutral-8: #808080;
+  --neutral-9: #5f5f5f;
+  --neutral-10: #525252;
+  --neutral-11: #191919;
+  --neutral-12: #000000;
+  --neutral-standard-text: #0f0f0f;
+  --neutral-action-pressed: #525252;
+  --neutral-glass: rgb(255 255 255 / 90%);
+  --neutral-backdrop-hover: rgb(0 0 0 / 6%);
+  --neutral-backdrop-pressed: rgb(0 0 0 / 10%);
+  --neutral-scrim: #00000060;
+
+  /* doan's accent ramp, violet. Each step takes the per-step OKLCH lightness and chroma
+     share (relative to step 9) of a reference twelve-step light ramp whose 9 carries white
+     text, at hue 305, gamut-clamped by reducing chroma. White is the text on 9: it clears
+     4.5:1 and APCA Lc 60 there. Hover (10) and pressed are darker than 9, so white text
+     only gains contrast. */
+  --violet-1: #fdfbfe;
+  --violet-2: #fbf8fe;
+  --violet-3: #f5f0fd;
+  --violet-4: #efe7fa;
+  --violet-5: #e9ddf9;
+  --violet-6: #e2d2f7;
+  --violet-7: #d6c1f0;
+  --violet-8: #c7aee6;
+  --violet-9: #973be1;
+  --violet-10: #9033d9;
+  --violet-11: #543871;
+  --violet-12: #342743;
+  --violet-contrast: #ffffff;
+  --violet-ink: #ffffff;
+  --violet-pressed: #8a2dd2;
+  --violet-link: #63019d;
+
+  /* The four friend buddies' accent ramps, chosen with the buddy, named after it because sky,
+     amber and green already name other palette hues. Steps 1–8, 11 and 12 keep violet's OKLCH lightness and
+     chroma (gamut-clamped, chroma at most 1.2 × the friend's step 9; dungdung's steps 1–6 take 2.2 × violet's
+     chroma and 7–8 1.6 ×, so they read yellow, not cream), at the hue of step 9. 9 is the buddy's body colour moved by Doany's
+     own body-to-violet-9 shift; puri's hue moves to 168 and popo's to 42, away from the success green and
+     danger red, and popo's 9 is darkened until white clears 3:1 on it (dori's already does). 10 and pressed keep violet's
+     offsets from 9. -icon is 9 darkened until it reaches 3:1 on a pressed sidebar row (#d9d9da), the darkest
+     surface an accent icon or dot sits on. Ink on 9 is white for popo and dori, neutral otherwise. */
+  --puri-1: #f9fdfb;
+  --puri-2: #f4fbf8;
+  --puri-3: #e8f7f0;
+  --puri-4: #dbf1e8;
+  --puri-5: #cbecde;
+  --puri-6: #b9e6d3;
+  --puri-7: #a0dbc3;
+  --puri-8: #85ccb1;
+  --puri-9: #55bc98;
+  --puri-10: #4eb492;
+  --puri-11: #00553f;
+  --puri-12: #0c3629;
+  --puri-pressed: #48af8c;
+  --puri-link: #00553f;
+  --puri-icon: #158b6a;
+  --dungdung-1: #fffbf5;
+  --dungdung-2: #fff9ed;
+  --dungdung-3: #fff1d8;
+  --dungdung-4: #ffe8bf;
+  --dungdung-5: #ffdfa2;
+  --dungdung-6: #ffd380;
+  --dungdung-7: #efc576;
+  --dungdung-8: #e4b24b;
+  --dungdung-9: #e8ab00;
+  --dungdung-10: #dfa400;
+  --dungdung-11: #5d4200;
+  --dungdung-12: #3b2b0b;
+  --dungdung-pressed: #d89f00;
+  --dungdung-link: #5d4200;
+  --dungdung-icon: #9d7300;
+  --popo-1: #fffbfa;
+  --popo-2: #fff8f5;
+  --popo-3: #feefe9;
+  --popo-4: #fce6dd;
+  --popo-5: #fbdbcf;
+  --popo-6: #fad0bf;
+  --popo-7: #f3bea9;
+  --popo-8: #e9aa91;
+  --popo-9: #de7950;
+  --popo-10: #d6724a;
+  --popo-11: #713218;
+  --popo-12: #442518;
+  --popo-pressed: #cf6d45;
+  --popo-link: #7a2a00;
+  --popo-icon: #c15f36;
+  --dori-1: #fafcff;
+  --dori-2: #f6faff;
+  --dori-3: #ebf4ff;
+  --dori-4: #dfedfd;
+  --dori-5: #d1e5fe;
+  --dori-6: #c2ddfd;
+  --dori-7: #adcff8;
+  --dori-8: #96bfef;
+  --dori-9: #6593c9;
+  --dori-10: #5f8cc2;
+  --dori-11: #1b497a;
+  --dori-12: #1a2f47;
+  --dori-pressed: #5a87bb;
+  --dori-link: #004787;
+  --dori-icon: #4f7cb1;
+
+  --red-3: #feebec;
+  --red-9: #e5484d;
+  --red-11: #ce2c31;
+  --red-12: #641723;
+  --amber-3: #fff7c2;
+  --amber-11: #ab6400;
+  --amber-12: #4f3422;
+  --green-3: #e6f6eb;
+  --green-11: #218358;
+  --green-12: #193b2d;
+
+  /* Project fallback palette (Tailwind 600), kept apart from status hues. */
+  --rose-600: oklch(58.6% 0.253 17.585);
+  --orange-600: oklch(64.6% 0.222 41.116);
+  --amber-600: oklch(66.6% 0.179 58.318);
+  --emerald-600: oklch(59.6% 0.145 163.225);
+  --teal-600: oklch(60% 0.118 184.704);
+  --sky-600: oklch(58.8% 0.158 241.966);
+  --indigo-600: oklch(51.1% 0.262 276.966);
+  --fuchsia-600: oklch(59.1% 0.293 322.896);
+
+  --font-system-sans: ui-sans-serif, -apple-system, "Apple SD Gothic Neo", sans-serif;
+}
+
+/* Buddy switch, between the palette and the roles: the accent steps the roles read. The plain :root
+   is Doany's violet; the renderer sets <html data-buddy="<id>"> for a friend, and that block
+   re-points the switch to the friend's ramp. The blocks set --buddy-* only, never a role or a
+   legacy --accent* name (ds/checks.test.ts). -contrast is the ink on 9, hover and pressed: white
+   where white clears 3:1 on all three, the standard ink otherwise. -icon is the accent colour
+   for icons, dots and outlines; violet 9 already clears 3:1 on a pressed sidebar row. */
+:root {
+  --buddy-3: var(--violet-3);
+  --buddy-4: var(--violet-4);
+  --buddy-9: var(--violet-9);
+  --buddy-10: var(--violet-10);
+  --buddy-11: var(--violet-11);
+  --buddy-12: var(--violet-12);
+  --buddy-pressed: var(--violet-pressed);
+  --buddy-contrast: var(--violet-contrast);
+  --buddy-icon: var(--violet-9);
+}
+:root[data-buddy="puri"] {
+  --buddy-3: var(--puri-3);
+  --buddy-4: var(--puri-4);
+  --buddy-9: var(--puri-9);
+  --buddy-10: var(--puri-10);
+  --buddy-11: var(--puri-11);
+  --buddy-12: var(--puri-12);
+  --buddy-pressed: var(--puri-pressed);
+  --buddy-contrast: var(--neutral-standard-text);
+  --buddy-icon: var(--puri-icon);
+}
+:root[data-buddy="dungdung"] {
+  --buddy-3: var(--dungdung-3);
+  --buddy-4: var(--dungdung-4);
+  --buddy-9: var(--dungdung-9);
+  --buddy-10: var(--dungdung-10);
+  --buddy-11: var(--dungdung-11);
+  --buddy-12: var(--dungdung-12);
+  --buddy-pressed: var(--dungdung-pressed);
+  --buddy-contrast: var(--neutral-standard-text);
+  --buddy-icon: var(--dungdung-icon);
+}
+:root[data-buddy="popo"] {
+  --buddy-3: var(--popo-3);
+  --buddy-4: var(--popo-4);
+  --buddy-9: var(--popo-9);
+  --buddy-10: var(--popo-10);
+  --buddy-11: var(--popo-11);
+  --buddy-12: var(--popo-12);
+  --buddy-pressed: var(--popo-pressed);
+  --buddy-contrast: var(--neutral-1);
+  --buddy-icon: var(--popo-icon);
+}
+:root[data-buddy="dori"] {
+  --buddy-3: var(--dori-3);
+  --buddy-4: var(--dori-4);
+  --buddy-9: var(--dori-9);
+  --buddy-10: var(--dori-10);
+  --buddy-11: var(--dori-11);
+  --buddy-12: var(--dori-12);
+  --buddy-pressed: var(--dori-pressed);
+  --buddy-contrast: var(--neutral-1);
+  --buddy-icon: var(--dori-icon);
+}
+
+/* 2. Roles */
+:root {
+  --bg-app: var(--neutral-quiet-hover);
+  --bg-scrim: var(--neutral-scrim);
+  --surface-panel: var(--neutral-1);
+  --surface-popover: var(--neutral-1);
+  --surface-elevated-glass: var(--neutral-glass);
+  --surface-inset: var(--neutral-2);
+  --surface-navigation-selected: var(--neutral-3);
+  /* Dots are a shade of the shell, never an independent grey. */
+  --texture-dots-color: color-mix(in srgb, var(--bg-app) 94%, black);
+  --texture-dots-size: 24px;
+
+  --text-standard: var(--neutral-standard-text);
+  --text-subtle: var(--neutral-10);
+  --text-metadata: var(--neutral-9);
+  /* Below the contrast targets on purpose: low contrast is how an unavailable control reads. */
+  --text-disabled: var(--neutral-7);
+  --text-on-prominent: var(--neutral-1);
+  --text-link: var(--text-standard);
+  --text-danger: var(--red-12);
+  --text-warning: var(--amber-12);
+  --text-success: var(--green-12);
+  /* Line counts of an agent's edit in the thread: lighter than success/danger so added and removed tell apart from
+     neutral text at a glance; both still clear 4.5:1 on white (4.72 and 5.21). */
+  --text-diff-added: var(--green-11);
+  --text-diff-removed: var(--red-11);
+
+  --identity-project-rose: var(--rose-600);
+  --identity-project-orange: var(--orange-600);
+  --identity-project-amber: var(--amber-600);
+  --identity-project-emerald: var(--emerald-600);
+  --identity-project-teal: var(--teal-600);
+  --identity-project-sky: var(--sky-600);
+  --identity-project-indigo: var(--indigo-600);
+  --identity-project-fuchsia: var(--fuchsia-600);
+  --text-on-project: var(--neutral-1);
+
+  --border-standard: var(--neutral-3);
+  --border-prominent: var(--neutral-8);
+  --border-focus: var(--neutral-12);
+  /* A composer card shows focus quietly; its shadow steps up with it. */
+  --border-field-focus: var(--neutral-5);
+  --border-danger: var(--red-9);
+  --border-warning: var(--amber-11);
+  /* A ring's track on the translucent chrome, where --border-standard (1.1:1 on --bg-app) disappears. */
+  --border-track: color-mix(in srgb, var(--affordance-prominent) 15%, transparent);
+  --scrollbar-thumb-quiet: color-mix(in srgb, var(--border-standard) 90%, transparent);
+
+  --affordance-prominent: var(--neutral-12);
+  --affordance-prominent-hover: var(--neutral-11);
+  --affordance-prominent-pressed: var(--neutral-action-pressed);
+  --affordance-subtle: var(--neutral-2);
+  --affordance-subtle-hover: var(--neutral-quiet-hover);
+  --affordance-subtle-pressed: var(--neutral-4);
+  --affordance-panel-hover: var(--neutral-3);
+  --affordance-backdrop-hover: var(--neutral-backdrop-hover);
+  --affordance-backdrop-pressed: var(--neutral-backdrop-pressed);
+  --affordance-floating-hover: var(--neutral-2);
+  --affordance-selected: var(--neutral-3);
+  --affordance-disabled: var(--neutral-3);
+  --affordance-danger: var(--red-3);
+  --affordance-warning: var(--amber-3);
+  --affordance-success: var(--green-3);
+
+  /* The accent belongs to a fixed set of places only, listed in ds/checks.test.ts `violetAllowed`:
+     the Home glow, the accent Send button, Home's preset chip, prompt icons and drop outline, the
+     sidebar status slot, the person's thread bubble, the panel resize bar, the canvas agent
+     indicator and the canvas jump highlight. The accent roles read the buddy switch; the sidebar
+     roles below stay violet and are applied nowhere outside the current sidebar row. */
+  --surface-sidebar-selected: var(--violet-9);
+  --text-sidebar-selected: var(--violet-contrast);
+  --affordance-sidebar-hover: var(--violet-2);
+  --surface-comment: var(--buddy-4);
+  --text-comment: var(--buddy-12);
+  /* Fills, glows and gradients. */
+  --affordance-accent: var(--buddy-9);
+  --affordance-accent-hover: var(--buddy-10);
+  --affordance-accent-pressed: var(--buddy-pressed);
+  --text-on-accent: var(--buddy-contrast);
+  /* Accent icons, dots and outlines. */
+  --text-accent: var(--buddy-icon);
+  /* The chosen design preset in the Home composer: a soft accent fill with dark ink, like an anchor chip. */
+  --surface-accent-subtle: var(--buddy-3);
+  --text-accent-subtle: var(--buddy-11);
+
+  /* Option-hover distance measurement on the canvas: Figma's measurement red, fixed
+     like Figma's own (not the buddy accent), so the lines read as measurement and never as a selection. */
+  --border-measure: #e34c2c;
+  --affordance-measure: var(--border-measure);
+  --text-on-measure: var(--neutral-1);
+
+  /* macOS window control artwork, drawn by drafts; fixed by the OS, not by this system. */
+  --window-close: #ff5f57;
+  --window-minimize: #febc2e;
+  --window-zoom: #28c840;
+
+  --space-half: 2px;
+  --space-1: 4px;
+  --space-1h: 6px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-panel-gap: var(--space-2);
+  --space-panel-inset: var(--space-6);
+  --space-control-inset: var(--space-4);
+  --space-row-gap: var(--space-2);
+  --space-section-gap: var(--space-8);
+  --space-chip-inset: 6px;
+  --size-control-sm: 32px;
+  --size-control: 40px;
+  --size-control-lg: 48px;
+  --size-chrome: 56px;
+  --size-row: 72px;
+  --size-icon: 16px;
+  /* Home composer: small icons inside chips and triggers, large marks in the strip and pickers,
+     and the extra-small control (a chip's remove button). */
+  --size-icon-sm: 14px;
+  /* A colour swatch inside a token chip, the size of a menu check. */
+  --size-icon-xs: 12px;
+  /* The smallest mark: a glyph inside an 11/16 caption-sm line (the canvas frame label's Play). */
+  --size-icon-2xs: 10px;
+  --size-icon-lg: 20px;
+  --size-control-xs: 24px;
+
+  /* Containers stop at 28px; capsules and pills are separate shapes. A nested
+     corner is max(0, outer − inset − border), not the next step down. */
+  --radius-chip: 12px;
+  --radius-row: 16px;
+  --radius-control: 20px;
+  --radius-container: 24px;
+  --radius-panel: 28px;
+  --radius-icon-button: 18px;
+  --radius-toolbar-icon: 10px;
+  --radius-capsule: 34px;
+  --radius-pill: 9999px;
+  /* Below the chip: inline code and glyph-sized boxes, word-sized highlights inside a line of text, and project
+     initial thumbnails at a quarter of their side (4 at 16, 5 at 20, 8 at 32). */
+  --radius-inline: 4px;
+  --radius-word: 6px;
+  --radius-thumbnail: 25%;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 0 2px rgba(0, 0, 0, 0.1), 0 4px 8px -2px rgba(0, 0, 0, 0.06);
+  --shadow-panel: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 2px -1px rgba(0, 0, 0, 0.06), 0 2px 4px rgba(0, 0, 0, 0.04);
+  /* Surfaces that float on their own over the content, not opened by a press: toasts and the GitHub star card.
+     The panel's hairline ring plus a wider drop shadow, so they read above whatever is under them. */
+  --shadow-floating: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 24px -4px rgba(0, 0, 0, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --blur-sm: 8px;
+  --blur-md: 16px;
+  --blur-lg: 32px;
+
+  --time-fast: 120ms;
+  --time-state: 150ms;
+  --time-panel-enter: 180ms;
+  --time-settle: 220ms;
+  /* A sent message entering the conversation thread: slower than a dialog's settle, so the rise reads as arrival. */
+  --time-thread-enter: 400ms;
+  --ease-state: ease;
+  --ease-enter: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-settle: cubic-bezier(0.645, 0.045, 0.355, 1);
+
+  /* Type roles: size, line height, tracking and weight travel together. Regular
+     is for reading and form labels, medium for actions and structure. */
+  --type-family: "Geist", var(--font-system-sans);
+  /* Code in agent replies only: the system mono stack, no bundled font. */
+  --type-family-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  --type-weight-regular: 400;
+  --type-weight-medium: 500;
+  --type-weight-semibold: 600;
+  --type-caption-size: 12px;
+  --type-caption-line-height: 16px;
+  --type-caption-letter-spacing: 0.0133em;
+  --type-caption-sm-size: 11px;
+  --type-caption-sm-line-height: 16px;
+  --type-caption-sm-letter-spacing: 0.02em;
+  --type-body-sm-size: 14px;
+  --type-body-sm-line-height: 20px;
+  --type-body-sm-letter-spacing: -0.0025em;
+  --type-body-size: 14px;
+  --type-body-line-height: 20px;
+  --type-body-letter-spacing: -0.005em;
+  --type-label-sm-size: 14px;
+  --type-label-sm-line-height: 20px;
+  --type-label-sm-letter-spacing: 0.0025em;
+  --type-label-size: 16px;
+  --type-label-line-height: 24px;
+  --type-label-letter-spacing: 0em;
+  --type-body-lg-size: 20px;
+  --type-body-lg-line-height: 28px;
+  --type-body-lg-letter-spacing: -0.01em;
+  --type-heading-size: 24px;
+  --type-heading-line-height: 1.1;
+  --type-heading-letter-spacing: -0.0075em;
+  --type-title-size: 32px;
+  --type-title-line-height: 1.1;
+  --type-title-letter-spacing: -0.015em;
+}
+
+/* 3. Legacy names, for drafts only */
+:root {
+  --bg: var(--bg-app);
+  --panel: var(--surface-panel);
+  --panel-2: var(--surface-inset);
+  --raised: var(--surface-popover);
+  --line: var(--border-standard);
+  --line-2: var(--border-standard);
+  --text: var(--text-standard);
+  --text-2: var(--text-subtle);
+  --text-3: var(--text-metadata);
+  --text-4: var(--text-disabled);
+  /* Old drafts pair this mid grey with the white accent ink on primary buttons: 3.95:1,
+     under the body target, accepted because those drafts are history, not screens. */
+  --accent: var(--border-prominent);
+  --accent-ink: var(--text-on-accent);
+  --accent-soft: var(--surface-navigation-selected);
+  --accent-line: var(--border-focus);
+  --board-bg: var(--surface-inset);
+  --board-dot: var(--texture-dots-color);
+  --ok: var(--text-success);
+  --warn: var(--text-warning);
+  --err: var(--text-danger);
+  --shadow-1: var(--shadow-xs);
+  --shadow-2: var(--shadow-panel);
+  --tl-red: var(--window-close);
+  --tl-yellow: var(--window-minimize);
+  --tl-green: var(--window-zoom);
+  --font-sans: var(--type-family);
+}
