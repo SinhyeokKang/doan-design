@@ -31,7 +31,7 @@
 | F1-TS | 4(`canvasTree.ts` 함수), 5 | `app/src/renderer/**/canvasTree*`, `prototypeScript*`, `canvasScript*`, `prototype/reports*`, `prototype/ipc.ts` | fixture 읽는 테스트는 F1-GO 뒤(deferred) | Opus medium(주입 스크립트의 걸러지기 전 조상 판단) | `npm --prefix app test` · typecheck · lint | 통합(5커밋, 마지막 perf), 라운드 2·리뷰 1 |
 | F2-APP | 4(Quick Open 항목, 라벨 판정, `staticFrames`), 6, 8, 9(`doan_list_canvases` 출력·설명 제외) | renderer drawer·라벨·Quick Open·Play drawer, `main/view.ts`, `frameCap.ts`, `playSession/` | F1-TS 통합 | Opus medium(`CanvasController` 라벨 hit·reload 재사용) | `npm --prefix app test` · typecheck · lint | 통합(2커밋), 리뷰 1 |
 | F3-LATE | 7(guide), 9(`doan_list_canvases`·`doan_get_prototype`), 10 | `cli/internal/cli/skill.md`·`skill_test.go`, `app/src/main/controlTools.ts`, `cli/internal/export/viewer/`, `app/scripts/viewerInspect.mjs`, export digest | F2-APP 통합 + canvas-docs merge 뒤 `origin/develop` merge | Opus medium(guide 용량 맞추기, digest) | `go test ./...` · vet ×2 · `npm --prefix app test` · `node app/scripts/viewerInspect.mjs --check` | 대기 |
-| F4-SYNC | 11 | `/design-sync`가 고치는 renderer CSS, `docs/design/` | F2-APP(viewer 부분은 F3) | Opus medium(측정 비교) | `/design-sync` 보고서 | 대기 |
+| F4-SYNC | 11 | `/design-sync`가 고치는 renderer CSS, `docs/design/` | F2-APP(viewer 부분은 F3) | Opus medium(측정 비교) | `/design-sync` 보고서 | 통합(7커밋), 리뷰 1·수정 1 |
 | F5-RT | 12 | `.scratch/` probe만 | F3·F4 | Sonnet high(단계가 많고 판단은 적다) | probe exit 0, 스크린샷, 수치 | 대기 |
 | F6-EVAL | 13 | `eval/` 시나리오·fixture, `docs/usability-eval/` | F3 | Sonnet high(round 실행과 기록) | self-test PASS ×2, round 기록 | 대기 |
 | 문서 | 14 | PRODUCT, ARCHITECTURE, `docs/design/`, BACKLOG, draft 이동, feature 디렉터리 삭제 | 모두 | conductor | PR diff, `doan ls`/`check`, `verify.mjs --eval` | 대기 |
@@ -54,3 +54,4 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 - F2-APP 수정 라운드 1(`8a9ee2015`): Quick Open frame 항목 객체 모양을 하나로 되돌렸다. 통합 HEAD `/verify` PASS(첫 실행은 성능 테스트 비율 37.18배로 실패했다. 부하에서 기준 브랜치도 17배까지 흔들려 flake 가능성은 남는다).
 - `origin/develop` merge(`31d4e2037`, #617 hold-Z zoom): `viewerApp.js`를 다시 만들고 export digest 10개를 갱신했다. `/verify` PASS. F4-SYNC는 이 merge를 받은 뒤 `canvasScript.ts` hover 수정(중첩 라벨 hover 표시)을 하는 중이다. 다음: F4 독립 리뷰·통합 → canvas-docs merge 대기 → F3 → F5·F6 → 문서(task 14) → PR.
 - F4-SYNC 완료(worktree `fh-f4-sync`, 로컬 4커밋, 게이트 exit 0, handoff `.scratch/handoff-F4-SYNC.md`): 중첩 라벨 hover 표시를 `canvasScript.ts`에서 고쳤다. 아직 통합하지 않았다. 남은 것: 독립 리뷰, hover 버그 postmortem, 통합. viewer frame은 F3, 좁은 header 폭과 VoiceOver는 F5.
+- F4-SYNC 통합: 독립 리뷰 🔴 0 · 🟡 3(주석, postmortem, 중첩 라벨 hit 띠 미측정) → 수정 라운드 1에서 모두 고쳤다. postmortem Fix 줄은 develop squash 커밋이 생기면 채운다. 좁은 header 폭은 'Not verified'로 남겼다. `/verify`는 머신 load average 116–180에서 타이밍 테스트가 번갈아 실패했고, load가 20으로 내려간 뒤 PASS했다.
