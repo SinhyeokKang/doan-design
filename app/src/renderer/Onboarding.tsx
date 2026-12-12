@@ -109,7 +109,7 @@ export function AgentFooter({ canContinue, busy, back, next, continueRef }: { ca
 const ime = imeEcho();
 // Escape answers the open child dialog only; the onboarding window behind it stays.
 export function dialogKeys(close: () => void) {
-  return (event: { key: string; nativeEvent: { isComposing: boolean; keyCode: number }; preventDefault(): void; stopPropagation(): void }) => {
+  return (event: { key: string; nativeEvent: { code: string; isComposing: boolean; keyCode: number }; preventDefault(): void; stopPropagation(): void }) => {
     const composed = imeKey(ime, event.key, event.nativeEvent);
     if (event.key !== "Escape") return;
     event.preventDefault(); event.stopPropagation();
@@ -591,9 +591,10 @@ export interface ProjectScreenProps {
   };
 }
 // Escape answers the dialog only; Tab wraps inside it, where the native order would leave for the page behind.
-export function cloneDialogKey(event: { key: string; shiftKey: boolean; nativeEvent: { isComposing: boolean; keyCode: number }; preventDefault(): void; stopPropagation(): void },
+export function cloneDialogKey(event: { key: string; shiftKey: boolean; nativeEvent: { code: string; isComposing: boolean; keyCode: number }; preventDefault(): void; stopPropagation(): void },
   controls: readonly { focus(): void }[], active: unknown, close: () => void): void {
-  if (event.key === "Escape") { dialogKeys(close)(event); return; }
+  // Every key reaches the IME check: Windows names the composing Esc "Process".
+  dialogKeys(close)(event);
   if (event.key !== "Tab") return;
   const next = nextFocusIndex(controls.length, controls.findIndex(node => node === active), event.shiftKey, null);
   if (next !== null) { event.preventDefault(); controls[next]?.focus(); }

@@ -76,10 +76,11 @@ export function AnswerPopover(props: AnswerPopoverProps) {
   const logo = <span className="strip-agent"><img className="logo" src={providerLogo(provider)} alt="" /></span>;
   // An open tooltip or an IME takes its own Esc first; either way Esc never reaches the canvas tools behind.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // Every keydown goes through the IME check: Windows names the composing Esc "Process", and a tooltip may take it.
+    const composed = composing(event);
     if (event.key !== "Escape") return;
     event.stopPropagation();
-    // The IME check comes first so a composing Esc a tooltip already took still arms the echo guard.
-    if (composing(event) || collapsed || event.defaultPrevented) return;
+    if (composed || collapsed || event.defaultPrevented) return;
     event.preventDefault();
     props.onEscape();
   };
@@ -144,7 +145,7 @@ function questionStep(item: Extract<AskItem, { kind: "question" }>, props: Answe
     readOnly={locked || undefined} aria-disabled={locked || undefined} data-entry={alone ? "" : undefined}
     onChange={event => props.onDraft({ type: "text", questionId: question.id, text: event.currentTarget.value })}
     onKeyDown={event => {
-      if (event.key !== "Enter" || composing(event)) return;
+      if (composing(event) || event.key !== "Enter") return;
       const press = otherReturn(questions, draft);
       if (!press) return;
       event.preventDefault();
