@@ -41,16 +41,15 @@ export function docFrameProven(frames: readonly { parentId: string; url: string 
   return frames.filter(frame => frame.parentId === mainFrame && frame.url === url).length === 1;
 }
 
-// `markdown`: the document as main reads it now (null when it cannot), for the external links it holds. Main never
-// renders it; the list is a linear scan (docLinks.ts docExternalLinks).
-export function docLinkDecision(href: string, doc: { path: string; docs: readonly { path: string }[]; canvases: readonly string[] }, markdown: () => string | null): DocLinkAnswer {
+// `markdown`: main's read of the document now (null when it cannot), asked only for an external link.
+export async function docLinkDecision(href: string, doc: { path: string; docs: readonly { path: string }[]; canvases: readonly string[] }, markdown: () => Promise<string | null>): Promise<DocLinkAnswer> {
   const target = docLinkTarget(href, doc.path, doc.docs);
   switch (target.kind) {
     case "anchor": return target;
     case "doc": return target;
     case "canvas": return doc.canvases.includes(target.path) ? target : { kind: "refused" };
     case "external": {
-      const text = markdown();
+      const text = await markdown();
       return text !== null && docExternalLinks(text).includes(target.url) ? target : { kind: "refused" };
     }
     default: return { kind: "refused" };

@@ -2121,8 +2121,7 @@ async function start(): Promise<void> {
     const doc = docOfLink(ready.entries(), request);
     const main = await windowDebugger?.mainFrame();
     if (doc === null || !main || !docFrameProven(documents.frames(), main, request.url)) return { kind: "refused" };
-    const text = await ready.docText(request.url);
-    const answer = docLinkDecision(request.href, doc, () => text);
+    const answer = await docLinkDecision(request.href, doc, () => ready.docText(request.url));
     if (answer.kind !== "external") return answer;
     try { await electronShell.openExternal(answer.url); return answer; } catch { return { kind: "refused" }; }
   });
