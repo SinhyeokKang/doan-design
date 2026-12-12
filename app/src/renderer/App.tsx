@@ -91,6 +91,7 @@ import { roomReason } from "./headerShowButtons";
 import { docSelection } from "./docSelection";
 import { docDroppedText } from "./docPanel";
 import { DocumentsPanel } from "./DocumentsPanel";
+import { trackFocusWithin } from "./focusWithin";
 import { canvasStrongestSignal, panelOpenFor, type CanvasSignal, type PanelArrival, type PanelFocus, type PanelTrigger } from "./rightPanelOpen";
 import { HANDOFF_WAIT_MS, handoffArrival, handoffGoneText, handoffMultiStep, handoffToastText, type HandoffScreen } from "./handoffView";
 import { ListedGrace, listedTitle } from "./canvasCardText";
@@ -110,7 +111,7 @@ import type { ReplyAnchor } from "../main/conversation/replyAnchor";
 import { distinctTargets } from "./anchorField";
 import type { ScrollTo } from "./overviewRun";
 import { ConversationPanel, ResizeHandle } from "./ConversationPanel";
-import { canvasPanelDefault, canvasPanelsLayout, DOCUMENTS_PANEL_DEFAULT, OVERVIEW_PANEL_DEFAULT, PANEL_MIN, panelBounds, panelWidth } from "./rightPanelSize";
+import { canvasPanelDefault, canvasPanelsLayout, documentsColumnWidth, measuredShell, DOCUMENTS_PANEL_DEFAULT, OVERVIEW_PANEL_DEFAULT, PANEL_MIN, panelBounds, panelWidth } from "./rightPanelSize";
 import { InspectorColumn, type ElementTreeSource } from "./InspectorPanel";
 import { refocusOnActivation } from "./activationFocus";
 import type { InspectorSelection } from "./inspectorReads";
@@ -570,6 +571,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // The document each canvas showed last in this run, by root and canvas path (POSTMORTEM 2026-11-01), with the list it
   // was picked from, so a document that leaves hands over to the one after it.
   const docMemory = useRef(new Map<string, { path: string; docs: readonly DocRow[] }>());
+  // Canvases (root and path) whose panel stays folded this run though the saved flag is open (documentsShown).
+  const docsHeld = useRef(new Set<string>());
   const [, setDocTick] = useState(0);
   // The Overview's Conversations panel width on this device (undefined: its default), apart from the canvas
   // panel's, the same way: a resize before the read wins.
@@ -2355,7 +2358,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     if (listed) {
       docMemory.current.set(JSON.stringify([request.root, decision.row.path]), { path: request.doc, docs: decision.row.docs ?? NO_DOCS });
       setDocTick(tick => tick + 1);
-      if (!documentsPanel.open) foldDocuments(true, null);
+      foldDocuments(true, null, JSON.stringify([request.root, decision.row.path]));
     }
     answer({ kind: "opened", frame, doc: listed ? "shown" : "missing" });
   }
@@ -2514,7 +2517,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       const wantsDocuments = action.documents !== undefined || action.documentsWidth !== undefined || action.doc !== undefined;
       if (wantsDocuments && (!canvasPageShown || overlaidRef.current || !state.open)) { complete("blocked", { reason: "canvas_page_unavailable" }); return; }
       if (action.doc !== undefined && (action.doc.root !== state.open?.folder || !canvasDocs.some(doc => doc.path === action.doc?.path))) { complete("blocked", { reason: "doc_not_attached" }); return; }
-      if (action.documents === true && !documentsAvailable) { complete("blocked", { reason: "doc_not_attached" }); return; }
+      if ((action.documents !== undefined || action.documentsWidth !== undefined) && !documentsAvailable) { complete("blocked", { reason: "doc_not_attached" }); return; }
       if (action.inspector === true && (!canvasPage || !canvasPanels.inspectorFits)) { complete("blocked", { reason: "panel_unavailable" }); return; }
       if (action.frameDrawer !== undefined && !playDrawerState) { complete("blocked", { reason: "frame_drawer_unavailable" }); return; }
       if (action.sidebar !== undefined && action.sidebar === sidebarHiddenRef.current) toggleSidebar();
@@ -2527,7 +2530,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       if (action.doc !== undefined) chooseDoc(action.doc.path);
       // Choosing a document unfolds the panel on it; never moves focus or opens a canvas.
       const unfold = action.documents ?? (action.doc !== undefined ? true : undefined);
-      if (unfold !== undefined && unfold !== documentsPanel.open) foldDocuments(unfold, null);
+      if (unfold !== undefined && unfold !== documentsShown) foldDocuments(unfold, null);
       if (action.documentsWidth !== undefined) resizeDocuments(Math.max(documentsLimits.min, Math.min(documentsLimits.max, action.documentsWidth)));
       complete("completed", { applied: action }); return;
     }
@@ -2936,12 +2939,27 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const shownDoc = canvasDocs.find(doc => doc.path === docPick.path) ?? null;
   // Show documents and ⇧⌘D exist only on a canvas page whose canvas has documents; the saved flag stays elsewhere.
   const documentsAvailable = canvasPageShown && shownDoc !== null;
-  const documentsShown = documentsAvailable && documentsPanel.open;
+  // The canvas on screen going from no documents to some (an agent binds its first one) never unfolds the panel: it stays
+  // folded on that canvas for this run until something unfolds it, and the saved flag is left as it is.
+  const docsBefore = useRef<{ key: string | null; listed: boolean; empty: boolean }>({ key: null, listed: false, empty: true });
+  if (docsKey !== null && docsRow && docsBefore.current.key === docsKey && docsBefore.current.listed && docsBefore.current.empty && canvasDocs.length > 0) docsHeld.current.add(docsKey);
+  useLayoutEffect(() => { docsBefore.current = { key: docsKey, listed: docsRow !== undefined, empty: canvasDocs.length === 0 }; });
+  const documentsShown = documentsAvailable && documentsPanel.open && !(docsKey !== null && docsHeld.current.has(docsKey));
   const documentsShownRef = useRef(documentsShown); documentsShownRef.current = documentsShown;
   // A document that left the shown canvas's tags: the next one shows and, while the panel is open, the toast names it;
   // focus in the panel goes to its title, or to the board when none is left.
   // Only a change seen on this canvas is told: a document that left while another canvas showed hands over quietly.
   const docsKeyBefore = useRef(docsKey);
+  const docsShownBefore = useRef(false);
+  // The documents column or its title menu had focus, even after a removed document iframe dropped it to the body:
+  // recorded here, in the render before the commit removes it.
+  const docsFocus = useRef<ReturnType<typeof trackFocusWithin> | null>(null);
+  docsFocus.current?.capture();
+  useEffect(() => {
+    const tracker = trackFocusWithin(document, ".doan-docs-column, .doan-docs-menu");
+    docsFocus.current = tracker;
+    return () => { tracker.dispose(); docsFocus.current = null; };
+  }, []);
   useLayoutEffect(() => {
     const sameCanvas = docsKeyBefore.current === docsKey;
     docsKeyBefore.current = docsKey;
@@ -2949,16 +2967,17 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const before = docMemory.current.get(docsKey);
     if (docPick.path === null) docMemory.current.delete(docsKey);
     else docMemory.current.set(docsKey, { path: docPick.path, docs: canvasDocs });
-    if (docPick.dropped === undefined || !sameCanvas || !documentsPanel.open || !canvasPageShown) return;
+    if (docPick.dropped === undefined || !sameCanvas || !docsShownBefore.current) return;
     const title = before?.docs.find(doc => doc.path === docPick.dropped)?.title ?? docPick.dropped;
     toast.show(docDroppedText(title));
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && active.closest(".doan-docs-column") !== null || active?.tagName === "IFRAME" && active.closest(".doan-docs-column") !== null) {
+    if (docsFocus.current?.inside()) {
       if (docPick.path === null) viewport.current?.focus();
       else queueMicrotask(() => document.querySelector<HTMLElement>(".doan-docs-title")?.focus());
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new list or canvas hands over; the rest is read as it stands then.
   }, [docsKey, canvasDocs]);
+  // Whether the panel showed in the last commit: the commit that drops the last document no longer shows it.
+  useLayoutEffect(() => { docsShownBefore.current = documentsShown; });
   function chooseDoc(path: string) {
     if (docsKey === null || !canvasDocs.some(doc => doc.path === path)) return;
     docMemory.current.set(docsKey, { path, docs: canvasDocs });
@@ -2966,16 +2985,17 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }
   // Show documents (focus to the title), Hide documents (focus to Show documents), ⇧⌘D (focus stays unless it was in
   // the panel), doan open --doc and doan_change_panels (focus stays). Unfolding ends Hide UI (keptColumns).
-  function foldDocuments(open: boolean, focus: "show" | "title" | null) {
+  function foldDocuments(open: boolean, focus: "show" | "title" | "hide" | null, key = docsKey) {
     documentsFocus.current = focus;
     setDocumentsMotion(true);
+    if (open && key !== null && docsHeld.current.delete(key)) setDocTick(tick => tick + 1);
     changeDocuments(previous => ({ ...previous, open }));
   }
   function toggleDocuments() {
     if (!documentsAvailable || live.current.modal || overlaidRef.current) return;
     const active = document.activeElement;
     const inside = typeof Element !== "undefined" && active instanceof Element && active.closest(".doan-docs-column, .doan-docs-menu") !== null;
-    foldDocuments(!documentsPanel.open, documentsPanel.open && inside ? "show" : null);
+    foldDocuments(!documentsShown, documentsShown && inside ? "show" : null);
   }
   const menuPicker = canvasPageShown && pickerReady;
   // The find bar belongs to one canvas on the shown page (following its canvas ID): another canvas, leaving the page, a
@@ -2995,7 +3015,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     viewport.current?.focus();
   }
   // View > Hide UI reads Show UI while the canvas page's three columns are all folded.
-  const shownColumns: UiColumns = { sidebar: !sidebarHidden, conversation: rightPanel.open, inspector: inspectorPanel.open, ...(documentsAvailable ? { documents: documentsPanel.open } : {}) };
+  const shownColumns: UiColumns = { sidebar: !sidebarHidden, conversation: rightPanel.open, inspector: inspectorPanel.open, ...(documentsAvailable ? { documents: documentsShown } : {}) };
   const menuUiHidden = canvasPageShown && uiHidden(shownColumns);
   const exportTarget = state.open;
   const exportReason = canvasExportReason(exportTarget?.row ?? null, !!exportTarget && exporting.has(`${exportTarget.folder}\n${exportTarget.row.path}`), state.unlisted);
@@ -3294,9 +3314,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const inspectorShownRef = useRef(inspectorShown); inspectorShownRef.current = inspectorShown;
   const documentsLimits = canvasPanels.documents.bounds;
   const shownDocuments = documentsShown ? canvasPanels.documents.width : panelWidth(documentsPanel.width, documentsLimits, DOCUMENTS_PANEL_DEFAULT);
-  // The column holds the panel and, beside a shown sidebar, the gap before it that the canvas panel's margin is otherwise.
-  const documentsGap = sidebarHidden ? 0 : 8;
-  const documentsColumn = documentsShown ? `${shownDocuments + documentsGap}px` : "0px";
+  const documentsColumn = `${documentsColumnWidth(shownDocuments, documentsShown, sidebarHidden)}px`;
   // The docked buddy lives while the workspace is the screen; Home, Settings and Add Projects give its WebGL context back.
   // The <main> is its stable container: slots fold and leave, the shell stays.
   const inWorkspace = screen === "workspace";
@@ -3356,7 +3374,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       const right = main.getBoundingClientRect().left + main.clientWidth - (Number.parseFloat(getComputedStyle(main).paddingRight) || 0);
       // An open documents panel sits before the canvas panel inside the same shell, so the shell starts at its own start.
       const documents = main.querySelector<HTMLElement>(":scope > .doan-docs-column")?.getBoundingClientRect().width ?? 0;
-      const next = { window: window.innerWidth, shell: Math.round(right - canvas.getBoundingClientRect().left + documents) };
+      const next = { window: window.innerWidth, shell: measuredShell(right, canvas.getBoundingClientRect().left, documents) };
       setPanelSize(previous => previous?.window === next.window && previous.shell === next.shell ? previous : next);
     };
     measure();
@@ -3384,18 +3402,18 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   useLayoutEffect(() => {
     shellRoot.current?.style.setProperty("--doan-docs-column", documentsColumn);
   }, [documentsColumn]);
-  const previewDocuments = (width: number) => shellRoot.current?.style.setProperty("--doan-docs-column", `${width + documentsGap}px`);
+  const previewDocuments = (width: number) => shellRoot.current?.style.setProperty("--doan-docs-column", `${documentsColumnWidth(width, true, sidebarHidden)}px`);
   const resizeDocuments = (width: number | undefined) => changeDocuments(previous => width === undefined ? { open: previous.open } : { ...previous, width });
   useEffect(() => {
     const to = documentsFocus.current;
     documentsFocus.current = null;
     if (to) document.querySelector<HTMLElement>(to === "show" ? HEADER_SHOW_DOCUMENTS : to === "title" ? ".doan-docs-title" : ".doan-docs-panel .doan-panel-hide")?.focus();
-  }, [documentsPanel.open]);
+  }, [documentsShown]);
   useEffect(() => {
     if (!documentsMotion) return;
     const timer = setTimeout(() => setDocumentsMotion(false), 250);
     return () => clearTimeout(timer);
-  }, [documentsMotion, documentsPanel.open]);
+  }, [documentsMotion, documentsShown]);
   // Main reads doan active's doc and the turn prompt's viewing from this report.
   const shownDocReport = canvasPageShown && state.open ? JSON.stringify({ root: state.open.folder, canvas: state.open.canvas, doc: documentsShown ? shownDoc.path : null }) : "null";
   useEffect(() => { void window.doan.documentShown(JSON.parse(shownDocReport) as Parameters<typeof window.doan.documentShown>[0]).catch(console.error); }, [shownDocReport]);
@@ -3507,17 +3525,14 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     }
     // Absent on a canvas without documents, whose Hide UI leaves the panel's saved flag alone.
     const documents = next.shown.documents;
-    if (documents !== undefined && documents !== documentsPanel.open) {
-      setDocumentsMotion(true);
-      changeDocuments(previous => ({ ...previous, open: documents }));
-    }
+    if (documents !== undefined && documents !== documentsShown) foldDocuments(documents, documentsFocus.current);
     return true;
   }
   useEffect(() => {
     const to = uiFocusAfter.current;
     uiFocusAfter.current = null;
     if (to?.isConnected && to.closest("[inert]") === null) to.focus({ preventScroll: true });
-  }, [sidebarHidden, rightPanel.open, inspectorPanel.open, documentsPanel.open]);
+  }, [sidebarHidden, rightPanel.open, inspectorPanel.open, documentsShown]);
   useEffect(() => {
     const to = inspectorFocus.current;
     inspectorFocus.current = null;
@@ -3824,7 +3839,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     inert={screen !== "workspace"} aria-hidden={screen !== "workspace"}>
     {topBar(false)}
     {sidebar(false)}
-    {documentsAvailable && state.open && <DocumentsPanel key={docsKey} open={documentsPanel.open} width={shownDocuments} bounds={documentsLimits} onHide={() => foldDocuments(false, "show")} onResize={resizeDocuments} preview={previewDocuments}
+    {documentsAvailable && state.open && <DocumentsPanel key={docsKey} open={documentsShown} width={shownDocuments} bounds={documentsLimits} onHide={() => foldDocuments(false, "show")} onResize={resizeDocuments} preview={previewDocuments}
       root={state.open.folder} canvas={state.open.canvas} canvasName={canvasLabel(state.open.row)} docs={canvasDocs} shown={shownDoc}
       revision={`${shownDoc.rev ?? 0}:${entry?.kind === "list" ? entry.servedRev : 0}`} onChoose={chooseDoc}
       onCanvasLink={(path, frame) => { if (state.open) openLink({ kind: "navigate", root: state.open.folder, canvas: path, ...(frame === undefined ? {} : { frame }) }); }}
@@ -3833,7 +3848,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     <CanvasPane navigation={card && loadedRoot ? { card, root: loadedRoot, homeDirectory, slots: shellSlots, worktree: switchCanvasWorktree } : null}
       viewport={viewport} board={board} overlay={overlay} dragLayer={dragLayer} state={state} view={canvasView.current} command={command} covered={overview !== null || overlaid} overlaid={overlaid}
       zoomTo={scale => controller.current?.zoomTo(scale)} onToolbarEscape={event => controller.current?.toolbarEscape(event)} selectFrame={(index, id) => controller.current?.selectFrame(index, id)} conversation={{ open: rightPanel.open, show: showPanel, badge: panelBadge }}
-      documents={documentsAvailable ? { open: documentsPanel.open, show: () => foldDocuments(true, "title") } : null}
+      documents={documentsAvailable ? { open: documentsShown, show: () => foldDocuments(true, "title") } : null}
       inspector={{ open: inspectorPanel.open, fits: canvasPanels.inspectorFits, show: () => foldInspector(true), focused: node => { inspectorShowFocused.current = node; } }}
       agent={{ list: state.open ? run.listState(state.open.folder) : undefined, shown: canvasRun.current!.showing()?.conversationId ?? null, canvas: workingCanvas(state.open, state.unlisted, entry), buddy: buddySelection.shown, running: screen === "workspace" && overview === null, work, entries,
         conversationWork, frames: state.layout?.frames ?? null, onWork: target => controller.current?.setWork(target),

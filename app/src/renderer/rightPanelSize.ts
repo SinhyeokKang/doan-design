@@ -82,3 +82,15 @@ export function nudgePanel(width: number, key: string, bounds: PanelBounds, edge
   const next = key === widen ? width + NUDGE : key === narrow ? width - NUDGE : key === "Home" ? toStart : key === "End" ? toEnd : null;
   return next === null ? null : Math.min(bounds.max, Math.max(bounds.min, next));
 }
+
+// The documents panel's grid column: the panel and, beside a shown sidebar, the 8px gap the canvas panel's margin is
+// while the panel is folded. 0 while folded.
+export function documentsColumnWidth(width: number, shown: boolean, sidebarHidden: boolean): number {
+  return shown ? width + (sidebarHidden ? 0 : 8) : 0;
+}
+
+// The shell the layout shares out, from the canvas panel's start: an open documents panel sits before it in the same
+// shell, so its box (without the gap, which the folded canvas panel's margin takes too) is counted back in.
+export function measuredShell(right: number, canvasLeft: number, documentsBox: number): number {
+  return Math.round(right - canvasLeft + documentsBox);
+}

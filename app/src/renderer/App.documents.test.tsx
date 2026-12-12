@@ -258,4 +258,37 @@ test("the documents column is out of reach under the problem overlay", async () 
   await canvasPage();
   menu("toggleDocuments");
   expect(panel()?.covered).toBe(false);
+  // A source repository gone missing puts the problem overlay over the canvas page, the documents column included.
+  listeners.folders!([{ path: "/w/a", kind: "list", servedRev: 0, sources: [{ remote: "acme/web", state: "missing", scope: [] }], canvases: [{ ...rowA, docs: [SPEC, PAY] }, rowB] }] as never); render();
+  expect(panel()?.covered).toBe(true);
+});
+
+test("a canvas on screen getting its first document shows Show documents only, even with the panel saved open", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  // The agent removes the last document, then binds one again.
+  listeners.folders!(listing([])); render();
+  listeners.folders!(listing([PAY])); render();
+  expect(panel()?.open).toBe(false);
+  expect(pane().documents).toEqual({ open: false, show: expect.any(Function) });
+  expect(lastShown()).toEqual({ root: "/w/a", canvas: rowA.path, doc: null });
+  expect(doan.saveUiState!.mock.calls.at(-1)![0]).toMatchObject({ documents: { open: true } });
+  // Show documents unfolds it on this canvas, the saved value already open.
+  pane().documents!.show(); render();
+  expect(panel()).toMatchObject({ open: true, shown: PAY });
+});
+
+test("another canvas that already has documents opens the panel as saved", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  const rowBDocs = { ...rowB, docs: [SPEC] };
+  listeners.folders!([{ path: "/w/a", kind: "list", servedRev: 0, canvases: [{ ...rowA, docs: [SPEC, PAY] }, rowBDocs] }] as never); render();
+  harness.setState!({ ...initialCanvasState(), open: { folder: "/w/a", canvas: rowB.path, row: rowBDocs }, shown: rowB.path, status: null, layout: LAYOUT }); render();
+  expect(panel()).toMatchObject({ open: true, shown: SPEC });
+});
+
+test("doan_change_panels on a canvas without documents refuses folding or resizing the panel too", async () => {
+  await canvasPage([]);
+  expect(await control({ kind: "panels", documents: false })).toMatchObject({ status: "blocked", data: { reason: "doc_not_attached" } });
+  expect(await control({ kind: "panels", documentsWidth: 400 })).toMatchObject({ status: "blocked", data: { reason: "doc_not_attached" } });
 });
