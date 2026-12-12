@@ -1228,6 +1228,26 @@ describe("the board iframe's ancestors never clip with four equal radii", () => 
     }
   });
 
+  // With documents (docs.js, docs.css): the document iframe is a second cross-origin host and can be wider than its panel,
+  // so only the panel rounds, on its start corners; with the panel open the canvas panel's cover keeps only its end corners.
+  test("export with documents: the document iframe's chain rounds only the panel's start corners, the canvas chain stays unrounded", () => {
+    const docsCss = read("docs.css"), docsJs = read("docs.js"), css = shellCss + "\n" + docsCss;
+    expect(docsJs).toContain('var frame = el("iframe", { class: "doc-frame", sandbox: "allow-scripts", "data-pending": "" });');
+    expect(docsJs).toContain("body.append(frame, status);");
+    expect(docsJs).toContain("panel.append(docHead, body);");
+    expect(docsJs).toContain("column.append(panel, handle, menu);");
+    expect(docsJs).toContain("canvasPanel.parentNode.insertBefore(column, canvasPanel);");
+    const html = { tag: "html", classes: [], attributes: ["data-docs"] };
+    const panel = { tag: "aside", id: "doan-docs-panel", classes: ["right", "ov-right", "doan-docs-panel"], attributes: ["class", "id", "role", "aria-label"] };
+    const docChain = [{ tag: "iframe", classes: ["doc-frame"], attributes: ["class", "sandbox", "data-pending", "title", "srcdoc", "style"] },
+      { tag: "div", classes: ["doan-docs-body"], attributes: ["class"] }, panel, { tag: "div", classes: ["doan-docs-column"], attributes: ["class", "style", "inert"] },
+      { tag: "body", classes: [] }, html];
+    for (const element of docChain.filter(e => e !== panel)) expect(declared(css, element, radius), JSON.stringify(element)).toEqual([]);
+    expect(declared(css, panel, radius)).toEqual(["right.doan-docs-panel { border-radius: var(--radius-container) 0 0 var(--radius-container) }".replace(/^/, ".")]);
+    for (const element of [...exportChain().slice(0, -1), html]) expect(declared(css, element, radius), JSON.stringify(element)).toEqual([]);
+    expect(declarations(docsCss, 'html[data-docs="open"] .doan-canvas-panel::after')).toEqual(["border-radius: 0 var(--radius-container) var(--radius-container) 0"]);
+  });
+
   // The exported player's run iframe is as large as the app's, so its chain splits the clip the same way. The chain is
   // read from the player template up from #pw-stage, plus the box and iframe player.js puts in the stage.
   const playerChain = (): Element[] => {

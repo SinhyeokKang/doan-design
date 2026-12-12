@@ -14,6 +14,16 @@ test("the exported document scripts match their TypeScript sources", () => {
   execFileSync(process.execPath, [fileURLToPath(new URL("./docViewerBundle.mjs", import.meta.url)), "--check"]);
 });
 
+// elkjs (EPL-2.0 or GPL-3.0) never ships: its package names its classes org.eclipse.elk.
+test("the exported mermaid has the ELK stub, not elkjs, and dompurify's notice under its Apache-2.0 option", () => {
+  const mermaid = viewer("docMermaid.js"), notices = viewer("docMermaid.notices.txt");
+  expect(mermaid).not.toContain("org.eclipse.elk");
+  expect(mermaid).toContain("ELK layout isn’t supported. Remove layout: elk to use the default layout.");
+  expect(notices).not.toMatch(/^elkjs /m);
+  expect(notices).toMatch(/^dompurify [\d.]+ \(Apache-2\.0, chosen from MPL-2\.0 OR Apache-2\.0\)$/m);
+  expect(notices).toContain("Apache License");
+});
+
 // Go's side of the same file is cli/internal/export/docmd_test.go.
 test("the renderer reads the shared document fixture as Go does", () => {
   for (const c of fixture.cases) {
@@ -29,8 +39,8 @@ test("the renderer reads the shared document fixture as Go does", () => {
 });
 
 // The document srcdoc as cli/internal/export/docs.go builds it: only hash-allowed scripts run.
-function docPage(docs) {
-  const scripts = [viewer("docRender.js"), viewer("docFrame.js")];
+function docPage(docs, mermaid = false) {
+  const scripts = [viewer("docRender.js"), ...(mermaid ? [viewer("docMermaid.js")] : []), viewer("docFrame.js")];
   const hashes = scripts.map(s => `'sha256-${createHash("sha256").update(s).digest("base64")}'`).join(" ");
   const data = JSON.stringify({ docs }).replace(/</g, "\\u003c");
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${hashes}; style-src 'unsafe-inline'; img-src data:; font-src data:">`
@@ -72,3 +82,12 @@ test("an exported document runs none of its markup and handles each kind of link
   ]);
 }, 60_000);
 
+test("a diagram that asks for ELK layout shows why in its block, and the others still draw", async () => {
+  const markdown = "```mermaid\n---\nconfig:\n  layout: elk\n---\nflowchart TD\n  A --> B\n```\n\n```mermaid\nflowchart TD\n  C --> D\n```\n\n```mermaid\nstateDiagram-v2\n  [*] --> E\n```\n";
+  const frame = await dom.load(docPage([{ title: "Elk", path: ".doan/canvases/elk.md", markdown }], true));
+  await frame.parentFrame().evaluate(() => document.querySelector("iframe").contentWindow.postMessage({ type: "doan-export-doc", kind: "show", path: ".doan/canvases/elk.md", fragment: "" }, "*"));
+  await frame.waitForSelector("#doc .doan-mermaid-error", { timeout: 20_000 });
+  expect(await frame.textContent("#doc .doan-mermaid-error .doan-notice")).toBe("Couldn’t draw this diagram. ELK layout isn’t supported. Remove layout: elk to use the default layout.");
+  await frame.waitForFunction(() => document.querySelectorAll("#doc .doan-mermaid svg").length === 2, null, { timeout: 20_000 });
+  expect(await frame.evaluate(() => document.querySelectorAll("#doc .doan-mermaid-error").length)).toBe(1);
+}, 60_000);

@@ -33,6 +33,13 @@ describe("document page bundle", () => {
     expect([...imported].sort()).toEqual(expect.arrayContaining(chunks.sort()));
   });
 
+  // elkjs (EPL-2.0 or GPL-3.0) never ships: its package names its classes org.eclipse.elk.
+  test("mermaid's ELK layout is the stub that refuses it, not elkjs", () => {
+    const all = chunks.map(name => DOC_BUNDLE.get(name)!.body as string).join("\n");
+    expect(all).not.toContain("org.eclipse.elk");
+    expect(all).toContain("ELK layout isn’t supported. Remove layout: elk to use the default layout.");
+  });
+
   test("every name is one plain path segment", () => {
     for (const name of DOC_BUNDLE.keys()) expect(name).toMatch(/^[A-Za-z0-9_-]+\.(js|css|woff2)$/);
   });

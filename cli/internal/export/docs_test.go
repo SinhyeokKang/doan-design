@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -51,6 +52,15 @@ func TestInlineDocsEmbedsOnlyServedImages(t *testing.T) {
 	}
 	if docs.list[2].Problem != "missing" || docs.list[2].Text != "" {
 		t.Errorf("missing doc = %+v", docs.list[2])
+	}
+	want := []SkippedImage{
+		{Doc: ".doan/canvases/flow.md", Image: "../../secret.png", Reason: ReasonNotServed},
+		{Doc: ".doan/canvases/flow.md", Image: "none.png", Reason: ReasonMissing},
+		{Doc: ".doan/canvases/flow.md", Image: "../assets/data.json", Reason: ReasonNotImage},
+		{Doc: ".doan/canvases/flow.md", Image: "..%2Fassets/logo.svg", Reason: ReasonEncodedSeparator},
+	}
+	if !slices.Equal(docs.Skipped, want) {
+		t.Errorf("skipped = %+v, want %+v", docs.Skipped, want)
 	}
 	var paths []string
 	for _, a := range docs.Assets {
@@ -154,4 +164,17 @@ func exportDocsPage(t *testing.T, root string) []byte {
 		t.Fatal(err)
 	}
 	return page
+}
+
+// The handwritten scripts go into the page inline, so neither may end its script element or open a comment.
+func TestDocsScriptsAreSafeInline(t *testing.T) {
+	for _, name := range []string{"docs.js", "docFrame.js"} {
+		b, err := viewerFS.ReadFile("viewer/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if lower := strings.ToLower(string(b)); strings.Contains(lower, "</script") || strings.Contains(lower, "<!--") {
+			t.Errorf("%s holds </script or <!--", name)
+		}
+	}
 }

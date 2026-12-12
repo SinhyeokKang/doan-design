@@ -188,6 +188,15 @@ test("a broken mermaid block shows why and its source in place, and the rest sti
   expect(await page.locator("body > :not(#doc)").evaluateAll(nodes => nodes.filter(node => node.tagName !== "SCRIPT").length)).toBe(0);
 });
 
+// elkjs is a stub (elkStub.ts): a diagram that asks for ELK says so in its block; the default layout still draws.
+test("a diagram that asks for ELK layout shows why in its block, and diagrams without it draw", async () => {
+  writeFileSync(join(repo, ".doan/canvases/app/elk.md"), ["```mermaid", "---", "config:", "  layout: elk", "---", "flowchart TD", "  A --> B", "```", "", "```mermaid", "stateDiagram-v2", "  [*] --> C", "```"].join("\n"));
+  const { outer, page } = await show(".doan/canvases/app/elk.md");
+  expect((await got(outer)).filter(message => message.kind === "state").map(message => message.state)).toEqual(["shown"]);
+  expect(await page.locator(".doan-mermaid-error [role=note]").textContent()).toBe("Couldn’t draw this diagram. ELK layout isn’t supported. Remove layout: elk to use the default layout.");
+  expect(await page.locator(".doan-mermaid svg").count()).toBe(1);
+});
+
 test("a diagram's labels and click lines run nothing", async () => {
   writeFileSync(join(repo, ".doan/canvases/app/hostile.md"), ["```mermaid", "flowchart TD", "  A[\"<img src=x onerror='window.ran=1'>\"] --> B", "  click A call ran()", "  click B \"javascript:window.ran=2\"", "```"].join("\n"));
   const { page } = await show(".doan/canvases/app/hostile.md");

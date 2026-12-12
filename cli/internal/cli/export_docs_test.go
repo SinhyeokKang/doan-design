@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -16,12 +17,18 @@ const docsCanvasHTML = `<!doctype html><html><head><meta name="doan:canvas" cont
 func TestExportCarriesTheCanvasDocuments(t *testing.T) {
 	root := exporttest.Seed(t)
 	exporttest.Put(t, root, ".doan/canvases/docs.html", docsCanvasHTML)
-	exporttest.Put(t, root, ".doan/canvases/spec.md", "# Spec\n\n![logo](../assets/logo.svg)\n")
+	exporttest.Put(t, root, ".doan/canvases/spec.md", "# Spec\n\n![logo](../assets/logo.svg) ![gone](gone.png)\n")
 	exporttest.Put(t, root, ".doan/assets/logo.svg", `<svg xmlns="http://www.w3.org/2000/svg"/>`)
 	out := filepath.Join(exportOutput(t), "docs.html")
 	got := exportRun(t, root, 0, ".doan/canvases/docs.html", "-o", out)
-	if got["result"].(map[string]any)["path"] != ".doan/canvases/docs.html" {
+	result := got["result"].(map[string]any)
+	if result["path"] != ".doan/canvases/docs.html" {
 		t.Fatal(got)
+	}
+	// A document image the file cannot carry is named, as other export notes are; the export still succeeds.
+	skipped := []any{map[string]any{"doc": ".doan/canvases/spec.md", "image": "gone.png", "reason": "not found"}}
+	if !reflect.DeepEqual(result["skippedDocImages"], skipped) {
+		t.Fatalf("skippedDocImages = %v", result["skippedDocImages"])
 	}
 	page, err := os.ReadFile(out)
 	if err != nil {
@@ -48,4 +55,28 @@ func TestExportTooLargeNamesADocumentImage(t *testing.T) {
 		t.Fatalf("largest: %q", items)
 	}
 	noOutputFiles(t, dir)
+}
+
+func TestExportTextNamesSkippedDocumentImages(t *testing.T) {
+	root := exporttest.Seed(t)
+	exporttest.Put(t, root, ".doan/canvases/docs.html", docsCanvasHTML)
+	exporttest.Put(t, root, ".doan/canvases/spec.md", "![gone](gone.png)\n")
+	out := filepath.Join(exportOutput(t), "docs.html")
+	o, failure := Export(Context{Start: root}, Flags{Repo: root, Output: out}, []string{".doan/canvases/docs.html"})
+	if failure != nil {
+		t.Fatal(failure.Message)
+	}
+	lines := strings.Split(o.Text, "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "Exported .doan/canvases/docs.html to ") ||
+		lines[1] != "Left out 1 document image, which shows as a broken image:" || lines[2] != "- gone.png: not found (in .doan/canvases/spec.md)" {
+		t.Fatalf("text = %q", o.Text)
+	}
+}
+
+func TestExportWithoutDocumentsHasNoSkippedImagesKey(t *testing.T) {
+	root := exporttest.Seed(t)
+	got := exportRun(t, root, 0, exporttest.Full, "-o", filepath.Join(exportOutput(t), "full.html"))
+	if _, ok := got["result"].(map[string]any)["skippedDocImages"]; ok {
+		t.Fatal("a canvas without documents reports skipped document images")
+	}
 }
