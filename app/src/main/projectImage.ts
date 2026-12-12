@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { lstatSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { gitDirs } from "./onboarding/gitConfig";
 import { readRegularFileNoFollowSync } from "./regularFile";
+import { homeOrAbove } from "./storage";
 import type { GitInfo } from "./view";
 
 // The project image: one 256×256 PNG the CLI writes (`doan config --thumbnail`) under the thumbnail root's `.doan/`.
@@ -56,6 +58,40 @@ export function listingFacts(root: string, git: GitInfo | undefined, storageReas
   }
   const main = brokenWorktreeMain(root);
   return { root, git: true, mainExists: false, ...(main === undefined ? {} : { main }) };
+}
+
+// The same facts read from the Git metadata on disk, for a folder `doan ls` gave no git info (a problem row): the nearest
+// `.git` at or above it, none at or above home (as the CLI); null when the folder is not a directory.
+export function diskFacts(root: string, home: string): ListingFacts | null {
+  try {
+    if (!statSync(root).isDirectory()) return null;
+  } catch {
+    return null;
+  }
+  for (let tree = root; !homeOrAbove(tree, home); tree = dirname(tree)) {
+    try {
+      lstatSync(join(tree, ".git"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return { root, git: true, mainExists: false };
+      if (dirname(tree) === tree) break;
+      continue;
+    }
+    const dirs = gitDirs(tree);
+    // A linked worktree whose gitdir is gone: where its main checkout was (brokenWorktreeMain).
+    if (!("gitDir" in dirs) || !directoryAt(dirs.gitDir)) return listingFacts(root, undefined, undefined);
+    const rel = relative(tree, root).split(sep).join("/") || ".";
+    return listingFacts(root, { common: dirs.commonDir, rel, worktrees: [] }, undefined);
+  }
+  return listingFacts(root, undefined, "not_git");
+}
+
+// Facts that resolve to a thumbnail root already known (a remembered one, projectImageMemory.ts) as it is.
+export function knownRootFacts(root: string): ListingFacts {
+  return { root, git: false, mainExists: false };
+}
+
+function directoryAt(path: string): boolean {
+  try { return statSync(path).isDirectory(); } catch { return false; }
 }
 
 // The folder whose `.doan/` is watched: the folder itself outside Git, the main checkout's path when it exists, else none.

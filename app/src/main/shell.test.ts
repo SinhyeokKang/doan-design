@@ -169,7 +169,7 @@ describe("shell races", () => {
     const gated = gatedCli();
     const { shell, changes } = await start(gated.path);
     await shell.open(root);
-    expect(shell.entries()).toEqual([{ path: root, kind: "loading" }]);
+    expect(shell.entries()).toEqual([{ path: root, kind: "loading", projectImage: ownImage(root) }]);
     await shell.remove([root]);
     const afterRemove = changes.length;
     writeFileSync(gated.gate, "");
@@ -551,7 +551,7 @@ describe("reopening stored folders", () => {
     chmodSync(executable, 0o755);
     const checkpoint = changes.length;
     await shell.reopen(root);
-    expect(changes[checkpoint]).toEqual([{ path: root, kind: "loading" }]);
+    expect(changes[checkpoint]).toEqual([{ path: root, kind: "loading", projectImage: ownImage(root) }]);
     await vi.waitFor(() => expect(shell.entries()[0]?.kind).toBe("list"), until);
     expect(saved(foldersFile)).toEqual([root]);
   });
@@ -655,7 +655,7 @@ describe("project setup and upward refresh", () => {
     writeRepo(root, "{");
     expect(await shell.initialize(sub, null)).toMatchObject({ kind: "unavailable" });
     // The CLI names the parent's config, the file to fix; the row stays the subfolder.
-    expect(shell.entries()).toEqual([{ path: sub, kind: "error", message: expect.stringContaining("Cannot read config"), config: join(root, ".doan/config.json") }]);
+    expect(shell.entries()).toEqual([{ path: sub, kind: "error", message: expect.stringContaining("Cannot read config"), config: join(root, ".doan/config.json"), projectImage: ownImage(sub) }]);
     expect(saved(foldersFile)).toEqual([sub]);
     expect(existsSync(join(sub, ".doan"))).toBe(false);
   });
@@ -774,11 +774,11 @@ exit 9
   test("a folder outside Git reads as not set up with notGit, except the home folder and above it", async () => {
     const root = dir(); const fake = gitInitCli("exit 9");
     const { shell } = await uninitialized(root, fake.path);
-    await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: root, kind: "uninitialized", notGit: true }]), until);
+    await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: root, kind: "uninitialized", notGit: true, projectImage: ownImage(root) }]), until);
     // Doan never creates a repository in the home folder or above it, so nothing plans one there.
     for (const home of [root, join(root, "ada")]) {
       const other = await uninitialized(root, fake.path, { home });
-      await vi.waitFor(() => expect(other.shell.entries()).toEqual([{ path: root, kind: "uninitialized" }]), until);
+      await vi.waitFor(() => expect(other.shell.entries()).toEqual([{ path: root, kind: "uninitialized", projectImage: ownImage(root) }]), until);
     }
   });
 
@@ -800,7 +800,8 @@ exit 9
     const { shell } = await uninitialized(root, fake.path);
     expect(await shell.initialize(root, null, "local", true)).toEqual({ kind: "error", code: "cleanup_failed",
       message: `Setup failed, and Doan couldn’t remove the Git repository it created at ${root}/.git.`, guidance: "Remove it or keep it, then try again." });
-    expect(shell.entries()).toEqual([{ path: root, kind: "uninitialized" }]);
+    // The .git/ it left makes the folder its own main checkout, not set up.
+    expect(shell.entries()).toEqual([{ path: root, kind: "uninitialized", projectImage: { kind: "unavailable", reason: "mainNotSetUp", main: root } }]);
   });
 
   test("a local setup refused in the home folder says Doan creates no repository there", async () => {
@@ -819,7 +820,7 @@ exit 9
     process.env.HOME = dir();
     onTestFinished(() => { process.env.HOME = home; });
     const { shell } = await uninitialized(root);
-    await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: root, kind: "uninitialized", notGit: true }), until);
+    await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: root, kind: "uninitialized", notGit: true, projectImage: ownImage(root) }), until);
     expect(await shell.initialize(root, null, "local", true)).toEqual({ kind: "success" });
     expect(shell.entries()[0]).toMatchObject({ path: root, kind: "list", storage: "local" });
     const head = statSync(join(root, ".git", "HEAD")).ino;
@@ -907,7 +908,7 @@ describe("storing, removing and restoring", () => {
     const { shell } = await start();
     expect(await shell.store([plain])).toEqual([plain]);
     // The temp folder belongs to no Git repository, so ls says Keep out of Git would need a new one.
-    await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: plain, kind: "uninitialized", notGit: true }]), until);
+    await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: plain, kind: "uninitialized", notGit: true, projectImage: ownImage(plain) }]), until);
   });
 
   test("remove reports the stored paths it removed and saves the rest", async () => {
@@ -1208,7 +1209,8 @@ exit 2
     await vi.waitFor(() => expect(saved(file)).toEqual([main, w]), until);
     await Promise.all(shells.splice(0).map((shell) => shell.dispose()));
     const shell = await startShell(file, git.path, () => {}); shells.push(shell);
-    expect(shell.entries()).toEqual([{ path: main, kind: "loading" }, { path: w, kind: "loading", autoRegistered: true }]);
+    // Each row draws what it showed last run (project-images.json).
+    expect(shell.entries()).toEqual([{ path: main, kind: "loading", projectImage: NO_MAIN }, { path: w, kind: "loading", autoRegistered: true, projectImage: NO_MAIN }]);
     await vi.waitFor(() => expect(listed(shell.entries(), w)).toMatchObject({ autoRegistered: true }), until);
   });
 
@@ -1468,7 +1470,9 @@ describe("project image", () => {
     const { main, worktree } = project(false);
     const { shell } = await start();
     await shell.store([worktree]);
-    await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toEqual({ kind: "unavailable", reason: "mainNotSetUp", main }), until);
+    // The loading row already says so (read from disk): wait for the listing, whose watchers arming at the same moment
+    // can drop the event of a `.doan` created then.
+    await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "list", projectImage: { kind: "unavailable", reason: "mainNotSetUp", main } }), until);
     await vi.waitFor(() => {
       writeRepo(main);
       expect(imageOf(shell.entries(), worktree)).toMatchObject({ kind: "available", root: main });

@@ -14,7 +14,8 @@ import { folderState, homeOrAbove, initOutcome, reconcileFolders, type FolderSta
 import { startServer, type LocalServer } from "./serve/server";
 import type { StorageMode, StorageReason } from "./storage";
 import { folderEntry, openDecision, type FolderEntry } from "./view";
-import { listingFacts, projectImage, resolveRoot, thumbnailCandidate, type ListingFacts, type ProjectImageFile } from "./projectImage";
+import { diskFacts, knownRootFacts, listingFacts, projectImage, resolveRoot, thumbnailCandidate, type ListingFacts, type ProjectImage, type ProjectImageFile } from "./projectImage";
+import { openProjectImageMemory, projectImageMemoryFile } from "./projectImageMemory";
 import { createProjectImages } from "./projectImageWatch";
 import { watchFolder, type Change, type FolderWatch, type WatchedSource } from "./watch";
 import { sourcePrefix } from "./source";
@@ -88,8 +89,13 @@ interface Folder {
   scope: string[];
   // The last project key seen; memory only.
   common: string | undefined;
-  // The project image's root facts from the last listing; null before the first listing.
+  // The project image's root facts: from the last listing; before one, from the Git metadata on disk or the state
+  // remembered from the last run (projectImageMemory.ts). null when none of them gave any.
   image: ListingFacts | null;
+  // A listing set `image`: a later problem state keeps it rather than reading the disk.
+  listed: boolean;
+  // A remembered state with no thumbnail root to read (unavailable), shown while `image` is null.
+  remembered?: ProjectImage;
 }
 
 // The mode chosen for setup is not used on a re-root, so the notice says the project's own; an unknown mode, or none
@@ -138,8 +144,13 @@ export interface ShellHooks {
   saveFailed?(): void;
 }
 
-export async function startShell(foldersFile: string, cli: string, onChange: (entries: FolderEntry[], focus?: FolderFocus) => void, hooks?: ShellHooks): Promise<Shell> {
+export async function startShell(foldersFile: string, cli: string, publish: (entries: FolderEntry[], focus?: FolderFocus) => void, hooks?: ShellHooks): Promise<Shell> {
   const store = await openFolderStore(foldersFile, hooks?.migrate);
+  const memory = openProjectImageMemory(projectImageMemoryFile(foldersFile), store.list());
+  const onChange = (list: FolderEntry[], focus?: FolderFocus) => {
+    memory.save(list);
+    publish(list, focus);
+  };
   const server: LocalServer = await startServer(hooks?.response);
   // Insertion order is folders.json order, which is the order the human opened them.
   let nextEpoch = 0;
@@ -258,8 +269,11 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       }));
       if (folders.get(folder.path) !== folder || read !== folder.reads) return false;
       if (view.git) folder.common = projectKey(view.git);
-      folder.image = listingFacts(folder.path, view.git, view.storageReason);
-      images.track(folder.path, thumbnailCandidate(folder.image));
+      setImage(folder, listingFacts(folder.path, view.git, view.storageReason), true);
+    } else if (!folder.listed && view.kind !== "notFound") {
+      // A missing folder has nothing on disk to read, so it keeps what it had.
+      const facts = diskFacts(folder.path, hooks?.home ?? "");
+      if (facts) setImage(folder, facts, false);
     }
     // Only a listed folder serves anything; scope follows every re-read.
     const scope = view.kind === "list" ? view.scope : [];
@@ -289,8 +303,16 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     void refresh(folder, { reread: true, served: false });
   };
 
+  const setImage = (folder: Folder, facts: ListingFacts, listed: boolean) => {
+    folder.image = facts;
+    folder.listed = listed;
+    delete folder.remembered;
+    images.track(folder.path, thumbnailCandidate(facts));
+  };
+
   // Without `read` the folder starts loading and is read; with it the folder is listed from that `doan ls` at once.
-  const add = (path: string, read?: Extract<FolderState, { kind: "list" }>): Folder => {
+  // remembered: the state a folder stored at launch went out with last run, drawn while it loads.
+  const add = (path: string, read?: Extract<FolderState, { kind: "list" }>, remembered?: ProjectImage): Folder => {
     const folder: Folder = {
       path,
       epoch: ++nextEpoch,
@@ -303,15 +325,25 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       scope: [],
       common: undefined,
       image: null,
+      listed: false,
     };
     folders.set(path, folder);
     if (read) {
       folder.scope = read.scope;
       server.updateFolder(folder.key, { root: path, scope: read.scope, ...(read.sources ? { sources: read.sources } : {}) });
       if (read.git) folder.common = projectKey(read.git);
-      folder.image = listingFacts(path, read.git, read.storageReason);
-      images.track(path, thumbnailCandidate(folder.image));
+      setImage(folder, listingFacts(path, read.git, read.storageReason), true);
       folder.entry = withImage(folder, withAuto(withCommon(folder, folderEntry(path, read, baseUrl(folder.key), folder.servedRev))));
+    } else {
+      // The tile is drawn before the first listing: an image root's file is read now, so the image is never first
+      // drawn as the hue and initial.
+      if (remembered?.kind === "available") setImage(folder, knownRootFacts(remembered.root), false);
+      else if (remembered) folder.remembered = remembered;
+      else {
+        const facts = diskFacts(path, hooks?.home ?? "");
+        if (facts) setImage(folder, facts, false);
+      }
+      folder.entry = withImage(folder, folder.entry);
     }
     // A listed entry stays listed while this re-read fills in the mtimes.
     attach(folder);
@@ -346,9 +378,9 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
   const withCommon = (folder: Folder, entry: FolderEntry): FolderEntry =>
     folder.common === undefined ? entry : { ...entry, lastCommon: folder.common };
 
-  // From the last listing's git, so a row in a problem state still shows the image it had.
+  // From the root facts (Folder.image), so a row in a problem state still shows its project's image.
   const withImage = (folder: Folder, entry: FolderEntry): FolderEntry => {
-    if (folder.image === null) return entry;
+    if (folder.image === null) return folder.remembered ? { ...entry, projectImage: folder.remembered } : entry;
     const candidate = thumbnailCandidate(folder.image);
     const state = candidate === null ? null : images.state(candidate);
     // The main checkout deleted or moved since the listing reads as missing, as the CLI's FindRoot would; only its
@@ -388,7 +420,7 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     else attach(folder);
   };
 
-  for (const path of store.list()) add(path);
+  for (const path of store.list()) add(path, undefined, memory.get(path));
 
   async function storePaths(paths: readonly string[], setupWorktree?: string): Promise<string[]> {
     const claimed = claim(paths);
