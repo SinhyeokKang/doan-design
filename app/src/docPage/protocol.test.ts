@@ -32,6 +32,28 @@ describe("docPageCommand", () => {
   });
 });
 
+describe("find messages", () => {
+  test("the page answers a find with its query, total and current match", () => {
+    expect(docPageMessage({ type: "doan-doc", kind: "found", query: "card", total: 4, current: 1 })).toEqual({ type: "doan-doc", kind: "found", query: "card", total: 4, current: 1 });
+    expect(docPageMessage({ type: "doan-doc", kind: "found", query: "card", total: 0, current: -1 })).toEqual({ type: "doan-doc", kind: "found", query: "card", total: 0, current: -1 });
+    for (const value of [{ total: 2, current: 2 }, { total: 2, current: -1 }, { total: 0, current: 0 }, { total: 1001, current: 0 }, { total: 1.5, current: 0 }, { total: 1, current: 0, extra: 1 }]) {
+      expect(docPageMessage({ type: "doan-doc", kind: "found", query: "card", ...value }), JSON.stringify(value)).toBeNull();
+    }
+    expect(docPageMessage({ type: "doan-doc", kind: "found", query: "a".repeat(1001), total: 0, current: -1 })).toBeNull();
+  });
+
+  test("the window finds with an accent colour, steps and clears", () => {
+    expect(docPageCommand({ type: "doan-doc", kind: "find", query: "card", accent: "#973be1" })).toEqual({ type: "doan-doc", kind: "find", query: "card", accent: "#973be1" });
+    expect(docPageCommand({ type: "doan-doc", kind: "find", query: "card", accent: "" })).toEqual({ type: "doan-doc", kind: "find", query: "card", accent: "" });
+    expect(docPageCommand({ type: "doan-doc", kind: "find-step", direction: -1 })).toEqual({ type: "doan-doc", kind: "find-step", direction: -1 });
+    expect(docPageCommand({ type: "doan-doc", kind: "find-clear" })).toEqual({ type: "doan-doc", kind: "find-clear" });
+    for (const value of [
+      { kind: "find", query: "", accent: "" }, { kind: "find", query: "a".repeat(1001), accent: "" }, { kind: "find", query: "a", accent: "red; } * { color: red" },
+      { kind: "find", query: "a", accent: "#97" }, { kind: "find", query: "a" }, { kind: "find-step", direction: 2 }, { kind: "find-clear", query: "a" },
+    ]) expect(docPageCommand({ type: "doan-doc", ...value }), JSON.stringify(value)).toBeNull();
+  });
+});
+
 describe("docPagePaths", () => {
   test("maps the page to its raw route and its folder on the ordinary route", () => {
     expect(docPagePaths(`/t/tok/_doan/doc/${key}/.doan/canvases/a%20b.md`)).toEqual({

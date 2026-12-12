@@ -33,7 +33,10 @@ beforeAll(async () => {
         import { createRoot } from "react-dom/client";
         import { DocumentsPanel } from "./DocumentsPanel";
         import { TooltipProvider } from "./components/ui/tooltip";
+        import { DocFindHost } from "./docFind";
         const log = window.log = [];
+        const findHost = window.findHost = new DocFindHost(() => "#973be1");
+        findHost.onFind(view => log.push(["view", view.query, view.matches.length, view.current]));
         window.doan = { docLink: async request => { log.push(["docLink", request]); return { kind: "canvas", path: "other.html", frame: "cart" }; } };
         function Probe() {
           const [setup, set] = useState(null);
@@ -43,7 +46,8 @@ beforeAll(async () => {
           return <TooltipProvider><div style={{ display: "grid", gridTemplateColumns: setup.width + "px", gridTemplateRows: "420px", width: setup.width + "px" }}>
             <DocumentsPanel open={setup.open ?? true} width={setup.width} bounds={{ min: Math.min(280, setup.width), max: setup.width }} onHide={() => log.push(["hide"])} onResize={() => {}} preview={() => {}}
               root="/repo" canvas=".doan/canvases/checkout.html" canvasName="checkout" docs={setup.docs} shown={shown} revision={setup.revision ?? "0"}
-              onChoose={path => log.push(["choose", path])} onCanvasLink={(path, frame) => log.push(["canvas", path, frame])} onEscape={() => log.push(["escape"])} />
+              onChoose={path => log.push(["choose", path])} onCanvasLink={(path, frame) => log.push(["canvas", path, frame])} onEscape={() => log.push(["escape"])}
+              findHost={findHost} findOpen={setup.findOpen ?? false} findBar={setup.findBar ? <div className="probe-bar">bar</div> : null} onFind={() => log.push(["find"])} onTouch={() => log.push(["touch"])} />
           </div></TooltipProvider>;
         }
         createRoot(document.querySelector("main")).render(<Probe />);
@@ -56,7 +60,7 @@ beforeAll(async () => {
 afterAll(async () => { await dom?.close(); }, 30_000);
 
 type Doc = { path: string; title: string; problem?: string; url?: string };
-async function probe(setup: { docs: Doc[]; shown: string; width?: number; open?: boolean }): Promise<Frame> {
+async function probe(setup: { docs: Doc[]; shown: string; width?: number; open?: boolean; findOpen?: boolean; findBar?: boolean }): Promise<Frame> {
   const frame = await dom.load(`<!doctype html><meta charset="utf-8"><style>${css} body { margin: 0; }</style><main></main>`);
   frame.page().setDefaultTimeout(4_000);
   await (await frame.frameElement()).evaluate(node => { (node as HTMLElement).style.cssText = "width: 780px; height: 560px; border: 0"; });
@@ -189,4 +193,54 @@ test("an unreadable document's block says what the page found: too large, or not
     .toBe("Too large, not a text file, or not UTF-8. Open it in an editor to check its contents.");
   await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [{ ...log1, url: page("not_text") }], shown: log1.path });
   await expect.poll(() => frame.locator(".canvas-status-block p").first().textContent()).toBe("checkout.log.md isn’t a text file or isn’t UTF-8 text.");
+});
+
+// Stage 2: Find in document in the head, the find bar inside the document area, and the touch signal for ⌘F.
+test("Find in document sits before Hide documents, is named alone with no key, and shows the document's bar as open", { timeout: 60_000 }, async () => {
+  const frame = await probe({ docs: [SPEC], shown: SPEC.path });
+  expect(await frame.locator(".doan-docs-head button").evaluateAll(nodes => nodes.map(node => node.getAttribute("aria-label") ?? node.textContent))).toEqual(["Checkout spec", "Find in document", "Hide documents"]);
+  const button = frame.getByRole("button", { name: "Find in document", exact: true });
+  expect(await button.getAttribute("aria-keyshortcuts")).toBeNull();
+  expect(await button.getAttribute("aria-expanded")).toBe("false");
+  await button.hover();
+  const tip = frame.locator("[role=tooltip]");
+  await tip.waitFor();
+  expect(await tip.textContent()).toBe("Find in document");
+  expect(await frame.locator("[data-radix-popper-content-wrapper] .doan-kbd").count()).toBe(0);
+  await button.click();
+  expect(await log(frame)).toContainEqual(["find"]);
+  await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [SPEC], shown: SPEC.path, findOpen: true, findBar: true });
+  expect(await button.getAttribute("aria-expanded")).toBe("true");
+  // The bar sits in the document area, over the page.
+  expect(await frame.locator(".doan-docs-body > .probe-bar").count()).toBe(1);
+});
+
+// A page that posts touch when clicked and answers a find with two matches.
+const findPage = `data:text/html,${encodeURIComponent(`<p id="text">card card</p><script>
+  const post = message => parent.postMessage({ type: "doan-doc", ...message }, "*");
+  addEventListener("message", event => {
+    if (event.data.kind === "find") post({ kind: "found", query: event.data.query, total: 2, current: 0 });
+    if (event.data.kind === "render") post({ kind: "state", state: "shown", rev: event.data.rev });
+  });
+  addEventListener("pointerdown", () => post({ kind: "touch" }));
+  post({ kind: "ready" }); post({ kind: "state", state: "shown", rev: 0 });
+</script>`)}`;
+
+test("a press in the panel or a touch from its page marks the document as touched", { timeout: 60_000 }, async () => {
+  const doc = { ...SPEC, url: findPage };
+  const frame = await probe({ docs: [doc], shown: doc.path });
+  await expect.poll(() => frame.locator(".doc-frame").getAttribute("data-pending")).toBeNull();
+  await frame.frameLocator(".doc-frame").locator("#text").click();
+  await expect.poll(() => log(frame)).toContainEqual(["touch"]);
+  await frame.evaluate(() => { (window as unknown as { log: unknown[] }).log.length = 0; });
+  await frame.locator(".doan-docs-head").click({ position: { x: 200, y: 10 } });
+  expect(await log(frame)).toContainEqual(["touch"]);
+});
+
+test("a find asked before the page is ready is sent once it is, and its answer reaches the bar", { timeout: 60_000 }, async () => {
+  const doc = { ...SPEC, url: findPage };
+  const frame = await probe({ docs: [NOTES], shown: NOTES.path });
+  await frame.evaluate(() => (window as unknown as { findHost: { find(query: string, safe: unknown): void } }).findHost.find("card", {}));
+  await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [doc], shown: doc.path });
+  await expect.poll(() => log(frame)).toContainEqual(["view", "card", 2, 0]);
 });

@@ -292,3 +292,62 @@ test("doan_change_panels on a canvas without documents refuses folding or resizi
   expect(await control({ kind: "panels", documents: false })).toMatchObject({ status: "blocked", data: { reason: "doc_not_attached" } });
   expect(await control({ kind: "panels", documentsWidth: 400 })).toMatchObject({ status: "blocked", data: { reason: "doc_not_attached" } });
 });
+
+// Stage 2 find: ⌘F searches the area touched last; Find in document always searches the document. One bar at a time.
+const FindBarType = (await import("./FindBar")).FindBar;
+const boardBar = () => (all(tree).find(element => "viewport" in element.props)!.props as { findBar: ReactElement<{ target: string }> | null }).findBar;
+const docBar = () => (panel()?.findBar ?? null) as ReactElement<{ target: string }> | null;
+
+test("⌘F finds on the board until the documents panel is touched, then in the document; touching the board takes it back", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  menu("find");
+  expect(boardBar()?.type).toBe(FindBarType);
+  expect(boardBar()?.props.target).toBe("canvas");
+  expect(docBar()).toBeNull();
+  expect(panel()!.findOpen).toBe(false);
+  panel()!.onTouch(); render();
+  menu("find");
+  expect(boardBar()).toBeNull();
+  expect(docBar()?.props.target).toBe("document");
+  expect(panel()!.findOpen).toBe(true);
+  // A press on the board (the canvas's press message) makes it the board again.
+  const press = harness.controller!.canvasPress!.mock.calls.at(-1)![0] as () => void;
+  press(); render();
+  menu("findNext");
+  expect(boardBar()?.props.target).toBe("canvas");
+  expect(docBar()).toBeNull();
+});
+
+test("Find in document opens the document's bar whatever was touched, and a second press closes it", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  panel()!.onFind(); render();
+  expect(docBar()?.props.target).toBe("document");
+  expect(boardBar()).toBeNull();
+  panel()!.onFind(); render();
+  expect(docBar()).toBeNull();
+});
+
+test("Esc in the document closes its bar first, then sends focus to the board", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  panel()!.onFind(); render();
+  const focus = vi.fn();
+  const pane = all(tree).find(element => "viewport" in element.props)!.props as { viewport: { current: { focus?: () => void } } };
+  pane.viewport.current.focus = focus;
+  panel()!.onEscape(); render();
+  expect(docBar()).toBeNull();
+  expect(focus).not.toHaveBeenCalled();
+  panel()!.onEscape(); render();
+  expect(focus).toHaveBeenCalled();
+});
+
+test("⌘F with the documents panel folded finds on the board even after the document was touched", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  panel()!.onTouch(); render();
+  menu("toggleDocuments");
+  menu("find");
+  expect(boardBar()?.props.target).toBe("canvas");
+});

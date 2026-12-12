@@ -203,3 +203,68 @@ test("a document without a diagram loads no mermaid chunk", async () => {
   const scripts = await page.evaluate(() => performance.getEntriesByType("resource").map(entry => new URL(entry.name).pathname.split("/").pop()).filter(name => name!.endsWith(".js")));
   expect(scripts).toEqual(["doc.js"]);
 });
+
+// Find runs inside the page over the rendered text, as the board's find folds it (canvasScript findText), and paints with
+// CSS Custom Highlights: no element is added or changed.
+const send = (outer: Frame, command: Record<string, unknown>) => outer.evaluate(value => (document.getElementById("doc") as HTMLIFrameElement).contentWindow!.postMessage({ type: "doan-doc", ...value }, "*"), command);
+const founds = async (outer: Frame) => (await got(outer)).filter(message => message.kind === "found") as unknown as { query: string; total: number; current: number }[];
+const highlights = (page: Frame) => page.evaluate(() => ({ all: CSS.highlights.get("doan-find")?.size ?? 0, current: [...(CSS.highlights.get("doan-find-current") ?? [])].map(range => range.toString()) }));
+
+test("find counts text, code and table cells but not a diagram's labels, and paints the matches", async () => {
+  writeFileSync(join(repo, ".doan/canvases/app/find.md"), ["# Card states", "", "| State | Copy |", "|---|---|", "| Declined | Your CARD was declined. |", "", "```ts", "const card = 1;", "```", "", "```mermaid", "flowchart TD", "  A[Card accepted?] --> B", "```", "", "Narrow  screens fold the card fields."].join("\n"));
+  const { outer, page } = await show(".doan/canvases/app/find.md");
+  const before = await page.locator("#doc").innerHTML();
+  await send(outer, { kind: "find", query: "card", accent: "" });
+  await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "found"));
+  expect(await founds(outer)).toEqual([{ type: "doan-doc", kind: "found", query: "card", total: 4, current: 0 }]);
+  expect(await highlights(page)).toEqual({ all: 4, current: ["Card"] });
+  expect(await page.locator("#doc").innerHTML()).toBe(before);
+  // Whitespace and a no-break space fold to one space, as on the board.
+  await send(outer, { kind: "find", query: "card fields", accent: "" });
+  await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.filter(message => message.kind === "found").length === 2);
+  expect((await founds(outer)).at(-1)).toMatchObject({ total: 1, current: 0 });
+});
+
+test("find steps wrap both ways, a missing query finds nothing, and clear removes the paint", async () => {
+  writeFileSync(join(repo, ".doan/canvases/app/steps.md"), "one two\n\none two\n\none\n");
+  const { outer, page } = await show(".doan/canvases/app/steps.md");
+  const next = async (count: number) => outer.waitForFunction(n => (window as unknown as { got: Message[] }).got.filter(message => message.kind === "found").length === n, count);
+  await send(outer, { kind: "find", query: "two", accent: "" }); await next(1);
+  await send(outer, { kind: "find-step", direction: 1 }); await next(2);
+  await send(outer, { kind: "find-step", direction: 1 }); await next(3);
+  await send(outer, { kind: "find-step", direction: -1 }); await next(4);
+  expect((await founds(outer)).map(found => found.current)).toEqual([0, 1, 0, 1]);
+  await send(outer, { kind: "find", query: "three", accent: "" }); await next(5);
+  expect((await founds(outer)).at(-1)).toMatchObject({ query: "three", total: 0, current: -1 });
+  await send(outer, { kind: "find", query: "one", accent: "" }); await next(6);
+  expect((await highlights(page)).all).toBe(3);
+  await send(outer, { kind: "find-clear" });
+  await expect.poll(() => highlights(page)).toEqual({ all: 0, current: [] });
+});
+
+test("the current match is scrolled into view; the colours follow the window's accent", async () => {
+  writeFileSync(join(repo, ".doan/canvases/app/long.md"), [...Array.from({ length: 80 }, (_, i) => `Line ${i}`), "", "Needle here"].join("\n\n"));
+  const { outer, page } = await show(".doan/canvases/app/long.md");
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await send(outer, { kind: "find", query: "needle", accent: "#00ff00" });
+  await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "found"));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  const rect = await page.evaluate(() => { const range = [...CSS.highlights.get("doan-find-current")!][0] as Range; const box = range.getBoundingClientRect(); return { top: box.top, bottom: box.bottom, height: innerHeight }; });
+  expect(rect.top).toBeGreaterThanOrEqual(56);
+  expect(rect.bottom).toBeLessThanOrEqual(rect.height);
+  const sheet = await page.evaluate(() => document.adoptedStyleSheets.flatMap(item => [...item.cssRules].map(rule => rule.cssText)).join("\n"));
+  expect(sheet).toContain("rgba(0, 255, 0, 0.2)");
+  expect(sheet).toContain("rgba(0, 255, 0, 0.55)");
+});
+
+test("a redraw finds again and answers, keeping the current match where it can", async () => {
+  const file = join(repo, ".doan/canvases/app/again.md");
+  writeFileSync(file, "a x\n\na x\n\na x\n");
+  const { outer } = await show(".doan/canvases/app/again.md");
+  const next = async (count: number) => outer.waitForFunction(n => (window as unknown as { got: Message[] }).got.filter(message => message.kind === "found").length === n, count);
+  await send(outer, { kind: "find", query: "x", accent: "" }); await next(1);
+  await send(outer, { kind: "find-step", direction: -1 }); await next(2);
+  writeFileSync(file, "a x\n\na x\n");
+  await send(outer, { kind: "render", rev: 1 }); await next(3);
+  expect((await founds(outer)).map(found => [found.total, found.current])).toEqual([[3, 0], [3, 2], [2, 1]]);
+});

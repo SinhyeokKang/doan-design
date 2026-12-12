@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FIND_EMPTY_REASON, FIND_NONE_REASON, findAllowed, findHostKey, findKey, findMenuAction, findSafeArea, findStepReason, selectionHistoryAllowed } from "./findRules";
+import { FIND_EMPTY_REASON, FIND_NONE_REASON, findAllowed, findHostKey, findKey, findMenuAction, findSafeArea, findStepReason, findTarget, selectionHistoryAllowed } from "./findRules";
 
 const allowed = { canvasPage: true, covered: false, modal: false, overlay: false, picking: false, capturing: false };
 
@@ -43,6 +43,17 @@ describe("the Edit menu's find commands", () => {
       expect(findMenuAction(name, { allowed: false, open: false, remembered: "pay" })).toBeNull();
       expect(findMenuAction(name, { allowed: false, open: true, remembered: "pay" })).toBeNull();
     }
+  });
+});
+
+describe("which area ⌘F, ⌘G and ⇧⌘G search", () => {
+  it("the document when the person last touched the documents panel and it shows a document", () => {
+    expect(findTarget("document", true)).toBe("document");
+  });
+
+  it("the board when the board or anything else was touched last, or no document is shown", () => {
+    expect(findTarget("canvas", true)).toBe("canvas");
+    expect(findTarget("document", false)).toBe("canvas");
   });
 });
 
