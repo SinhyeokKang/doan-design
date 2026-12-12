@@ -31,7 +31,9 @@ type Docs = Record<string, (string | { path: string; problem: DocProblem })[]>;
 function app() {
   const userData = join(tmp, `u${count++}`);
   mkdirSync(userData, { recursive: true });
-  const local = createLocalSeen(join(userData, "canvas-seen.json"));
+  // `failing` stands in for a canvas-seen.json write that fails.
+  let failing = false;
+  const local = createLocalSeen(join(userData, "canvas-seen.json"), (file, text) => { if (failing) throw new Error("injected"); writeFileSync(file, text); });
   let entries: FolderEntry[] = [];
   let shownDoc: { root: string; canvas: string; doc: string } | null = null;
   let clock = 1_000_000;
@@ -73,8 +75,14 @@ function app() {
     const entry = state.decorate(entries).find(item => item.path === root);
     return Object.fromEntries((entry?.kind === "list" ? entry.canvases : []).flatMap(row => (row.docs ?? []).flatMap(doc => doc.unseen ? [[`${row.path} ${doc.path}`, doc.unseen]] : [])));
   };
-  const show = async (value: typeof shownDoc) => { shownDoc = value; state.documentsChanged(); await state.idle(); };
-  return { state, local, list, advance, marks, show, entries: () => entries };
+  // The panel shows `value`; the canvas page shows its canvas unless `covered` (the problem overlay: no canvas intent).
+  const show = async (value: typeof shownDoc, covered = false) => {
+    shownDoc = value;
+    state.showing(value === null || covered ? null : { root: value.root, path: value.canvas });
+    state.documentsChanged();
+    await state.idle();
+  };
+  return { state, local, list, advance, marks, show, entries: () => entries, fail: (value: boolean) => { failing = value; } };
 }
 
 const CANVAS = ".doan/canvases/checkout.html";
@@ -183,4 +191,116 @@ test("an explicit mark-read marks documents only at their inspected content", as
   await list(root, { [CANVAS]: [SPEC, NOTES] });
   expect(await state.markInspected(root, CANVAS, html, [{ path: SPEC, fingerprint: sha("# Spec 2\n") }, { path: NOTES, fingerprint: sha("# Notes 2\n") }])).toBe("marked");
   expect(marks(root)).toEqual({ [`${CANVAS} ${NOTES}`]: "changed" });
+});
+
+// Fix round 2 (task 19 review).
+test("a document under the problem overlay is never recorded seen", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n" });
+  const { list, marks, show } = app();
+  await list(root, { [CANVAS]: [SPEC] });
+  write(root, SPEC, "# Spec 2\n");
+  await list(root, { [CANVAS]: [SPEC] });
+  await show({ root, canvas: CANVAS, doc: SPEC }, true);
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed" });
+  // The overlay lifts: the canvas page shows the canvas again, and the panel's document is seen.
+  await show({ root, canvas: CANVAS, doc: SPEC });
+  expect(marks(root)).toEqual({});
+});
+
+test("Mark all as read and an explicit mark-read clear a problem or over-limit document's dot, recording nothing", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n" });
+  const { state, list, advance, marks, local } = app();
+  await list(root, { [CANVAS]: [SPEC] });
+  // Bound before its file exists: new, as a problem document.
+  await list(root, { [CANVAS]: [SPEC, { path: NOTES, problem: "missing" }] });
+  await advance(GRACE_MS);
+  write(root, SPEC, "x".repeat(DOC_MAX_BYTES + 1));
+  await list(root, { [CANVAS]: [SPEC, { path: NOTES, problem: "missing" }] });
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed", [`${CANVAS} ${NOTES}`]: "new" });
+  expect(await state.markRead(root, [{ path: CANVAS }])).toEqual([]);
+  expect(marks(root)).toEqual({});
+  expect(local.root(root)?.docs?.checkout).toBeUndefined();
+  // Readable again: the next listing is its baseline, no dot.
+  write(root, NOTES, "# Notes\n");
+  write(root, SPEC, "# Spec 3\n");
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  await advance(GRACE_MS);
+  expect(marks(root)).toEqual({});
+  expect(local.root(root)?.docs?.checkout).toEqual({ "checkout.spec.md": { md: sha("# Spec 3\n") }, "checkout.notes.md": { md: sha("# Notes\n") } });
+  // An explicit mark-read clears a problem document's dot too.
+  rmSync(join(root, NOTES));
+  write(root, SPEC, "x".repeat(DOC_MAX_BYTES + 1));
+  await list(root, { [CANVAS]: [SPEC, { path: NOTES, problem: "missing" }] });
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed" });
+  const html = fingerprintOf(readFileSync(join(root, CANVAS)), CANVAS);
+  expect(await state.markInspected(root, CANVAS, html, [])).toBe("marked");
+  expect(marks(root)).toEqual({});
+});
+
+test("a failed Mark all as read returns each document's judged version, and its Retry records only that content", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n", [NOTES]: "# Notes\n" });
+  const { state, list, marks, fail } = app();
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  write(root, SPEC, "# Spec 2\n");
+  write(root, NOTES, "# Notes 2\n");
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  fail(true);
+  const failed = await state.markRead(root, [{ path: CANVAS }]);
+  expect(failed).toEqual([{ path: CANVAS, docs: [{ path: SPEC, hash: sha("# Spec 2\n") }, { path: NOTES, hash: sha("# Notes 2\n") }] }]);
+  fail(false);
+  write(root, SPEC, "# Spec 3\n");
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  expect(await state.markRead(root, failed as never)).toEqual([]);
+  // The edit after the click stays unread; the unchanged document is read.
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed" });
+});
+
+test("Mark all as read skips a document with no dot yet (still in its grace)", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n", [NOTES]: "# Notes\n" });
+  const { state, list, advance, marks } = app();
+  await list(root, { [CANVAS]: [SPEC] });
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  expect(await state.markRead(root, [{ path: CANVAS }])).toEqual([]);
+  await advance(GRACE_MS);
+  expect(marks(root)).toEqual({ [`${CANVAS} ${NOTES}`]: "new" });
+});
+
+test("a git change settles a pending document at once, as a canvas", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n" });
+  const { state, list, local } = app();
+  await list(root, { [CANVAS]: [] });
+  await list(root, { [CANVAS]: [SPEC] });
+  expect(local.root(root)?.docs?.checkout?.["checkout.spec.md"]).toBeUndefined();
+  // The checkout's HEAD lands after its working tree.
+  writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/other\n");
+  state.gitChanged(root);
+  await state.idle();
+  expect(local.root(root)?.docs?.checkout?.["checkout.spec.md"]).toEqual({ md: sha("# Spec\n") });
+});
+
+// POSTMORTEM 2026-11-30: input the app does not size. Quadratic work here takes many seconds.
+test("10,000 canvases with documents are judged and marked read in linear time", async () => {
+  const local = createLocalSeen(join(tmp, `big${count++}.json`));
+  let entries: FolderEntry[] = [];
+  let version = "a";
+  const state = createReadState({
+    local, fingerprint: async (_root, path) => ({ fingerprint: `sha256:${"0".repeat(64)}`, raw: path }),
+    docFingerprint: async (_root, path) => `sha256:${(version === "a" ? "a" : path.length % 2 ? "b" : "a").repeat(64)}`,
+    read: async () => ({ dir: "absent", marker: { kind: "absent" }, records: new Map() }), gitSignal: () => "", entries: () => entries,
+    shown: async () => null, changed: () => {}, problem: () => {}, now: () => 0, after: () => () => {},
+  });
+  const canvases: CanvasRow[] = Array.from({ length: 10_000 }, (_, i) => ({
+    path: `.doan/canvases/c${i}.html`, id: `c${i}`, url: `u${i}`,
+    docs: [{ path: `.doan/canvases/c${i}.spec.md`, title: "s", url: `d${i}` }, { path: `.doan/canvases/c${i}.notes.md`, title: "n", url: `n${i}` }],
+  }));
+  const started = performance.now();
+  entries = [{ path: "/big", kind: "list", canvases, servedRev: 0 }];
+  state.listed(entries); await state.idle();
+  version = "b";
+  entries = [{ path: "/big", kind: "list", canvases: [...canvases], servedRev: 1 }];
+  state.listed(entries); await state.idle();
+  const listed = state.decorate(entries)[0]!;
+  expect(listed.kind === "list" && listed.canvases.filter(row => row.docs?.some(doc => doc.unseen)).length).toBeGreaterThan(0);
+  expect(await state.markRead("/big", canvases.map(row => ({ path: row.path })))).toEqual([]);
+  expect(performance.now() - started).toBeLessThan(8_000);
 });

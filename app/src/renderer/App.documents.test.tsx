@@ -388,3 +388,12 @@ test("the ⌘F keypress outside the documents column leaves the document as the 
   menu("find");
   expect(boardBar()?.props.target).toBe("canvas");
 });
+
+// Showing a problem document clears nothing, so it neither badges Show documents nor takes its press.
+test("Show documents' badge and jump count only documents whose dot showing clears", async () => {
+  const GONE: DocRow = { path: ".doan/canvases/a.gone.md", title: "Gone", problem: "missing", unseen: "new" };
+  await canvasPage([SPEC, GONE]);
+  expect(pane().documents).toEqual({ open: false, show: expect.any(Function) });
+  pane().documents!.show(); render();
+  expect(panel()!.shown.path).toBe(SPEC.path);
+});

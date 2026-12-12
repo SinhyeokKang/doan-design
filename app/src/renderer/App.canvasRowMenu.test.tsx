@@ -435,6 +435,18 @@ test("Mark all as read never sends targets again without their versions: no repl
   }
   expect(harness.toast.retry).not.toHaveBeenCalled();
 });
+// A canvas whose documents failed comes back with each document's judged version: a Retry, not "run it again".
+test("a target left unread only for its documents keeps its Retry with their versions, beside the other targets'", async () => {
+  await start();
+  const docs = [{ path: ".doan/canvases/a.spec.md", hash: "d" }];
+  doan.markAllRead = vi.fn(async () => ({ canvases: [{ path: A, docs }, { path: B, hash: "h" }], conversations: [] }));
+  markRead().mark("/w/a", [A, B], []); await flush(); render();
+  expect(harness.toast.show).not.toHaveBeenCalled();
+  const attempt = harness.toast.retry.mock.calls[0]![4] as () => Promise<string | null>;
+  doan.markAllRead = vi.fn(async () => ({ canvases: [], conversations: [] }));
+  expect(await attempt()).toBeNull();
+  expect(doan.markAllRead).toHaveBeenCalledExactlyOnceWith({ root: "/w/a", canvases: [{ path: A, docs }, { path: B, hash: "h" }], conversations: [] });
+});
 test("a Retry that gets no reply keeps its versioned targets for the next press", async () => {
   await start();
   doan.markAllRead = vi.fn(async () => ({ canvases: [{ path: B, hash: "h" }], conversations: [] }));

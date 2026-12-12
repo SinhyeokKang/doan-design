@@ -743,6 +743,8 @@ describe("documents panel control", () => {
     await call(tools.get("doan_mark_read")!.handler, { root: "/repo", resource: "canvas", targets: [{ id: "a", readToken: unread.items[0]!.readToken }] });
     expect(markCanvas).toHaveBeenCalledWith("/repo", canvas, "f", [{ path: doc, fingerprint: "sha256:d" }]);
     expect(tools.get("doan_mark_read")!.config.description).toContain("documents");
+    expect(tools.get("doan_list_canvases")!.config.description).toContain("unseen?");
+    expect(tools.get("doan_list_canvases")!.config.description).toMatch(/unread.*document/);
   });
 
   it("descriptions tell the documents panel's markdown documents from a canvas load", () => {
