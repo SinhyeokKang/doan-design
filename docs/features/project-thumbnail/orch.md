@@ -92,3 +92,9 @@
 - Z(문서 승격) 시작: worktree `pt-z`, Opus medium. 판단(정해진 문서 규칙대로 결론을 정확히 옮기기)이 필요해 Opus
 - T 완료: probe exit 0, 51 확인 PASS, real-state PASS(`.scratch/handoff-T.md`). 냉시동 15회 중 1회가 200 ms 초과(첫 냉시동, 다섯 프로젝트 284–484 ms) → lead 기준대로 (b)로 바꿈. Config error worktree가 이미지 대신 첫 글자(spec 5 결함). 둘 다 H(dispatch `ctx_de915927ff2d`, `pt-h`, Opus medium). develop에도 있는 `.app-shell` 누적은 lead에 알림. 미확인: 실제 Finder 끌기, 네이티브 파일 선택 창, Missing·Not set up, Windows
 - Z 통합: `f7a35d70a`..`4d31f2aa1`(8 commits, draft `02-projects/`로 이동, `doan check` errors 0). V2 통합(6 commits, self-test PASS 22). `pt-z`·`pt-v2` 정리, 증거는 `.scratch/evidence/`. `pt-t`는 H가 probe를 쓰므로 남김
+- V1 통합: `f78e11234`·`cfc114c98`(socket-pipe fix)·`64a1425a4`(round, rounds 표 충돌은 두 round 모두 남기도록 해결). Claude만 `--no-judge` round: W26·W27 포함 13 PASS, O1·O2·O6 실패는 압축이 건드리지 않은 줄(U-076·U-054·U-074 기존). Codex 레인·판정 미측정(구독 종료). `pt-v1` 정리
+- H 완료: `0a124ac57`·`98cbe3e6d`. userData `project-images.json`로 마지막 이미지 상태 기억, problem 행은 디스크 Git 정보로 root 풀이. 냉시동 12회: 이미지 없음 0 ms, 이미지 있음 최대 56 ms, 깜박임 없음. problem 행 세 개가 이미지 표시. R-H 시작
+- V1 통합 뒤 eval: self-test PASS(57), eval 테스트 첫 실행 826/827(1건 실패), 다시 돌리니 실패 없음 — 부하 flake(V1도 한 번 봄)
+- R-H: 🔴0 🟡3 ⚪6. 결정: 디스크 우선(기억은 Missing 행만, hash 필드 뺌), 첫 listing 뒤 recheck + 테스트 원형 복구, ARCHITECTURE에 `project-images.json` — conductor 판단(리뷰 추천대로)
+- lead: (b)·Config error 수정 진행. `.app-shell` 누적은 이 PR 밖(사용자에게 별도), probe 디렉터리(`pt-t`)는 lead가 말할 때까지 남김. eval은 Claude만, Claude가 판정 — lead가 develop에서 runner 기본값을 바꾼 뒤 알림, 그때 develop merge 후 C16/C17·V1의 Claude run을 다시 판정
+- H fix round 1: `9b8e67b6d`(fix)·`924bec019`(ARCHITECTURE), feat 위로 rebase. 냉시동 12회: 이미지 없음 0 ms, 이미지 있음 최대 102 ms, 깜박임 0. watcher 테스트 원형 0/25(recheck 없이도 0/20이라 red 증명 못함). typecheck가 V2의 `C16/checks.ts` TS2322로 실패 → H에 fix
