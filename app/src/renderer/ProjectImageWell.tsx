@@ -8,8 +8,6 @@ import { IMAGE_MENU_ITEMS, type WellView } from "./projectImageRules";
 import { useProjectImage } from "./projectImageStore";
 import { projectHue, projectInitial } from "./shellNavigation";
 
-// Project Settings' ImageWell: adds the project image, or opens Change Image… and Remove Image when there is one. The page
-// owns the pick, the write, the drop and the lock; this draws the well's state.
 export function ProjectImageWell({ name, root, view, dropping, menu, onMenu, onChoose, onRemove, wellRef }: {
   name: string; root: string; view: WellView; dropping: boolean;
   menu: { open: boolean; at: MenuPoint | null }; onMenu(open: boolean, at: MenuPoint | null): void;

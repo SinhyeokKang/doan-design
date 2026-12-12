@@ -118,10 +118,8 @@ interface CandidateWatch { rearm(): void; close(): void }
 
 interface Armed { watcher: FSWatcher; ino: number }
 
-// Watches the candidate's `.doan/` for the image, its temporary files and config.json, the candidate for `.doan`, and
-// the candidate's parent for the candidate itself, each filtered by name. A watcher on a deleted directory keeps the
-// old inode, so every event re-arms the three by inode and a replaced directory counts as a change. Each watcher also
-// passes its own directory's name: deleting a watched directory can arrive named after it.
+// A watcher on a deleted directory keeps the old inode, so every event re-arms the three by inode (ARCHITECTURE §7
+// 'Project image'); each also passes its own directory's name, which a deletion can arrive under.
 export function watchCandidate(candidate: string, onChange: () => void): CandidateWatch {
   const doan = join(candidate, ".doan");
   const parent = dirname(candidate);

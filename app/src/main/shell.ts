@@ -89,12 +89,11 @@ interface Folder {
   scope: string[];
   // The last project key seen; memory only.
   common: string | undefined;
-  // The project image's root facts: from the last listing; before one, from the Git metadata on disk or the state
-  // remembered from the last run (projectImageMemory.ts). null when none of them gave any.
+  // The project image's root facts: the last listing's, else from disk or last run (ARCHITECTURE §7 'Project image').
   image: ListingFacts | null;
   // A listing set `image`: a later problem state keeps it rather than reading the disk.
   listed: boolean;
-  // A remembered state with no thumbnail root to read (unavailable), shown while `image` is null.
+  // A remembered unavailable state, shown while `image` is null.
   remembered?: ProjectImage;
 }
 
@@ -597,7 +596,8 @@ export async function startShell(foldersFile: string, cli: string, publish: (ent
       return error === null;
     },
     projectImage(root) {
-      return images.read(root);
+      const shown = [...folders.values()].some(folder => folder.entry.projectImage?.kind === "available" && folder.entry.projectImage.root === root);
+      return shown ? images.read(root) : null;
     },
     projectImageWritten(root) {
       const folder = folders.get(root);

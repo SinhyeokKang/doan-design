@@ -26,6 +26,11 @@ export function imageRow(rows: readonly FolderEntry[]): FolderEntry | undefined 
   return rows.find(row => row.projectImage !== undefined) ?? rows[0];
 }
 
+// The folder a worktree's own thumbnail reads: itself, or the project's image row while its own row carries no state.
+export function imageRoot(rows: readonly FolderEntry[], root: string): string {
+  return rows.find(row => row.path === root)?.projectImage ? root : imageRow(rows)?.path ?? root;
+}
+
 export type WellView =
   // A problem worktree, or one not listed yet: the thumbnail as elsewhere, not a control.
   | { kind: "static" }

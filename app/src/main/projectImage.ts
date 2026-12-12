@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstatSync, statSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { gitDirs } from "./onboarding/gitConfig";
 import { readRegularFileNoFollowSync } from "./regularFile";
 import { homeOrAbove } from "./storage";
@@ -9,8 +9,9 @@ import type { GitInfo } from "./view";
 // The project image: one 256×256 PNG the CLI writes (`doan config --thumbnail`) under the thumbnail root's `.doan/`.
 // Main only reads it; it is never served.
 export const PROJECT_IMAGE_NAME = "thumbnail.png";
-export const PROJECT_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
-export const PROJECT_IMAGE_MAX_SIDE = 8192;
+// The stored file's cap, not the source image's (20 MiB, 8192 px): the CLI always writes 256 px.
+export const PROJECT_IMAGE_MAX_BYTES = 1024 * 1024;
+export const PROJECT_IMAGE_MAX_SIDE = 1024;
 // The CLI's atomic write goes through `.thumbnail-<random>.tmp` beside the file.
 export const PROJECT_IMAGE_TEMP = /^\.thumbnail-.+\.tmp$/;
 
@@ -42,10 +43,7 @@ export function resolveRoot(facts: RootFacts): ThumbnailRoot {
   return { kind: "root", root: facts.main };
 }
 
-// The facts but mainSetUp, from a folder's listing, as the CLI's `thumbnail.FindRoot`: `git.main` is empty both when
-// the folder is missing in the main checkout and when the main checkout is gone, so the main checkout is the common
-// gitdir's parent when that gitdir is `<checkout>/.git`; with no git info, a linked worktree whose link points nowhere
-// names where its main checkout was.
+// The facts but mainSetUp, from a folder's listing, as the CLI's `thumbnail.FindRoot` (ARCHITECTURE §12 'Project image').
 // checkout: the main checkout itself, when it existed at the listing, so a later republish can tell it was deleted.
 export type ListingFacts = Omit<RootFacts, "mainSetUp"> & { checkout?: string };
 
@@ -54,10 +52,18 @@ export function listingFacts(root: string, git: GitInfo | undefined, storageReas
   if (git) {
     const checkout = dirname(git.common);
     if (sameDirectory(join(checkout, ".git"), git.common)) return { root, git: true, main: join(checkout, ...(git.rel ?? ".").split("/")), mainExists: true, checkout };
+    const tree = git.rel === undefined || git.rel === "." ? root : resolve(root, ...git.rel.split("/").map(() => ".."));
+    if (ownGitdir(tree, git.common)) return { root, git: true, main: root, mainExists: true, checkout: tree };
     return { root, git: true, mainExists: false };
   }
   const main = brokenWorktreeMain(root);
   return { root, git: true, mainExists: false, ...(main === undefined ? {} : { main }) };
+}
+
+// A checkout whose gitdir is the common directory (a submodule, a --separate-git-dir checkout) is its own main checkout.
+function ownGitdir(tree: string, common: string): boolean {
+  const dirs = gitDirs(tree);
+  return "gitDir" in dirs && dirs.gitDir === dirs.commonDir && sameDirectory(dirs.gitDir, common);
 }
 
 // The same facts read from the Git metadata on disk, for a folder `doan ls` gave no git info (a problem row): the nearest
@@ -109,8 +115,8 @@ function sameDirectory(a: string, b: string): boolean {
   }
 }
 
-// Where a linked worktree's main checkout was, when the worktree's `.git` file links to a gitdir that no longer exists;
-// Git keeps a linked worktree's metadata at `<main>/.git/worktrees/<name>`.
+// Where a linked worktree's main checkout was, when the worktree's `.git` file links to a gitdir that no longer exists
+// (`<main>/.git/worktrees/<name>`) and that main checkout is gone too.
 function brokenWorktreeMain(root: string): string | undefined {
   for (let tree = root; ; tree = dirname(tree)) {
     const marker = join(tree, ".git");
@@ -142,6 +148,13 @@ function brokenWorktreeMain(root: string): string | undefined {
     const worktrees = dirname(normalize(target));
     const common = dirname(worktrees);
     if (basename(worktrees) !== "worktrees" || basename(common) !== ".git") return undefined;
+    // A pruned link whose main checkout still exists is unreadable metadata (mainEmpty), not a missing main checkout.
+    try {
+      lstatSync(dirname(common));
+      return undefined;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return undefined;
+    }
     return join(dirname(common), relative(tree, root));
   }
 }
@@ -160,8 +173,8 @@ export function projectImage(resolved: ThumbnailRoot, hash: string | null): Proj
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
-// A PNG whose first chunk is a 13-byte IHDR with both sides 1..8192, within 20 MB. Nothing is decoded here: the
-// renderer's <img> decodes, and the CLI wrote the file from an image it decoded and checked.
+// A PNG whose first chunk is a 13-byte IHDR with both sides 1..1024, within 1 MiB; nothing is decoded here (the
+// renderer's <img> decodes).
 export function checkProjectImage(bytes: Uint8Array): boolean {
   if (bytes.length < 24 || bytes.length > PROJECT_IMAGE_MAX_BYTES) return false;
   if (!PNG_SIGNATURE.every((byte, i) => bytes[i] === byte)) return false;

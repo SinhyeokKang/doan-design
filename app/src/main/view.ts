@@ -57,7 +57,7 @@ export interface GitInfo {
 
 // `lastCommon`: the last project key seen (`projectKey` in renderer/homeCards.ts), kept while the row is not a list. `autoRegistered`: a worktree the app
 // registered for a terminal agent (ARCHITECTURE §7 `auto-folders.json`); the renderer hides it while not a list.
-// `projectImage`: from the folder's last listing, kept while the row is not a list; absent before the first listing.
+// `projectImage`: from the folder's root facts (shell.ts `withImage`); absent while it has none.
 export type FolderEntry = { path: string; lastCommon?: string; autoRegistered?: true; projectImage?: ProjectImage } & (
   | { kind: "loading" }
   // `servedRev` is bumped whenever a served file changed; the renderer reloads an open canvas on a new value. `changedAt`
