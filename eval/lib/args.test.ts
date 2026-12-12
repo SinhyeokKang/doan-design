@@ -4,8 +4,8 @@ import { parseArgs } from "./args.ts";
 
 const now = new Date(2026, 9, 24, 9, 5, 7);
 
-test("defaults run every scenario with both agents once, judged", () => {
-  assert.deepEqual(parseArgs([], now), { scenarios: null, agents: ["claude", "codex"], repeat: 1, round: "20261024-090507", selfTest: false, judge: true });
+test("defaults run every scenario with Claude once, judged", () => {
+  assert.deepEqual(parseArgs([], now), { scenarios: null, agents: ["claude"], repeat: 1, round: "20261024-090507", selfTest: false, judge: true });
 });
 
 test("flags take comma lists and values", () => {
