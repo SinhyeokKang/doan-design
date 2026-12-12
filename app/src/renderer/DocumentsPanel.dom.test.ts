@@ -303,5 +303,5 @@ test("showing a document without a page drops the previous document's count unti
   await frame.evaluate(() => (window as unknown as { findHost: { find(query: string, safe: unknown): void } }).findHost.find("card", {}));
   await expect.poll(() => log(frame)).toContainEqual(["view", "card", 2, 0]);
   await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [doc, NOTES], shown: NOTES.path });
-  await expect.poll(async () => (await log(frame)).at(-1)).toEqual(["view", "card", 0, -1]);
+  await expect.poll(async () => (await log(frame)).filter(entry => (entry as unknown[])[0] === "view").at(-1)).toEqual(["view", "card", 0, -1]);
 });

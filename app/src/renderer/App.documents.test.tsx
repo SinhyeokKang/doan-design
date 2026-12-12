@@ -388,7 +388,8 @@ test("⌘F finds on the board when the shown document's page draws nothing, and 
   menu("toggleDocuments");
   panel()!.onFind(); render();
   expect(docBar()?.props.target).toBe("document");
-  panel()!.onFindable!(false); render();
+  (pane() as unknown as { viewport: { current: { focus?: () => void } } }).viewport.current.focus = vi.fn();
+  panel()!.onFindable(false); render();
   expect(docBar()).toBeNull();
   panel()!.onTouch(); render();
   menu("find");
