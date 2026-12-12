@@ -6,7 +6,7 @@
 - 비공개 레포: 개인 계정 소유의 새 레포(이름은 tasks 1에서 정한다. 예: `SinhyeokKang/doan-design-source`)에 모든 브랜치와 태그를 같은 SHA로 푸시한다. 소유자 외 협업자는 없다.
 - 계정 플랜은 GitHub Free다. 비공개 레포에서는 환경의 필수 리뷰어를 쓸 수 없다(https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments : "If you are on a GitHub Free, GitHub Pro, or GitHub Team plan, required reviewers are only available for public repositories."). 환경 시크릿, 브랜치 보호, ruleset도 비공개 Free 레포에서는 없다고 보고 설계한다(tasks 2에서 확인).
 - **릴리스 보호 장치는 "소유자만 태그를 push할 수 있다"이다.** 비공개 레포에는 소유자 외 쓰기 주체가 없으니 `v*`·`tester-*`·`release-dryrun-*` 태그 push 자체가 소유자의 승인이다. `release` 환경의 필수 리뷰어와 `/tester-build`의 승인 대기는 없어진다.
-- 공개 레포 협업자 teeroz·eatnows는 제거한다. 기준 릴리스 노트에 #605 크레딧을 넣는다. teeroz의 app-control MCP PR은 기준 릴리스 전에 오면 받고, 오지 않으면 전환 후 받을 길이 없다고 알린 뒤 제거한다.
+- 공개 레포 협업자 teeroz·eatnows는 제거한다. 기준 릴리스 노트에 #605 크레딧을 넣는다. teeroz의 app-control MCP PR은 기준 릴리스 전에 오면 받는다. 제거 전에 따로 알리지 않는다.
 - **모든 Actions 잡은 소유자 Mac의 self-hosted runner에서 돈다**(비공개 Free 레포의 GitHub-hosted 사용량 과금을 피한다). 예외는 `ci.yml`의 `windows` 잡이다. Windows 전용 테스트는 Windows가 필요하고, Windows runner는 싸다.
 - 앱 Star 카드와 랜딩의 오픈소스 문구는 전환 후 첫 릴리스와 `/publish`에서 고친다.
 - 이 기능 문서는 지금 공개 `develop`에 커밋한다. 전환 후에는 비공개 레포가 이 이력을 이어받는다. **기능 코드(tasks 3)는 기준 릴리스 뒤 비공개 `develop`에서 병합한다.** 공개 `develop`에 먼저 넣으면 기준 릴리스가 새 경로로 나가고, 공개 레포의 PR gate가 self-hosted 라벨을 기다리며 멈춘다.

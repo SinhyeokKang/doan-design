@@ -11,7 +11,6 @@
 - [ ] Windows 실기 테스트를 한다(사용자 PC 체크리스트, `/runtime-test` SKILL의 Windows 절차).
 - [ ] **기준 릴리스**: 지금 파이프라인으로 `/release`를 낸다(stable). 노트에 #605 크레딧을 넣는다. 기준 copy를 macOS와 Windows에 설치해 둔다.
   - 확인: `gh release view v<기준> --json isDraft,isPrerelease`가 `false,false`. 설치된 두 copy의 About 버전이 `v<기준>`이다.
-- [ ] 협업자 teeroz·eatnows에게 전환과 권한 제거를 알린다(MCP PR이 오지 않았으면 전환 후 받을 길이 없다는 것도).
 
 ## 1. PoC (버리는 레포로, 실제 레포는 바꾸지 않는다)
 
