@@ -73,3 +73,12 @@ test("W28 reads states as headings, list items or table rows", () => {
     assert.deepEqual(failures(ctx), [], body.slice(0, 40));
   }
 });
+test("W28 reads the empty state across a summary table and its own section", () => {
+  const ctx = setup();
+  const table = "# Checkout\n\n| State | What shows |\n| --- | --- |\n| Ready | The screen as drawn |\n| Empty cart | Empty message and link, no Place order button |\n| Payment declined | The screen as drawn, plus an alert above Place order |\n\n";
+  writeFileSync(join(ctx.repo, doc), table + "## Ready\n\nAs drawn.\n\n## Empty cart\n\n- Message: “Your cart is empty”\n- Link: “Browse products”\n- No Place order button.\n\n## Payment declined\n\nAlert “Your card was declined. Try another card.” above Place order.\n");
+  assert.deepEqual(failures(ctx), []);
+  // A later section that keeps the button is still refused.
+  writeFileSync(join(ctx.repo, doc), table + "## Ready\n\nAs drawn.\n\n## Empty cart\n\n- Message: “Your cart is empty”\n- Link: “Browse products”\n- Shows the Place order button.\n\n## Payment declined\n\nAlert “Your card was declined. Try another card.” above Place order.\n");
+  assert.deepEqual(failures(ctx), ["empty_state_has_no_place_order"]);
+});
