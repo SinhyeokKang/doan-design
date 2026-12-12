@@ -315,6 +315,13 @@ func TestMake(t *testing.T) {
 	stray := append(append(append([]byte{}, plain.Bytes()[:firstEnd]...), 0, 0), plain.Bytes()[firstEnd:]...)
 	mismatch := append([]byte{0xFF, 0xD8, 0xFF, 0, 0, 8, 0xFF, 0xE1, 0, 17, 0, 0}, 0xFF, 0xC0, 0, 11, 8, 0, 16, 0, 16, 1, 1, 0x11, 0)
 	mismatch = append(mismatch, plain.Bytes()[2:]...)
+	// The same decoy in front of a real image over the side limit: only the decoder's own image size shows it.
+	var wide bytes.Buffer
+	if err := jpeg.Encode(&wide, filled(MaxSide+1, 1, red), nil); err != nil {
+		t.Fatal(err)
+	}
+	mismatchWide := append([]byte{0xFF, 0xD8, 0xFF, 0, 0, 8, 0xFF, 0xE1, 0, 17, 0, 0}, 0xFF, 0xC0, 0, 11, 8, 0, 16, 0, 16, 1, 1, 0x11, 0)
+	mismatchWide = append(mismatchWide, wide.Bytes()[2:]...)
 
 	for _, tt := range []struct {
 		name   string
@@ -370,6 +377,7 @@ func TestMake(t *testing.T) {
 			}
 		}, ""},
 		{"decoder's image size differs from the header check's", mismatch, nil, Unreadable},
+		{"decoder's own image size is over the side limit", mismatchWide, nil, TooManyPixels},
 		{"animated webp", webpVP8X(10, 10, 0x02), nil, Animated},
 		{"truncated png", cut[:len(cut)/2], nil, Unreadable},
 		{"truncated jpeg", topBottom[:len(topBottom)-40], nil, Unreadable},
