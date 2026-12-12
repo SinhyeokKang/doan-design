@@ -21,6 +21,7 @@
 | guide 용량 | lead 지시 — develop의 `skill.md`가 출력 한도(5760/5760)에 찼다. guide 줄은 짧게 쓴다. guide 커밋이 들어가지 않으면 그 커밋만 feat/project-thumbnail PR(약 200 token 확보)이 merge될 때까지 보류하고, `origin/develop`을 merge한 뒤 비워진 자리에 맞춘다. 그 PR이 다시 쓰는 줄을 따로 압축하지 않는다. PR이 막히면 lead에 mail |
 | F3 시작 시점 | lead 결정 — canvas-docs를 기다리지 않고 지금 develop 위에서 시작한다. guide 커밋만 project-thumbnail의 압축을 기다린다. 겹침은 나중에 들어오는 canvas-docs가 푼다. F3가 들어가기 전에는 develop에 넣지 않는다 |
 | eval 에이전트 | 사용자 지시(lead 전달) — `/agent-eval`·`/control-eval`은 Claude만(`--agents claude`, Claude가 Claude를 채점). runner 기본값 변경이 develop에 들어오기 전에는 직접 `--agents claude`를 넘긴다 |
+| export viewer drawer typeahead | conductor 판단 — 기존 빌드에도 없는 동작이라 이 feature에서 더하지 않는다. spec 4의 typeahead 문장은 메인 창 drawer에만 해당한다. PRODUCT 승격 때 viewer drawer에 typeahead가 있다고 쓰지 않는다 |
 | task 14 문서 승격 | conductor가 문서 커밋으로 한다(orchestrate §5) |
 | 결정 경로 | lead 지시: 제품·범위·구현 질문은 선택지와 추천을 붙여 lead에 mail로 묻는다. 사용자에게 직접 묻는 것은 PRODUCT·ARCHITECTURE에 적힌 것을 바꿀 때, 확정 draft와 사용자에게 보이게 다를 때, 실제 계정·로그인·사용자 기기 상태에 닿을 때뿐이다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
@@ -61,3 +62,4 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 - F5-RT(메인 앱 부분, `80cf306f3` 대 develop `38af008a8`): probe exit 0, 15/15 PASS, 앱 결함 없음. Chromium AX 이름은 '2.1 Answer'로 번호와 이름이 떨어져 읽힌다. 1,000 frame 캔버스(load 6–13)는 두 빌드 모두 50 ms 넘는 task 0개이고, zoom 중 16–50 ms task는 브랜치가 3–6개, develop이 0–2개다(가장 긴 것 34 ms). 남은 것: export 파일(F3 뒤), 실제 VoiceOver, header 버튼 40 px 하한 잘림. 마지막 실행의 real-state는 사용자가 띄운 Doan.app이 자기 ui-state.json을 바꿔 판정하지 못했다(앞선 실행은 통과).
 - F3-LATE 통합(`b7969c0ba`·`d2c91aeca`·`4e718d0bb`): 독립 리뷰 🔴 0 · 🟡 1(고아 `visibleLabelPlacement`, 수정 라운드 1에서 지웠다). `origin/develop`(Claude만 쓰는 eval) merge `2cc931636`. `/verify`는 load 18에서 PASS(load 56–63일 때는 관계없는 runner 테스트가 흔들렸다). `--eval`의 `eval/lib/socket.test.ts` `runtime/valid/socket-pipe.json` 실패는 이 브랜치가 건드리지 않은 파일이라 develop의 문제로 lead에 알렸다.
 - F6-CEVAL(`control-eval-frame-hierarchy-261212`, Claude만): C1·C3·C3b·C3c·C11·C12·C12b·C13·C14·C15 10/10 통과, real-state 10/0/0, 회귀 없음. `doan_get_prototype`를 쓰는 시나리오 정의는 없다. 어느 실행도 `doan_list_canvases`·`doan_get_prototype`를 부르지 않아 새 `parent`·`number` 출력을 에이전트가 읽은 증거는 없다(한계로 PR에 적는다).
+- F5-RT export 부분: probe exit 0, 11/11 PASS, 회귀 없음(중첩 없는 export는 develop과 행 textContent의 공백 하나만 다르다). viewer drawer typeahead는 develop에도 없는 기존 공백이다. 남은 것: 실제 VoiceOver, viewer 라벨 Shift·오른쪽 클릭·hit 띠.
