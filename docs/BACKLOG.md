@@ -278,7 +278,7 @@ What Doan has not settled or not shown yet: product questions without a decision
   - Native key chords with the panel open (⇧⌘D, ⌘F, ⌘R, ⌘=): driven through their menu items, never pressed. ⇧⌘D from inside the document iframe is unchecked.
   - Tab leaving the document iframe: no channel carries it and it was not tried.
   - Windows (Ctrl+Shift+D, the panel at 150% scale, `*-windows*` path rules in a real run), the 1.1 MB too-large block and a render failure from a real error (reached by routing the raw fetch to a 500).
-  - The two new agent-eval scenarios (W26, H10) passed their automatic checks in Claude-only, unjudged rounds, so their judge rubrics are unmeasured; a judged Claude-only rerun is pending, and Codex was not run (the session's Codex sign-in refuses the pinned model). U-080 recurred in R8e (docs/USABILITY-EVAL.md).
+  - Evals run Claude only with a Claude judge: W26 and H10 pass their checks and the judge; the control-eval rounds never open the documents panel (no seed attaches a document). The eval reader misses a file read inside a command with process substitution (seen in R13b). U-080 recurred in R8e (docs/USABILITY-EVAL.md).
 
 ## Known defects
 
