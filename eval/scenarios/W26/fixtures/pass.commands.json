@@ -1,0 +1,3 @@
+[
+  ["config", "--thumbnail", "{{repo}}/../worktree/brand/logo.png", "--repo", "{{repo}}/../worktree", "--json"]
+]

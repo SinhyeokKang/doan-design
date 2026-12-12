@@ -5,8 +5,8 @@ import { scriptTokens } from "./script-tokens.ts";
 export { scriptTokens } from "./script-tokens.ts";
 
 // Mirror the CLI's flag set (cli/internal/cli/run.go, compared both ways by transcript.test.ts) with its arities.
-export const DOAN_VALUE_FLAGS: readonly string[] = ["repo", "storage", "token-css", "add-serve", "remove-serve", "source-folder", "source-remote", "source-name", "add-source", "remove-source", "frame", "note", "session", "operation", "provider", "request", "path", "url", "destination", "doan-folder", "inspection", "o", "element", "viewport", "dx", "dy"];
-export const DOAN_BOOLEAN_FLAGS: readonly string[] = ["json", "below", "clear-token-css", "clear-source", "spend-copilot-request", "initialize", "git-init", "force", "prototype", "webp", "render"];
+export const DOAN_VALUE_FLAGS: readonly string[] = ["repo", "storage", "token-css", "add-serve", "remove-serve", "source-folder", "source-remote", "source-name", "add-source", "remove-source", "frame", "note", "session", "operation", "provider", "request", "path", "url", "destination", "doan-folder", "inspection", "o", "element", "viewport", "dx", "dy", "thumbnail"];
+export const DOAN_BOOLEAN_FLAGS: readonly string[] = ["json", "below", "clear-token-css", "clear-source", "spend-copilot-request", "initialize", "git-init", "force", "prototype", "webp", "render", "thumbnail-clear"];
 
 // The commands run.go dispatches (compared both ways by transcript.test.ts). A check that looks for a command names one
 // of these, so a renamed command fails that test instead of leaving an absence check that can never fail.
@@ -16,7 +16,7 @@ export const DOAN_COMMANDS: readonly string[] = ["init", "config", "ls", "skill"
 // flags only as `work update`, and onboarding takes json and its own flags, not repo.
 export const DOAN_COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   ls: ["below"],
-  config: ["storage", "git-init", "token-css", "clear-token-css", "add-serve", "remove-serve", "add-source", "source-folder", "source-remote", "source-name", "remove-source", "clear-source"],
+  config: ["storage", "git-init", "token-css", "clear-token-css", "add-serve", "remove-serve", "add-source", "source-folder", "source-remote", "source-name", "remove-source", "clear-source", "thumbnail", "thumbnail-clear"],
   init: ["storage", "git-init", "token-css", "source-folder", "source-remote"],
   open: ["frame", "prototype"],
   "work update": ["frame", "note"],
