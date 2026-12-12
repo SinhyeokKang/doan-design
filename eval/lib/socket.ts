@@ -24,7 +24,7 @@ const str = (v: unknown, min = 0, max = Infinity) => typeof v === "string" && [.
 
 export function validRuntimeFile(v: unknown): boolean {
   return isObj(v) && only(v, ["v", "socket", "token"], ["v", "socket", "token"]) && v.v === 1
-    && typeof v.socket === "string" && v.socket.startsWith("/") && typeof v.token === "string" && /^[0-9a-f]{64}$/.test(v.token);
+    && typeof v.socket === "string" && /^(\/|\\\\\.\\pipe\\doan-[0-9a-f]{32}$)/.test(v.socket) && typeof v.token === "string" && /^[0-9a-f]{64}$/.test(v.token);
 }
 
 export function validRequest(v: unknown): boolean {
@@ -78,7 +78,7 @@ const ajvFromApp = createRequire(join(import.meta.dirname, "../../app/package.js
 // which do not change what validates.
 const ajv = new ajvFromApp.default({ logger: false });
 // Add every file before the first getSchema: v3's frame $refs v4's frameId, and v14 $refs v1 by its absolute $id.
-for (const version of ["v1", "v2", "v3", "v4", "v6", "v10", "v11", "v13", "v14"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
+for (const version of ["v1", "v2", "v3", "v4", "v6", "v10", "v11", "v13", "v14", "v15"]) ajv.addSchema(JSON.parse(readFileSync(join(import.meta.dirname, `../../schema/app-socket.${version}.schema.json`), "utf8")));
 const V2 = "https://doan.design/schema/app-socket.v2.schema.json";
 const requestSchema = ajv.getSchema(`${V2}#/$defs/request`);
 const responseSchema = ajv.getSchema(`${V2}#/$defs/response`);
@@ -124,23 +124,40 @@ function stripSelectionV14(item: Obj, isLast: boolean): Obj {
 }
 
 export function answerV14(line: string, token: string, root: string, selections: readonly Obj[], conversation?: string): Obj {
-  const fail = (code: string, message: string) => ({ v: 14, ok: false, error: { code, message } });
+  return answerActive(14, line, token, root, selections, conversation);
+}
+
+const V15 = "https://doan.design/schema/app-socket.v15.schema.json";
+const activeV15RequestSchema = ajv.getSchema(`${V15}#/$defs/request`);
+const activeV15ResponseSchema = ajv.getSchema(`${V15}#/$defs/response`);
+export const validActiveV15Request = (v: unknown): boolean => activeV15RequestSchema(v);
+export const validActiveV15Response = (v: unknown): boolean => activeV15ResponseSchema(v);
+
+// The fake has no document panel, so v15 answers doc: null (folded), and no doc when the selection is another root's.
+export function answerV15(line: string, token: string, root: string, selections: readonly Obj[], conversation?: string): Obj {
+  return answerActive(15, line, token, root, selections, conversation);
+}
+
+function answerActive(v: 14 | 15, line: string, token: string, root: string, selections: readonly Obj[], conversation?: string): Obj {
+  const fail = (code: string, message: string) => ({ v, ok: false, error: { code, message } });
   let request: unknown;
   try { request = JSON.parse(line); } catch { request = null; }
-  if (!validActiveV14Request(request)) return fail("bad_request", "The request is not an app-socket v14 request.");
+  if (!(v === 14 ? validActiveV14Request : validActiveV15Request)(request)) return fail("bad_request", `The request is not an app-socket v${v} request.`);
   const r = request as { token: string; root: string };
   if (r.token !== token && (conversation === undefined || r.token !== conversation)) return fail("bad_token", "The token does not match this app.");
   if (r.root !== root) return fail("project_not_open", "The project is not open in Doan.");
-  if (selections.length === 0 || !selections.every(item => item.root === root)) return { v: 14, ok: true, result: {} };
+  const doc = v === 15 ? { doc: null } : {};
+  if (selections.length === 0) return { v, ok: true, result: doc };
+  if (!selections.every(item => item.root === root)) return { v, ok: true, result: {} };
   const mapped = selections.map((item, idx) => stripSelectionV14(item, idx === selections.length - 1));
   for (let start = 0; start < mapped.length - 1; start += 1) {
     const kept = mapped.slice(start);
-    const result: Obj = start > 0 ? { selections: kept, omitted: start } : { selections: kept };
-    const response: Obj = { v: 14, ok: true, result };
+    const result: Obj = start > 0 ? { selections: kept, omitted: start, ...doc } : { selections: kept, ...doc };
+    const response: Obj = { v, ok: true, result };
     if (Buffer.byteLength(`${JSON.stringify(response)}\n`, "utf8") <= 64 * 1024) return response;
   }
   const omitted = mapped.length - 1;
-  return { v: 14, ok: true, result: omitted > 0 ? { selections: [mapped[mapped.length - 1]], omitted } : { selections: mapped } };
+  return { v, ok: true, result: omitted > 0 ? { selections: [mapped[mapped.length - 1]], omitted, ...doc } : { selections: mapped, ...doc } };
 }
 
 // The fake is deterministic (session `s_eval`, `op_<n>`, `insp_<n>`) so self-test fixtures can name ids ahead;
@@ -677,6 +694,12 @@ export async function serveFakeApp(o: FakeAppOptions): Promise<FakeApp> {
       const list = o.selections ?? (o.selection ? [o.selection] : []);
       const response = answerV14(line, token, o.root, list, o.conversationToken);
       if (!validActiveV14Response(response)) throw new Error(`the eval fake app built an invalid v14 reply: ${JSON.stringify(response)}`);
+      return response;
+    }
+    if (isObj(parsed) && parsed.v === 15) {
+      const list = o.selections ?? (o.selection ? [o.selection] : []);
+      const response = answerV15(line, token, o.root, list, o.conversationToken);
+      if (!validActiveV15Response(response)) throw new Error(`the eval fake app built an invalid v15 reply: ${JSON.stringify(response)}`);
       return response;
     }
     if (isObj(parsed) && parsed.v === 10) {
