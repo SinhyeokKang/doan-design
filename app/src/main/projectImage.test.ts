@@ -43,6 +43,18 @@ describe("listingFacts", () => {
     return { main, linked };
   };
   const info = (common: string, rel = "."): GitInfo => ({ common, rel, worktrees: [] });
+  // A submodule checkout (gitdir `<super>/.git/modules/mod`) and a --separate-git-dir checkout with a subfolder.
+  const ownGitdirs = () => {
+    const source = join(tmp, `source${n}`), sup = join(tmp, `super${n}`), separate = join(tmp, `separate${n}`), sepGit = join(tmp, `separate${n++}.git`);
+    git("init", "-q", "-b", "main", source);
+    git("-C", source, "commit", "-q", "--allow-empty", "-m", "fixture");
+    git("init", "-q", "-b", "main", sup);
+    git("-C", sup, "-c", "protocol.file.allow=always", "submodule", "add", "-q", source, "mod");
+    git("init", "-q", "-b", "main", "--separate-git-dir", sepGit, separate);
+    git("-C", separate, "commit", "-q", "--allow-empty", "-m", "fixture");
+    mkdirSync(join(separate, "apps/doan"), { recursive: true });
+    return { submodule: join(sup, "mod"), subGit: join(sup, ".git/modules/mod"), separate, sepGit };
+  };
 
   test("no Git: the folder itself", () => {
     expect(listingFacts("/scratch/notes", undefined, "not_git")).toEqual({ root: "/scratch/notes", git: false, mainExists: false });
@@ -72,6 +84,26 @@ describe("listingFacts", () => {
     expect(listingFacts(join(tmp, "nothing-here"), undefined, undefined)).toEqual({ root: join(tmp, "nothing-here"), git: true, mainExists: false });
   });
 
+  // A checkout whose gitdir is the common directory itself is a main checkout, wherever that directory is.
+  test("a submodule and a --separate-git-dir checkout are their own main checkout", () => {
+    const { submodule, subGit, separate, sepGit } = ownGitdirs();
+    expect(listingFacts(submodule, info(subGit), undefined)).toEqual({ root: submodule, git: true, main: submodule, mainExists: true, checkout: submodule });
+    expect(listingFacts(join(separate, "apps/doan"), info(sepGit, "apps/doan"), undefined)).toEqual({ root: join(separate, "apps/doan"), git: true, main: join(separate, "apps/doan"), mainExists: true, checkout: separate });
+  });
+
+  test("a linked worktree of a --separate-git-dir repository names no main checkout", () => {
+    const { separate, sepGit } = ownGitdirs();
+    const linked = join(tmp, `seplinked${n++}`);
+    git("-C", separate, "worktree", "add", "-q", "-b", `sep${n}`, linked);
+    expect(listingFacts(linked, info(sepGit), undefined)).toEqual({ root: linked, git: true, mainExists: false });
+  });
+
+  test("a pruned worktree link whose main checkout still exists is not main missing", () => {
+    const { main, linked } = worktrees();
+    rmSync(join(main, ".git/worktrees"), { recursive: true });
+    expect(listingFacts(linked, undefined, "git_unreadable")).toEqual({ root: linked, git: true, main, mainExists: true, checkout: main });
+  });
+
   // A problem row has no listing (`doan ls` gave no git info), so the facts come from the Git metadata on disk.
   describe("diskFacts", () => {
     const home = "/nonexistent-home";
@@ -92,6 +124,18 @@ describe("listingFacts", () => {
       const { main, linked } = worktrees();
       rmSync(main, { recursive: true });
       expect(diskFacts(linked, home)).toEqual({ root: linked, git: true, main, mainExists: false });
+    });
+
+    test("a submodule and a --separate-git-dir checkout read from disk are their own main checkout", () => {
+      const { submodule, separate } = ownGitdirs();
+      expect(diskFacts(submodule, home)).toEqual({ root: submodule, git: true, main: submodule, mainExists: true, checkout: submodule });
+      expect(diskFacts(join(separate, "apps/doan"), home)).toEqual({ root: join(separate, "apps/doan"), git: true, main: join(separate, "apps/doan"), mainExists: true, checkout: separate });
+    });
+
+    test("a pruned worktree link read from disk names its main checkout, which still exists", () => {
+      const { main, linked } = worktrees();
+      rmSync(join(main, ".git/worktrees"), { recursive: true });
+      expect(diskFacts(linked, home)).toEqual({ root: linked, git: true, main, mainExists: true, checkout: main });
     });
 
     test("no Git: the folder itself; a repository at or above home does not count", () => {
@@ -123,13 +167,14 @@ test("the image's name and the CLI's temporary names are project-image names", (
 });
 
 describe("checkProjectImage", () => {
-  test("takes a PNG whose IHDR sides are 1..8192", () => {
-    for (const [w, h] of [[256, 256], [1, 1], [8192, 8192], [1, 4000]]) expect(checkProjectImage(pngHeader(w!, h!)), `${w}x${h}`).toBe(true);
+  // The stored file, which the CLI always writes at 256 px: not the source image's 20 MiB and 8192 px.
+  test("takes a PNG whose IHDR sides are 1..1024", () => {
+    for (const [w, h] of [[256, 256], [1, 1], [1024, 1024], [1, 1000]]) expect(checkProjectImage(pngHeader(w!, h!)), `${w}x${h}`).toBe(true);
   });
 
   test("refuses another signature, a missing or odd IHDR, zero or oversized sides and a truncated header", () => {
-    expect(checkProjectImage(pngHeader(8193, 10))).toBe(false);
-    expect(checkProjectImage(pngHeader(10, 30000))).toBe(false);
+    expect(checkProjectImage(pngHeader(1025, 10))).toBe(false);
+    expect(checkProjectImage(pngHeader(10, 8192))).toBe(false);
     expect(checkProjectImage(pngHeader(0, 10))).toBe(false);
     expect(checkProjectImage(pngHeader(256, 256).subarray(0, 23))).toBe(false);
     const jpeg = pngHeader(256, 256); jpeg.set([0xff, 0xd8, 0xff, 0xe0]);
@@ -140,7 +185,8 @@ describe("checkProjectImage", () => {
     expect(checkProjectImage(length)).toBe(false);
   });
 
-  test("refuses more than 20 MB", () => {
+  test("refuses more than 1 MiB", () => {
+    expect(PROJECT_IMAGE_MAX_BYTES).toBe(1024 * 1024);
     expect(checkProjectImage(pngHeader(256, 256, PROJECT_IMAGE_MAX_BYTES - 33))).toBe(true);
     expect(checkProjectImage(pngHeader(256, 256, PROJECT_IMAGE_MAX_BYTES - 32))).toBe(false);
   });
@@ -175,6 +221,12 @@ describe("readProjectImage", () => {
     expect(readProjectImage(root(r => symlinkSync(join(real, ".doan"), join(r, ".doan"))))).toBeNull();
     expect(readProjectImage(root(r => mkdirSync(join(r, ".doan/thumbnail.png"), { recursive: true })))).toBeNull();
     expect(readProjectImage(join(tmp, "gone"))).toBeNull();
+  });
+
+  test("a file over the stored-file cap reads as none", () => {
+    for (const bytes of [pngHeader(2048, 2048), pngHeader(256, 256, PROJECT_IMAGE_MAX_BYTES)]) {
+      expect(readProjectImage(root(r => { mkdirSync(join(r, ".doan")); writeFileSync(join(r, ".doan/thumbnail.png"), bytes); }))).toBeNull();
+    }
   });
 
   test("a FIFO at the name reads as none at once", async () => {

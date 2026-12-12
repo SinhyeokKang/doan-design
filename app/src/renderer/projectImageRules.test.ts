@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { ProjectImage } from "../main/projectImage";
-import { IMAGE_MENU_ITEMS, imageDragAccepted, imageRow, imageDropFile, imageWellView, projectImageFailure, thumbnailView, type DragItem } from "./projectImageRules";
+import { IMAGE_MENU_ITEMS, imageDragAccepted, imageRoot, imageRow, imageDropFile, imageWellView, projectImageFailure, thumbnailView, type DragItem } from "./projectImageRules";
 
 const HOME = "/Users/ada";
 const available: ProjectImage = { kind: "available", root: "/Users/ada/code/acme-web", path: "/Users/ada/code/acme-web/.doan/thumbnail.png" };
@@ -144,5 +144,15 @@ describe("imageRow: the row a project card's thumbnail reads", () => {
     const rows = [{ path: "/w", kind: "notFound" as const }, { path: "/m", kind: "loading" as const }];
     expect(imageRow(rows)).toBe(rows[0]);
     expect(imageRow([])).toBeUndefined();
+  });
+});
+
+describe("imageRoot: the folder a worktree's own thumbnail reads", () => {
+  test("its own row when that carries an image state, else the project's image row, else itself", () => {
+    const rows = [{ path: "/w", kind: "loading" as const }, { path: "/m", kind: "list" as const, servedRev: 0, canvases: [], projectImage: withImage }];
+    expect(imageRoot(rows, "/w")).toBe("/m");
+    expect(imageRoot([{ ...rows[0]!, projectImage: available }, rows[1]!], "/w")).toBe("/w");
+    expect(imageRoot([{ path: "/w", kind: "loading" }], "/w")).toBe("/w");
+    expect(imageRoot([], "/w")).toBe("/w");
   });
 });

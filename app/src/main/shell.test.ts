@@ -1471,6 +1471,10 @@ describe("project image", () => {
     const { shell } = await start();
     await shell.store([worktree]);
     await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toEqual({ kind: "unavailable", reason: "mainNotSetUp", main }), until);
+    // Watched as the candidate, but no stored folder shows it: its file is not served.
+    mkdirSync(join(main, ".doan"));
+    writeFileSync(join(main, ".doan/thumbnail.png"), image(256));
+    expect(shell.projectImage(main)).toBeNull();
     await vi.waitFor(() => {
       writeRepo(main);
       expect(imageOf(shell.entries(), worktree)).toMatchObject({ kind: "available", root: main });
