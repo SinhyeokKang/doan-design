@@ -27,6 +27,10 @@ import {
   validateRenderCheckV13Response,
   validateActiveV14Request,
   validateActiveV14Response,
+  validateActiveV15Request,
+  validateActiveV15Response,
+  validateOpenDocRequest,
+  validateOpenDocResponse,
   validateWorkRequest,
   validateWorkResponse,
 } from "./validate";
@@ -68,6 +72,10 @@ const groups: { name: string; validate: Validate }[] = [
   { name: "app-socket-v13/response", validate: validateRenderCheckV13Response },
   { name: "app-socket-v14/request", validate: validateActiveV14Request },
   { name: "app-socket-v14/response", validate: validateActiveV14Response },
+  { name: "app-socket-v15/request", validate: validateActiveV15Request },
+  { name: "app-socket-v15/response", validate: validateActiveV15Response },
+  { name: "app-socket-v16/request", validate: validateOpenDocRequest },
+  { name: "app-socket-v16/response", validate: validateOpenDocResponse },
 ];
 
 for (const { name, validate } of groups) {
@@ -435,5 +443,22 @@ describe("open-link cases", () => {
       expect(url.searchParams.get("canvas")).toBe(entry.path);
       expect(url.searchParams.get("frame") ?? undefined).toBe(entry.frame);
     });
+  }
+});
+
+describe("app-socket v15 and v16 stay apart from v14 and v4", () => {
+  const pairs: { label: string; dir: string; validate: Validate; other: string; otherValidate: Validate }[] = [
+    { label: "v15 request", dir: "app-socket-v15/request", validate: validateActiveV15Request, other: "app-socket-v14/request", otherValidate: validateActiveV14Request },
+    { label: "v15 response", dir: "app-socket-v15/response", validate: validateActiveV15Response, other: "app-socket-v14/response", otherValidate: validateActiveV14Response },
+    { label: "v16 request", dir: "app-socket-v16/request", validate: validateOpenDocRequest, other: "app-socket-v4/request", otherValidate: validateOpenRequest },
+    { label: "v16 response", dir: "app-socket-v16/response", validate: validateOpenDocResponse, other: "app-socket-v4/response", otherValidate: validateOpenResponse },
+  ];
+  for (const { label, dir, validate, other, otherValidate } of pairs) {
+    for (const file of fixtureFiles(other, "valid")) {
+      test(`${other} ${file} is not ${label}`, () => expect(validate(readJson(new URL(file, fixtureDirectory(other, "valid"))))).toBe(false));
+    }
+    for (const file of fixtureFiles(dir, "valid")) {
+      test(`${label} ${file} is not ${other}`, () => expect(otherValidate(readJson(new URL(file, fixtureDirectory(dir, "valid"))))).toBe(false));
+    }
   }
 });

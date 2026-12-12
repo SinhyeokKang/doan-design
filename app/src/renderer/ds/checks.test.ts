@@ -45,6 +45,8 @@ const violetAllowed = [
   ".preset-popover .group-tabs button svg",
   ".home-composer .composer",
   ".drop-target",
+  // Project Settings' ImageWell takes the composer's drop outline.
+  ".project-image-well.is-drop",
   // Where a dragged canvas chip will land in a composer.
   ".drop-caret",
   ".row-slot.permission",

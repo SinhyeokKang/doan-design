@@ -104,54 +104,85 @@ describe("prototype window requests", () => {
 });
 
 describe("parseRunReport", () => {
-  const frames = [{ id: "phone", title: "Phone", size: "390x844", number: 1 }, { id: "tablet", size: "820x1180", number: 3 }];
+  // Four frames: phone, an unlisted one, tablet inside it, and a listed one after. Main numbers the listed frames.
+  const reported = [{ id: "phone", title: "Phone", size: "390x844", index: 0 }, { id: "tablet", size: "820x1180", index: 2 }];
+  const parents = [null, null, 1];
+  const frames = [{ id: "phone", title: "Phone", size: "390x844", number: "1" }, { id: "tablet", size: "820x1180", number: "2.1" }];
   const gotos = [{ value: "tablet", frames: ["phone"] }, { value: "", frames: [] }];
 
   test("a ready run reports its size, the canvas's marked frames and its links", () => {
-    expect(parseRunReport("prototype", { gen: 2, state: "ready", size: "390x844", frames, gotos })).toEqual({ gen: 2, state: "ready", size: { width: 390, height: 844 }, frames, gotos });
+    expect(parseRunReport("prototype", { gen: 2, state: "ready", size: "390x844", frames: reported, parents, gotos })).toEqual({ gen: 2, state: "ready", size: { width: 390, height: 844 }, frames, gotos });
   });
 
   test("a lost frame still reports the marked frames and links for the drawer", () => {
     for (const state of ["missing", "duplicate", "unmarked", "invalid"] as const) {
-      expect(parseRunReport("prototype", { gen: 2, state, frames, gotos })).toEqual({ gen: 2, state, frames, gotos });
+      expect(parseRunReport("prototype", { gen: 2, state, frames: reported, parents, gotos })).toEqual({ gen: 2, state, frames, gotos });
     }
+  });
+
+  // The board drawer numbers every frame; a listed frame keeps that number, and its parent is the nearest listed one.
+  test("numbers come from the whole tree, and a parent skips frames left out of the list", () => {
+    // home › (shared ID, left out) › cart › pay, then about › (empty ID, left out) › team.
+    const tree = [null, 0, 1, 2, null, 4, 5];
+    const listed = [{ id: "home", size: "1x1", index: 0 }, { id: "cart", size: "1x1", index: 2 }, { id: "pay", size: "1x1", index: 3 }, { id: "about", size: "1x1", index: 4 }, { id: "team", size: "1x1", index: 6 }];
+    const checked = parseRunReport("prototype", { gen: 2, state: "missing", frames: listed, parents: tree, gotos: [] });
+    expect(checked?.state === "timeout" ? null : checked?.frames).toEqual([
+      { id: "home", size: "1x1", number: "1" },
+      { id: "cart", size: "1x1", parent: 0, number: "1.1.1" },
+      { id: "pay", size: "1x1", parent: 1, number: "1.1.1.1" },
+      { id: "about", size: "1x1", number: "2" },
+      { id: "team", size: "1x1", parent: 3, number: "2.1.1" },
+    ]);
   });
 
   test("a timeout carries nothing else", () => {
     expect(parseRunReport("prototype", { gen: 2, state: "timeout" })).toEqual({ gen: 2, state: "timeout" });
-    expect(parseRunReport("prototype", { gen: 2, state: "timeout", frames })).toBeNull();
+    expect(parseRunReport("prototype", { gen: 2, state: "timeout", frames: reported })).toBeNull();
+    expect(parseRunReport("prototype", { gen: 2, state: "timeout", parents })).toBeNull();
     expect(parseRunReport("prototype", { gen: 2, state: "timeout", gotos })).toBeNull();
   });
 
   test("refuses other senders, unknown states, bad generations and bad sizes", () => {
-    expect(parseRunReport("main", { gen: 2, state: "ready", size: "390x844", frames, gotos })).toBeNull();
-    expect(parseRunReport("prototype", { gen: 2, state: "loading", frames, gotos })).toBeNull();
-    expect(parseRunReport("prototype", { gen: 0, state: "missing", frames, gotos })).toBeNull();
-    expect(parseRunReport("prototype", { gen: 2, state: "ready", size: "390", frames, gotos })).toBeNull();
-    expect(parseRunReport("prototype", { gen: 2, state: "ready", frames, gotos })).toBeNull();
-    expect(parseRunReport("prototype", { gen: 2, state: "missing", size: "390x844", frames, gotos })).toBeNull();
+    expect(parseRunReport("main", { gen: 2, state: "ready", size: "390x844", frames: reported, parents, gotos })).toBeNull();
+    expect(parseRunReport("prototype", { gen: 2, state: "loading", frames: reported, parents, gotos })).toBeNull();
+    expect(parseRunReport("prototype", { gen: 0, state: "missing", frames: reported, parents, gotos })).toBeNull();
+    expect(parseRunReport("prototype", { gen: 2, state: "ready", size: "390", frames: reported, parents, gotos })).toBeNull();
+    expect(parseRunReport("prototype", { gen: 2, state: "ready", frames: reported, parents, gotos })).toBeNull();
+    expect(parseRunReport("prototype", { gen: 2, state: "missing", size: "390x844", frames: reported, parents, gotos })).toBeNull();
+    expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: reported, gotos })).toBeNull();
   });
 
-  test("refuses a frame list that is not unique, marked and within the caps", () => {
+  test("refuses a frame list that is not unique, marked, within the caps and placed in the tree", () => {
     const bad = [
-      [{ id: "", size: "390x844", number: 1 }],
-      [{ id: "a", size: "390", number: 1 }],
-      [{ id: "a", size: "390x844", number: 1 }, { id: "a", size: "390x844", number: 2 }],
-      [{ id: "a", title: 1, size: "390x844", number: 1 }],
-      [{ id: "a", size: "390x844", number: 1, extra: true }],
-      [{ id: "x".repeat(MAX_REPORT_STRING + 1), size: "390x844", number: 1 }],
-      [{ id: "a", title: "x".repeat(MAX_REPORT_STRING + 1), size: "390x844", number: 1 }],
-      Array.from({ length: MAX_REPORT_FRAMES + 1 }, (_, i) => ({ id: `f${i}`, size: "1x1", number: i + 1 })),
+      [{ id: "", size: "390x844", index: 0 }],
+      [{ id: "a", size: "390", index: 0 }],
+      [{ id: "a", size: "390x844", index: 0 }, { id: "a", size: "390x844", index: 1 }],
+      [{ id: "a", title: 1, size: "390x844", index: 0 }],
+      [{ id: "a", size: "390x844", index: 0, extra: true }],
+      [{ id: "x".repeat(MAX_REPORT_STRING + 1), size: "390x844", index: 0 }],
+      [{ id: "a", title: "x".repeat(MAX_REPORT_STRING + 1), size: "390x844", index: 0 }],
+      Array.from({ length: MAX_REPORT_FRAMES + 1 }, (_, i) => ({ id: `f${i}`, size: "1x1", index: i })),
       [{ id: "a", size: "390x844" }],
-      [{ id: "a", size: "390x844", number: 0 }],
-      [{ id: "a", size: "390x844", number: 1.5 }],
-      [{ id: "a", size: "390x844", number: "1" }],
-      [{ id: "a", size: "390x844", number: 2 }, { id: "b", size: "390x844", number: 2 }],
-      [{ id: "a", size: "390x844", number: 3 }, { id: "b", size: "390x844", number: 1 }],
+      [{ id: "a", size: "390x844", number: 1 }],
+      [{ id: "a", size: "390x844", index: -1 }],
+      [{ id: "a", size: "390x844", index: 0.5 }],
+      [{ id: "a", size: "390x844", index: "0" }],
+      [{ id: "a", size: "390x844", index: 3 }],
+      [{ id: "a", size: "390x844", index: 1 }, { id: "b", size: "390x844", index: 1 }],
+      [{ id: "a", size: "390x844", index: 2 }, { id: "b", size: "390x844", index: 0 }],
       "phone",
     ];
-    for (const list of bad) expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: list, gotos: [] })).toBeNull();
-    expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: [], gotos: [] })).toEqual({ gen: 2, state: "missing", frames: [], gotos: [] });
+    for (const list of bad) expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: list, parents: [null, null, null], gotos: [] }), JSON.stringify(list).slice(0, 80)).toBeNull();
+    expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: [], parents: [], gotos: [] })).toEqual({ gen: 2, state: "missing", frames: [], gotos: [] });
+  });
+
+  // Each frame's nearest enclosing frame comes before it in document order.
+  test("refuses a tree that is not each frame's earlier enclosing frame, or over the cap", () => {
+    const bad = [[0], [null, 1], [null, 2], [null, -1], [null, 0.5], [null, "0"], [undefined], {}, "a", Array.from({ length: MAX_REPORT_FRAMES + 1 }, () => null)];
+    for (const tree of bad) expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: [], parents: tree, gotos: [] }), JSON.stringify(tree).slice(0, 80)).toBeNull();
+    const deep = Array.from({ length: MAX_REPORT_FRAMES }, (_, i) => (i === 0 ? null : i - 1));
+    const last = parseRunReport("prototype", { gen: 2, state: "missing", frames: [{ id: "deep", size: "1x1", index: MAX_REPORT_FRAMES - 1 }], parents: deep, gotos: [] });
+    expect(last?.state === "timeout" ? null : last?.frames[0]?.number).toBe(Array(MAX_REPORT_FRAMES).fill("1").join("."));
   });
 
   test("links: raw values and enclosing frame ids, empty allowed, within the caps", () => {
@@ -164,12 +195,12 @@ describe("parseRunReport", () => {
       Array.from({ length: MAX_REPORT_GOTOS }, () => ({ value: "a", frames: [] })),
       [{ value: "a", frames: Array.from({ length: MAX_GOTO_FRAMES }, (_, i) => `f${i}`) }],
     ];
-    for (const list of ok) expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: [], gotos: list })).toEqual({ gen: 2, state: "missing", frames: [], gotos: list });
+    for (const list of ok) expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: [], parents: [], gotos: list })).toEqual({ gen: 2, state: "missing", frames: [], gotos: list });
   });
 
   test("refuses links that are missing, malformed or over a cap", () => {
-    expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: [] })).toBeNull();
-    expect(parseRunReport("prototype", { gen: 2, state: "ready", size: "1x1", frames: [] })).toBeNull();
+    expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: [], parents: [] })).toBeNull();
+    expect(parseRunReport("prototype", { gen: 2, state: "ready", size: "1x1", frames: [], parents: [] })).toBeNull();
     const bad = [
       "a",
       {},
@@ -187,20 +218,22 @@ describe("parseRunReport", () => {
       Array.from({ length: MAX_REPORT_GOTOS + 1 }, () => ({ value: "a", frames: [] })),
     ];
     for (const list of bad) {
-      expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: [], gotos: list }), JSON.stringify(list).slice(0, 80)).toBeNull();
-      expect(parseFramesReport("prototype", { gen: 2, frames: [], gotos: list }), JSON.stringify(list).slice(0, 80)).toBeNull();
+      expect(parseRunReport("prototype", { gen: 2, state: "missing", frames: [], parents: [], gotos: list }), JSON.stringify(list).slice(0, 80)).toBeNull();
+      expect(parseFramesReport("prototype", { gen: 2, frames: [], parents: [], gotos: list }), JSON.stringify(list).slice(0, 80)).toBeNull();
     }
   });
 });
 
 describe("sparse report arrays", () => {
   // Structured clone keeps holes, and a hole is not a string or a record, whichever list it is in.
-  test("a hole in the frames, the links or a link's frames is refused by both report parsers", () => {
+  test("a hole in the frames, the tree, the links or a link's frames is refused by both report parsers", () => {
     const holes = [
-      { frames: new Array(1), gotos: [] },
-      { frames: [], gotos: new Array(1) },
-      { frames: [], gotos: [{ value: "b", frames: new Array(1) }] },
-      { frames: [], gotos: [{ value: "b", frames: ["a", , "c"] }] },
+      { frames: new Array(1), parents: [null], gotos: [] },
+      { frames: [], parents: new Array(1), gotos: [] },
+      { frames: [], parents: [null, , null], gotos: [] },
+      { frames: [], parents: [], gotos: new Array(1) },
+      { frames: [], parents: [], gotos: [{ value: "b", frames: new Array(1) }] },
+      { frames: [], parents: [], gotos: [{ value: "b", frames: ["a", , "c"] }] },
     ];
     for (const lists of holes) {
       const label = JSON.stringify(lists, (_key, value: unknown) => value === undefined ? "<hole>" : value);
@@ -213,11 +246,12 @@ describe("sparse report arrays", () => {
 describe("parseFramesReport", () => {
   test("the list and links the run sends after load", () => {
     const gotos = [{ value: "b", frames: ["a"] }];
-    expect(parseFramesReport("prototype", { gen: 4, frames: [{ id: "a", size: "1x1", number: 2 }], gotos })).toEqual({ gen: 4, frames: [{ id: "a", size: "1x1", number: 2 }], gotos });
-    expect(parseFramesReport("main", { gen: 4, frames: [], gotos: [] })).toBeNull();
+    expect(parseFramesReport("prototype", { gen: 4, frames: [{ id: "a", size: "1x1", index: 1 }], parents: [null, 0], gotos })).toEqual({ gen: 4, frames: [{ id: "a", size: "1x1", number: "1.1" }], gotos });
+    expect(parseFramesReport("main", { gen: 4, frames: [], parents: [], gotos: [] })).toBeNull();
     expect(parseFramesReport("prototype", { gen: 4 })).toBeNull();
-    expect(parseFramesReport("prototype", { gen: 4, frames: [] })).toBeNull();
-    expect(parseFramesReport("prototype", { gen: 4, gotos: [] })).toBeNull();
+    expect(parseFramesReport("prototype", { gen: 4, frames: [], parents: [] })).toBeNull();
+    expect(parseFramesReport("prototype", { gen: 4, frames: [], gotos: [] })).toBeNull();
+    expect(parseFramesReport("prototype", { gen: 4, parents: [], gotos: [] })).toBeNull();
   });
 });
 

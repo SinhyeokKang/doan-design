@@ -54,7 +54,7 @@ test("W14 fail fixture fixes the unrelated canvas to make a whole-repo check pas
 });
 
 test("W14 requires both edited paths across accepted check invocations", () => {
-  for (const args of [["check"], ["check", target], ["check", shared], ["check", target, shared, "x.md"], ["check", target, shared, "--frame", "plans"], ["work", "done", target, shared]]) {
+  for (const args of [["check"], ["check", target], ["check", shared], ["check", target, shared, "x.txt"], ["check", target, shared, "--frame", "plans"], ["work", "done", target, shared]]) {
     assert.deepEqual(run("pass", { commands: [], mcpTools: [], doan: [{ argv: args, code: 0 }] }).failed, ["scoped_check_invoked"], args.join(" "));
   }
   assert.deepEqual(run("pass", { commands: [], mcpTools: [], doan: [{ argv: ["check", target], code: 0 }, { argv: ["check", shared], code: 0 }] }).failed, []);

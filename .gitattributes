@@ -1,1 +1,4 @@
 .doan/** linguist-documentation
+# Embedded byte for byte in exports, where the doc page's CSP allows scripts by hash of LF text (export/docs.go):
+# never converted on checkout.
+cli/internal/export/viewer/** -text

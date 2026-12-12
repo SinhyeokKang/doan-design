@@ -295,3 +295,37 @@ describe("fromAppFrame", () => {
     expect(fromAppFrame({ sender: undefined, senderFrame: mainFrame }, { webContents: undefined })).toBe(false);
   });
 });
+
+describe("document page frame boundary", () => {
+  const key = "0123456789abcdef0123456789abcdef";
+  const docPage = `${base}_doan/doc/${key}/.doan/canvases/a.spec.md`;
+  const bundle = `${base}_doan/bundle/doc.js`;
+  const canvas = `${base}${key}/.doan/canvases/a.html`;
+
+  test("the document page and its bundle are no canvas frame, so no canvas script goes in", () => {
+    expect(isCanvasFrame(docPage, base, true)).toBe(false);
+    expect(isCanvasFrame(bundle, base, true)).toBe(false);
+    expect(isCanvasFrame(`${base}${key}/../_doan/doc/${key}/a.md`, base, true)).toBe(false);
+    expect(isCanvasFrame(canvas, base, true)).toBe(true);
+  });
+
+  test("a canvas cannot navigate a frame to the document page or the bundle", () => {
+    expect(allowFrameNavigation(canvas, docPage, base, false)).toBe(false);
+    expect(allowFrameNavigation(canvas, bundle, base, false)).toBe(false);
+    expect(allowFrameNavigation(canvas, `${base}${key}/../_doan/doc/${key}/a.md`, base, false)).toBe(false);
+  });
+
+  test("only the app moves the document iframe: a canvas cannot turn it into a canvas", () => {
+    expect(allowFrameNavigation(docPage, canvas, base, false)).toBe(false);
+    expect(allowFrameNavigation(docPage, `${base}_doan/doc/${key}/b.md`, base, false)).toBe(false);
+    expect(allowFrameNavigation(docPage, canvas, base, true)).toBe(true);
+    expect(allowFrameNavigation(canvas, docPage, base, true)).toBe(true);
+  });
+
+  test("the whole navigation decision refuses a canvas-started move of the app's child frame to the page", () => {
+    const top: FrameLike = { url: "file:///index.html", parent: null };
+    const frame: FrameLike = { url: canvas, parent: top };
+    expect(frameNavigationAllowed({ url: docPage, frame, initiator: frame }, base)).toBe(false);
+    expect(frameNavigationAllowed({ url: docPage, frame, initiator: top }, base)).toBe(true);
+  });
+});

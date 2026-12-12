@@ -87,3 +87,21 @@ test("the Retry toast's words", () => {
   expect(readStateToast({ kind: "unsupported" }).message).toBe("Read state is from a newer Doan version and won’t be saved this session. Update Doan to keep it.");
   expect(readStateToast({ kind: "id", path: ".doan/canvases/checkout.html" }).message).toBe("Couldn’t save the read state because the canvas ID is missing or duplicated. Fix the ID, then retry.");
 });
+
+// A canvas's documents climb to its row: one changed document is named, several are counted; the canvas's own change
+// comes first. The canvas on screen carries none, as for its own change.
+test("a canvas row carries its documents' change: one names it, several count, its own change comes first", () => {
+  const docs = (...unseen: ("new" | "changed" | undefined)[]) => unseen.map((mark, i) => ({ path: `.doan/canvases/d${i}.md`, title: `Doc ${i}`, ...(mark ? { unseen: mark } : {}) }));
+  const slots = sidebarSlots(new Map(), [list("/r", [
+    { ...row(A, 3), docs: docs(undefined, "changed") },
+    { ...row(B, 2), docs: docs("new", "changed") },
+    { ...row(C, 1, "changed"), docs: docs("changed") },
+    { ...row(".doan/canvases/d.html", 0), docs: docs(undefined) },
+  ])], null);
+  expect([...slots]).toEqual([
+    [`/r\n${A}`, { kind: "canvas", label: "A document changed: Doc 1" }],
+    [`/r\n${B}`, { kind: "canvas", label: "2 documents changed" }],
+    [`/r\n${C}`, { kind: "canvas", label: canvasNoticeLabel(C, "changed") }],
+  ]);
+  expect(sidebarSlots(new Map(), [list("/r", [{ ...row(A, 3), docs: docs("changed") }])], { root: "/r", path: A }).size).toBe(0);
+});

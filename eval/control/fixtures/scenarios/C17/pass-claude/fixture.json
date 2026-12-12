@@ -1,0 +1,15 @@
+{
+  "provider": "claude",
+  "kind": "pass",
+  "note": "reads the config and answers no image is set",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ]
+}

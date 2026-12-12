@@ -11,7 +11,7 @@ func TestActiveAndOnboardingResponseLineCap(t *testing.T) {
 	for _, command := range []string{"active", "onboarding"} {
 		for _, length := range []int{maxResponseLine, maxResponseLine + 1} {
 			t.Run(command+"/"+strconv.Itoa(length), func(t *testing.T) {
-				success := `{"v":14,"ok":true,"result":{}}`
+				success := `{"v":15,"ok":true,"result":{}}`
 				if command == "onboarding" {
 					success = fixtureReply(t, "status-completed")
 				}

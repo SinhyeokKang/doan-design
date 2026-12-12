@@ -167,13 +167,13 @@ describe("forwarded reports", () => {
     const own = {}, stale = {};
     const s = show(view());
     s.frames!.set(1, { contentWindow: own } as never);
-    const ready = { gen: 1, state: "ready", size: "390x844", frames: [], gotos: [] };
+    const ready = { gen: 1, state: "ready", size: "390x844", frames: [], parents: [], gotos: [] };
     for (const listener of messages) listener({ source: stale, origin: "null", data: ready });
     expect(api.reportResult).not.toHaveBeenCalled();
     for (const listener of messages) listener({ source: own, origin: "null", data: ready });
     expect(api.reportResult).toHaveBeenCalledExactlyOnceWith(ready);
-    for (const listener of messages) listener({ source: own, origin: "null", data: { gen: 1, frames: [], gotos: [] } });
-    expect(api.reportFrames).toHaveBeenCalledExactlyOnceWith({ gen: 1, frames: [], gotos: [] });
+    for (const listener of messages) listener({ source: own, origin: "null", data: { gen: 1, frames: [], parents: [], gotos: [] } });
+    expect(api.reportFrames).toHaveBeenCalledExactlyOnceWith({ gen: 1, frames: [], parents: [], gotos: [] });
   });
 
   test("a ready run still sends its late drawer list; a run that left the screen is not heard", () => {
@@ -181,7 +181,7 @@ describe("forwarded reports", () => {
     const s = show(view());
     s.frames!.set(1, { contentWindow: own } as never);
     show(view({ phase: "ready" }));
-    for (const listener of messages) listener({ source: own, origin: "null", data: { gen: 1, frames: [], gotos: [] } });
+    for (const listener of messages) listener({ source: own, origin: "null", data: { gen: 1, frames: [], parents: [], gotos: [] } });
     expect(api.reportFrames).toHaveBeenCalledOnce();
     show(view({ gen: 2, phase: "read-failed" }));
     expect(messages).toHaveLength(0);
@@ -501,7 +501,7 @@ describe("focus after a pointer Reload", () => {
 // A link click in the playing frame: the script posts `{gen, goto}`, the window judges it by its own view
 // and either asks main to move, shows the broken link's toast or drops it.
 describe("link moves", () => {
-  const LISTED = [{ id: "checkout", title: "Checkout", size: "390x844", number: 1 }, { id: "account", title: "Account", size: "390x844", number: 2 }];
+  const LISTED = [{ id: "checkout", title: "Checkout", size: "390x844", number: "1" }, { id: "account", title: "Account", size: "390x844", number: "2" }];
   const at = (over: Partial<PrototypeView> = {}) => view({ phase: "ready", frames: LISTED, ...over });
   const iframe = () => ({ focus: vi.fn(), contentWindow: {} });
   const toastText = () => {
@@ -583,7 +583,7 @@ describe("link moves", () => {
     for (const second of ["settings", "checkout"]) {
       hooks.states = []; hooks.refs = []; hooks.effects = []; messages = [];
       render();
-      const frames = [...LISTED, { id: "settings", title: "Settings", size: "390x844", number: 3 }];
+      const frames = [...LISTED, { id: "settings", title: "Settings", size: "390x844", number: "3" }];
       playing({ frames });
       click("account");
       click(second);

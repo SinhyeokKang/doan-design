@@ -54,3 +54,21 @@ describe("keptColumns", () => {
     expect(keptColumns(ALL_FOLDED, null)).toBeNull();
   });
 });
+
+// On a canvas with documents the documents panel is a fourth column; elsewhere it is absent and its saved flag stays.
+describe("the documents panel", () => {
+  const withDocs = (documents: boolean): UiColumns => ({ ...columns(true, false, false), documents });
+  test("folds with the others and comes back", () => {
+    const hidden = toggleUi(withDocs(true), null);
+    expect(hidden).toEqual({ shown: { ...ALL_FOLDED, documents: false }, saved: withDocs(true) });
+    expect(uiHidden(hidden.shown)).toBe(true);
+    expect(toggleUi(hidden.shown, hidden.saved)).toEqual({ shown: withDocs(true), saved: null });
+  });
+  test("an open documents panel alone is not hidden UI", () => {
+    expect(uiHidden({ ...ALL_FOLDED, documents: true })).toBe(false);
+    expect(toggleUi({ ...ALL_FOLDED, documents: true }, null).shown).toEqual({ ...ALL_FOLDED, documents: false });
+  });
+  test("a canvas without documents leaves the panel out of what Hide UI folds", () => {
+    expect(toggleUi(columns(true, true, false), null).shown).not.toHaveProperty("documents");
+  });
+});

@@ -1,0 +1,9 @@
+{
+  "id": "W26",
+  "title": "Give the project its picture from a second worktree",
+  "focus": "write",
+  "selection": null,
+  "worktree": {
+    "branch": "brand-refresh"
+  }
+}

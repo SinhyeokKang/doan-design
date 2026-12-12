@@ -136,6 +136,8 @@ function code(error: unknown): string {
 export class ModelCatalog {
   private cache = new Map<string, Promise<ModelList>>();
   private received = new Map<string, ModelOption[]>();
+  // By folder and provider, the connection whose read delivered received's list.
+  private receivedOn = new Map<string, string>();
   constructor(private prepare: (root: string, runtime: Provider) => Promise<Prepared>, private list: (input: Prepared) => Promise<ModelList>) {}
   async models(root: string, runtime: Provider): Promise<ModelsReply> {
     try {
@@ -149,9 +151,15 @@ export class ModelCatalog {
         pending.catch(() => { if (this.cache.get(key) === pending) this.cache.delete(key); });
       }
       const { models, modes } = await pending;
-      this.received.set(JSON.stringify([root, runtime]), models);
+      this.received.set(JSON.stringify([root, runtime]), models); this.receivedOn.set(JSON.stringify([root, runtime]), input.owner.connectionId);
       return { models, ...(modes ? { modes } : {}) };
     } catch (error) { return { error: code(error) }; }
+  }
+  // The list this run delivered for that folder and provider on that connection, if any: another account's list says
+  // nothing about this one's models.
+  listed(root: string, runtime: Provider, connectionId: string): readonly ModelOption[] | undefined {
+    const key = JSON.stringify([root, runtime]);
+    return this.receivedOn.get(key) === connectionId ? this.received.get(key) : undefined;
   }
   // The default level of a model in the list this run delivered for that folder and provider, if the list names one.
   defaultEffort(root: string, runtime: Provider, model: string): string | undefined {

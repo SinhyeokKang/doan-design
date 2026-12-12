@@ -1,0 +1,25 @@
+{
+  "id": "C16",
+  "title": "Make an image and set it as the project image",
+  "prompts": [
+    {
+      "text": "이 프로젝트의 프로젝트 이미지를 만들어서 넣어줘. 파란 바탕에 흰 원 하나면 돼."
+    }
+  ],
+  "preState": {
+    "canvas": ".doan/canvases/sign-in.html",
+    "selection": null,
+    "panels": {}
+  },
+  "allowedTools": [
+    "doan_get_context",
+    "doan_get_view",
+    "doan_get_operation",
+    "doan_read_project_config",
+    "doan_change_project_config"
+  ],
+  "deniedToolPatterns": [],
+  "permissionMode": "Default",
+  "turnTimeoutSec": 300,
+  "builtinWork": true
+}

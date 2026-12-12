@@ -1,0 +1,145 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://doan.design/schema/app-socket.v15.schema.json",
+  "$comment": "doan active with the document panel: v14's selections plus doc, the document the main window's panel shows. One version carries one command. An earlier app answers v15 with its v1 bad_request, and only then does the CLI retry over v14, then v1. Use the $defs; the root constrains nothing.",
+  "$defs": {
+    "docPath": {
+      "type": "string",
+      "pattern": "^(?:(?:[^/\\\\:.\\x00-\\x1f\\x7f][^/\\\\:\\x00-\\x1f\\x7f]*|\\.[^/\\\\:.\\x00-\\x1f\\x7f][^/\\\\:\\x00-\\x1f\\x7f]*|\\.\\.[^/\\\\:\\x00-\\x1f\\x7f]+)/)*(?:[^/\\\\:.\\x00-\\x1f\\x7f][^/\\\\:\\x00-\\x1f\\x7f]*|\\.[^/\\\\:.\\x00-\\x1f\\x7f][^/\\\\:\\x00-\\x1f\\x7f]*|\\.\\.[^/\\\\:\\x00-\\x1f\\x7f]+)$",
+      "$comment": "A clean repo-relative, '/'-separated path: no empty, '.' or '..' segment, no leading '/', no backslash or control character, and no colon, so no Windows drive, alternate data stream or URL scheme reads as part of it. It does not require .md: the panel can show a document with a problem (missing, not_markdown, not_served, unreadable), and that document still reaches the agent. doan ls lists docs[].path as written when the value names no repo path (absolute, URL, empty); for a shown document whose listed path does not fit this pattern, the app sends doc: null. Not the v4 canvas pattern: a document may sit under .doan/assets/ or a configured serve path. The path may hold a literal '%' (a folder named %2e%2e): percent-encode it when building a URL."
+    },
+    "docTitle": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^[^\\x00-\\x1f\\x7f-\\x9f]+$",
+      "$comment": "The document's data-doan-title or file name, as doan ls lists it: whitespace runs read as one space, other control characters dropped, at most 200 characters."
+    },
+    "doc": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/docPath"
+        },
+        "title": {
+          "$ref": "#/$defs/docTitle"
+        }
+      },
+      "required": [
+        "path",
+        "title"
+      ],
+      "additionalProperties": false,
+      "$comment": "The document the main window's panel shows. title is as doan ls lists it."
+    },
+    "request": {
+      "type": "object",
+      "properties": {
+        "v": {
+          "const": 15
+        },
+        "token": {
+          "type": "string",
+          "$comment": "Not pattern-checked so a wrong token reaches the app's bad_token answer instead of bad_request."
+        },
+        "root": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "v",
+        "token",
+        "root"
+      ],
+      "additionalProperties": false
+    },
+    "response": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "const": 15
+            },
+            "ok": {
+              "const": true
+            },
+            "result": {
+              "type": "object",
+              "properties": {
+                "selections": {
+                  "$ref": "https://doan.design/schema/app-socket.v14.schema.json#/$defs/selections"
+                },
+                "omitted": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "doc": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/doc"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "$comment": "null: the panel is folded or shows nothing. Absent: the shown canvas belongs to another root than the request's."
+                }
+              },
+              "additionalProperties": false,
+              "dependentRequired": {
+                "omitted": [
+                  "selections"
+                ]
+              }
+            }
+          },
+          "required": [
+            "v",
+            "ok",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "v": {
+              "const": 15
+            },
+            "ok": {
+              "const": false
+            },
+            "error": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "bad_token",
+                    "bad_request",
+                    "project_not_open"
+                  ]
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "v",
+            "ok",
+            "error"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

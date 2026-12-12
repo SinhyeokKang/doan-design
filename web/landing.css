@@ -12,12 +12,12 @@ code:not(.win *){font-family:var(--type-family-mono);font-size:.88em;letter-spac
 .wrap{padding-inline:var(--gutter)}
 .page :is(h1,h2):not(.win *){font-weight:500;text-wrap:balance}
 .nav{position:sticky;top:0;z-index:5;height:72px;background:color-mix(in srgb,var(--surface-panel) 86%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
-.nav-in{height:100%;display:flex;align-items:center;padding-inline:40px}
+.nav-in{height:100%;display:flex;align-items:center;justify-content:space-between;padding-inline:40px}
 .pg-logo{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:600;letter-spacing:-.02em}
 .pg-logo img{width:28px;height:28px}
-.links{position:absolute;left:50%;transform:translateX(-50%);display:flex;gap:32px;font-size:15px;color:var(--text-subtle)}
+.links{display:flex;gap:32px;font-size:15px;color:var(--text-subtle)}
 .links a:first-child{color:var(--text-standard)}
-.nav-r{margin-left:auto;display:flex;align-items:center;gap:20px;font-size:15px;color:var(--text-subtle)}
+.nav-r{display:flex;align-items:center;gap:20px;font-size:15px;color:var(--text-subtle)}
 .gh{display:flex;align-items:center;gap:8px}
 .gh .i{color:var(--text-standard)}
 .btn{display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 20px;border-radius:var(--radius-pill);font-size:15px;font-weight:550;letter-spacing:-.01em;white-space:nowrap;transition:background-color .2s}
@@ -245,7 +245,6 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
 @container page (min-width:701px){.stage{height:auto;aspect-ratio:1184/780}}
 @container page (max-width:900px){
   .wrap{padding-inline:40px}
-  .links{gap:24px}.gh span{display:none}
   .hero-row,.split,.end{grid-template-columns:1fr;gap:24px}
   h1{font-size:64px}
   h2{font-size:44px}
@@ -258,8 +257,6 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
 /* ---------- narrow (mobile 390) ---------- */
 @container page (max-width:700px){
   .wrap{padding-inline:20px}
-  .nav{height:60px}.nav-in{padding-inline:20px}
-  .links,.gh span{display:none}
   .hero{padding-top:56px;padding-bottom:40px}
   .hero-row{grid-template-columns:1fr;gap:20px}
   h1{font-size:46px;letter-spacing:-.045em}
@@ -366,3 +363,7 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
 @keyframes mk-enter { from { opacity: 0; transform: translateY(16px); } }
 @keyframes mk-sel { from { opacity: 0; transform: scale(1.04); } }
 @keyframes mk-ripple { 0% { opacity: 1; transform: scale(.3); } 100% { opacity: 0; transform: scale(1.3); } }
+
+/* The nav sits outside .page (full window width), so it follows the viewport, not the page container. */
+@media (max-width:900px){.links{gap:24px}.gh span{display:none}}
+@media (max-width:700px){.nav{height:60px}.nav-in{padding-inline:20px}.links{display:none}}

@@ -89,6 +89,8 @@ func checkInput(r repo.Repository, resolver *repo.Resolver) (check.Input, error)
 	}
 	served = append(served, resolver.SourceScope()...)
 	in.Served = func(p string) bool { return repo.Served(p, served) }
+	docs := newDocReader(r.Root, resolver, in.Served)
+	in.Docs = map[string][]check.Doc{}
 	for _, file := range files {
 		c := file.Model
 		if file.ParseError != nil {
@@ -96,6 +98,9 @@ func checkInput(r repo.Repository, resolver *repo.Resolver) (check.Input, error)
 			continue
 		}
 		in.Canvases = append(in.Canvases, c)
+		if in.Docs[c.Path], e = docs.canvasDocs(c); e != nil {
+			return in, e
+		}
 		for _, frame := range c.Frames {
 			if frame.Implements == nil {
 				continue
@@ -275,6 +280,7 @@ const (
 	checkCanvas checkKind = iota
 	checkCSS
 	checkConfig
+	checkDoc
 )
 
 // checkPathKind reads only the path string, so a path of no accepted kind fails before any canvas is read.
@@ -287,6 +293,8 @@ func checkPathKind(arg string) (checkKind, *Error) {
 		return checkCanvas, nil
 	case filepath.Ext(arg) == ".css":
 		return checkCSS, nil
+	case filepath.Ext(arg) == ".md":
+		return checkDoc, nil
 	case filepath.Base(arg) == "config.json":
 		return checkConfig, nil
 	}
@@ -294,7 +302,7 @@ func checkPathKind(arg string) (checkKind, *Error) {
 }
 
 func pathKindError(arg string) *Error {
-	return usageError("check takes paths inside the repo to canvases (.html), stylesheets (.css) or .doan/config.json: " + arg)
+	return usageError("check takes paths inside the repo to canvases (.html), stylesheets (.css), documents (.md) or .doan/config.json: " + arg)
 }
 
 // checkScope turns check's paths into the canvases to report (nil, for the config, means all) and adds named canvas
@@ -367,6 +375,22 @@ func checkScope(root string, resolver *repo.Resolver, in check.Input, listed, ar
 			}
 			if !found {
 				return nil, usageError("No canvas links or imports " + p)
+			}
+		case checkDoc:
+			// A document no canvas attaches has nothing to check, so it adds no canvas and no finding.
+			p, inside, e := checkCSSPath(root, resolver, arg)
+			if e != nil {
+				return nil, internal(e)
+			}
+			if !inside {
+				return nil, pathKindError(arg)
+			}
+			for c, docs := range in.Docs {
+				for _, d := range docs {
+					if d.Path == p {
+						scope[c] = true
+					}
+				}
 			}
 		}
 	}

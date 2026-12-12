@@ -1,5 +1,6 @@
 import { MAX_FRAMES, type LayoutMessage } from "./canvasMessage";
 import type { CanvasState } from "./CanvasController";
+import { frameDepths, frameNumbers } from "./canvasTree";
 import { frameLabel } from "./canvasView";
 import { playableFrames } from "../main/prototype/playability";
 import { keyLabel } from "./windowPlatform";
@@ -24,7 +25,9 @@ export interface FrameDrawerRow {
   key: string;
   index: number;
   id: string;
-  number: number;
+  // The hierarchical number ("2.1.3"); `depth` is its nesting, 0 at the top level.
+  number: string;
+  depth: number;
   name: string;
   current: boolean;
   // Metadata only: the row still moves to and selects the frame.
@@ -68,9 +71,10 @@ export function frameDrawerView(state: BoardState): FrameDrawerView {
   // A stale index (the layout changed since it was computed) is no current frame.
   const current = state.currentFrame !== null && layout.frames[state.currentFrame] !== undefined ? state.currentFrame : null;
   const playable = playableFrames(layout.frames);
+  const numbers = frameNumbers(layout.frames), depths = frameDepths(layout.frames);
   const rows = layout.frames.map((frame, index): FrameDrawerRow => {
     const label = frameLabel(frame);
-    return { key: keys[index]!, index, id: frame.id, number: index + 1, name: label.title ?? label.id, current: index === current,
+    return { key: keys[index]!, index, id: frame.id, number: numbers[index]!, depth: depths[index]!, name: label.title ?? label.id, current: index === current,
       prototype: playable[index]! };
   });
   const viewing = current === null ? null : rows[current]!;

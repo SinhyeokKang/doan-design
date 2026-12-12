@@ -80,7 +80,7 @@ function clipText(text, max) {
 // The canvas's own scripts share its window and can post anything, so a message is checked field
 // by field and copied (canvasMessage.ts). Only `layout`, `wheel` and `key` exist here; the selection
 // travels on the inspector's own channel (inspectMessage.js). `key` carries the tool keys pressed
-// while focus is in the canvas: Space down and up, V, H and Escape, nothing else.
+// while focus is in the canvas: Space and Z down and up, V, H and Escape, nothing else.
 
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -157,6 +157,10 @@ function parseWheel(data) {
 function parseKey(data) {
   const { key, down } = data;
   if (key === "Space") return typeof down === "boolean" ? { type: "key", key, down } : null;
+  if (key === "Z") {
+    const out = data.out ?? false;
+    return typeof down === "boolean" && typeof out === "boolean" ? { type: "key", key, down, out } : null;
+  }
   if (key === "Escape") return { type: "key", key, repeat: data.repeat === true };
   if (key === "V" || key === "H" || key === "Shift2") return { type: "key", key };
   return null;
@@ -324,11 +328,16 @@ function inOpenOverlay(target) {
 }
 
 // By key position (`code`), so a Korean layout's ㅍ and ㅗ still switch tools and ⇧2 is one key on
-// every layout. A Space release always counts, so a held Space never outlives the key. An open menu or
-// list keeps every printable key. ⇧Space plays and never pans.
+// every layout. A Space or Z release always counts, so a held key never outlives it. An open menu or
+// list keeps every printable key. ⇧Space plays and never pans. Z alone takes ⌥, which zooms out.
 function toolShortcut(event, context) {
-  if (event.type === "keyup") return event.code === "Space" ? { kind: "space", down: false } : null;
+  if (event.type === "keyup") return event.code === "Space" ? { kind: "space", down: false } : event.code === "KeyZ" ? { kind: "zoom", down: false, out: false } : null;
   if (event.type !== "keydown") return null;
+  if (event.code === "KeyZ") {
+    if (!context.canvasPage || event.repeat || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return null;
+    if (event.metaKey || event.ctrlKey || editableTarget(event.target) || inOpenOverlay(event.target)) return null;
+    return { kind: "zoom", down: true, out: event.altKey };
+  }
   const tool = TOOL_KEYS[event.code];
   const zoom = event.code === "Digit2" && event.shiftKey;
   if (tool === undefined && !zoom && event.code !== "Space") return null;
@@ -407,11 +416,12 @@ function groupDigits(count) {
 }
 
 // What the frame drawer shows: its button, its rows and the note after a capped list. Without a
-// layout it says "Frames" and is off; with no frames it says "No frames" and is off.
-function drawerView(frames, total, current) {
+// layout it says "Frames" and is off; with no frames it says "No frames" and is off. `numbers` and
+// `depths` are each frame's hierarchical number and nesting depth (canvasTree.ts), from the caller.
+function drawerView(frames, total, current, numbers, depths) {
   if (frames === null) return { enabled: false, buttonLabel: "Frames", ariaLabel: "Frames", rows: [], note: null };
   if (frames.length === 0) return { enabled: false, buttonLabel: "No frames", ariaLabel: "No frames", rows: [], note: null };
-  const rows = frames.map((frame, index) => ({ index, number: index + 1, name: frameName(frame), current: index === current }));
+  const rows = frames.map((frame, index) => ({ index, number: numbers[index], depth: depths[index], name: frameName(frame), current: index === current }));
   const viewing = current !== null && rows[current] !== undefined ? rows[current] : null;
   const unlisted = total - frames.length;
   return {

@@ -1,0 +1,8 @@
+{
+  "v": 16,
+  "ok": false,
+  "error": {
+    "code": "doc_not_found",
+    "message": "x"
+  }
+}

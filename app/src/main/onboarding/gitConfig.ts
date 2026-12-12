@@ -18,10 +18,14 @@ const MAX_INCLUDE_DEPTH = 10;
 const MAX_INCLUDE_READS = 64;
 const ESCAPES: Record<string, string> = { n: "\n", t: "\t", b: "\b", "\\": "\\", "\"": "\"" };
 
+// One `key = value` line. section and key are lowercased as git compares them; `name` keeps the spelling as written.
+export interface ConfigEntry { section: string; subsection: string | null; key: string; value: string; name: string }
+
 // git-config(1) syntax, slightly looser than git in places. null means the text could not be parsed, so it says
-// nothing about the remotes.
-function parseItems(text: string): Item[] | null {
-  const items: Item[] = [];
+// nothing about the file's settings.
+export function configEntries(text: string): ConfigEntry[] | null {
+  const entries: ConfigEntry[] = [];
+  let written = "";
   let section: string | null = null, subsection: string | null = null, i = 0;
   const at = (offset = 0) => text[i + offset];
   const skipComment = () => { while (i < text.length && at() !== "\n") i++; };
@@ -40,6 +44,7 @@ function parseItems(text: string): Item[] | null {
         const dot = name.indexOf(".");
         section = (dot < 0 ? name : name.slice(0, dot)).toLowerCase();
         if (dot >= 0) subsection = name.slice(dot + 1).toLowerCase();
+        written = dot < 0 ? name : `${name.slice(0, dot)}.${subsection}`;
         i++; continue;
       }
       if (name.includes(".")) return null;
@@ -56,10 +61,10 @@ function parseItems(text: string): Item[] | null {
       }
       if (at() !== "]") return null;
       i++;
-      section = name.toLowerCase(); subsection = sub; continue;
+      section = name.toLowerCase(); subsection = sub; written = `${name}.${sub}`; continue;
     }
     if (!/[A-Za-z]/.test(c) || section === null) return null;
-    const key = /^[A-Za-z][A-Za-z0-9-]*/.exec(text.slice(i))![0].toLowerCase();
+    const spelled = /^[A-Za-z][A-Za-z0-9-]*/.exec(text.slice(i))![0], key = spelled.toLowerCase();
     i += key.length;
     while (at() === " " || at() === "\t") i++;
     let value = "true";
@@ -85,6 +90,16 @@ function parseItems(text: string): Item[] | null {
         value += space + v; space = ""; i++;
       }
     } else if (at() !== undefined && at() !== "\n" && at() !== "\r" && at() !== "#" && at() !== ";") return null;
+    entries.push({ section, subsection, key, value, name: `${written}.${spelled}` });
+  }
+  return entries;
+}
+
+function parseItems(text: string): Item[] | null {
+  const entries = configEntries(text);
+  if (!entries) return null;
+  const items: Item[] = [];
+  for (const { section, subsection, key, value } of entries) {
     if (section === "remote" && subsection !== null && key === "url") items.push({ kind: "remote", name: subsection, url: value });
     else if (section === "extensions" && subsection === null && key === "worktreeconfig" && !GIT_FALSE.includes(value.toLowerCase())) items.push({ kind: "unsupported" });
     else if (section === "url" && subsection !== null && (key === "insteadof" || key === "pushinsteadof")) items.push({ kind: "unsupported" });
@@ -115,6 +130,12 @@ export function gitdirFromLink(root: string, text: string): string | null {
 
 // A linked worktree's .git is a file naming its gitdir, whose commondir points at the shared repository and config.
 function gitConfigLocation(root: string, files?: Set<string>): string | RemoteRead {
+  const dirs = gitDirs(root, files);
+  return "gitDir" in dirs ? join(dirs.commonDir, "config") : dirs;
+}
+
+// The worktree's own git directory (HEAD, index, config.worktree) and the repository's common one, for a worktree top.
+export function gitDirs(root: string, files?: Set<string>): { gitDir: string; commonDir: string } | Extract<RemoteRead, { ok: false }> {
   const dotGit = join(root, ".git");
   files?.add(dotGit);
   let gitDir = dotGit;
@@ -134,8 +155,8 @@ function gitConfigLocation(root: string, files?: Set<string>): string | RemoteRe
   } catch { return { ok: false, reason: "unreadable" }; }
   const common = join(gitDir, "commondir");
   files?.add(common);
-  try { return join(resolve(gitDir, readRegularFileSync(common).trim()), "config"); }
-  catch (error) { return errorCode(error) === "ENOENT" ? join(gitDir, "config") : { ok: false, reason: "unreadable" }; }
+  try { return { gitDir, commonDir: resolve(gitDir, readRegularFileSync(common).trim()) }; }
+  catch (error) { return errorCode(error) === "ENOENT" ? { gitDir, commonDir: gitDir } : { ok: false, reason: "unreadable" }; }
 }
 
 export function readGitRemotes(root: string, home: string = homedir(), observed?: { named?: { name: string; url: string }[]; files?: Set<string> }): RemoteRead {

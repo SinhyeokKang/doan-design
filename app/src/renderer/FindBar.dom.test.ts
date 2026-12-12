@@ -38,6 +38,8 @@ beforeAll(async () => {
         };
         const match = frame => ({ rects: [{ x: 0, y: 0, width: 10, height: 10 }], anchor: { selector: "#a" }, frame });
         window.answer = (query, total, current, frame = "checkout") => listener?.({ query, matches: Array.from({ length: total }, () => match(frame)), current });
+        // The document's host while another page loads: no answer yet.
+        window.pending = query => listener?.({ query, matches: [], current: -1, pending: true });
         // The controller ending the find itself: a link to another document in the canvas iframe.
         window.endFind = () => listener?.({ query: null, matches: [], current: -1 });
         // What the canvas controller's window listener would see: an Esc that reached it, a tool key it would take.
@@ -51,13 +53,13 @@ beforeAll(async () => {
         function Probe() {
           const [bar, setBar] = useState(null);
           const [width, setWidth] = useState(800);
-          window.openBar = (initial, step = 0) => setBar(current => ({ initial, ask: { seq: (current?.ask.seq ?? 0) + 1, step } }));
+          window.openBar = (initial, step = 0, target = "canvas") => setBar(current => ({ initial, target, ask: { seq: (current?.ask.seq ?? 0) + 1, step } }));
           window.ask = step => setBar(current => current && { ...current, ask: { seq: current.ask.seq + 1, step } });
           window.setWidth = setWidth;
           return <TooltipProvider>
             <button id="outside">outside</button>
             <section className="area" id="area" tabIndex={-1} style={{ position: "absolute", left: 0, top: 40, width, height: 600 }}>
-              {bar && <FindBar host={host} initial={bar.initial} ask={bar.ask} frames={frames}
+              {bar && <FindBar target={bar.target} host={host} initial={bar.initial} ask={bar.ask} frames={frames}
                 remember={query => calls.push(["remember", query])}
                 close={() => { calls.push(["close"]); setBar(null); }}
                 ended={() => { calls.push(["ended"]); setBar(null); }}
@@ -367,20 +369,21 @@ test("the controller ending the find while focus is in the bar closes it the way
 // ordinary keydown right after compositionend.
 // One input event: the browser runs microtasks (React's render) between the events but no timer, and the echo comes
 // right after compositionend.
-const endComposition = (frame: Frame, text: string, key: "Enter" | "Escape") => frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate(async (node, [value, name]) => {
+// Windows (Microsoft Korean IME) names the composing keydown "Process"; only its code says which key it was.
+const endComposition = (frame: Frame, text: string, key: "Enter" | "Escape", windows = false) => frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate(async (node, [value, name, process]) => {
   const tick = async () => { for (let i = 0; i < 3; i++) await Promise.resolve(); };
   const input = node as HTMLInputElement;
   input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
   input.value = value!;
   input.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: value }));
   await tick();
-  input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, isComposing: true, keyCode: 229 }));
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: process ? "Process" : name, code: name, bubbles: true, cancelable: true, isComposing: true, keyCode: 229 }));
   input.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: value }));
   await tick();
   input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: value }));
   await tick();
-  input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, keyCode: name === "Enter" ? 13 : 27 }));
-}, [text, key] as const);
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: name, code: name, bubbles: true, cancelable: true, keyCode: name === "Enter" ? 13 : 27 }));
+}, [text, key, windows] as const);
 const press = (frame: Frame, key: "Enter" | "Escape") => frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate((node, name) => {
   node.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, keyCode: name === "Enter" ? 13 : 27 }));
 }, key);
@@ -425,6 +428,48 @@ test("with a step's tooltip open, the echoed Escape leaves the bar open; a later
 });
 
 
+test("Windows: the Enter and Escape that ended a composition (keydown \"Process\") come back once and are dropped", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame);
+  await endComposition(frame, "가나", "Enter", true);
+  expect(await kinds(frame, "find")).toEqual([]);
+  await expect.poll(() => kinds(frame, "find")).toEqual([["find", "가나"]]);
+  await answer(frame, "가나", 2, 0);
+  await frame.waitForTimeout(200);
+  expect(await kinds(frame, "step")).toEqual([]);
+  await endComposition(frame, "가나다", "Escape", true);
+  await frame.waitForTimeout(200);
+  expect(await kinds(frame, "close")).toEqual([]);
+  expect(await kinds(frame, "window-escape")).toEqual([]);
+  await press(frame, "Escape");
+  await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
+});
+
+test("Windows: with a step's tooltip open, the echoed Escape leaves the bar open", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame, "order");
+  await answer(frame, "order", 12, 0);
+  await step(frame, "Next match").hover();
+  await frame.getByRole("tooltip").first().waitFor();
+  await endComposition(frame, "order", "Escape", true);
+  await frame.waitForTimeout(200);
+  expect(await kinds(frame, "close")).toEqual([]);
+  await press(frame, "Escape");
+  await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
+});
+
+test("Windows: an Esc while composing (keydown \"Process\") keeps the field's text", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame, "order");
+  const prevented = await frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate(node => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    const event = new KeyboardEvent("keydown", { key: "Process", code: "Escape", bubbles: true, cancelable: true, isComposing: true, keyCode: 229 });
+    node.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+});
+
 // A search field's Esc clears it by default, and the IME's own Esc reaches the page as that keydown (keyCode 229): with
 // its default left, Esc while composing wiped the query in the app.
 test("an Esc while composing keeps the field's text: its default (a search field's clear) is prevented", { timeout: 60_000 }, async () => {
@@ -437,4 +482,32 @@ test("an Esc while composing keeps the field's text: its default (a search field
     return event.defaultPrevented;
   });
   expect(prevented).toBe(true);
+});
+
+// The same bar searches the document panel's page (DocFindHost): its name says which area it searches.
+test("a bar for the document is named Find in document, and its status names no frame", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await frame.evaluate(() => (window as unknown as { openBar(initial: string, step: number, target: string): void }).openBar("card", 0, "document"));
+  const field = frame.getByRole("searchbox", { name: "Find in document" });
+  await expect.poll(() => field.evaluate(node => node === document.activeElement)).toBe(true);
+  expect(await field.getAttribute("placeholder")).toBe("Find in document");
+  expect(await frame.getByRole("search", { name: "Find in document" }).count()).toBe(1);
+  await answer(frame, "card", 4, 1, null);
+  await expect.poll(() => status(frame)).toBe("2 of 4");
+  expect(await label(frame).textContent()).toBe("2/4");
+});
+
+test("a pending answer (another document loading) drops the count, keeps the bar, and steps send nothing", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await frame.evaluate(() => (window as unknown as { openBar(initial: string, step: number, target: string): void }).openBar("card", 0, "document"));
+  await answer(frame, "card", 3, 0, null);
+  await expect.poll(() => label(frame).count()).toBe(1);
+  await frame.evaluate(() => (window as unknown as { pending(query: string): void }).pending("card"));
+  await expect.poll(() => label(frame).count()).toBe(0);
+  expect(await status(frame)).toBe("");
+  const before = (await kinds(frame, "step")).length;
+  await frame.page().keyboard.press("Enter");
+  expect(await kinds(frame, "step")).toHaveLength(before);
+  expect(await kinds(frame, "close")).toEqual([]);
+  expect(await frame.getByRole("search", { name: "Find in document" }).count()).toBe(1);
 });

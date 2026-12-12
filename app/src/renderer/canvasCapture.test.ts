@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { CAPTURE_LIMIT, CAPTURE_UNAVAILABLE, captureAvailability, captureRect, MIN_CAPTURE } from "./canvasCapture";
+import { CAPTURE_LIMIT, CAPTURE_UNAVAILABLE, captureAvailability } from "./canvasCapture";
+import { captureRect, MIN_CAPTURE } from "./viewport";
 import { READ_ONLY_REASON } from "./canvasPicker";
 
 // Area is in `.area` px.

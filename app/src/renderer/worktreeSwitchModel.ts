@@ -3,6 +3,7 @@ import type { CanvasRow, FolderEntry } from "../main/view";
 import { canvasStem } from "./canvasTree";
 import { cardRow, worktreeLabel, type RowAction } from "./homeCards";
 import { displayPath } from "./projectDisplay";
+import { imageRoot } from "./projectImageRules";
 import { shownFolders } from "./shellNavigation";
 
 export { worktreeLabel };
@@ -39,14 +40,15 @@ export function headerRowState(row: FolderEntry, path: string): RowState {
 }
 
 export type Crumb =
-  | { kind: "project"; label: string }
+  // root: the folder whose project image the crumb draws (imageRoot).
+  | { kind: "project"; label: string; root: string }
   | { kind: "worktree"; model: WorktreeModel; reason: string | null }
   | { kind: "canvas"; label: string; path: string };
 
 export function canvasCrumbs(card: { name: string; rows: readonly FolderEntry[] }, root: string, canvas: CanvasRow | null, home: string | null, slots?: ReadonlyMap<string, SidebarSlot>): Crumb[] {
   const current = card.rows.find(row => row.path === root);
   const listed = current?.kind === "list" && canvas && current.canvases.some(row => row.path === canvas.path);
-  const crumbs: Crumb[] = [{ kind: "project", label: card.name }];
+  const crumbs: Crumb[] = [{ kind: "project", label: card.name, root: imageRoot(card.rows, root) }];
   const model = worktreeSwitchModel(card.rows, root, home, row => headerRowState(row, canvas?.path ?? ""), slots);
   if (model) {
     const reason = current?.kind !== "list" ? "Switching worktrees isn’t available while the canvas can’t be shown."

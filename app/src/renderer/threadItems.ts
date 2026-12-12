@@ -36,7 +36,7 @@ export function interruptedBody(stop: { reason: "user" | "appQuit" | "crashed" }
 export type ThreadItem =
   // `{{n}}` parts point at `anchors` (1-based). `sending`: Send now has it in flight and the history has no event for
   // it yet (seq null).
-  | { kind: "user"; key: string; seq: number | null; parts: MessagePart[]; anchors: readonly Anchor[]; preset: PresetRef | null; skills?: string[]; attachments: SentFile[]; sending?: true }
+  | { kind: "user"; key: string; seq: number | null; parts: MessagePart[]; anchors: readonly Anchor[]; preset: PresetRef | null; skills?: string[]; attachments: SentFile[]; sending?: true; viewing?: string }
   // A stopped or failed turn keeps what arrived and drops the caret.
   | { kind: "agent"; key: string; messageId: string; text: string; streaming: boolean }
   | { kind: "noReply"; key: string }
@@ -322,7 +322,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
   const taskRow = (record: TaskRecord): Extract<ThreadItem, { kind: "task" }> => ({ kind: "task", key: `T${record.turnId}:${record.taskId}`, seq: record.seq, task: endedTask(record, starts) });
   // A record of a turn that already ended goes after that turn's last step group or row, else after its first item.
   const work = new Map<string, ThreadItem>(), firstOf = new Map<string, ThreadItem>(), late = new Map<ThreadItem, ThreadItem[]>();
-  const opened = new Set<string>();
+  const opened = new Set<string>(), continuedDrawn = new Set<string>();
   const agents = new Map<string, Extract<ThreadItem, { kind: "agent" }>>();
   // By turn and request id: a new Codex app-server numbers its requests from 0 again, so ids repeat across turns.
   const permissions = new Map<string, Extract<ThreadItem, { kind: "permission" }>>();
@@ -383,6 +383,9 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
       case "user.message": {
         // The next turn's message comes before its turn.started: an unfinished turn before it was folded.
         if (turn !== null && event.turnId !== turn && !ended.has(turn)) foldCrashed(turn);
+        // A continuation's line goes once above its turn's first message; it belongs to no turn's items.
+        const continued = commands?.continued.get(event.turnId);
+        if (continued && !continuedDrawn.has(event.turnId)) { continuedDrawn.add(event.turnId); push({ kind: "boundary", key: `c${event.turnId}`, label: boundaryLabel(continued, commands!.provider) }); }
         if (event.origin) { push({ kind: "handoffCard", key: `u${event.seq}`, seq: event.seq, origin: event.origin, text: event.text, at: event.at, ...(event.anchors.length ? { anchors: event.anchors } : {}), ...(event.attachments?.length ? { attachments: event.attachments } : {}) }, event.turnId); continue; }
         const attachments = (event.attachments ?? []).map((a): SentFile => a.kind === "directory" ? { name: a.name, kind: a.kind, path: a.path } : { name: a.name, size: a.size, kind: a.kind, path: a.path, ...(a.lines === undefined ? {} : { lines: a.lines }), ...(a.excerpt === undefined ? {} : { excerpt: a.excerpt }) });
         const { preset, skills, body } = splitRequest(event.text, attachments.length);
@@ -390,7 +393,7 @@ export function threadItems(events: readonly ConversationEvent[], root: string, 
         opened.add(event.turnId);
         const command = first && commands?.turns.has(event.turnId) ? /^\/(\S+)/.exec(body)?.[1] : undefined;
         if (command !== undefined) skills.push(command);
-        push({ kind: "user", key: `u${event.seq}`, seq: event.seq, parts: anchorParts(body), anchors: event.anchors, preset, ...(skills.length ? { skills } : {}), attachments }, event.turnId);
+        push({ kind: "user", key: `u${event.seq}`, seq: event.seq, parts: anchorParts(body), anchors: event.anchors, preset, ...(skills.length ? { skills } : {}), attachments, ...(event.viewing ? { viewing: event.viewing.title } : {}) }, event.turnId);
         continue;
       }
       case "turn.started":

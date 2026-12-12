@@ -9,7 +9,7 @@ The discovery half of doan's usability loop: we find where agents struggle with 
 
 ## Usage
 
-- `/agent-eval` — full round: every scenario × both agents, once each. Only the user starts a full round, as a periodic check like `/audit`; no skill, conductor or trigger below runs one.
+- `/agent-eval` — full round: every scenario with Claude Code, once each. Only the user starts a full round, as a periodic check like `/audit`; no skill, conductor or trigger below runs one.
 - `/agent-eval <scenario-id...>` — only those scenarios (re-measuring a fix).
 - `/agent-eval --repeat <id...>` — run a failed scenario twice more to tell a real failure from chance.
 
@@ -26,13 +26,13 @@ Each trigger runs only the scenarios the change affects (`/agent-eval <scenario-
 
 ## Model boundary
 
-A full round runs Claude Code and Codex for real and has the other family's model judge each run (`--agents` narrows a round to one agent; `--no-judge` skips judging). That crossing is permanently allowed for this skill only (AGENTS.md 'Runtime differences'); record the agents and versions used in every round.
+A round runs Claude Code for real and has Claude judge each run (`--agents` defaults to `claude`; `--agents codex` only when the user asks, and Claude judges those too; `--no-judge` skips judging), per AGENTS.md 'Runtime differences'. Record the agents and versions used in every round.
 
 ## Requirements
 
 - The runner and scenarios: `eval/run.ts` and `eval/scenarios/<id>/` (ARCHITECTURE §14).
 - `npm --prefix app run package` done at the HEAD being measured; the runner uses the bundled CLI so agents see what users get. In a fresh worktree run the app setup first (`npm --prefix app ci`, then `node -e "require('electron')"` from `app/`; AGENTS.md 'Commands').
-- `claude` and `codex` on `PATH` and signed in, and `python3.12` on `PATH` (the real-state check and the scenarios' HTML checks use it).
+- `claude` on `PATH` and signed in (`codex` too only for a round the user asked to include Codex), and `python3.12` on `PATH` (the real-state check and the scenarios' HTML checks use it).
 
 ## Steps
 

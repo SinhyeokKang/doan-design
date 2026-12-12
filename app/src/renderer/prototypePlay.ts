@@ -1,7 +1,7 @@
 import type { PlayRequest, PrototypePlaying } from "../main/prototype/ipc";
 import { playability, playableFrames, type Playability, type PlayFrame, type PlaySelection } from "../main/prototype/playability";
 import type { CanvasState } from "./CanvasController";
-import { canvasLabel } from "./canvasTree";
+import { canvasLabel, frameNumbers } from "./canvasTree";
 import { frameLabel } from "./canvasView";
 import { groupDrawer, type DrawerFrame, type DrawerGroup } from "./frameDrawerList";
 import { drawerLabel } from "./prototype/view";
@@ -88,13 +88,14 @@ export function playDrawer(state: PlayState, playing: PrototypePlaying | null): 
   if (open === null) return { label: "", groups: [] };
   const frames = state.layout?.frames ?? [];
   const playable = playableFrames(frames);
+  const numbers = frameNumbers(frames);
   const here = playing !== null && playing.root === open.folder
     && (playing.canvas.id !== undefined ? open.row.id === playing.canvas.id : open.row.id === undefined && open.row.path === playing.canvas.path);
   const rows: DrawerFrame[] = [];
   frames.forEach((frame, index) => {
     if (!playable[index] || frame.prototype === undefined) return;
     const label = frameLabel(frame);
-    rows.push({ key: frame.id, id: frame.id, number: index + 1, name: label.title ?? label.id, current: here && playing.frame === frame.id, mark: frame.prototype });
+    rows.push({ key: frame.id, id: frame.id, number: numbers[index]!, name: label.title ?? label.id, current: here && playing.frame === frame.id, mark: frame.prototype });
   });
   const gotos = (state.layout?.gotos ?? []).map(link => ({ value: link.value, frames: enclosing(frames, link.frame) }));
   return { label: drawerLabel({ canvas: canvasLabel(open.row) }), groups: groupDrawer(rows, gotos) };

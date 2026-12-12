@@ -12,14 +12,14 @@ The control-tool half of doan's usability loop. `/agent-eval` measures the shell
 Runner commands, from the checkout being measured (never against another checkout's app):
 
 - `node eval/control/run.ts --self-test` — fake agent over the recorded/modeled turn fixtures: every scenario's checks, the outcome rule and the judge path. No app, no provider. Run it first; it must print `self-test PASS (<n> scenarios)`.
-- `node eval/control/run.ts --scenarios C1,C3b --agents claude --repeat 2 --round control-eval-<slug>-<yymmdd>` — a real round. Flags: `--scenarios` (at most 12, fewer than the scenarios that exist), `--agents claude,codex` (default both), `--repeat N` (another attempt after `fail`, `timeout` or `setup_error`, up to N; a judge `partial` or `judge_error` is not repeated), `--round` (a name that already exists is refused), `--no-judge` (checks only).
+- `node eval/control/run.ts --scenarios C1,C3b --agents claude --repeat 2 --round control-eval-<slug>-<yymmdd>` — a real round. Flags: `--scenarios` (at most 12, fewer than the scenarios that exist), `--agents claude` (the default; `codex` only when the user asks), `--repeat N` (another attempt after `fail`, `timeout` or `setup_error`, up to N; a judge `partial` or `judge_error` is not repeated), `--round` (a name that already exists is refused), `--no-judge` (checks only).
 - The runner builds the app and CLI from this checkout once per round, launches the main checkout's Electron on the eval profile, and writes the round to `.scratch/control-eval/<round>/` of the checkout being measured (not of the main checkout, whose `.scratch/control-eval/` holds the profile, home and seed; they coincide only when the measured checkout is the main one) (`summary.md`, `results.json`, `preflight/`, one `<id>-<agent>[-n]/` per run with `run.json`, `conversation.json`, `started-<id>.json` for every other conversation in the seed root, `app.log`, `tee/`, `judge.json`).
 
 Always pass a round name that starts with `control-eval`.
 
 ## When to run
 
-Only the scenarios the change affects, to keep the maintainer's quota down; the round notes name the scenarios left out. A full round (every scenario × both agents) only when the user starts it. There is no automatic run before a release, after a Claude Code or Codex version change, or in CI.
+Only the scenarios the change affects, to keep the maintainer's quota down; the round notes name the scenarios left out. A full round (every scenario) only when the user starts it. There is no automatic run before a release, after a Claude Code or Codex version change, or in CI.
 
 - A PR changes a control tool (`app/src/main/controlTools.ts` and what it calls), its description or schema, an app-conversation cue (the text that points an agent at the tools), or a Plan/permission rule for them.
 - Before the last integration of a feature that changes any of those.
@@ -41,7 +41,7 @@ Only the scenarios the change affects, to keep the maintainer's quota down; the 
 
 ## Model boundary
 
-A round runs Claude Code and Codex for real on the lightest models at `high` effort (`eval/control/runner/config.ts`: Claude `haiku`, Codex `gpt-6-luna`) and has the other family judge each run (Claude run → Codex judge, Codex run → Claude judge; `--no-judge` skips it). The crossing is allowed for this skill and `/agent-eval` only (AGENTS.md 'Runtime differences'). Record the agent CLI versions and the models.
+A round runs Claude Code for real on the lightest model at `high` effort (`eval/control/runner/config.ts`: Claude `haiku`; Codex `gpt-6-luna` only in a round the user asked to include Codex) and has Claude judge each run (`--no-judge` skips it), per AGENTS.md 'Runtime differences'. Record the agent CLI versions and the models.
 
 ## Requirements and hard rules
 

@@ -77,17 +77,23 @@ export function commandCard(provider: Provider, name: string): CommandCard {
 // the picker's.
 export const STALE_MODE_CARD: CommandCard = { title: "/review can’t use the new permission mode yet", body: "Send a message first so Codex picks up the permission mode, then run /review again.", action: null };
 
-export function boundaryLabel(kind: BoundaryKind): string {
+// A continuation's label names the provider whose new sign-in took the conversation over.
+export function boundaryLabel(kind: BoundaryKind, provider?: Provider): string {
+  if (kind === "continued" || kind === "continuedEmpty") {
+    const sign = `New ${provider ? PROVIDER_NAMES[provider] : "agent"} sign-in`;
+    return kind === "continued" ? `${sign} — the agent got an excerpt of the messages above` : sign;
+  }
   return kind === "compacted" ? "Context compacted — the agent keeps a summary of messages above" : "Context cleared — the agent won’t see messages above";
 }
 
 // The preset chip stays in the draft but leaves the row, and comes back once the command word is gone.
 export const PRESET_NOTICE = "Presets don’t apply to commands";
 
-// usageStale: the last boundary is a clear and no later turn reported a context value, so the ring shows none until a
-// turn measures the new session.
-export interface ThreadCommands { turns: ReadonlyMap<string, string>; boundaries: ReadonlyMap<string, BoundaryKind>; usageStale: boolean }
-export function threadCommands(provider: Provider, events: readonly ConversationEvent[], boundaries: ReadonlyMap<string, BoundaryKind>): ThreadCommands {
+// usageStale: the last boundary is a clear or a continuation and no later turn reported a context value, so the ring
+// shows none until a turn measures the new session. continued: the continuation boundaries, apart from the command ones
+// since a continued turn may also be a command with its own boundary.
+export interface ThreadCommands { provider: Provider; turns: ReadonlyMap<string, string>; boundaries: ReadonlyMap<string, BoundaryKind>; continued: ReadonlyMap<string, BoundaryKind>; usageStale: boolean }
+export function threadCommands(provider: Provider, events: readonly ConversationEvent[], boundaries: ReadonlyMap<string, BoundaryKind>, continued: ReadonlyMap<string, BoundaryKind> = NO_CONTINUED): ThreadCommands {
   const turns = new Map<string, string>(), order: string[] = [], opened = new Set<string>(), measured = new Set<string>(), replies = replyAnswerTurnIds(events);
   for (const event of events) {
     // A message steered into a turn later is not the turn's command.
@@ -98,10 +104,13 @@ export function threadCommands(provider: Provider, events: readonly Conversation
     }
     if (event.type === "context.usage") measured.add(event.turnId);
   }
-  const cleared = order.filter(turnId => boundaries.get(turnId) === "cleared").at(-1);
-  const after = cleared === undefined ? -1 : order.indexOf(cleared);
-  return { turns, boundaries, usageStale: after !== -1 && !order.slice(after + 1).some(turnId => measured.has(turnId)) };
+  // A clear's new session starts with the turn after it; a continuation's with its own turn.
+  const last = (match: (turnId: string) => boolean) => order.reduce((found, turnId, n) => match(turnId) ? n : found, -1);
+  const cleared = last(turnId => boundaries.get(turnId) === "cleared"), continuedAt = last(turnId => continued.has(turnId));
+  const from = Math.max(cleared === -1 ? -1 : cleared + 1, continuedAt);
+  return { provider, turns, boundaries, continued, usageStale: from !== -1 && !order.slice(from).some(turnId => measured.has(turnId)) };
 }
+const NO_CONTINUED: ReadonlyMap<string, BoundaryKind> = new Map();
 
 // null: the turn keeps the ordinary progress words.
 export function commandTurnLabel(provider: Provider, commands: ThreadCommands, turnId: string): string | null {

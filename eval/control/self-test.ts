@@ -4,7 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { CONTROL_LAYERS, buildControlJudgePrompt, parseJudgement } from "../lib/judge.ts";
 import { cardTool, decideCard, type ProviderCard } from "./cards.ts";
-import { commonChecks, type CheckResult, type ControlCheckCtx, type ControlTurnCtx, type ScenarioCheck } from "./checks.ts";
+import { commonChecks, type ThumbnailFile, type CheckResult, type ControlCheckCtx, type ControlTurnCtx, type ScenarioCheck } from "./checks.ts";
 import { toControlJudgeInput } from "./judge-input.ts";
 import { normalizeClaude, normalizeCodex, type NormalizedTurn, type Provider } from "./normalize.ts";
 import { judgeStep } from "./judging.ts";
@@ -20,7 +20,7 @@ interface FixtureCard { provider: Provider; tool: string; summary?: string; expe
 interface FixtureTurn { tee: string; selectionBefore: string | null; selectionAfter: string | null; windowRaises: number; questions: number }
 // `fails`: the checks a fail fixture is meant to trip, so it cannot fail for an incidental reason; `exact` also requires that
 // no other check fails. `received`: a `received` scenario's started conversations, one tee file each.
-interface Fixture { provider: Provider; kind: "pass" | "fail"; note: string; turns: FixtureTurn[]; received?: { tee: string }[]; cards?: FixtureCard[]; fails?: string[]; exact?: boolean }
+interface Fixture { provider: Provider; kind: "pass" | "fail"; note: string; turns: FixtureTurn[]; endState?: { thumbnail: ThumbnailFile }; received?: { tee: string }[]; cards?: FixtureCard[]; fails?: string[]; exact?: boolean }
 
 export interface SelfTestResult { lines: string[]; problems: string[]; scenarios: number }
 
@@ -58,7 +58,7 @@ async function replay(scenario: LoadedControlScenario, name: string, dir: string
   if (fixture.received !== undefined && !scenario.received) { problems.push(`${where}: received turns for a scenario that is not received`); return null; }
   const normalize = (tee: string) => { const text = readFileSync(join(dir, tee), "utf8"); return fixture.provider === "claude" ? normalizeClaude(text, { effort: "high" }) : normalizeCodex(text); };
   const received = (fixture.received ?? []).map(turn => normalize(turn.tee));
-  const ctx: ControlCheckCtx = { scenarioId: scenario.id, provider: fixture.provider, allowedTools: scenario.allowedTools, turns: turnCtx, ...(scenario.received ? { received } : {}) };
+  const ctx: ControlCheckCtx = { scenarioId: scenario.id, provider: fixture.provider, allowedTools: scenario.allowedTools, turns: turnCtx, ...(scenario.received ? { received } : {}), ...(fixture.endState ? { endState: fixture.endState } : {}) };
   const checks = [...commonChecks(ctx), ...await scenarioChecks(scenario, ctx)];
   const outcome = classifyOutcome({ signedOut: false, setupError: null, timedOut: false, turns, checks });
   const failed = checks.filter(check => !check.pass).map(check => `${check.id} (${check.detail})`);

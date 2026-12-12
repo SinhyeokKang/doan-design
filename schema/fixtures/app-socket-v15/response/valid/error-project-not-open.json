@@ -1,0 +1,8 @@
+{
+  "v": 15,
+  "ok": false,
+  "error": {
+    "code": "project_not_open",
+    "message": "The project is not open in Doan."
+  }
+}

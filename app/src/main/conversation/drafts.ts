@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { MAX_ATTACHMENTS } from "../attachments";
 import { canonicalDirectory, openRegular, readRegular } from "./io";
 import { combineQueued } from "./queue";
-import { anchorTokens, LIMITS, validAnchor } from "./prompt";
+import { anchorTokens, LIMITS, validAnchor, validViewing, type Viewing } from "./prompt";
 import { absolutePath, object } from "./sessions";
 import { validAttachment, validCanvas, validId, validOrigin } from "./store";
 import type { Anchor, AttachmentRecord, Canvas, HandoffOrigin } from "./types";
@@ -12,7 +12,8 @@ import type { Anchor, AttachmentRecord, Canvas, HandoffOrigin } from "./types";
 // started and is not accepted yet; it stays on disk until then, so a crash returns it as a draft instead of losing it.
 // origin: an agent's message (a send), which carries no anchors or files, is never read for {{n}} markers, never joins the
 // person's rows or a draft, and stays queued through failures, give-backs, moves and restarts.
-export interface QueuedItem { itemId: string; text: string; anchors: Anchor[]; attachments: AttachmentRecord[]; sending?: true; origin?: HandoffOrigin }
+// viewing: the panel's document at Send, for the turn that sends it (service.ts flush, sendNow).
+export interface QueuedItem { itemId: string; text: string; anchors: Anchor[]; attachments: AttachmentRecord[]; sending?: true; origin?: HandoffOrigin; viewing?: Viewing }
 // Queued messages that did not go out (the turn failed or stopped, the send was refused, or the app ended first), joined
 // into one draft for the person to edit. reason: "turn_failed", "interrupted", "restarted" or the refused send's code.
 export interface ReturnedDraft { text: string; anchors: Anchor[]; attachments: AttachmentRecord[]; reason: string }
@@ -42,7 +43,7 @@ function agentParts(value: Record<string, unknown>): boolean {
 }
 function queuedItems(value: unknown): value is QueuedItem[] {
   return Array.isArray(value) && [...value].every(item => object(item) && typeof item.itemId === "string" && item.itemId.length > 0 && item.itemId.length <= 64 &&
-    (item.sending === undefined || item.sending === true) && (item.origin === undefined ? parts(item) : agentParts(item)));
+    (item.sending === undefined || item.sending === true) && (item.origin === undefined ? parts(item) && (Reflect.get(item, "viewing") === undefined || validViewing(Reflect.get(item, "viewing"))) : agentParts(item) && item.viewing === undefined));
 }
 // The person's rows, which a give-back joins into the draft; agent rows stay queued.
 export function personRows(items: readonly QueuedItem[]): QueuedItem[] { return items.filter(item => !item.origin); }

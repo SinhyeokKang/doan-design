@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import type { BoundaryKind } from "../main/conversation/commandRecords";
 import type { ConversationEvent, SkillSummary } from "../main/conversation/types";
 import { textSegments } from "./anchorField";
-import { commandTurnLabel, firstTitleMessage, PRESET_NOTICE, queuedCommand, threadCommands } from "./commandView";
+import { boundaryLabel, commandTurnLabel, firstTitleMessage, PRESET_NOTICE, queuedCommand, threadCommands } from "./commandView";
 import { contextRing } from "./contextWindow";
 import { drawerSearchLabel, presetListView, searchDrawer, slashKey, slashQuery, type PresetListReply, type PresetSummary } from "./homeComposer";
 import { fieldHighlightRuns } from "./skillWords";
@@ -226,5 +226,46 @@ describe("titles and queue rows", () => {
     expect(queuedCommand("copilot", "/share now", ["share"])).toBe(true);
     expect(queuedCommand("copilot", "/share now", [])).toBe(false);
     expect(queuedCommand("codex", "Tighten the footer", [])).toBe(false);
+  });
+});
+
+// A message to a conversation another sign-in started goes on in a new session; the thread marks it above that turn's
+// first message, once, and the label says whether the agent got an excerpt.
+describe("continued turns in the thread", () => {
+  const events = () => {
+    seq = 0;
+    return [...message("t1", "Make the hero image larger"), ...answer("t1", "Done."), usage("t1", 42000), done("t1"),
+      ...message("t2", "Now the footer"), ev("t2", { type: "user.message", text: "and the header", anchors: [] }), ...answer("t2", "Both done."), done("t2")];
+  };
+  test("draws one boundary before the continued turn's first message", () => {
+    const list = events();
+    const commands = threadCommands("claude", list, new Map(), new Map([["t2", "continued" as const], ["missing", "continued" as const]]));
+    const items = threadItems(list, "/w", false, commands);
+    expect(items.map(item => item.kind)).toEqual(["user", "agent", "boundary", "user", "user", "agent"]);
+    expect(items[2]).toEqual({ kind: "boundary", key: "ct2", label: "New Claude Code sign-in — the agent got an excerpt of the messages above" });
+  });
+  test("labels a continuation without an excerpt by the sign-in alone", () => {
+    seq = 0;
+    const list = [...message("t1", "first"), done("t1")];
+    const items = threadItems(list, "/w", false, threadCommands("codex", list, new Map(), new Map([["t1", "continuedEmpty" as const]])));
+    expect(items[0]).toEqual({ kind: "boundary", key: "ct1", label: "New Codex sign-in" });
+  });
+  test("keeps both lines when the continued turn was a command with its own boundary", () => {
+    seq = 0;
+    const list = [...message("t1", "hello"), done("t1"), ...message("t2", "/compact"), done("t2")];
+    const commands = threadCommands("claude", list, new Map([["t2", "compacted" as const]]), new Map([["t2", "continued" as const]]));
+    expect(threadItems(list, "/w", false, commands).map(item => item.kind === "boundary" ? item.key : item.kind)).toEqual(["user", "noReply", "ct2", "user", "bt2"]);
+  });
+  test("hides the context value after a continuation until the new session reports one", () => {
+    const list = events();
+    expect(threadCommands("claude", list, new Map(), new Map([["t2", "continued" as const]])).usageStale).toBe(true);
+    const measured = [...list, usage("t2", 1200)];
+    expect(threadCommands("claude", measured, new Map(), new Map([["t2", "continued" as const]])).usageStale).toBe(false);
+    expect(threadCommands("claude", list, new Map()).usageStale).toBe(false);
+  });
+  test("names the boundary labels", () => {
+    expect(boundaryLabel("continued", "grok")).toBe("New Grok Build sign-in — the agent got an excerpt of the messages above");
+    expect(boundaryLabel("continuedEmpty", "copilot")).toBe("New GitHub Copilot sign-in");
+    expect(boundaryLabel("compacted")).toBe("Context compacted — the agent keeps a summary of messages above");
   });
 });

@@ -5,8 +5,8 @@ import { scriptTokens } from "./script-tokens.ts";
 export { scriptTokens } from "./script-tokens.ts";
 
 // Mirror the CLI's flag set (cli/internal/cli/run.go, compared both ways by transcript.test.ts) with its arities.
-export const DOAN_VALUE_FLAGS: readonly string[] = ["repo", "storage", "token-css", "add-serve", "remove-serve", "source-folder", "source-remote", "source-name", "add-source", "remove-source", "frame", "note", "session", "operation", "provider", "request", "path", "url", "destination", "doan-folder", "inspection", "o", "element", "viewport", "dx", "dy"];
-export const DOAN_BOOLEAN_FLAGS: readonly string[] = ["json", "below", "clear-token-css", "clear-source", "spend-copilot-request", "initialize", "git-init", "force", "prototype", "webp", "render"];
+export const DOAN_VALUE_FLAGS: readonly string[] = ["repo", "storage", "token-css", "add-serve", "remove-serve", "source-folder", "source-remote", "source-name", "add-source", "remove-source", "frame", "note", "session", "operation", "provider", "request", "path", "url", "destination", "doan-folder", "inspection", "o", "element", "viewport", "dx", "dy", "thumbnail", "doc"];
+export const DOAN_BOOLEAN_FLAGS: readonly string[] = ["json", "below", "clear-token-css", "clear-source", "spend-copilot-request", "initialize", "git-init", "force", "prototype", "webp", "render", "thumbnail-clear"];
 
 // The commands run.go dispatches (compared both ways by transcript.test.ts). A check that looks for a command names one
 // of these, so a renamed command fails that test instead of leaving an absence check that can never fail.
@@ -16,9 +16,9 @@ export const DOAN_COMMANDS: readonly string[] = ["init", "config", "ls", "skill"
 // flags only as `work update`, and onboarding takes json and its own flags, not repo.
 export const DOAN_COMMAND_FLAGS: Readonly<Record<string, readonly string[]>> = {
   ls: ["below"],
-  config: ["storage", "git-init", "token-css", "clear-token-css", "add-serve", "remove-serve", "add-source", "source-folder", "source-remote", "source-name", "remove-source", "clear-source"],
+  config: ["storage", "git-init", "token-css", "clear-token-css", "add-serve", "remove-serve", "add-source", "source-folder", "source-remote", "source-name", "remove-source", "clear-source", "thumbnail", "thumbnail-clear"],
   init: ["storage", "git-init", "token-css", "source-folder", "source-remote"],
-  open: ["frame", "prototype"],
+  open: ["frame", "prototype", "doc"],
   "work update": ["frame", "note"],
   render: ["frame", "element", "prototype", "viewport"],
   play: ["frame", "viewport", "dx", "dy", "render"],
@@ -48,9 +48,11 @@ function shapeAccepted(positionals: string[], flags: DoanArgs["flags"]): boolean
     case "check": return positionals.slice(1).every(arg => {
       const clean = normalize(arg);
       return arg !== "" && !arg.endsWith("/") && (isAbsolute(arg) || (clean !== ".." && !clean.startsWith(`..${sep}`))) &&
-        (/\.html$/i.test(arg) || arg.endsWith(".css") || basename(arg) === "config.json");
+        (/\.html$/i.test(arg) || arg.endsWith(".css") || arg.endsWith(".md") || basename(arg) === "config.json");
     });
-    case "open": return operands === 1 && frames <= 1 && frameAccepted(last("frame")?.value) && (frames === 1 || !prototype);
+    // openDoc: one --doc, a .md path, never with --prototype.
+    case "open": return operands === 1 && frames <= 1 && frameAccepted(last("frame")?.value) && (frames === 1 || !prototype) &&
+      all("doc").length <= 1 && (all("doc").length === 0 || (!prototype && !!last("doc")?.value?.endsWith(".md")));
     // exportArgs: --webp takes exactly one of --frame and --element and no --prototype; --element needs --webp.
     case "export": return operands === 1 && !!last("o")?.value && frames <= 1 && elements <= 1 && frameAccepted(last("frame")?.value) && frameAccepted(last("element")?.value) &&
       (on("webp") ? !prototype && frames + elements === 1 : elements === 0 && prototype === (frames === 1));

@@ -1,3 +1,5 @@
+import { underDocSegment } from "./serve/docPage";
+
 // Pure decisions for the canvas iframe's security boundary. Kept free of
 // Electron types so they can be tested (and mutation-checked) without a window.
 
@@ -49,11 +51,11 @@ export function childOfTopFrame(frame: FrameLike | null | undefined): boolean {
   return frame !== null && frame !== undefined && isTopFrame(frame.parent);
 }
 
-// `base` is `http://127.0.0.1:<port>/t/<token>/`.
+// `base` is `http://127.0.0.1:<port>/t/<token>/`. The document page and its bundle are no canvas: they get no canvas script.
 export function isCanvasFrame(url: string, base: string, parentIsMain: boolean): boolean {
   if (!parentIsMain) return false;
   const prefix = tokenBase(base);
-  return prefix !== null && parseUnder(url, prefix) !== null;
+  return prefix !== null && parseUnder(url, prefix) !== null && !underDocSegment(url, base);
 }
 
 // The window refuses popups, so a parentless initiator is the app's own main frame setting an iframe src. A missing
@@ -73,10 +75,13 @@ export function navigationGate(frame: FrameLike | null | undefined): "refuse" | 
 
 // The app never builds a src from canvas-sent values, so allowing any token URL does not let a canvas pick another
 // folder. A canvas itself stays under the folder key it is on.
+// Only the app moves a frame to or from the document page: a canvas could otherwise load it as the app's document
+// iframe, or turn that iframe into a canvas whose messages pass the renderer's source check.
 export function allowFrameNavigation(current: string, next: string, base: string, fromApp: boolean): boolean {
   const prefix = tokenBase(base);
   if (prefix === null || parseUnder(next, prefix) === null) return false;
   if (fromApp) return true;
+  if (underDocSegment(next, base) || underDocSegment(current, base)) return false;
   const from = parseUnder(current, prefix);
   if (from === null) return false;
   const key = from.pathname.slice(prefix.path.length).split("/")[0] ?? "";

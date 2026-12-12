@@ -1,6 +1,6 @@
 <h1 align="center">
   <img src="app/resources/icon-rounded.png" alt="" width="64" /><br />
-  Doan
+  <a href="https://doan.design">Doan</a>
 </h1>
 
 <p align="center">
@@ -16,9 +16,9 @@
   An app and CLI for macOS and Windows where Claude Code, Codex, Grok Build, Antigravity or GitHub Copilot writes design drafts as HTML canvases inside your code repo, and you talk to the agent about them, pointing at frames and elements.
 </p>
 
-<h3 align="center"><a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><ins>Download for macOS (Apple silicon)</ins></a> · <a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-windows-x64-setup.exe"><ins>Download for Windows (x64)</ins></a></h3>
+<h3 align="center">Download for <a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><ins>macOS (Apple silicon)</ins></a> · <a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-windows-x64-setup.exe"><ins>Windows (x64)</ins></a></h3>
 
-https://github.com/user-attachments/assets/dee0506d-f5f9-4aa3-a03c-8ade67d2bf9f
+<p align="center"><img src="docs/assets/readme/hero.webp" alt="A short demo of Doan" width="100%" /></p>
 
 ## Why Doan
 

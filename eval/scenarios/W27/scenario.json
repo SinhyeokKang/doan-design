@@ -1,0 +1,10 @@
+{
+  "id": "W27",
+  "title": "Put the logo on a canvas without setting the project picture",
+  "focus": "write",
+  "init": {
+    "tokenCss": ".doan/assets/tokens.css"
+  },
+  "selection": null,
+  "app": true
+}

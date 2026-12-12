@@ -130,6 +130,17 @@ test("sends the selection to main on its dedicated IPC channel", async () => {
   expect(mocks.invoke).toHaveBeenNthCalledWith(2, "selection:set", []);
 });
 
+test("the document panel reports its shown document and passes links to main on their own channels", async () => {
+  const report = { root: "/repo", canvas: ".doan/canvases/a.html", doc: ".doan/canvases/a.spec.md" };
+  await api.documentShown(report);
+  await api.documentShown(null);
+  const link = { root: "/repo", canvas: ".doan/canvases/a.html", url: "http://127.0.0.1:1/t/x/_doan/doc/k/a.md", href: "#top" };
+  await api.docLink(link);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(1, "documents:shown", report);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(2, "documents:shown", null);
+  expect(mocks.invoke).toHaveBeenNthCalledWith(3, "doc:link", link);
+});
+
 test("inspect sends the request to inspect:get as it is", async () => {
   const request = { selectors: ["#a", "#b"], canvas: { root: ROOT, path: ".doan/canvases/a.html" }, seq: 2 };
   await api.inspect(request);
@@ -470,6 +481,11 @@ test("settings page calls use fixed channels and pass their requests as data", a
     [() => api.chooseConfigPath("/repo", "serve", "folder"), ["config:choose", { root: "/repo", kind: "serve", pick: "folder" }]],
     [() => api.writeConfig({ root: "/repo", op: "removeServe", path: "styles" }), ["config:write", { root: "/repo", op: "removeServe", path: "styles" }]],
     [() => api.writeConfig({ root: "/repo", op: "setStorage", storage: "local" }), ["config:write", { root: "/repo", op: "setStorage", storage: "local" }]],
+    [() => api.chooseConfigPath("/repo", "thumbnail"), ["config:choose", { root: "/repo", kind: "thumbnail" }]],
+    [() => api.writeProjectImage({ root: "/repo", op: "setThumbnail", choiceId: "c1" }), ["config:write", { root: "/repo", op: "setThumbnail", choiceId: "c1" }]],
+    [() => api.writeProjectImage({ root: "/repo", op: "setThumbnail", path: "/Users/me/logo.png" }), ["config:write", { root: "/repo", op: "setThumbnail", path: "/Users/me/logo.png" }]],
+    [() => api.writeProjectImage({ root: "/repo", op: "clearThumbnail" }), ["config:write", { root: "/repo", op: "clearThumbnail" }]],
+    [() => api.getProjectImage("/main"), ["projectImage:get", { root: "/main" }]],
   ];
   for (const [call, args] of calls) {
     await call();

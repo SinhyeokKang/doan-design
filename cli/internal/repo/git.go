@@ -247,3 +247,13 @@ func gitLocation(root, home string) (gitPaths, error) {
 	}
 	return gitPaths{tree: tree, gitdir: gitdir, common: common, rel: rel}, nil
 }
+
+// OwnCheckout names root's work tree when its Git directory is the repository's common directory: the checkout is
+// not a linked worktree but its own main checkout, as a submodule or a --separate-git-dir checkout is.
+func OwnCheckout(root, home string) (string, bool) {
+	loc, err := gitLocation(root, home)
+	if err != nil || loc.gitdir != loc.common {
+		return "", false
+	}
+	return loc.tree, true
+}

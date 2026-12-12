@@ -14,21 +14,24 @@ export interface ContextMenuProps {
   // Opens nothing, from the trigger or a point; the trigger stays in the focus order, aria-disabled. A lock that comes
   // while it is open closes it through `setOpen(false)`, so an unlock never reopens it.
   locked?: boolean;
-  // The `…` button, its tooltip and the description it carries while locked. Without one an unseen anchor stands in.
+  // The `…` button, its tooltip and its own description, which stands in for the tooltip's. Without one an unseen anchor
+  // stands in.
   trigger?: { button: ReactElement; tooltip: ReactNode; describedBy?: string | undefined };
   // The menu's accessible name; without it the trigger names the menu, which an unseen anchor cannot.
   label?: string;
   // Classes after the shared opaque surface's (`context-menu`); `compact` is the shared compact size.
   className: string;
   compact?: boolean;
+  // Where a menu its trigger opens lines up with the trigger: its end (default) or its start.
+  align?: "start" | "end";
   // Replaces the default close focus (returnFocus, else the trigger, scrolled only as far as it takes).
   onCloseAutoFocus?(event: Event): void;
   returnFocus?(): HTMLElement | null;
   children: ReactNode;
 }
 
-export function menuPlacement(at: MenuPoint | null): { side: "bottom"; align: "start" | "end"; sideOffset: number } {
-  return at ? { side: "bottom", align: "start", sideOffset: 0 } : { side: "bottom", align: "end", sideOffset: 4 };
+export function menuPlacement(at: MenuPoint | null, align: "start" | "end" = "end"): { side: "bottom"; align: "start" | "end"; sideOffset: number } {
+  return at ? { side: "bottom", align: "start", sideOffset: 0 } : { side: "bottom", align, sideOffset: 4 };
 }
 
 // Radix places the menu by its trigger's rect, so a point menu gives the trigger a zero-size rect at the point while it
@@ -56,12 +59,12 @@ export function contextMenu(props: ContextMenuProps): ReactElement {
     anchorAt(node, shown ? at : null);
     if (node && open && locked) props.setOpen(false);
   };
-  const placement = menuPlacement(at);
+  const placement = menuPlacement(at, props.align);
   return <DropdownMenu.Root open={shown} onOpenChange={value => { if (!value || !locked) props.setOpen(value); }}>
     {/* The unavailable state sits on Radix's trigger, the tooltip trigger's direct child, so the tooltip keeps the reason
         as the button's only description (components/ui/tooltip.tsx 'OwnDescription'). */}
     {trigger
-      ? <Tooltip><TooltipTrigger asChild><DropdownMenu.Trigger asChild ref={ref} aria-disabled={locked || undefined} aria-describedby={trigger.describedBy}>{trigger.button}</DropdownMenu.Trigger></TooltipTrigger>
+      ? <Tooltip><TooltipTrigger asChild><DropdownMenu.Trigger asChild ref={ref} aria-disabled={locked || undefined} aria-describedby={trigger.describedBy} data-own-description={trigger.describedBy === undefined ? undefined : ""}>{trigger.button}</DropdownMenu.Trigger></TooltipTrigger>
         <TooltipContent>{trigger.tooltip}</TooltipContent></Tooltip>
       : <DropdownMenu.Trigger asChild ref={ref}><span className="context-anchor" aria-hidden="true" /></DropdownMenu.Trigger>}
     <DropdownMenu.Portal><DropdownMenu.Content className={`menu doan-floating doan-menu context-menu ${props.className}`} {...(props.compact ? { "data-ui-size": "compact" } : {})}

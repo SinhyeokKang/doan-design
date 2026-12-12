@@ -4,7 +4,7 @@ import type { Anchor } from "../main/conversation/types";
 import type { CanvasChipComposer, CanvasChipScreen } from "./canvasChip";
 import { clip, type CanvasFrameRect } from "./canvasMessage";
 import { targetAnchor } from "./canvasPicker";
-import { frameLabel } from "./canvasTree";
+import { frameNumbers, frameShownName } from "./canvasTree";
 import type { SelectionView } from "./selection";
 import { boardRectToScreen, type Point, type Rect, type View } from "./viewport";
 
@@ -17,27 +17,28 @@ const DRAG_PX = 4;
 export const LABEL_OVERSCAN = 512;
 
 export interface FrameLabel {
-  // The frame's place in the layout's frames, which is also its drawer number less one.
+  // The frame's place in the layout's frames.
   index: number;
   frame: CanvasFrameRect;
+  // The drawer's hierarchical number.
+  number: string;
   // The frame drawer's Play mark.
   playable: boolean;
 }
 
-export function topFrames(frames: readonly CanvasFrameRect[]): FrameLabel[] {
+// Every frame, nested ones included, in layout order: a label's place is its frame's index.
+export function labelTargets(frames: readonly CanvasFrameRect[]): FrameLabel[] {
   const playable = playableFrames(frames);
-  const labels: FrameLabel[] = [];
-  frames.forEach((frame, index) => { if (frame.parent === undefined) labels.push({ index, frame, playable: playable[index]! }); });
-  return labels;
+  const numbers = frameNumbers(frames);
+  return frames.map((frame, index) => ({ index, frame, number: numbers[index]!, playable: playable[index]! }));
 }
 
 // The drawer row's words in two parts: an ellipsis cuts only the name, so the number always shows.
-export function labelParts(label: FrameLabel): { number: string; name: string } {
-  const { number, name } = frameLabel(label.frame, label.index);
-  return { number: `${number}.`, name };
+export function labelParts(label: Pick<FrameLabel, "frame" | "number">): { number: string; name: string } {
+  return { number: `${label.number}.`, name: frameShownName(label.frame) };
 }
 
-export function labelText(label: FrameLabel): string {
+export function labelText(label: Pick<FrameLabel, "frame" | "number">): string {
   const { number, name } = labelParts(label);
   return `${number} ${name}`;
 }
@@ -50,10 +51,44 @@ export function labelPlacement(rect: Rect, view: View): { x: number; y: number; 
 }
 
 // Place only labels near the visible area, retaining a screen-space buffer for panning.
-export function visibleLabelPlacement(rect: Rect, view: View, area: { width: number; height: number }): ReturnType<typeof labelPlacement> {
-  const place = labelPlacement(rect, view);
+function nearView(place: ReturnType<typeof labelPlacement>, area: { width: number; height: number }): ReturnType<typeof labelPlacement> {
   if (place === null || place.x > area.width + LABEL_OVERSCAN || place.x + place.maxWidth < -LABEL_OVERSCAN || place.y > area.height + LABEL_OVERSCAN || place.y + LABEL_HEIGHT < -LABEL_OVERSCAN) return null;
   return place;
+}
+
+// Board px the guide leaves above every frame for its label.
+export const LABEL_ROOM = 32;
+
+type Placement = NonNullable<ReturnType<typeof labelPlacement>>;
+
+// A label and the gap under it, as wide as its frame: the label's widest box and its hit area.
+function bandsOverlap(a: Placement, b: Placement): boolean {
+  const height = LABEL_HEIGHT + LABEL_GAP;
+  return a.x < b.x + b.maxWidth && b.x < a.x + a.maxWidth && a.y < b.y + height && b.y < a.y + height;
+}
+
+// labelPlacement for every label at once, kept only near the visible area. A nested frame's label is left out when the
+// zoom makes its frame's room above too short for a label, or when it would overlap a drawn ancestor's label: the outer
+// label stays. Top-level labels follow labelPlacement and the overscan alone.
+export function labelPlacements(labels: readonly FrameLabel[], view: View, area: { width: number; height: number }): ReturnType<typeof labelPlacement>[] {
+  const roomy = view.scale * LABEL_ROOM >= LABEL_HEIGHT + LABEL_GAP;
+  // The drawn place of each labelled frame by layout index, before the overscan cut, which must not change the result.
+  const drawn = new Map<number, Placement>();
+  const parentOf = new Map(labels.map(label => [label.index, label.frame.parent]));
+  return labels.map(label => {
+    const place = labelPlacement(label.frame, view);
+    if (place === null) return null;
+    if (label.frame.parent !== undefined) {
+      if (!roomy) return null;
+      // A parent always comes earlier, so a walk that does not go down is malformed and ends.
+      for (let at: number | undefined = label.frame.parent, below = label.index; at !== undefined && at < below; below = at, at = parentOf.get(at)) {
+        const outer = drawn.get(at);
+        if (outer !== undefined && bandsOverlap(outer, place)) return null;
+      }
+    }
+    drawn.set(label.index, place);
+    return nearView(place, area);
+  });
 }
 
 // A layout whose frames are all 0 × 0 has not been measured yet, so the last labels stay; one without frames has none.
@@ -62,13 +97,13 @@ export function labelsMeasured(frames: readonly CanvasFrameRect[]): boolean {
 }
 
 // The chip the frame pick reply makes; a frame without an id makes none.
-function labelAnchor(label: FrameLabel): Anchor | null {
+function labelAnchor(label: Pick<FrameLabel, "frame">): Anchor | null {
   const { id, title } = label.frame;
   return targetAnchor({ tag: "", path: [], frame: { id: clip(id).text, ...(title === undefined ? {} : { title: clip(title).text }) } });
 }
 
 // Select picks the frame by index and id together, so a shared or cut id still names its own frame.
-export function labelPress(label: FrameLabel, mode: "select" | "pick"): { kind: "pick-frame"; index: number; id: string } | { kind: "chip"; anchor: Anchor } | null {
+export function labelPress(label: Pick<FrameLabel, "index" | "frame">, mode: "select" | "pick"): { kind: "pick-frame"; index: number; id: string } | { kind: "chip"; anchor: Anchor } | null {
   if (mode === "select") return { kind: "pick-frame", index: label.index, id: label.frame.id };
   const anchor = labelAnchor(label);
   return anchor === null ? null : { kind: "chip", anchor };

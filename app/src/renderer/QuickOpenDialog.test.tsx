@@ -75,7 +75,7 @@ test("an empty query lists the current project's canvases in a workspace and eve
 });
 
 test("result rows: an icon, the name with its matched letters underlined, and a second line with the canvas path or canvas and number", () => {
-  const frame: SearchResult = { kind: "frame", root: "/code/acme-web", path: ".doan/canvases/settings/billing.html", canvasLabel: "billing", label: "Card declined", frameId: "card-declined", frameIndex: 3 };
+  const frame: SearchResult = { kind: "frame", root: "/code/acme-web", path: ".doan/canvases/settings/billing.html", canvasLabel: "billing", label: "Card declined", frameId: "card-declined", frameIndex: 3, number: "4", ancestors: [] };
   const canvas: SearchResult = { kind: "canvas", root: "/code/acme-web", path: ".doan/canvases/reports/team-scorecard.html", canvasLabel: "team-scorecard", label: "team-scorecard" };
   const groups = groupResults([frame, canvas], projectWhere(entries));
   const html = renderToStaticMarkup(<QuickOpenList id="r" query="card" groups={groups} active={0} pick={() => {}} activate={() => {}} />);
@@ -88,6 +88,14 @@ test("result rows: an icon, the name with its matched letters underlined, and a 
   expect(second).toMatch(/<span class="qo-icon" aria-hidden="true"><svg[^>]*lucide-panels-top-left/);
   expect(second).toContain('<span class="qo-name" data-state="closed" data-slot="tooltip-trigger">team-score<mark class="qo-match">card</mark></span>');
   expect(second).toContain('<span class="qo-context">reports/team-scorecard.html</span>');
+});
+
+test("a nested frame found by its enclosing frame underlines that name in the detail line, and its own name carries none", () => {
+  const frame: SearchResult = { kind: "frame", root: "/code/acme-web", path: ".doan/canvases/survey.html", canvasLabel: "survey", label: "설문 폼", frameId: "form", frameIndex: 4, number: "2.1.3", ancestors: ["설문조사", "응답"] };
+  const html = renderToStaticMarkup(<QuickOpenList id="r" query="응답" groups={groupResults([frame], projectWhere(entries))} active={0} pick={() => {}} activate={() => {}} />);
+  expect(html).toContain('aria-label="설문 폼 — survey › 설문조사 › 응답 › 2.1.3 · acme-web · main"');
+  expect(html).toContain('<span class="qo-name" data-state="closed" data-slot="tooltip-trigger">설문 폼</span>');
+  expect(html).toContain('<span class="qo-context">survey › 설문조사 › <mark class="qo-match">응답</mark> › 2.1.3</span>');
 });
 
 test("a canvas result takes its directory's icon: SwatchBook under .doan/ds/, PanelsTopLeft under .doan/canvases/", () => {
@@ -150,7 +158,7 @@ test("option ids and the active row follow the screen order of the groups", () =
 });
 
 test("option ids come from the result key: stable across lists, distinct down to the frame index", () => {
-  const frame = (frameIndex: number): SearchResult => ({ kind: "frame", root: "/a", path: ".doan/canvases/one.html", canvasLabel: "one", label: "dup", frameId: "dup", frameIndex });
+  const frame = (frameIndex: number): SearchResult => ({ kind: "frame", root: "/a", path: ".doan/canvases/one.html", canvasLabel: "one", label: "dup", frameId: "dup", frameIndex, number: String(frameIndex + 1), ancestors: [] });
   expect(optionId("r", frame(0))).toBe(optionId("r", { ...frame(0) }));
   expect(optionId("r", frame(0))).not.toBe(optionId("r", frame(1)));
   expect(optionId("r", frame(0))).toMatch(/^r-[\w-]+$/);

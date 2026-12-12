@@ -802,7 +802,7 @@ func TestOpenNeverPrintsTheTokenOrRuntimePath(t *testing.T) {
 
 func TestHelpListsOpen(t *testing.T) {
 	var out, errout bytes.Buffer
-	if code := Run([]string{"help"}, strings.NewReader(""), &out, &errout); code != 0 || !strings.Contains(out.String(), "  open <canvas path> [--frame <id> [--prototype]]\n") {
+	if code := Run([]string{"help"}, strings.NewReader(""), &out, &errout); code != 0 || !strings.Contains(out.String(), "  open <canvas path> [--frame <id> [--prototype]] [--doc <document path>]\n") {
 		t.Fatal(code, out.String())
 	}
 }
@@ -1102,7 +1102,7 @@ func TestHelpListsPrototypeFlags(t *testing.T) {
 	if code := Run([]string{"help"}, strings.NewReader(""), &out, &errout); code != 0 {
 		t.Fatal(code)
 	}
-	for _, line := range []string{"  open <canvas path> [--frame <id> [--prototype]]\n", "  export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]\n"} {
+	for _, line := range []string{"  open <canvas path> [--frame <id> [--prototype]] [--doc <document path>]\n", "  export <canvas path> [--frame <id> (--prototype|--webp) | --element <doan-id> --webp] -o <file> [--force]\n"} {
 		if !strings.Contains(out.String(), line) {
 			t.Errorf("help lacks %q", line)
 		}

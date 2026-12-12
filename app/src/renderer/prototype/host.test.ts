@@ -144,9 +144,9 @@ describe("forwardedMessage", () => {
   const event = (data: unknown, over: Record<string, unknown> = {}) => ({ source: own, origin: "null", data, ...over });
 
   test("forwards a result and a frame list from the current iframe at the opaque origin for the current gen", () => {
-    const ready = { gen: 3, state: "ready", size: "390x844", frames: [], gotos: [] };
+    const ready = { gen: 3, state: "ready", size: "390x844", frames: [], parents: [], gotos: [] };
     expect(forwardedMessage(event(ready), run)).toEqual({ kind: "result", message: ready });
-    const list = { gen: 3, frames: [{ id: "a", size: "1x1", number: 1 }], gotos: [{ value: "a", frames: ["a"] }] };
+    const list = { gen: 3, frames: [{ id: "a", size: "1x1", index: 0 }], parents: [null], gotos: [{ value: "a", frames: ["a"] }] };
     expect(forwardedMessage(event(list), run)).toEqual({ kind: "frames", message: list });
   });
 
@@ -178,7 +178,7 @@ describe("forwardedMessage", () => {
   });
 
   test("drops another window's, another origin's, an old gen's or a non-object message", () => {
-    const ready = { gen: 3, state: "ready", size: "390x844", frames: [], gotos: [] };
+    const ready = { gen: 3, state: "ready", size: "390x844", frames: [], parents: [], gotos: [] };
     expect(forwardedMessage(event(ready, { source: other }), run)).toBeNull();
     expect(forwardedMessage(event(ready, { source: null }), run)).toBeNull();
     expect(forwardedMessage(event(ready, { origin: "http://127.0.0.1:4000" }), run)).toBeNull();
@@ -189,18 +189,19 @@ describe("forwardedMessage", () => {
 
   // A canvas can post anything structured clone carries under the current gen; IPC would copy it whole into main.
   test("drops a result or frame list that is not the prototype script's shape, an oversized one too", () => {
-    const frame = { id: "a", size: "390x844", number: 1 };
-    const ready = { gen: 3, state: "ready", size: "390x844", frames: [frame], gotos: [] };
+    const frame = { id: "a", size: "390x844", index: 0 };
+    const ready = { gen: 3, state: "ready", size: "390x844", frames: [frame], parents: [null], gotos: [] };
     for (const data of [
       { ...ready, pad: "x".repeat(1_000_000) },
       { ...ready, frames: [{ ...frame, title: "x".repeat(201) }] },
-      { ...ready, frames: Array.from({ length: 1001 }, (_, i) => ({ id: `f${i}`, size: "1x1", number: i + 1 })) },
+      { ...ready, frames: Array.from({ length: 1001 }, (_, i) => ({ id: `f${i}`, size: "1x1", index: i })), parents: Array.from({ length: 1001 }, () => null) },
+      { ...ready, parents: [null, "0"] },
       { ...ready, gotos: [{ value: "a", frames: ["a"], pad: 1 }] },
-      { gen: 3, state: "ready", size: "390x844", frames: [] },
-      { gen: 3, state: "missing", frames: "a", gotos: [] },
+      { gen: 3, state: "ready", size: "390x844", frames: [], gotos: [] },
+      { gen: 3, state: "missing", frames: "a", parents: [], gotos: [] },
       { gen: 3, state: "timeout", extra: 1 },
-      { gen: 3, frames: [frame], gotos: [], pad: "x" },
-      { gen: 3, frames: [frame] },
+      { gen: 3, frames: [frame], parents: [null], gotos: [], pad: "x" },
+      { gen: 3, frames: [frame], parents: [null] },
       { gen: 3 },
     ]) expect(forwardedMessage(event(data), run), JSON.stringify(data).slice(0, 80)).toBeNull();
   });
@@ -208,21 +209,23 @@ describe("forwardedMessage", () => {
   // An array's named own properties pass the shape check, which reads only indices, so the forwarded copy is rebuilt.
   test("forwards only the checked fields, not a named property riding on a list", () => {
     const pad = () => Object.assign([] as unknown[], { pad: "x".repeat(1_000_000) });
-    const frame = { id: "a", size: "390x844", number: 1 };
-    const lists = (frames: unknown[], gotos: unknown[]) => ({ frames, gotos });
+    const frame = { id: "a", size: "390x844", index: 0 };
+    const lists = (frames: unknown[], gotos: unknown[], parents: unknown[] = [null]) => ({ frames, parents, gotos });
     for (const parts of [
       lists(Object.assign(pad(), [frame]), []),
       lists([frame], pad()),
       lists([frame], [{ value: "a", frames: Object.assign(pad(), ["a"]) }]),
+      lists([frame], [], Object.assign(pad(), [null])),
     ]) {
       for (const data of [{ gen: 3, state: "ready", size: "390x844", ...parts }, { gen: 3, state: "missing", ...parts }, { gen: 3, ...parts }]) {
         const forward = forwardedMessage(event(data), run);
         expect(forward).not.toBeNull();
-        const message = forward!.message as { frames: unknown[]; gotos: { frames: unknown[] }[] };
+        const message = forward!.message as { frames: unknown[]; parents: unknown[]; gotos: { frames: unknown[] }[] };
         expect(JSON.stringify(Object.keys(message.frames))).not.toContain("pad");
+        expect(JSON.stringify(Object.keys(message.parents))).not.toContain("pad");
         expect(JSON.stringify(Object.keys(message.gotos))).not.toContain("pad");
         for (const goto of message.gotos) expect(Object.keys(goto.frames)).not.toContain("pad");
-        expect(forward!.message).toEqual(structuredClone({ ...data, frames: [...parts.frames], gotos: parts.gotos.map(goto => ({ ...(goto as object), frames: [...(goto as { frames: unknown[] }).frames] })) }));
+        expect(forward!.message).toEqual(structuredClone({ ...data, frames: [...parts.frames], parents: [...parts.parents], gotos: parts.gotos.map(goto => ({ ...(goto as object), frames: [...(goto as { frames: unknown[] }).frames] })) }));
       }
     }
   });

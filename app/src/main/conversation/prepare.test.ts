@@ -4,12 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 const mocks = vi.hoisted(() => ({ probe: vi.fn(), run: vi.fn() }));
 vi.mock("../onboarding/machine", () => ({ probeShell: mocks.probe, runProcess: mocks.run }));
-import { BUNDLED_CLAUDE_SDK, claudeSessionExists, createAccountPrepare, judgmentCode, type AccountRuntime } from "./prepare";
+import { BUNDLED_CLAUDE_SDK, claudeSessionExists, createAccountPrepare, type AccountRuntime } from "./prepare";
 import { openFolderStore } from "../folderStore";
 import { initialAuthState } from "../agentAuth/state";
 import type { Lease } from "../agentAuth/manager";
-import type { AccountConnection, AuthState, ConnectionJudgment, ConversationOwner } from "../agentAuth/types";
-import { judgeConnection } from "../agentAuth/connection";
+import type { AccountConnection, AuthState } from "../agentAuth/types";
 import { CLAUDE_REGISTRY_FLOOR, CODEX_ROLLOUT_FLOOR, MINIMUM_VERSIONS, storedVersionAtLeast } from "./sessions";
 import { CODEX_HEADER_BYTES, codexSessionExists, processStart } from "./io";
 import { PROMPT_MS, withFifo } from "../fifo.fixture";
@@ -91,43 +90,8 @@ it.each([
   expect(ready.cwd).toBe(real);
 });
 
-// Another account's conversation (account_changed) can continue after signing in to that account again; an earlier
-// sign-in's (sign_in_changed) never can. A retry or another agent brings back neither.
-it("reads another account as account_changed, an unprovable or replaced sign-in as sign_in_changed, and keeps the other refusals", () => {
-  expect(judgmentCode({ decision: "reject", cause: "account_mismatch" }, "claude")).toBe("account_changed");
-  expect(judgmentCode({ decision: "reject", cause: "account_mismatch" }, "copilot")).toBe("account_changed");
-  expect(judgmentCode({ decision: "reject", cause: "workspace_mismatch" }, "claude")).toBe("account_changed");
-  for (const cause of ["account_unverifiable", "profile_mismatch"] as const) expect(judgmentCode({ decision: "reject", cause }, "claude"), cause).toBe("sign_in_changed");
-  expect(judgmentCode({ decision: "reject", cause: "session_unavailable" }, "claude")).toBe("session_unavailable");
-  expect(judgmentCode({ decision: "reject", cause: "provider_mismatch" }, "claude")).toBe("session_unavailable");
-  expect(judgmentCode({ decision: "reject", cause: "busy" }, "claude")).toBe("busy");
-  expect(judgmentCode({ decision: "reject", cause: "session_in_use" }, "claude")).toBe("session_in_use");
-  expect(judgmentCode({ decision: "reject", cause: "sign_out_failed" }, "claude")).toBe("not_logged_in");
-  expect(judgmentCode({ decision: "reject", cause: "unverified" }, "claude")).toBe("not_logged_in");
-  expect(judgmentCode({ decision: "reauth", cause: "not_connected" }, "claude")).toBe("not_logged_in");
-});
-// Only a Claude Code conversation whose two organization values are both known says "another organization"; a missing
-// value or Copilot's host keeps the account wording, which is the safe reading.
-it("reads another organization of a Claude Code account as workspace_changed and every other workspace_mismatch as account_changed", () => {
-  const owner: Extract<ConversationOwner, { kind: "doan" }> = { kind: "doan", provider: "claude", connectionId: "conn-1", accountId: "acct-1", workspaceId: "org-1", profile: "claude" };
-  const connection = (over: Partial<AccountConnection["account"]> & { connectionId?: string } = {}): AccountConnection => {
-    const { connectionId = "conn-1", ...account } = over;
-    return { provider: "claude", connectionId, profile: "claude", account: { id: "acct-1", workspace: "org-2", ...account } };
-  };
-  const judged = (who: Extract<ConversationOwner, { kind: "doan" }>, current: AccountConnection) => judgeConnection(who, { ...initialAuthState(current.provider, current), verified: true, generation: 1 }, { exists: true, occupancy: "free" });
-  const code = (who: Extract<ConversationOwner, { kind: "doan" }>, current: AccountConnection, provider: "claude" | "copilot" = "claude") => judgmentCode(judged(who, current) as Exclude<ConnectionJudgment, { decision: "resume" }>, provider);
-  expect(code(owner, connection())).toBe("workspace_changed");
-  // No stable account ID: the same connection's organization still compares.
-  expect(code({ ...owner, accountId: null }, connection({ id: null }))).toBe("workspace_changed");
-  expect(code({ ...owner, workspaceId: null }, connection())).toBe("account_changed");
-  expect(code(owner, connection({ workspace: null }))).toBe("account_changed");
-  expect(code({ ...owner, provider: "copilot" }, { ...connection(), provider: "copilot" }, "copilot")).toBe("account_changed");
-  expect(code(owner, connection({ id: "acct-2" }))).toBe("account_changed");
-  // Another account that also differs in organization is still another account.
-  expect(code(owner, connection({ id: "acct-2", workspace: "org-3" }))).toBe("account_changed");
-});
 // A sign-in whose check found another account or organization carries account_mismatch; both the lease and the recheck
-// read it as not_logged_in before the conversation is judged, so it never reaches workspace_changed.
+// read it as not_logged_in before the conversation is judged, so it never continues on a new session.
 it("keeps a send on a login state with an account_mismatch error as not_logged_in", async () => {
   const profile = temp(), root = temp();
   mkdirSync(join(profile, "projects", "repo"), { recursive: true }); mkdirSync(join(profile, "sessions"), { recursive: true });

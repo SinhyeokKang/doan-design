@@ -1348,6 +1348,31 @@ describe("canvasScript selection input", () => {
     expect(ofType(canvas, "key")).toHaveLength(2);
   });
 
+  // Figma's hold-Z zoom tool and ⌥Z (PRODUCT §5 item 2 'Toolbar'): ⌥ stays allowed, and every Z release is sent.
+  test("forwards Z down outside editable elements, also with ⌥, and every Z up", () => {
+    const { canvas, span, field } = heroCanvas();
+    for (const target of [span, canvas.body, field, node("textarea"), node("select"), node("div", {}, [], { isContentEditable: true })]) {
+      canvas.fireWindow("keydown", input({ target, code: "KeyZ", key: "ㅋ" }));
+      canvas.fireWindow("keydown", input({ target, code: "KeyZ", key: "ㅋ", repeat: true }));
+      canvas.fireWindow("keyup", input({ target, code: "KeyZ", key: "ㅋ" }));
+    }
+    canvas.fireWindow("keydown", input({ target: span, code: "KeyZ", key: "Ω", altKey: true }));
+    for (const ignored of [{ metaKey: true }, { ctrlKey: true }, { isComposing: true }, { keyCode: 229 }]) {
+      canvas.fireWindow("keydown", input({ target: span, code: "KeyZ", ...ignored }));
+    }
+    expect(ofType(canvas, "key")).toEqual([true, false, true, false, ...Array<boolean>(4).fill(false), true].map(down => ({
+      type: "key", href: HREF, seq: 0, viewport: 150, key: "Z", down,
+    })));
+  });
+
+  test("sends Z up on blur", () => {
+    const { canvas, span } = heroCanvas();
+    canvas.fireWindow("keydown", input({ target: span, code: "KeyZ" }));
+    canvas.fireWindow("blur", {});
+    canvas.fireWindow("blur", {});
+    expect(ofType(canvas, "key")).toEqual([true, false].map(down => ({ type: "key", href: HREF, seq: 0, viewport: 150, key: "Z", down })));
+  });
+
   test("forwards V and H outside editable elements", () => {
     const { canvas, span, field } = heroCanvas();
     for (const { code, key } of [{ code: "KeyV", key: "ㅍ" }, { code: "KeyH", key: "ㅗ" }]) {
@@ -1694,6 +1719,16 @@ describe("canvasScript frame hover", () => {
     canvas.fromParent({ type: "hover-frame", index: 7, id: "hero", seq: 3 });
     canvas.fromParent({ type: "hover-frame", index: "1", id: "hero", seq: 4 });
     expect(ofType(canvas, "hover")).toHaveLength(1);
+  });
+
+  test("hover-frame on a nested frame's label posts that frame, not the frame a click would enter first", () => {
+    const { canvas, button } = nestedCanvas();
+    canvas.fromParent({ type: "hover-frame", index: 1, id: "b", seq: 1 });
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ seq: 1, rect: { x: 20, y: 20, width: 100, height: 60 }, frame: { index: 1, id: "b" } });
+    // The pointer back on the canvas hovers what the next click selects again.
+    canvas.fireWindow("pointermove", input({ target: button }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ frame: { index: 0, id: "a" } });
   });
 
   test("hover-frame on the selected frame posts no box, as a hover there would", () => {
@@ -2337,6 +2372,37 @@ describe("hand cursor", () => {
   test("works without constructed sheets, as a canvas that broke them", () => {
     const { canvas } = heroCanvas();
     expect(() => canvas.fromParent({ type: "hover-hand", hand: true, seq: 1 })).not.toThrow();
+  });
+});
+
+// The held Z's cursor, shown at once under a resting pointer as the hand is.
+describe("zoom cursor", () => {
+  class FakeSheet { text = ""; replaceSync(text: string) { this.text = text; } }
+  const setup = () => {
+    const { canvas } = heroCanvas();
+    canvas.context.CSSStyleSheet = FakeSheet;
+    const doc = canvas.document as unknown as { adoptedStyleSheets: FakeSheet[] };
+    doc.adoptedStyleSheets = [];
+    return { canvas, ours: () => doc.adoptedStyleSheets.map(sheet => sheet.text) };
+  };
+
+  test("adopts a zoom-in or zoom-out sheet and removes it with none", () => {
+    const { canvas, ours } = setup();
+    canvas.fromParent({ type: "hover-zoom", zoom: "in", seq: 1 });
+    expect(ours()).toEqual(["*{cursor:zoom-in!important}"]);
+    canvas.fromParent({ type: "hover-zoom", zoom: "out", seq: 2 });
+    expect(ours()).toEqual(["*{cursor:zoom-out!important}"]);
+    canvas.fromParent({ type: "hover-zoom", zoom: "out", seq: 1 });
+    canvas.fromParent({ type: "hover-zoom", zoom: "none", seq: 3 });
+    expect(ours()).toEqual([]);
+  });
+
+  test("drops any other zoom value without using up the seq", () => {
+    const { canvas, ours } = setup();
+    for (const zoom of [undefined, true, "IN", "grab"]) canvas.fromParent({ type: "hover-zoom", zoom, seq: 1 });
+    expect(ours()).toEqual([]);
+    canvas.fromParent({ type: "hover-zoom", zoom: "in", seq: 1 });
+    expect(ours()).toEqual(["*{cursor:zoom-in!important}"]);
   });
 });
 
@@ -3879,6 +3945,7 @@ interface LinkPlacement {
 }
 
 const links = JSON.parse(readFileSync(new URL("../../../schema/fixtures/prototype-links/cases.json", import.meta.url), "utf8")) as { placements: LinkPlacement[] };
+const frameTree = JSON.parse(readFileSync(new URL("../../../schema/fixtures/frame-tree/html-cases.json", import.meta.url), "utf8")) as { cases: { name: string; html: string; frames: { id: string; parent: number | null }[] }[] };
 
 type BoardFrame = { id: string; prototype?: string; cut?: true; parent?: number };
 type BoardLayout = { type: "layout"; frames: BoardFrame[]; gotos: { value: string; frame?: number }[]; truncated: boolean };
@@ -3919,10 +3986,23 @@ describe("layout frames and links in a real DOM", { timeout: 60_000 }, () => {
     });
   });
 
+  describe("frame parents of the shared fixture", () => {
+    test.each(frameTree.cases)("$name", async ({ html, frames }) => {
+      const layout = await layoutOf(html);
+      expect(layout.frames.map(({ id, parent }) => ({ id, parent: parent ?? null }))).toEqual(frames);
+    });
+  });
+
   test("parent is the nearest enclosing frame's index", async () => {
     const f = (id: string, inner = "") => `<div data-doan-frame="${id}">${inner}</div>`;
     const layout = await layoutOf(`${f("a", `<section>${f("b")}</section>${f("c", f("d"))}`)}${f("e")}`);
     expect(layout.frames).toEqual([{ id: "a" }, { id: "b", parent: 0 }, { id: "c", parent: 0 }, { id: "d", parent: 2 }, { id: "e" }]);
+  });
+
+  // The board numbers every frame, so empty and shared IDs hold their place and parent; <template> content is no frame.
+  test("parent counts frames with empty or shared IDs and skips <template> content", async () => {
+    const layout = await layoutOf(`<div data-doan-frame="a"><div data-doan-frame=""><div data-doan-frame="d"></div></div><template><div data-doan-frame="t"></div></template><div data-doan-frame="d"><p><div data-doan-frame="e"></div></div></div>`);
+    expect(layout.frames).toEqual([{ id: "a" }, { id: "", parent: 0 }, { id: "d", parent: 1 }, { id: "d", parent: 0 }, { id: "e", parent: 3 }]);
   });
 
   test("a cut ID's frame keeps its place, number and mark, marked cut", async () => {

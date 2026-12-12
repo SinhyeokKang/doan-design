@@ -1,8 +1,8 @@
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import { createConfigBridge, storageWrite } from "./configBridge";
+import { afterAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { createConfigBridge, storageWrite, THUMBNAIL_DIALOG } from "./configBridge";
 import type { CliRun } from "./folderState";
 
 const ROOT = "/repo";
@@ -17,8 +17,9 @@ function deferred<T>() {
 }
 
 const run = vi.fn<(root: string, args: string[], env?: { PATH?: string }) => Promise<CliRun>>();
-const pick = vi.fn<(root: string, kind: "tokenCss" | "serve") => Promise<string | null>>();
+const pick = vi.fn<(root: string, kind: "tokenCss" | "serve" | "source" | "thumbnail") => Promise<string | null>>();
 const storageWritten = vi.fn<(root: string) => void>();
+const thumbnailWritten = vi.fn<(root: string) => void>();
 let epochs: Map<string, number>;
 let bridge: ReturnType<typeof createConfigBridge>;
 beforeEach(() => {
@@ -26,7 +27,7 @@ beforeEach(() => {
   epochs = new Map([[ROOT, 1]]);
   run.mockResolvedValue(config(["styles"], "tokens.css"));
   pick.mockResolvedValue("/repo/tokens/new.css");
-  bridge = createConfigBridge({ run, pick, epoch: root => epochs.get(root) ?? null, storageWritten });
+  bridge = createConfigBridge({ run, pick, epoch: root => epochs.get(root) ?? null, storageWritten, thumbnailWritten });
 });
 
 test("reads config for a stored, set-up root through the CLI", async () => {
@@ -544,4 +545,72 @@ test("a first link still takes the folder's repository when the fresh read finds
   await bridge.read({ root: ROOT });
   expect(await bridge.write({ root: ROOT, op: "setSource", choiceId: await sourceChoice("/code/web"), remote: "acme/web" })).toMatchObject({ kind: "config" });
   expect(writes()).toEqual([["--source-folder", "/code/web", "--source-remote", "acme/web"]]);
+});
+
+// The project image (`doan config --thumbnail`): ImageWell's picker, a dropped file and Remove Image.
+describe("project image", () => {
+  const MAIN_IMAGE = "/main/.doan/thumbnail.png";
+  const written = (cleared: boolean) => ok({ repo: ROOT, thumbnail: MAIN_IMAGE, cleared, changed: true, storage: "local" });
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "doan-config-thumbnail-")));
+  afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+  test("a picked image goes to the CLI by its choice id, and the written file is read again", async () => {
+    pick.mockResolvedValueOnce("/Users/me/Pictures/logo.jpg");
+    const chosen = await bridge.choose({ root: ROOT, kind: "thumbnail" });
+    expect(chosen).toEqual({ kind: "selected", choiceId: expect.any(String), path: "/Users/me/Pictures/logo.jpg" });
+    if (chosen.kind !== "selected") throw new Error("not selected");
+    expect(pick).toHaveBeenLastCalledWith(ROOT, "thumbnail");
+    run.mockResolvedValueOnce(written(false));
+    expect(await bridge.write({ root: ROOT, op: "setThumbnail", choiceId: chosen.choiceId }))
+      .toEqual({ kind: "thumbnail", root: ROOT, path: MAIN_IMAGE, cleared: false, storage: "local" });
+    expect(run).toHaveBeenLastCalledWith(ROOT, ["--thumbnail", "/Users/me/Pictures/logo.jpg"]);
+    expect(thumbnailWritten).toHaveBeenCalledExactlyOnceWith(ROOT);
+    // A choice is used once and only for the kind it was made for.
+    expect(await bridge.write({ root: ROOT, op: "setThumbnail", choiceId: chosen.choiceId })).toEqual({ kind: "unavailable" });
+    const token = await bridge.choose({ root: ROOT, kind: "tokenCss" });
+    if (token.kind !== "selected") throw new Error("not selected");
+    expect(await bridge.write({ root: ROOT, op: "setThumbnail", choiceId: token.choiceId })).toEqual({ kind: "unavailable" });
+  });
+
+  test("a dropped file is checked again: an absolute path to a regular file, anywhere", async () => {
+    const file = join(tmp, "outside.png");
+    writeFileSync(file, "png");
+    run.mockResolvedValueOnce(written(false));
+    expect(await bridge.write({ root: ROOT, op: "setThumbnail", path: file })).toMatchObject({ kind: "thumbnail" });
+    expect(run).toHaveBeenLastCalledWith(ROOT, ["--thumbnail", file]);
+    const link = join(tmp, "link.png");
+    symlinkSync(file, link);
+    run.mockResolvedValueOnce(written(false));
+    expect(await bridge.write({ root: ROOT, op: "setThumbnail", path: link })).toMatchObject({ kind: "thumbnail" });
+    run.mockClear();
+    mkdirSync(join(tmp, "folder.png"));
+    for (const path of ["outside.png", join(tmp, "folder.png"), join(tmp, "missing.png"), `${file}\0`, 1, null]) {
+      expect(await bridge.write({ root: ROOT, op: "setThumbnail", path }), String(path)).toEqual({ kind: "unavailable" });
+    }
+    expect(await bridge.write({ root: ROOT, op: "setThumbnail", path: file, choiceId: "x" })).toEqual({ kind: "unavailable" });
+    expect(await bridge.write({ root: "/other", op: "setThumbnail", path: file })).toEqual({ kind: "unavailable" });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  test("Remove Image clears through the CLI", async () => {
+    run.mockResolvedValueOnce(written(true));
+    expect(await bridge.write({ root: ROOT, op: "clearThumbnail" })).toEqual({ kind: "thumbnail", root: ROOT, path: MAIN_IMAGE, cleared: true, storage: "local" });
+    expect(run).toHaveBeenLastCalledWith(ROOT, ["--thumbnail-clear"]);
+    expect(thumbnailWritten).toHaveBeenCalledOnce();
+    expect(await bridge.write({ root: ROOT, op: "clearThumbnail", path: "/x" })).toEqual({ kind: "unavailable" });
+  });
+
+  test("a refusal keeps the CLI's code and message, and reads nothing again", async () => {
+    run.mockResolvedValueOnce(failed("image_animated", "The image is animated."));
+    expect(await bridge.write({ root: ROOT, op: "clearThumbnail" })).toEqual({ kind: "error", code: "image_animated", message: "The image is animated." });
+    run.mockResolvedValueOnce(ok({ repo: ROOT, serve: [], changed: false }));
+    expect(await bridge.write({ root: ROOT, op: "clearThumbnail" })).toEqual({ kind: "error", message: "doan config returned an unexpected result." });
+    run.mockResolvedValueOnce({ exitCode: null, timedOut: true, stdout: "", stderr: "" });
+    expect(await bridge.write({ root: ROOT, op: "clearThumbnail" })).toEqual({ kind: "error", message: "doan config timed out after 10 s." });
+    expect(thumbnailWritten).not.toHaveBeenCalled();
+  });
+
+  test("the picker asks for one image file, with options Windows honours", () => {
+    expect(THUMBNAIL_DIALOG).toEqual({ title: "Choose Project Image", buttonLabel: "Choose", properties: ["openFile"], filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }] });
+  });
 });

@@ -4,7 +4,7 @@
 //
 // The size-reporting half of app/src/main/canvasScript.ts: it tells the viewer page how tall the
 // document is and where its frames are, and hands wheel input the canvas itself cannot scroll to
-// the page. It forwards tool keys (Space, V, H, Escape) and shows the hand while the board pans.
+// the page. It forwards tool keys (Space, Z, V, H, Escape) and shows the hand or zoom cursor the board shows.
 // Select's input handling (inspectSelection.js) runs whether the inspector column shows or not;
 // styles are read only while it shows.
 // POSTMORTEM 2026-11-01 (absolutely positioned frames resizing the iframe between 0 and 405 px
@@ -200,23 +200,28 @@ document.fonts.addEventListener("loadingdone", () => {
 // The hand while the page's board pans: a pointer resting over the canvas keeps the cursor this
 // document last set until it moves, so the board's own grab cursor shows only after a move. A
 // constructed sheet changes no DOM node, and sheets the canvas adopted itself stay as they are.
-let hand = null;
-const showHand = (on) => {
+// The held Z's zoom cursor is shown the same way. Returns the sheet now adopted, if any.
+const adoptCursor = (sheet, cursor) => {
   try {
-    if (on && hand === null && typeof CSSStyleSheet === "function") {
-      const sheet = new CSSStyleSheet();
-      sheet.replaceSync("*{cursor:grab!important}");
-      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-      hand = sheet;
-    } else if (!on && hand !== null) {
-      const sheet = hand;
-      hand = null;
+    if (sheet !== null) {
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter((adopted) => adopted !== sheet);
+      sheet = null;
+    }
+    if (cursor !== null && typeof CSSStyleSheet === "function") {
+      sheet = new CSSStyleSheet();
+      sheet.replaceSync("*{cursor:" + cursor + "!important}");
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     }
   } catch {
     // The cursor is only a hint: a canvas that broke adoptedStyleSheets still pans, without it.
   }
+  return sheet;
 };
+let hand = null;
+const showHand = (on) => {
+  if (on !== (hand !== null)) hand = adoptCursor(hand, on ? "grab" : null);
+};
+let zoomSheet = null;
 
 addEventListener("message", (event) => {
   if (event.source !== parent) return;
@@ -224,6 +229,7 @@ addEventListener("message", (event) => {
   if (typeof data !== "object" || data === null) return;
   if (data.type === "measure") send();
   else if (data.type === "pan" && typeof data.pan === "boolean") { showHand(data.pan); inspection.pan(data.pan); }
+  else if (data.type === "zoom" && (data.zoom === "in" || data.zoom === "out" || data.zoom === "none")) zoomSheet = adoptCursor(zoomSheet, data.zoom === "none" ? null : "zoom-" + data.zoom);
   else inspection.command(data);
 });
 // The shell's startup inspect-mode often posts before the srcdoc iframe attaches this listener.
@@ -257,13 +263,19 @@ if (document.readyState === "loading") document.addEventListener("DOMContentLoad
 else start();
 
 // The tool keys and ⇧2 pressed while focus is in the canvas go to the page, decided by the same rules
-// as there (lib.js toolShortcut): not in a text field, with ⌘/⌃/⌥, while composing, and a focused
+// as there (lib.js toolShortcut): not in a text field, with ⌘/⌃ (⌥ too but for Z), while composing, and a focused
 // control's Space presses it. Bubble phase, so a key the canvas's own scripts handled stays theirs.
 let spaceHeld = false;
 // A held ⇧Space's repeats stay the canvas's too, after Shift is let go.
 let playHeld = false;
+// A held Z sends ⌥ changes again, so the page shows the zoom-out cursor.
+let zoomHeld = false;
 const releaseSpace = () => {
   playHeld = false;
+  if (zoomHeld) {
+    zoomHeld = false;
+    post({ type: "key", key: "Z", down: false });
+  }
   if (!spaceHeld) return;
   spaceHeld = false;
   post({ type: "key", key: "Space", down: false });
@@ -278,6 +290,11 @@ addEventListener("keydown", (event) => {
     }
     if (shortcut.kind === "zoomSelection") {
       post({ type: "key", key: "Shift2" });
+      return;
+    }
+    if (shortcut.kind === "zoom") {
+      zoomHeld = true;
+      post({ type: "key", key: "Z", down: true, out: shortcut.out });
       return;
     }
     // ⇧Space is not passed on: the page opens the player only from its own handlers, never from a canvas message.
@@ -297,13 +314,21 @@ addEventListener("keydown", (event) => {
     event.preventDefault();
     return;
   }
+  if (event.key === "Alt" && zoomHeld) post({ type: "key", key: "Z", down: true, out: true });
   if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229 && !event.defaultPrevented && !editableTarget(event.target)) post({ type: "key", key: "Escape", repeat: event.repeat });
 });
 
 // Every Space release goes to the page, which ignores one it did not hold: focus and modifiers can
 // change between the press and the release.
 addEventListener("keyup", (event) => {
-  if (toolShortcut(event, { canvasPage: true }) === null) return;
+  const shortcut = toolShortcut(event, { canvasPage: true });
+  if (event.key === "Alt" && zoomHeld) post({ type: "key", key: "Z", down: true, out: false });
+  if (shortcut === null) return;
+  if (shortcut.kind === "zoom") {
+    zoomHeld = false;
+    post({ type: "key", key: "Z", down: false });
+    return;
+  }
   if (spaceHeld) event.preventDefault();
   spaceHeld = false;
   playHeld = false;

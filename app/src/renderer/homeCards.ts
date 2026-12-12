@@ -1,6 +1,6 @@
 import { Info, RotateCw, type LucideIcon } from "lucide-react";
 import type { FolderEntry, GitInfo } from "../main/view";
-import { frameLabel } from "./canvasTree";
+import { frameShownName } from "./canvasTree";
 import type { SelectionView } from "./selection";
 import { FILE_MANAGER, windowPlatform } from "./windowPlatform";
 import { baseName } from "../platform/labels";
@@ -94,7 +94,7 @@ export function cardRow(entry: FolderEntry, loaded: string | null, selection: Se
 
 function selectionLabel(selection: SelectionView): string | undefined {
   if (selection.element) return selection.element.doanId === undefined ? selection.tag : `${selection.tag} · ${selection.element.doanId}`;
-  return selection.frame ? frameLabel(selection.frame, 0).name : undefined;
+  return selection.frame ? frameShownName(selection.frame) : undefined;
 }
 
 function basename(path: string): string {

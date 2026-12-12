@@ -1,12 +1,12 @@
 import type { ControlExecution, ControlProjectConfigChange } from "../main/controlOperations";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
 import { Check, CircleAlert, Copy, File as FileIcon, Folder as FolderIcon, GitBranch } from "lucide-react";
 import type { ConfigChoice, ConfigKind, ConfigReply, ConfiguredSource, ServePick } from "../main/configBridge";
 import type { FolderFocus } from "../main/shell";
 import { homeOrAbove, projectKeepsLocal } from "../main/storage";
 import type { FolderEntry } from "../main/view";
-import type { ConfigWrite } from "../preload";
+import type { ConfigWrite, ProjectImageWrite } from "../preload";
 import type { AddPageOrigin } from "./addProjectsNav";
 import { useActivationFocus } from "./activationFocus";
 import { AlertIcon } from "./AlertIcon";
@@ -15,7 +15,7 @@ import { copyText } from "./copyText";
 import { cardRow, groupProjects, ROW_ACTION_LABELS as LABELS, type RowAction } from "./homeCards";
 import { displayPath } from "./projectDisplay";
 import {
-  projectConfigState, followProjectSettings, projectSettingsFocusAfter, projectSettingsLocked, projectSettingsPageView, projectSettingsView, sharedPathLabel, writeErrorMessage,
+  projectConfigState, projectImageState, followProjectSettings, projectSettingsFocusAfter, projectSettingsLocked, projectSettingsPageView, projectSettingsView, sharedPathLabel, writeErrorMessage,
   type PageAction, type ProjectSettingsView, type ReadState,
 } from "./projectSettingsRules";
 import { SettingsDialog } from "./SettingsDialog";
@@ -24,7 +24,9 @@ import { SourceRepositoryMenu } from "./SourceRepositoryMenu";
 import {
   alreadyLinked, configuredFor, linkedRepositories, removeSourceCopy, sameSource, sourceActionLabels, sourceId, sourceRowView, sourceWriteError, type SourceRow,
 } from "./sourcePresentation";
-import { projectHue, projectInitial } from "./shellNavigation";
+import type { MenuPoint } from "./contextMenu";
+import { ProjectImageWell } from "./ProjectImageWell";
+import { imageDragAccepted, imageDropFile, imageRow, imageWellView, projectImageFailure } from "./projectImageRules";
 import { StorageDescription } from "./StorageChoice";
 import { STORAGE_LABELS, storageSectionView, storedNote, switchNote, type StorageChoice, type SwitchNote } from "./storageRules";
 import { DEVICE, FILE_MANAGER, picksFileOrFolder } from "./windowPlatform";
@@ -112,6 +114,12 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   // Details expands the config error in place, and a recovery's feedback shows under the notice.
   const [details, setDetails] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // The ImageWell's own pick or write, its failure line, an accepted drag over the header, and its menu.
+  const [imageWork, setImageWork] = useState<"pick" | "write" | null>(null);
+  const [imageFailure, setImageFailure] = useState<string | null>(null);
+  const [imageDrop, setImageDrop] = useState(false);
+  const [imageMenu, setImageMenu] = useState<{ open: boolean; at: MenuPoint | null }>({ open: false, at: null });
+  const imageWell = useRef<HTMLButtonElement | null>(null), imageFocus = useRef(false), dragDepth = useRef(0);
   const live = useRef(true), epoch = useRef(0), started = useRef<Promise<void> | null>(null), seenReroot = useRef(reroot?.seq ?? 0);
   // Bumped when the page moves to another root or turns into a problem: a picker or write that began before it is stale.
   const generation = useRef(0), gone = useRef(false), lastEntry = useRef<FolderEntry | undefined>(initial);
@@ -128,11 +136,14 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   const found = entries.find(item => item.path === root);
   if (found) lastEntry.current = found;
   const entry = found ?? lastEntry.current;
+  // The listed image counts in the config state as main compares it (doan_change_project_config's expectedState).
+  const image$ = useRef(entry?.projectImage); image$.current = entry?.projectImage;
+  const stateOf = (current: Config) => projectConfigState(current, image$.current);
   const listedSources = entry?.kind === "list" ? entry.sources ?? [] : [];
   // Config order and membership come from the last read; state and folder from the listing.
   const sourceRows: SourceRow[] = (config?.sources ?? []).map(item => ({ ...listedSources.find(listed => sameSource(listed, item)), ...item }));
   const confirming = !!choice || creating || !!sourcePick || removingSource !== null;
-  const locked = projectSettingsLocked({ picking, confirming, writing: !!busy });
+  const locked = projectSettingsLocked({ picking: picking || imageWork === "pick", confirming, writing: !!busy || imageWork === "write" });
   const home = homeDirectory !== null && homeOrAbove(root, homeDirectory);
 
   // A worktree changed by an agent's CLI redraws the page or cancels its confirmation with the window in the background,
@@ -207,7 +218,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     const rerooted = next.root !== root;
     setView({ root: next.root, view: next.view });
     setDetails(false); setNotice(null);
-    if (rerooted) { setConfig(null); setError(null); setSaved(null); setGuidance(null); }
+    if (rerooted) { setConfig(null); setError(null); setSaved(null); setGuidance(null); setImageFailure(null); }
     // A problem shows no settings; ones kept from before would show again while the healthy worktree is read anew.
     else if (next.view === "problem") setConfig(null);
     if (next.cancelConfirm) {
@@ -234,10 +245,10 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     if (active) {
       if (controlWriting.current) return;
       const current = config$.current;
-      if (!current || request.root !== active.root || projectConfigState(current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "config_changed" } }, active); return; }
+      if (!current || request.root !== active.root || stateOf(current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "config_changed" } }, active); return; }
       controlWriting.current = true;
       const accepted = await active.begin().catch(() => false);
-      if (!accepted || !live.current || controlActive.current !== active || !config$.current || projectConfigState(config$.current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "request_expired_or_changed" } }, active); return; }
+      if (!accepted || !live.current || controlActive.current !== active || !config$.current || stateOf(config$.current) !== active.expectedState) { finishControl({ status: "blocked", data: { reason: "request_expired_or_changed" } }, active); return; }
     }
     const stale = generation.current, before = config$.current?.storage;
     setBusy(section); setError(null); setSaved(null); setSwitched(null);
@@ -263,7 +274,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   // A press writes at once, with no confirmation: nothing is moved or deleted and it can be switched back (PRODUCT §5 item 0
   // 'Project Settings'). Keep out of Git outside Git creates a repository, so it asks first.
   function writeStorage(storage: StorageChoice, input: HTMLInputElement) {
-    if (busy || picking || reading || confirming) return;
+    if (busy || picking || reading || confirming || imageWork) return;
     returnFocus.current = { button: input, section: "storage" };
     if (storage === "local" && config && storageSectionView(config, null, home)?.createsRepository) { setCreating(true); return; }
     setWritingStorage(storage);
@@ -292,7 +303,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   // Runs a section’s native path choice and keeps its resulting write on the inspected root.
   async function choose(kind: ConfigKind, target: SourceTarget = { kind: "add" }, pick?: ServePick) {
     // The confirmation counts: its controls are drawn enabled and only the modal dialog keeps a press from getting here.
-    if (busy || picking || reading || confirming) return;
+    if (busy || picking || reading || confirming || imageWork) return;
     rememberFocus(kind);
     const active = controlActive.current;
     const stale = generation.current;
@@ -336,7 +347,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   }
   // The controls behind an open confirmation stay drawn enabled: the modal dialog already makes the page inert, and the lock is
   // `locked`, not this.
-  const disabled = !!busy || picking || reading;
+  const disabled = !!busy || picking || reading || imageWork !== null;
   const waiting = disabled || confirming;
   const sourceError = error?.section === "source" ? error.message : null;
   useEffect(() => {
@@ -399,7 +410,109 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   }
 
   const lastCommon = new Map(entries.flatMap(item => item.lastCommon ? [[item.path, item.lastCommon] as const] : []));
-  const title = groupProjects(entries, lastCommon).find(card => card.rows.some(row => row.path === root))?.name ?? root.split("/").filter(Boolean).at(-1) ?? root;
+  const projectCard = groupProjects(entries, lastCommon).find(card => card.rows.some(row => row.path === root));
+  // The image is the main checkout's file, so it shows on a problem worktree too (from another worktree when this one
+  // was never listed), but only a listed one changes it.
+  const imageEntry = entry?.projectImage ? entry : (projectCard && imageRow(projectCard.rows)) ?? entry;
+  const imageView = imageWellView({ image: imageEntry?.projectImage, readonly: entry?.kind !== "list", locked: !!busy || picking || reading || confirming, working: imageWork !== null, home: homeDirectory });
+  const imageBlocked = imageView.kind !== "button" || imageView.disabled;
+  async function chooseImage() {
+    if (imageBlocked) return;
+    const stale = generation.current;
+    imageFocus.current = true; setImageFailure(null); setImageMenu({ open: false, at: null }); setImageWork("pick");
+    try {
+      const selected = await window.doan.chooseConfigPath(root, "thumbnail");
+      if (!live.current || stale !== generation.current) { imageFocus.current = false; return; }
+      if (selected.kind === "selected") await writeImage({ root, op: "setThumbnail", choiceId: selected.choiceId }, stale);
+      else if (selected.kind === "unavailable") setImageFailure(projectImageFailure("set", selected));
+    } catch (failure) { if (live.current && stale === generation.current) setImageFailure(projectImageFailure("set", { kind: "error", message: failure instanceof Error ? failure.message : String(failure) })); }
+    finally { if (live.current) setImageWork(null); }
+  }
+  // A drop and Remove Image write at once, with no confirmation: the file is a 256 px copy, and adding the image again
+  // restores it.
+  async function changeImage(request: ProjectImageWrite) {
+    if (imageBlocked) return;
+    const stale = generation.current;
+    imageFocus.current = true; setImageFailure(null); setImageMenu({ open: false, at: null });
+    try { await writeImage(request, stale); }
+    catch (failure) { if (live.current && stale === generation.current) setImageFailure(projectImageFailure(request.op === "clearThumbnail" ? "clear" : "set", { kind: "error", message: failure instanceof Error ? failure.message : String(failure) })); }
+    finally { if (live.current) setImageWork(null); }
+  }
+  async function writeImage(request: ProjectImageWrite, stale: number) {
+    setImageWork("write");
+    const reply = await window.doan.writeProjectImage(request);
+    // The page moved to another worktree meanwhile: its well is not the one pressed.
+    if (stale !== generation.current) imageFocus.current = false;
+    if (live.current && stale === generation.current && reply.kind !== "thumbnail") setImageFailure(projectImageFailure(request.op === "clearThumbnail" ? "clear" : "set", reply));
+    return reply;
+  }
+  // An agent's image change writes as the well does, once main admits it (and checks the agent's file again); the well
+  // shows the write and its failure line, and focus stays where it is.
+  async function controlImage(request: ProjectImageWrite, active: ProjectConfigControlRequest) {
+    if (imageBlocked) { finishControl({ status: "blocked", data: { reason: "image_unavailable" } }, active); return; }
+    const stale = generation.current;
+    controlWriting.current = true; setImageFailure(null); setImageMenu({ open: false, at: null }); setImageWork("write");
+    try {
+      const accepted = await active.begin().catch(() => false);
+      if (!accepted || !live.current || controlActive.current !== active || stale !== generation.current || !config$.current || stateOf(config$.current) !== active.expectedState) {
+        finishControl({ status: "blocked", data: { reason: "request_expired_or_changed" } }, active); return;
+      }
+      const reply = await writeImage(request, stale);
+      finishControl({ status: reply.kind === "thumbnail" ? "completed" : "failed", data: reply }, active);
+    } catch (failure) {
+      finishControl({ status: "failed" }, active);
+      if (live.current && stale === generation.current) setImageFailure(projectImageFailure(request.op === "clearThumbnail" ? "clear" : "set", { kind: "error", message: failure instanceof Error ? failure.message : String(failure) }));
+    } finally { if (live.current) setImageWork(null); }
+  }
+  // Focus goes back to the well once its pick or write ends, also after a cancelled pick.
+  useEffect(() => {
+    if (imageWork !== null || !imageFocus.current) return;
+    imageFocus.current = false;
+    const frame = requestAnimationFrame(() => handFocus(() => imageWell.current?.focus()));
+    return () => cancelAnimationFrame(frame);
+  }, [imageWork, handFocus]);
+  // A file changed outside while the menu is open closes it: its items were for the image it showed.
+  const imageHash = entry?.projectImage?.kind === "available" ? entry.projectImage.hash ?? "" : null;
+  const shownHash = useRef(imageHash);
+  useEffect(() => {
+    if (shownHash.current === imageHash) return;
+    shownHash.current = imageHash;
+    setImageMenu({ open: false, at: null });
+  }, [imageHash]);
+  // The whole header takes one dragged image file; the highlight is the well's. Anything else is refused while it is
+  // still dragged (App's window handler leaves an event this one prevented alone).
+  const dragItems = (event: DragEvent) => Array.from(event.dataTransfer.items, item => ({ kind: item.kind, type: item.type }));
+  const draggingFiles = (event: DragEvent) => Array.from(event.dataTransfer.types).includes("Files");
+  const imageDropHandlers = {
+    onDragEnter: (event: DragEvent) => {
+      if (!draggingFiles(event)) return;
+      event.preventDefault(); dragDepth.current++;
+      setImageDrop(imageDragAccepted(dragItems(event), imageBlocked));
+    },
+    onDragOver: (event: DragEvent) => {
+      if (!draggingFiles(event)) return;
+      event.preventDefault();
+      const accepted = imageDragAccepted(dragItems(event), imageBlocked);
+      event.dataTransfer.dropEffect = accepted ? "copy" : "none";
+      setImageDrop(accepted);
+    },
+    onDragLeave: (event: DragEvent) => { if (draggingFiles(event) && --dragDepth.current <= 0) { dragDepth.current = 0; setImageDrop(false); } },
+    onDrop: (event: DragEvent) => {
+      if (!draggingFiles(event)) return;
+      event.preventDefault(); dragDepth.current = 0; setImageDrop(false);
+      const items = dragItems(event), fileItems = Array.from(event.dataTransfer.items).filter(item => item.kind === "file");
+      const files = Array.from(event.dataTransfer.files, (file, index) => ({ type: file.type, isDirectory: !!fileItems[index]?.webkitGetAsEntry()?.isDirectory, path: window.doan.droppedPath(file) ?? "" }));
+      const path = imageDropFile(files, items, imageBlocked);
+      if (path !== null) void changeImage({ root, op: "setThumbnail", path });
+    },
+  };
+  function openImageMenu(open: boolean, at: MenuPoint | null) {
+    if (open && imageBlocked) return;
+    if (open) setImageFailure(null);
+    setImageMenu({ open, at: open ? at : null });
+  }
+
+  const title = projectCard?.name ?? root.split("/").filter(Boolean).at(-1) ?? root;
   const branch = entry ? cardRow(entry, null, null).summary?.branch : undefined;
   const status = (section: Section) => busy === section ? <span className="settings-saved pending" role="status">Saving</span>
     : saved === section ? <span className="settings-saved" role="status"><Check aria-hidden="true" />Saved</span> : null;
@@ -451,16 +564,17 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
   useEffect(() => () => { if (control && handledControl.current !== control.id) control.finish({ status: "cancelled" }); },
   // eslint-disable-next-line react-hooks/exhaustive-deps -- request identity owns the pickup; new callback props keep that request.
   [controlId]);
-  const controlDispatch = useRef({ control, config, root, reading, readError, busy, picking, confirming, sourceRows, storage, choose, write, removeSource, writeStorage });
-  controlDispatch.current = { control, config, root, reading, readError, busy, picking, confirming, sourceRows, storage, choose, write, removeSource, writeStorage };
+  const imageState = projectImageState(entry?.projectImage);
+  const controlDispatch = useRef({ control, config, root, reading, readError, busy, picking, confirming, imageWork, sourceRows, storage, choose, write, removeSource, writeStorage, controlImage });
+  controlDispatch.current = { control, config, root, reading, readError, busy, picking, confirming, imageWork, sourceRows, storage, choose, write, removeSource, writeStorage, controlImage };
   useEffect(() => {
     const current = controlDispatch.current, request = current.control, active = controlActive.current;
-    if (active && !controlWriting.current && (request?.id !== active.id || current.root !== active.root || !current.config || projectConfigState(current.config) !== active.expectedState)) {
+    if (active && !controlWriting.current && (request?.id !== active.id || current.root !== active.root || !current.config || stateOf(current.config) !== active.expectedState)) {
       setChoice(null); setCreating(false); setSourcePick(null); setServeMenu(false); servePick.current = null; setRemovingSource(null); finishControl({ status: "blocked", data: { reason: "config_changed_or_closed" } }, active);
     }
     if (!request || handledControl.current === request.id || current.reading || (!current.config && !current.readError)) return;
     handledControl.current = request.id;
-    if (current.root !== request.root || !current.config || projectConfigState(current.config) !== request.expectedState || current.busy || current.picking || current.confirming) {
+    if (current.root !== request.root || !current.config || stateOf(current.config) !== request.expectedState || current.busy || current.picking || current.confirming || current.imageWork !== null) {
       request.finish({ status: "blocked", data: { reason: "config_changed_or_busy" } }); return;
     }
     controlActive.current = request; request.waiting();
@@ -472,6 +586,8 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
       if (!current.config.serve.includes(change.path)) { finishControl({ status: "blocked", data: { reason: "path_changed" } }); return; }
       void current.write({ root: current.root, op: "removeServe", path: change.path }, "serve", change.path);
     } else if (change.kind === "source_add") void current.choose("source");
+    else if (change.kind === "thumbnail_set") void current.controlImage({ root: current.root, op: "setThumbnail", path: change.path }, request);
+    else if (change.kind === "thumbnail_clear") void current.controlImage({ root: current.root, op: "clearThumbnail" }, request);
     else if (change.kind === "source_relink" || change.kind === "source_remove") {
       const row = current.sourceRows.find(row => sameSource(row, change.source));
       if (!row) { finishControl({ status: "blocked", data: { reason: "source_changed" } }); return; }
@@ -482,7 +598,7 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
       if (current.storage.checked === change.value) { finishControl({ status: "completed", data: { changed: false, storage: change.value } }); return; }
       current.writeStorage(change.value, input);
     }
-  }, [controlId, config, root, reading, readError, finishControl]);
+  }, [controlId, config, root, reading, readError, imageState, finishControl]);
   const storageSection = storage && <section>
     <div className="settings-section-header"><div>
       <h2 className="settings-section-title" id="project-settings-storage-title">Doan files</h2>
@@ -530,13 +646,18 @@ export function ProjectSettingsPage({ control, header, sidebar, root: opened, en
     {sidebar}
     <main className="home-panel settings-panel doan-scroll" aria-labelledby="project-settings-title">
       <div className="settings-page">
-        <header className="settings-header">
+        <header className="settings-header" {...imageDropHandlers}>
           <div className="settings-header-copy">
-            <h1 className="settings-title project-settings-title" id="project-settings-title" tabIndex={-1} ref={node => { heading.current = node; }}>
-              <span className={`shell-thumbnail project-settings-thumbnail hue-${projectHue(title)}`} aria-hidden="true">{projectInitial(title)}</span>{title}
-              {branch && <span className="doan-chip shell-branch" data-ui-variant="translucent"><GitBranch aria-hidden="true" /><span className="selectable">{branch}</span></span>}
-            </h1>
+            <div className="project-settings-title-row">
+              <ProjectImageWell name={title} root={imageEntry?.path ?? root} view={imageView} dropping={imageDrop} menu={imageMenu} onMenu={openImageMenu}
+                onChoose={() => void chooseImage()} onRemove={() => void changeImage({ root, op: "clearThumbnail" })} wellRef={node => { imageWell.current = node; }} />
+              <h1 className="settings-title project-settings-title" id="project-settings-title" tabIndex={-1} ref={node => { heading.current = node; }}>
+                {title}
+                {branch && <span className="doan-chip shell-branch" data-ui-variant="translucent"><GitBranch aria-hidden="true" /><span className="selectable">{branch}</span></span>}
+              </h1>
+            </div>
             {entry && <p className="settings-lead selectable">{displayPath(entry.path, homeDirectory)}{page?.storedNote && STORED_NOTES[storedNote(config?.storage)]}</p>}
+            {imageFailure && <p className="settings-msg error project-image-msg selectable" role="alert"><AlertIcon /><span>{imageFailure}</span></p>}
           </div>
           <div className="settings-header-actions">
             {page?.showInFinder && <button type="button" className="doan-button" data-ui-variant="subtle" data-ui-size="sm" onClick={() => void window.doan.revealProject(root).catch(console.error)}>Show in {FILE_MANAGER}</button>}

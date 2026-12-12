@@ -692,3 +692,9 @@ test("restores the canvas id rule the CLI enforces", () => {
   expect(readFileSync(join(__dirname, "../../../cli/internal/canvas/canvas.go"), "utf8")).toContain(`IDPattern = regexp.MustCompile(\`${CANVAS_ID.source}\`)`);
   expect(CANVAS_ID.flags).toBe("");
 });
+
+test("reads the documents panel's open flag and width, and anything but open true is closed", () => {
+  expect(parse({ screen: "home", documents: { open: true, width: 340 } })?.documents).toEqual({ open: true, width: 340 });
+  expect(parse({ screen: "home", documents: { open: "yes", width: -1 } })?.documents).toEqual({ open: false });
+  expect(parse({ screen: "home" })?.documents).toBeUndefined();
+});

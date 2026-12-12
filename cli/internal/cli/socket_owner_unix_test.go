@@ -30,7 +30,7 @@ func listenAt(t *testing.T) (dir, socket string) {
 				return
 			}
 			bufio.NewReader(c).ReadBytes('\n')
-			c.Write([]byte(`{"v":14,"ok":true,"result":{}}` + "\n"))
+			c.Write([]byte(`{"v":15,"ok":true,"result":{}}` + "\n"))
 			c.Close()
 		}
 	}()

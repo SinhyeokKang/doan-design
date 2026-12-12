@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { agentLaunch, browserHookValue, isolatedHome, locateProviderCli, shortPathAnswer } from "./windowsAuth";
+import { agentLaunch, browserHookValue, isolatedHome, locateProviderCli, pathWithoutGh, shortPathAnswer } from "./windowsAuth";
 import { PROVIDER_AUTH, providerAuthFor } from "./providers";
 import { agyOpen, AGY_SIGN_IN_PREFIX, AUTH_LINK_FILE, AUTH_LINK_MARKER, browserHook } from "./antigravity";
 import { readiness } from "./state";
@@ -22,10 +22,36 @@ describe("credentials on Windows", () => {
   });
   it("gives HOME-isolated providers the dedicated folder as USERPROFILE too, and Copilot its COPILOT_HOME", () => {
     const env = { HOME: DIR, UserProfile: PROFILE, GIT_CONFIG_GLOBAL: `${PROFILE}\\.gitconfig`, PATH: "C:\\bin" };
-    expect(isolatedHome("grok", env, DIR, "win32")).toEqual({ HOME: DIR, USERPROFILE: DIR, GIT_CONFIG_GLOBAL: `${PROFILE}\\.gitconfig`, PATH: "C:\\bin" });
+    expect(isolatedHome("grok", env, DIR, "win32")).toEqual({ HOME: DIR, USERPROFILE: DIR, GIT_CONFIG_GLOBAL: `${PROFILE}\\.gitconfig`, PATH: "C:\\bin", GH_CONFIG_DIR: `${DIR}\\.config\\gh` });
     expect(isolatedHome("copilot", env, DIR, "win32")).toMatchObject({ USERPROFILE: DIR, COPILOT_HOME: `${DIR}\\.copilot` });
     expect(isolatedHome("claude", env, DIR, "win32")).toBe(env);
     expect(isolatedHome("grok", env, DIR, "darwin")).toBe(env);
+  });
+  // gh reads %APPDATA%\GitHub CLI on Windows, which a dedicated USERPROFILE does not hide.
+  it("points gh at the dedicated folder on Windows, as a dedicated HOME does on macOS", () => {
+    const env = { HOME: DIR, USERPROFILE: PROFILE, APPDATA: `${PROFILE}\\AppData\\Roaming`, gh_config_dir: "C:\\real\\gh", PATH: "C:\\bin" };
+    for (const provider of ["copilot", "grok", "antigravity"] as const) {
+      const out = isolatedHome(provider, env, DIR, "win32");
+      expect(out.GH_CONFIG_DIR).toBe(`${DIR}\\.config\\gh`);
+      expect(Object.keys(out).filter(name => name.toUpperCase() === "GH_CONFIG_DIR")).toEqual(["GH_CONFIG_DIR"]);
+      expect(out.APPDATA).toBe(env.APPDATA);
+    }
+    expect(isolatedHome("claude", env, DIR, "win32")).toBe(env);
+    expect(isolatedHome("copilot", env, DIR, "darwin")).toBe(env);
+  });
+});
+
+// gh's own login lives in Windows Credential Manager, which neither USERPROFILE nor GH_CONFIG_DIR hides, and Copilot
+// runs `gh auth token` from PATH when it has no login of its own: a status check must not reach gh at all.
+describe("keeping gh from Copilot's status check on Windows", () => {
+  const holding = (...dirs: string[]) => (path: string) => dirs.some(dir => path.toLowerCase() === `${dir}\\gh.exe`.toLowerCase());
+  it("drops every PATH directory that holds gh.exe, quoted or not, and keeps the rest in order", () => {
+    const path = 'C:\\Windows\\System32;"C:\\Program Files\\GitHub CLI";C:\\bin;C:\\scoop\\shims\\';
+    expect(pathWithoutGh(path, holding("C:\\Program Files\\GitHub CLI", "C:\\scoop\\shims"))).toBe("C:\\Windows\\System32;C:\\bin");
+  });
+  it("keeps a PATH with no gh as it is", () => {
+    const path = "C:\\Windows\\System32;;C:\\bin";
+    expect(pathWithoutGh(path, holding())).toBe(path);
   });
 });
 

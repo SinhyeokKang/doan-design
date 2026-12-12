@@ -12,9 +12,16 @@ export function canvasNoticeLabel(path: string, unseen: NonNullable<CanvasRow["u
 
 export const readStateFailedLabel = (path: string): string => `Read state could not be saved for ${canvasStem(path)}`;
 
+// A canvas's changed or new documents, when the canvas itself carries no change: one is named, several counted.
+export function docsNoticeLabel(row: Pick<CanvasRow, "docs">): string | null {
+  const unseen = (row.docs ?? []).filter(doc => doc.unseen);
+  if (unseen.length === 0) return null;
+  return unseen.length === 1 ? `A document changed: ${unseen[0]!.title}` : `${unseen.length} documents changed`;
+}
+
 // A canvas whose read state could not be saved after it was shown says so instead of "changed".
 function rowNotice(row: CanvasRow): string | null {
-  if (!row.unseen) return null;
+  if (!row.unseen) return docsNoticeLabel(row);
   return row.saveFailed === "save" ? readStateFailedLabel(row.path) : canvasNoticeLabel(row.path, row.unseen);
 }
 

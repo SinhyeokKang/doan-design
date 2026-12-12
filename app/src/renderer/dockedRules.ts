@@ -159,20 +159,11 @@ export function dockedRefusal(code: string, mode: DockedMode, provider: Provider
     return { kind: "notice", text: view.text, ...(view.retry ? { retry: true } : {}) };
   }
   const p = PROVIDER_NAMES[provider];
-  // Retry never runs a conversation another sign-in owns, so the notice offers a new conversation instead.
-  if (Object.hasOwn(OTHER_SIGN_IN, code)) return { kind: "notice", text: OTHER_SIGN_IN[code]!(p), startNew: true };
   // Sending again gets the same refusal (a session the CLI cannot open, or a CLI below the minimum), so no retry.
   if (code === "session_unavailable" || code === "no_session") return { kind: "notice", text: "This conversation’s session isn’t available, so it can’t continue here.", startNew: true };
   const text = SEND_ERRORS[code]?.(p) ?? "Couldn’t send your message. Try again.";
   return { kind: "notice", text };
 }
-const OTHER_SIGN_IN: Record<string, (p: string) => string> = {
-  account_changed: p => `This conversation’s session belongs to another ${p} account, so it can’t continue here. To continue it, sign out, then sign in to that account in Settings > Agents.`,
-  // Only the organization differs; signing in to that organization brings the conversation back.
-  workspace_changed: p => `This conversation’s session belongs to another organization of your ${p} account, so it can’t continue here. To continue it, sign in to the organization this conversation started in.`,
-  // The account may be the same, so never "another account".
-  sign_in_changed: p => `This conversation’s session belongs to an earlier ${p} sign-in, so it can’t continue here.`,
-};
 const SEND_ERRORS: Record<string, (p: string) => string> = {
   busy: p => `${p} is finishing a previous run. Try again in a moment.`,
   // The code alone does not tell an expired sign-in from none.

@@ -29,6 +29,7 @@ export function plan(flags) {
     node("buddy-golden", ["app/scripts/doanyGolden.mjs", "--check"]),
     node("docked-buddy-golden", ["app/scripts/dockedBuddyGolden.mjs", "--check"]),
     node("viewer-inspect", ["app/scripts/viewerInspect.mjs", "--check"]),
+    node("doc-viewer-bundle", ["app/scripts/docViewerBundle.mjs", "--check"]),
     { name: "go-test", command: "go", args: ["test", "./..."] },
     { name: "go-vet", command: "go", args: ["vet", "./..."] },
     // The Windows CLI must keep compiling (ARCHITECTURE §8 'Build tags'); a Mac cannot run its tests.

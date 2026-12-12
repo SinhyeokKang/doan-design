@@ -223,3 +223,34 @@ export function checkLatestYml(ymlText, { version, installerSha512 }) {
   }
   return { ok: true };
 }
+
+// The package roots under node_modules among an asar's file paths, nested ones included.
+export function asarPackageRoots(paths) {
+  const roots = new Set();
+  for (const path of paths) {
+    const parts = path.replace(/\\/g, "/").replace(/^\//, "").split("/");
+    for (let i = 0; i < parts.length - 1; i += 1) {
+      if (parts[i] !== "node_modules") continue;
+      const end = parts[i + 1].startsWith("@") ? i + 3 : i + 2;
+      if (end < parts.length) roots.add(parts.slice(0, end).join("/"));
+    }
+  }
+  return [...roots].sort();
+}
+
+// app.asar's node_modules holds production packages only: main and the document page bundle the rest
+// (electron.vite.config.ts), and elkjs (EPL-2.0 or GPL-3.0) never ships. electron-builder re-hoists the production
+// tree, so a shipped package is matched to the lock by name and version, not by path.
+export function asarModuleProblems(shipped, lockPackages) {
+  const production = new Set();
+  for (const [key, entry] of Object.entries(lockPackages)) {
+    if (key === "" || entry.dev) continue;
+    production.add(`${entry.name ?? key.slice(key.lastIndexOf("node_modules/") + 13)}@${entry.version}`);
+  }
+  const problems = [];
+  for (const { root, name, version } of shipped) {
+    if (name === "elkjs") problems.push(`${root} (elkjs) ships`);
+    else if (!production.has(`${name}@${version}`)) problems.push(`${root} is ${name}@${version}, not a production package in package-lock.json`);
+  }
+  return problems;
+}

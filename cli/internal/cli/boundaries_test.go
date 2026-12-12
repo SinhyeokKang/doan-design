@@ -38,7 +38,7 @@ func TestUnparsableCanvasIsFinding(t *testing.T) {
 		t.Fatal(got)
 	}
 	ls := result(t, root, 0, "ls")["canvases"].([]any)[0].(map[string]any)
-	if len(ls) != 2 || len(ls["frames"].([]any)) != 0 {
+	if len(ls) != 3 || len(ls["frames"].([]any)) != 0 || len(ls["docs"].([]any)) != 0 {
 		t.Fatal(ls)
 	}
 }

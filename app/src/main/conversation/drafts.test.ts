@@ -61,10 +61,10 @@ describe("DraftStore", () => {
     expect(store.queued(A)).toEqual([handoff]);
     expect(store.returned(A)).toBeUndefined();
   });
-  it("reads a draft returned with workspace_changed back as it was saved", () => {
+  it("reads a draft returned with session_in_use back as it was saved", () => {
     const dir = directory();
-    new DraftStore(dir).giveBack(A, { text: "one {{1}}", anchors: [anchor], attachments: [] }, "workspace_changed");
-    expect(new DraftStore(dir).take(A)).toEqual({ text: "one {{1}}", anchors: [anchor], attachments: [], reason: "workspace_changed" });
+    new DraftStore(dir).giveBack(A, { text: "one {{1}}", anchors: [anchor], attachments: [] }, "session_in_use");
+    expect(new DraftStore(dir).take(A)).toEqual({ text: "one {{1}}", anchors: [anchor], attachments: [], reason: "session_in_use" });
   });
   // The history and the drafts file read an attachment with one check, so a name the history keeps is never dropped here.
   it("reads back an attachment whose name is longer than a message's text", () => {

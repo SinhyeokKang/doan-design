@@ -70,7 +70,7 @@ test("v1 to v4 never reach the play and keep their own replies; an unknown versi
     { v: 4, token, root, path },
   ];
   for (const value of versions) expect(Reflect.get(await answerLine(JSON.stringify(value), token, service), "v"), String(value.v)).toBe(value.v);
-  expect(await answerLine(JSON.stringify({ ...request, v: 15 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
+  expect(await answerLine(JSON.stringify({ ...request, v: 99 }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(await answerLine(JSON.stringify({ ...request, v: "6" }), token, service)).toMatchObject({ v: 1, ok: false, error: { code: "bad_request" } });
   expect(service.playPrototype).not.toHaveBeenCalled();
 });

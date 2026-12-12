@@ -2,7 +2,11 @@ import type { ControlUiRequest, ControlTerminal, ControlReceipt } from "../main/
 import type { Platform } from "../platform/labels";
 import type { WorkItem } from "../main/workState";
 import type { ConversationWork } from "../main/conversationWork";
+import type { PullOutcome } from "../main/onboarding/gitPull";
+import type { PullState } from "../main/worktreePull";
 import type { OpenAnswer, OpenAsk, OpenLinkResult } from "../main/deepLinks";
+import type { DocLinkAnswer, DocLinkRequest } from "../main/docChannel";
+import type { ShownDocReport } from "../main/shownDoc";
 import type { SidebarSnapshot } from "../main/sidebarSnapshot";
 import type { AuthCheckReply, AuthPromptEvent, AuthReply, AuthSnapshot, AuthStartReply } from "../main/agentAuth/ipc";
 import type { Provider } from "../main/agentAuth/types";
@@ -31,7 +35,7 @@ import type { FolderFocus, ProjectInitResult } from "../main/shell";
 import type { FolderPurpose, LocateResult, NewFolderResult, MenuCommand, MenuInputs, ProjectInitRequest, RemoveResult, TokenCssChoice, ViewCommand } from "../main/index";
 import type { SettingsPageTarget, SettingsSection } from "../main/settings";
 import type { InstallResult } from "../main/installCommand";
-import type { ConfigChoice, ConfigKind, ConfigReply, ServePick } from "../main/configBridge";
+import type { ConfigChoice, ConfigKind, ConfigReply, ProjectImageWriteReply, ServePick } from "../main/configBridge";
 import type { Preferences, PreferencesPatch, PreferencesSnapshot, PreferencesWriteReply } from "../main/preferences";
 import type { NotificationTarget } from "../main/notifications";
 import type { TestNotificationReply } from "../main/notifyService";
@@ -44,12 +48,14 @@ import type { EndingTarget, MarkReadRequest, ReadTarget } from "../main/readStat
 import type { TrashPlanReply, TrashReply } from "../main/canvasTrash";
 import type { BoardExportRunning, BoardPrototypeRequest, ExportReply, WebpBatchExportReply, WebpBatchExportRequest, WebpExportReply, WebpExportRequest } from "../main/canvasExport";
 import type { ThumbnailReply, ThumbnailTarget } from "../main/thumbnails";
+import type { ProjectImage, ProjectImageFile } from "../main/projectImage";
 import type { UiState } from "../restore/uiState";
 import type { AddPageResponse, AddPageState } from "../main/addPage";
 import type { PlayRequest, PrototypePlaying, PrototypeReveal } from "../main/prototype/ipc";
 import type { ComposerChoice } from "../renderer/rememberChoice";
 
 export type { AddPageResponse, AddPageState, WorkItem, OpenLinkResult, TrashPlanReply, TrashReply, ExportReply };
+export type { ProjectImage, ProjectImageFile, ProjectImageWriteReply };
 export type { BoardExportRunning, BoardPrototypeRequest, WebpBatchExportReply, WebpBatchExportRequest, WebpExportReply, WebpExportRequest };
 export type { McpAddReply, McpAntigravityReuseReply, McpReply, McpSnapshot };
 export type { InstallGate, UpdateSnapshot };
@@ -75,6 +81,12 @@ export type ConfigWrite =
   | { root: string; op: "setStorage"; storage: "repo" | "local" }
   // gitInit: the person confirmed creating the Git repository Keep out of Git needs outside Git.
   | { root: string; op: "setStorage"; storage: "local"; gitInit: true };
+// Project Settings' ImageWell: a choice from chooseConfigPath(root, "thumbnail"), or a dropped file's path from
+// droppedPath, which main checks again; root is the opened worktree, and the CLI writes the main checkout's file.
+export type ProjectImageWrite =
+  | { root: string; op: "setThumbnail"; choiceId: string }
+  | { root: string; op: "setThumbnail"; path: string }
+  | { root: string; op: "clearThumbnail" };
 
 // Subscribes, and asks for the current value since the first event can precede the listener (an earlier event wins). Each
 // preload keeps its own copy: a sandboxed preload cannot require a shared chunk.
@@ -398,6 +410,12 @@ const api = {
   reopenFolder: (path: string): Promise<void> => ipcRenderer.invoke("folders:reopen", path),
   // Main validates the whole list (1–32) and keeps it for `doan active`; empty array clears.
   setSelection: (selections: Selection[]): Promise<void> => ipcRenderer.invoke("selection:set", selections),
+  // The canvas page's open document panel: the canvas it shows and the document's listed path, doc null while the panel
+  // is folded or empty; null off the canvas page. Main reads `doan active`'s doc and the turn prompt's viewing from it.
+  documentShown: (report: ShownDocReport): Promise<void> => ipcRenderer.invoke("documents:shown", report),
+  // A link the document iframe posted (docPage/protocol.ts `link`), with the page URL the iframe was given (a DocRow.url).
+  // Main decides; an external link is already open in the browser when the answer comes.
+  docLink: (request: DocLinkRequest): Promise<DocLinkAnswer> => ipcRenderer.invoke("doc:link", request),
   // Main reads the shown canvas with CDP; values and token names are canvas text.
   inspect: (request: InspectBatchRequest): Promise<InspectBatchReply | InspectRefused> => ipcRenderer.invoke("inspect:get", request),
   onFolders(listener: (entries: FolderEntry[], focus?: FolderFocus) => void): () => void {
@@ -474,6 +492,15 @@ const api = {
   markAllRead: (request: MarkReadRequest): Promise<{ canvases: ReadTarget[]; conversations: EndingTarget[] } | false> => ipcRenderer.invoke("read-state:mark-read", request),
   // Copies the canvas's path; stale when the root or the canvas is not listed now, leaving the clipboard alone.
   copyCanvasPath: (request: { root: string; path: string }): Promise<CopyResult> => ipcRenderer.invoke("canvas:copy-path", request),
+  // The project menu's Pull of a registered root; refused at once when it cannot run now.
+  pull: (root: string): Promise<PullOutcome> => ipcRenderer.invoke("pull:run", { path: root }),
+  // The registered roots a running pull holds up. Subscribe first, as for getWork.
+  getPulling: (): Promise<PullState[]> => ipcRenderer.invoke("pull:get"),
+  onPullChanged(listener: (items: PullState[]) => void): () => void {
+    const receive = (_event: Electron.IpcRendererEvent, items: PullState[]) => listener(items);
+    ipcRenderer.on("pull:changed", receive);
+    return () => ipcRenderer.removeListener("pull:changed", receive);
+  },
   // The project list (folders.json) could not be saved; saveFoldersAgain writes the list main holds now, true once saved.
   onFoldersSaveFailed(listener: () => void): () => void {
     const receive = () => listener();
@@ -567,6 +594,11 @@ const api = {
   // A sheet on this window; only the choice id goes back in writeConfig.
   chooseConfigPath: (root: string, kind: ConfigKind, pick?: ServePick): Promise<ConfigChoice> => ipcRenderer.invoke("config:choose", pick === undefined ? { root, kind } : { root, kind, pick }),
   writeConfig: (request: ConfigWrite): Promise<ConfigReply> => ipcRenderer.invoke("config:write", request),
+  // Runs in the same per-root queue as writeConfig; the new image reaches the folder list as a new hash.
+  writeProjectImage: (request: ProjectImageWrite): Promise<ProjectImageWriteReply> => ipcRenderer.invoke("config:write", request),
+  // The project image of a thumbnail root a folder entry names (FolderEntry.projectImage.root): its PNG bytes and their
+  // hash, null when there is no valid file now. A changed image arrives as a new hash in the folder list.
+  getProjectImage: (root: string): Promise<ProjectImageFile | null> => ipcRenderer.invoke("projectImage:get", { root }),
   // A notification was clicked; main has already shown and focused the window. Interpret with notificationTarget.
   onNotificationClick(listener: (target: NotificationTarget) => void): () => void {
     const receive = (_event: Electron.IpcRendererEvent, target: NotificationTarget) => listener(target);

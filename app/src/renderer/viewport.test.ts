@@ -20,6 +20,7 @@ import {
   panBy,
   screenToBoard,
   selectionView,
+  areaView,
   wheelAction,
   zoomAt,
   type View,
@@ -383,6 +384,24 @@ describe("selectionView", () => {
   it("keeps the view for a rect that is not finite", () => {
     const current = { x: 1, y: 2, scale: 1 };
     expect(selectionView({ x: Number.NaN, y: 0, width: 10, height: 10 }, viewport, inset, current)).toBe(current);
+  });
+});
+
+// Z's drag: the area drawn on screen fits as ⇧2 fits a selection.
+describe("areaView", () => {
+  const viewport = { width: 800, height: 600 };
+  const inset = { top: 10, right: 20, bottom: 30, left: 40 };
+
+  it("fits the board area under a screen rect, as selectionView does", () => {
+    const current = { x: 100, y: 50, scale: 2 };
+    const area = { x: 140, y: 90, width: 370, height: 100 };
+    const board = { x: 20, y: 20, width: 185, height: 50 };
+    expect(areaView(area, viewport, inset, current)).toEqual(selectionView(board, viewport, inset, current));
+    expect(areaView(area, viewport, inset, current).scale).toBe(4);
+  });
+
+  it("stays within the zoom limits", () => {
+    expect(areaView({ x: 0, y: 0, width: 8, height: 8 }, viewport, inset, { x: 0, y: 0, scale: 1 }).scale).toBe(MAX_SCALE);
   });
 });
 

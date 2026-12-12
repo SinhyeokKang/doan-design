@@ -12,6 +12,9 @@ import (
 )
 
 func Config(ctx Context, f Flags, args []string) (Outcome, *Error) {
+	if thumbnailRequested(f) {
+		return configThumbnail(ctx, f, args)
+	}
 	if failure := validateSourceRemote(f); failure != nil {
 		return Outcome{}, failure
 	}

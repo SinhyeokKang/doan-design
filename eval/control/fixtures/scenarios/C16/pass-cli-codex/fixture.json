@@ -1,0 +1,18 @@
+{
+  "provider": "codex",
+  "kind": "pass",
+  "note": "as the real -b run: SVG refused by the CLI, then a PNG set with doan config --thumbnail inside a zsh wrapper",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "endState": {
+    "thumbnail": "png"
+  }
+}

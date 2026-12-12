@@ -104,6 +104,11 @@ export class ConversationStore {
   // main rebuilds a read's boundaries from Doan's command turns, so they outlive a restart; this run's signals may name
   // the same turn in either order.
   private bounds = new Map<string, Map<string, BoundaryKind>>();
+  // A continuation's boundary may name a command turn that has its own, so the two are held apart.
+  private joins = new Map<string, Map<string, BoundaryKind>>();
+  // The last continuation this run's signals added, by conversation, for the composer to read out once (seq grows).
+  private joinNotices = new Map<string, { seq: number; kind: BoundaryKind }>();
+  private joinSeq = 0;
   // Cards of built-ins Doan does not run, by draft key: this run only, shared by every screen showing the draft.
   private cards = new Map<string, CommandCard>();
   private pendingSends = new Map<string, { message: SendingMessage; after: number }[]>();
@@ -509,16 +514,26 @@ export class ConversationStore {
   tasksOf(conversationId: string): readonly LiveTask[] { return this.taskSets.get(conversationId)?.tasks ?? NO_TASKS; }
   taskStarts(conversationId: string): ReadonlyMap<string, number> { return this.starts.get(conversationId) ?? NO_STARTS; }
   boundaries(conversationId: string): ReadonlyMap<string, BoundaryKind> { return this.bounds.get(conversationId) ?? NO_BOUNDARIES; }
+  continued(conversationId: string): ReadonlyMap<string, BoundaryKind> { return this.joins.get(conversationId) ?? NO_BOUNDARIES; }
+  joinNotice(conversationId: string): { seq: number; kind: BoundaryKind } | null { return this.joinNotices.get(conversationId) ?? null; }
   boundary(signal: BoundarySignal): void {
     if (this.deletedIds.has(signal.conversationId)) return;
-    if (this.addBoundaries(signal.conversationId, [signal])) this.host.changed();
+    const joined = (signal.kind === "continued" || signal.kind === "continuedEmpty") && !this.joins.get(signal.conversationId)?.has(signal.turnId);
+    if (!this.addBoundaries(signal.conversationId, [signal])) return;
+    if (joined) this.joinNotices.set(signal.conversationId, { seq: ++this.joinSeq, kind: signal.kind });
+    this.host.changed();
   }
   private addBoundaries(conversationId: string, boundaries: readonly { turnId: string; kind: BoundaryKind }[]): boolean {
-    const held = this.bounds.get(conversationId);
+    const joined = (kind: BoundaryKind) => kind === "continued" || kind === "continuedEmpty";
+    const commands = this.addTo(this.bounds, conversationId, boundaries.filter(boundary => !joined(boundary.kind)));
+    return this.addTo(this.joins, conversationId, boundaries.filter(boundary => joined(boundary.kind))) || commands;
+  }
+  private addTo(maps: Map<string, Map<string, BoundaryKind>>, conversationId: string, boundaries: readonly { turnId: string; kind: BoundaryKind }[]): boolean {
+    const held = maps.get(conversationId);
     const fresh = boundaries.filter(boundary => held?.get(boundary.turnId) !== boundary.kind);
     if (fresh.length === 0) return false;
     // A new map, so a screen holding the last one sees the change.
-    this.bounds.set(conversationId, new Map([...held ?? [], ...fresh.map(boundary => [boundary.turnId, boundary.kind] as const)]));
+    maps.set(conversationId, new Map([...held ?? [], ...fresh.map(boundary => [boundary.turnId, boundary.kind] as const)]));
     return true;
   }
   card(key: string): CommandCard | null { return this.cards.get(key) ?? null; }

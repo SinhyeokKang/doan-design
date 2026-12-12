@@ -27,6 +27,7 @@ export const ALLOWLIST = [
   { file: "app/src/renderer/homeComposer.ts", kind: "startsWith-slash", count: 1, reason: "a slash command in the composer, not a path" },
   { file: "app/src/main/conversation/providerCommands.ts", kind: "startsWith-slash", count: 1, reason: "a slash command word, not a path" },
   { file: "app/src/main/seenFingerprint.ts", kind: "startsWith-slash", count: 1, reason: "a root-relative URL in a canvas document, not a file path" },
+  { file: "app/src/main/docLinks.ts", kind: "startsWith-slash", count: 1, reason: "a root-relative href in a Markdown document, refused as a link; not a file path" },
   { file: "app/src/main/shell.ts", kind: "startsWith-slash", count: 1, reason: "a `doan config` serve path is `/`-separated and repo-relative on every platform; a leading `/` is refused" },
   { file: "app/src/renderer/threadItems.ts", kind: "startsWith-slash", count: 1, reason: "absolutePath's macOS branch beside its drive-letter form" },
   { file: "app/src/main/source.ts", kind: "startsWith-slash", count: 1, reason: "absoluteSpelling's macOS branch beside its drive-letter form; the renderer imports this module, so main/platform's isAbsolutePath is out of reach" },

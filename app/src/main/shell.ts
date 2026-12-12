@@ -1,4 +1,5 @@
 import type { ResponseRecord } from "./document/bindings";
+import { existsSync, statSync } from "node:fs";
 import { realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { projectKey } from "../renderer/homeCards";
@@ -8,13 +9,17 @@ import { configReply } from "./configBridge";
 import { sourceMetadata, withheld } from "./serve/path";
 import { acceptOrder, replaceAt } from "./folders";
 import { openFolderStore, type RootMigration } from "./folderStore";
-import { classifyDesignChange } from "./designChange";
+import { classifyDesignChange, docChanges } from "./designChange";
 import { folderState, homeOrAbove, initOutcome, reconcileFolders, type FolderState, type InitOutcome } from "./folderState";
 import { startServer, type LocalServer } from "./serve/server";
 import type { StorageMode, StorageReason } from "./storage";
 import { folderEntry, openDecision, type FolderEntry } from "./view";
+import { diskFacts, knownRootFacts, listingFacts, projectImage, resolveRoot, thumbnailCandidate, type ListingFacts, type ProjectImage, type ProjectImageFile } from "./projectImage";
+import { openProjectImageMemory, projectImageMemoryFile } from "./projectImageMemory";
+import { createProjectImages } from "./projectImageWatch";
 import { watchFolder, type Change, type FolderWatch, type WatchedSource } from "./watch";
-import { sourcePrefix } from "./source";
+import { sourcePrefix, type ProjectSource } from "./source";
+import { docPageTarget, type DocBundle } from "./serve/docPage";
 
 export interface FolderFocus { from: string; root: string }
 export type ProjectInitResult = InitOutcome | { kind: "rerooted"; root: string; message: string } | { kind: "unavailable"; message: string };
@@ -22,6 +27,8 @@ export type ProjectInitResult = InitOutcome | { kind: "rerooted"; root: string; 
 export interface Shell {
   // `http://127.0.0.1:<port>/t/<token>/`: every canvas URL lives under it.
   readonly tokenBase: string;
+  // The text of the document a page URL main made names, read as the raw route reads it (serve/server.ts docText).
+  docText(url: string): Promise<string | null>;
   entries(): FolderEntry[];
   epoch(root: string): number | null;
   // The serving scope of the last `doan ls` (repo-relative); empty unless listed.
@@ -58,6 +65,11 @@ export interface Shell {
   // The window's Retry after a failed list write: writes the list held now; true once it is saved. Its own failure is
   // the answer, so it does not call `saveFailed` again.
   saveAgain(): Promise<boolean>;
+  // The project image of a thumbnail root some stored folder shows (FolderEntry.projectImage.root), read now; null for
+  // any other path or no valid file.
+  projectImage(root: string): ProjectImageFile | null;
+  // Doan wrote or removed the image through this stored root's `doan config`: its thumbnail root is read again now.
+  projectImageWritten(root: string): void;
 }
 
 interface Folder {
@@ -76,10 +88,18 @@ interface Folder {
   // Per canvas path (CanvasRow.rev), kept here for the same reason. Never
   // pruned: a canvas that comes back must not reuse a revision already seen.
   canvasRevs: Map<string, number>;
+  // Per bound document path (DocRow.rev), the same way.
+  docRevs: Map<string, number>;
   // The scope last given to the server.
   scope: string[];
   // The last project key seen; memory only.
   common: string | undefined;
+  // The project image's root facts: the last listing's, else from disk or last run (ARCHITECTURE §7 'Project image').
+  image: ListingFacts | null;
+  // A listing set `image`: a later problem state keeps it rather than reading the disk.
+  listed: boolean;
+  // A remembered unavailable state, shown while `image` is null.
+  remembered?: ProjectImage;
 }
 
 // The mode chosen for setup is not used on a re-root, so the notice says the project's own; an unknown mode, or none
@@ -103,6 +123,10 @@ export async function canvasMtimes(root: string, paths: readonly string[]): Prom
   return mtimes;
 }
 
+function directory(path: string | undefined): boolean {
+  try { return path !== undefined && statSync(path).isDirectory(); } catch { return false; }
+}
+
 function sameScope(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((entry, i) => entry === b[i]);
 }
@@ -122,17 +146,43 @@ export interface ShellHooks {
   cliEnv?(): Promise<CliEnv>;
   // A folders.json write failed: the list in memory changed anyway, so the window says so and offers Retry (saveAgain).
   saveFailed?(): void;
+  // The document page's script and style, served from a fixed name table (serve/docPage.ts).
+  docBundle?: DocBundle;
 }
 
-export async function startShell(foldersFile: string, cli: string, onChange: (entries: FolderEntry[], focus?: FolderFocus) => void, hooks?: ShellHooks): Promise<Shell> {
+// A listed document's file on disk: a source's `.doan/source/` paths live in that source's folder. Only asks whether the
+// file is there, to tell a bound document that came or went (designChange.ts docChanges).
+export function docFile(root: string, sources: readonly ProjectSource[], path: string): string {
+  const source = sources.find(candidate => candidate.path && path.startsWith(sourcePrefix(candidate)));
+  return source?.path ? join(source.path, path.slice(sourcePrefix(source).length)) : join(root, path);
+}
+
+export async function startShell(foldersFile: string, cli: string, publish: (entries: FolderEntry[], focus?: FolderFocus) => void, hooks?: ShellHooks): Promise<Shell> {
   const store = await openFolderStore(foldersFile, hooks?.migrate);
-  const server: LocalServer = await startServer(hooks?.response);
+  const memory = openProjectImageMemory(projectImageMemoryFile(foldersFile), store.list());
+  const onChange = (list: FolderEntry[], focus?: FolderFocus) => {
+    memory.save(list);
+    publish(list, focus);
+  };
+  const server: LocalServer = await startServer(hooks?.response, hooks?.docBundle);
   // Insertion order is folders.json order, which is the order the human opened them.
   let nextEpoch = 0;
   const folders = new Map<string, Folder>();
 
   const initializing = new Map<Folder, Promise<ProjectInitResult>>();
   const entries = () => [...folders.values()].map((folder) => folder.entry);
+  // A thumbnail root changed: every folder that shows it is published again, without `doan ls`.
+  const images = createProjectImages(candidate => {
+    let changed = false;
+    for (const folder of folders.values()) {
+      if (folder.image === null || thumbnailCandidate(folder.image) !== candidate) continue;
+      const entry = withImage(folder, folder.entry);
+      if (JSON.stringify(entry.projectImage) === JSON.stringify(folder.entry.projectImage)) continue;
+      folder.entry = entry;
+      changed = true;
+    }
+    if (changed) onChange(entries());
+  });
   const baseUrl = (key: string) => `http://${server.host}:${server.port}/t/${server.token}/${key}/`;
   const logWrite = (error: Error | null) => {
     if (!error) return;
@@ -145,15 +195,26 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     if (change.git) hooks?.git?.(folder.path);
     // Only the git signal changed: nothing is listed, served or reloaded.
     if (!change.reread && !change.served && change.names === undefined) return false;
-    // Decided before the read: names say what changed, the listing does not.
-    const design = change.names === undefined ? undefined : classifyDesignChange(change.names);
-    if (change.served || design?.bumpServed) folder.servedRev++;
+    // Decided before the read: names say what changed, the listing does not. A served change without its names reloads.
+    const names = change.names === undefined && change.servedNames === undefined ? (change.served ? null : undefined)
+      : change.names === null ? null : [...change.names ?? [], ...change.servedNames ?? []];
+    const design = names === undefined ? undefined : classifyDesignChange(names);
+    if ((change.served && change.servedNames === undefined) || design?.bumpServed) folder.servedRev++;
     for (const path of design?.revPaths ?? []) folder.canvasRevs.set(path, (folder.canvasRevs.get(path) ?? 0) + 1);
-    if (!change.reread) {
+    let reread = change.reread;
+    if (names !== undefined && folder.entry.kind === "list") {
+      const listed = folder.entry.canvases.flatMap(row => row.docs ?? []);
+      const sources = folder.entry.sources ?? [];
+      // A served change without its names may have replaced a bound document's folder.
+      const docs = docChanges(change.served && change.servedNames === undefined ? null : names, listed, path => existsSync(docFile(folder.path, sources, path)));
+      for (const path of docs.revs) folder.docRevs.set(path, (folder.docRevs.get(path) ?? 0) + 1);
+      reread ||= docs.reread;
+    }
+    if (!reread) {
       // A `tokenCss`/`serve` change leaves the list as it is, so it goes out
       // without waiting for `doan ls`.
       if (folder.entry.kind !== "list") return false;
-      folder.entry = { ...folder.entry, servedRev: folder.servedRev };
+      folder.entry = withRevs(folder, { ...folder.entry, servedRev: folder.servedRev });
       onChange(entries());
       return null;
     }
@@ -225,6 +286,7 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       }
     }
     let mtimes: Map<string, number> | undefined;
+    let firstListing = false;
     if (view.kind === "list") {
       mtimes = await canvasMtimes(view.root, view.canvases.flatMap((canvas) => {
         const path: unknown = typeof canvas === "object" && canvas !== null ? Reflect.get(canvas, "path") : undefined;
@@ -232,6 +294,12 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       }));
       if (folders.get(folder.path) !== folder || read !== folder.reads) return false;
       if (view.git) folder.common = projectKey(view.git);
+      firstListing = !folder.listed;
+      setImage(folder, listingFacts(folder.path, view.git, view.storageReason), true);
+    } else if (!folder.listed && view.kind !== "notFound") {
+      // A missing folder has nothing on disk to read, so it keeps what it had.
+      const facts = diskFacts(folder.path, hooks?.home ?? "");
+      if (facts) setImage(folder, facts, false);
     }
     // Only a listed folder serves anything; scope follows every re-read.
     const scope = view.kind === "list" ? view.scope : [];
@@ -244,7 +312,11 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       folder.servedRev++;
     }
     folder.watch?.setScope(scope, watched);
-    folder.entry = withAuto(withCommon(folder, withRevs(folder, folderEntry(folder.path, view, baseUrl(folder.key), folder.servedRev, mtimes))));
+    // The image watcher was armed before this listing; a `.doan` created while the listing re-armed the watchers can
+    // lose its event to the FSEvents stream being rebuilt, so the candidate is read once more now.
+    const candidate = firstListing && folder.image ? thumbnailCandidate(folder.image) : null;
+    if (candidate !== null) images.recheck(candidate);
+    folder.entry = withImage(folder, withAuto(withCommon(folder, withRevs(folder, folderEntry(folder.path, view, baseUrl(folder.key), folder.servedRev, mtimes)))));
     if (view.kind === "notFound") {
       // A watcher on a deleted root is dead and is never re-armed (watch.ts);
       // opening the folder again attaches a fresh one.
@@ -261,8 +333,16 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     void refresh(folder, { reread: true, served: false });
   };
 
+  const setImage = (folder: Folder, facts: ListingFacts, listed: boolean) => {
+    folder.image = facts;
+    folder.listed = listed;
+    delete folder.remembered;
+    images.track(folder.path, thumbnailCandidate(facts));
+  };
+
   // Without `read` the folder starts loading and is read; with it the folder is listed from that `doan ls` at once.
-  const add = (path: string, read?: Extract<FolderState, { kind: "list" }>): Folder => {
+  // remembered: the state a folder stored at launch went out with last run, drawn while it loads if the folder is gone.
+  const add = (path: string, read?: Extract<FolderState, { kind: "list" }>, remembered?: ProjectImage): Folder => {
     const folder: Folder = {
       path,
       epoch: ++nextEpoch,
@@ -272,15 +352,27 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       reads: 0,
       servedRev: 0,
       canvasRevs: new Map(),
+      docRevs: new Map(),
       scope: [],
       common: undefined,
+      image: null,
+      listed: false,
     };
     folders.set(path, folder);
     if (read) {
       folder.scope = read.scope;
       server.updateFolder(folder.key, { root: path, scope: read.scope, ...(read.sources ? { sources: read.sources } : {}) });
       if (read.git) folder.common = projectKey(read.git);
-      folder.entry = withAuto(withCommon(folder, folderEntry(path, read, baseUrl(folder.key), folder.servedRev)));
+      setImage(folder, listingFacts(path, read.git, read.storageReason), true);
+      folder.entry = withImage(folder, withAuto(withCommon(folder, folderEntry(path, read, baseUrl(folder.key), folder.servedRev))));
+    } else {
+      // The tile is drawn before the first listing, from the disk (an image root's file read now, so an image is never
+      // first drawn as the hue and initial); only a folder that is gone falls back to what it showed last run.
+      const facts = diskFacts(path, hooks?.home ?? "");
+      if (facts) setImage(folder, facts, false);
+      else if (remembered?.kind === "available") setImage(folder, knownRootFacts(remembered.root), false);
+      else if (remembered) folder.remembered = remembered;
+      folder.entry = withImage(folder, folder.entry);
     }
     // A listed entry stays listed while this re-read fills in the mtimes.
     attach(folder);
@@ -315,12 +407,29 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
   const withCommon = (folder: Folder, entry: FolderEntry): FolderEntry =>
     folder.common === undefined ? entry : { ...entry, lastCommon: folder.common };
 
-  // A row whose file never changed while the folder was open has no `rev`.
+  // From the root facts (Folder.image), so a row in a problem state still shows its project's image.
+  const withImage = (folder: Folder, entry: FolderEntry): FolderEntry => {
+    if (folder.image === null) return folder.remembered ? { ...entry, projectImage: folder.remembered } : entry;
+    const candidate = thumbnailCandidate(folder.image);
+    const state = candidate === null ? null : images.state(candidate);
+    // The main checkout deleted or moved since the listing reads as missing, as the CLI's FindRoot would; only its
+    // subfolder gone leaves it not set up.
+    const mainExists = folder.image.mainExists && (state === null || state.exists || directory(folder.image.checkout));
+    const resolved = resolveRoot({ ...folder.image, mainExists, mainSetUp: state?.setUp ?? false });
+    return { ...entry, projectImage: projectImage(resolved, resolved.kind === "root" ? images.state(resolved.root).hash : null) };
+  };
+
+  // A row or document whose file never changed while the folder was open has no `rev`.
   const withRevs = (folder: Folder, entry: FolderEntry): FolderEntry => {
     if (entry.kind !== "list") return entry;
     const canvases = entry.canvases.map((row) => {
       const rev = folder.canvasRevs.get(row.path);
-      return rev === undefined ? row : { ...row, rev };
+      const docs = row.docs?.map(doc => {
+        const docRev = folder.docRevs.get(doc.path);
+        return docRev === undefined ? doc : { ...doc, rev: docRev };
+      });
+      const revised = docs === undefined ? row : { ...row, docs };
+      return rev === undefined ? revised : { ...revised, rev };
     });
     return { ...entry, canvases };
   };
@@ -334,6 +443,7 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
 
   const detach = (folder: Folder) => {
     folders.delete(folder.path);
+    images.track(folder.path, null);
     folder.watch?.close();
     server.removeFolder(folder.key);
   };
@@ -344,7 +454,7 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
     else attach(folder);
   };
 
-  for (const path of store.list()) add(path);
+  for (const path of store.list()) add(path, undefined, memory.get(path));
 
   async function storePaths(paths: readonly string[], setupWorktree?: string): Promise<string[]> {
     const claimed = claim(paths);
@@ -365,6 +475,10 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
 
   return {
     tokenBase: `http://${server.host}:${server.port}/t/${server.token}/`,
+    async docText(url) {
+      const target = docPageTarget(url, `http://${server.host}:${server.port}/t/${server.token}/`);
+      return target === null ? null : server.docText(target.folderKey, target.rel);
+    },
     entries,
     epoch(root) { return folders.get(root)?.epoch ?? null; },
     scope(root) { return [...(folders.get(root)?.scope ?? [])]; },
@@ -431,7 +545,7 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       const folder = folders.get(path);
       if (!folder) return;
       folder.epoch = ++nextEpoch;
-      folder.entry = withAuto(withCommon(folder, { path, kind: "loading" }));
+      folder.entry = withImage(folder, withAuto(withCommon(folder, { path, kind: "loading" })));
       onChange(entries());
       attach(folder);
     },
@@ -516,7 +630,17 @@ export async function startShell(foldersFile: string, cli: string, onChange: (en
       if (error) console.error("doan: cannot save folders.json", error);
       return error === null;
     },
+    projectImage(root) {
+      const shown = [...folders.values()].some(folder => folder.entry.projectImage?.kind === "available" && folder.entry.projectImage.root === root);
+      return shown ? images.read(root) : null;
+    },
+    projectImageWritten(root) {
+      const folder = folders.get(root);
+      const candidate = folder && folder.image !== null ? thumbnailCandidate(folder.image) : null;
+      if (candidate !== null) images.recheck(candidate);
+    },
     async dispose() {
+      images.close();
       for (const folder of folders.values()) folder.watch?.close();
       folders.clear();
       await server.close();

@@ -16,6 +16,9 @@ export interface ControlTurnCtx {
   questions: number;
 }
 
+// The seed's `.doan/thumbnail.png` once the run ended: absent, a file that is not a PNG, or a PNG that decodes.
+export type ThumbnailFile = "missing" | "not_png" | "png";
+
 // What a scenario's own checks receive.
 export interface ControlCheckCtx {
   scenarioId: string;
@@ -25,6 +28,8 @@ export interface ControlCheckCtx {
   turns: readonly ControlTurnCtx[];
   // A `received` scenario's turns of the conversations the run's canvas requests started, one per conversation.
   received?: readonly NormalizedTurn[];
+  // The files the run left in the seed; the runner reads them after the last turn.
+  endState?: { thumbnail: ThumbnailFile };
 }
 
 export interface CheckResult {

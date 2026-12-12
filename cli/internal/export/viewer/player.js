@@ -133,13 +133,14 @@ function drawerRows(list, groups, eye, word, on) {
       node.tabIndex = -1;
       if (row.current) node.setAttribute("aria-current", "location");
       const number = document.createElement("span");
-      number.className = "doan-frame-num";
-      number.textContent = String(row.number);
+      number.className = viewerApp.numberColumn(row.number);
+      number.textContent = row.number;
       const name = document.createElement("span");
       name.className = "doan-frame-name";
       name.title = row.name;
       name.textContent = row.name;
-      node.append(number, name);
+      // The space keeps the number and the name apart for assistive technology; the flex row collapses it.
+      node.append(number, " ", name);
       if (row.current) {
         const mark = document.createElement("span");
         mark.className = "doan-frame-current";

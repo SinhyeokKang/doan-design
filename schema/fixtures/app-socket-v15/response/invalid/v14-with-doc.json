@@ -1,0 +1,10 @@
+{
+  "v": 14,
+  "ok": true,
+  "result": {
+    "doc": {
+      "path": ".doan/canvases/a.md",
+      "title": "Spec"
+    }
+  }
+}

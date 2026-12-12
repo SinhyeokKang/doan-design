@@ -15,7 +15,7 @@ import { closeElectron, launchElectronDom, type ElectronDom } from "../../runtim
 import { bounded, rememberApp } from "../../runtime/harness";
 import { MAX_FRAMES, MAX_HREF, MAX_STRING, parseCanvasMessage } from "../renderer/canvasMessage";
 import { INITIAL_HEIGHT, layoutHeight as appLayoutHeight, MAX_HEIGHT } from "../renderer/canvasView";
-import { frameLabel } from "../renderer/canvasTree";
+import { frameShownName } from "../renderer/canvasTree";
 import { currentFrame as appCurrentFrame } from "../renderer/currentFrame";
 import {
   FIRST_LAYOUT_TIMEOUT_MS, FIT_INSET, FIT_SCALE_MAX, fitFrame as appFitFrame, fitWidth as appFitWidth, LINE_PX, MAX_SCALE, MIN_SCALE, PAGE_PX,
@@ -36,7 +36,7 @@ import { prototypeHeaderRows as appPrototypeHeaderRows, prototypeViewportBox as 
 import { drawerKey as appDrawerKey, groupDrawer as appGroupDrawer } from "../renderer/frameDrawerList";
 import { bubbleItems as appBubbleItems } from "../renderer/bubbleItems";
 import { measureLines as appMeasureLines } from "../renderer/measure";
-import { frameName as appFrameName } from "../renderer/canvasTree";
+import { frameDepths as appFrameDepths, frameName as appFrameName, frameNumbers as appFrameNumbers } from "../renderer/canvasTree";
 import { drawerPlayRequest as appDrawerPlayRequest, playDrawer as appPlayDrawer, playRequest as appPlayRequest, playTooltip as appPlayTooltip, sizeBubblePlay as appSizeBubblePlay, type PlayState } from "../renderer/prototypePlay";
 import { sizeLabel as appSizeLabel } from "../renderer/selection";
 import { closedFocusTarget as appClosedFocusTarget } from "../renderer/prototypePlay";
@@ -48,7 +48,7 @@ import { initialToastState, TOAST_MS, toastState as appToastState } from "../ren
 import { prototypeScriptSource as appPrototypeScriptSource } from "./prototypeScript";
 import { exportProgress as appExportProgress } from "../renderer/canvasRowMessages";
 import { prototypeExportName as appPrototypeExportName } from "./canvasExport";
-import { labelDragging as appLabelDragging, labelPlacement as appLabelPlacement, labelPress as appLabelPress, labelsMeasured as appLabelsMeasured, labelState as appLabelState, labelParts as appLabelParts, labelText as appLabelText, topFrames as appTopFrames } from "../renderer/frameLabels";
+import { labelDragging as appLabelDragging, labelPlacement as appLabelPlacement, labelPress as appLabelPress, labelsMeasured as appLabelsMeasured, labelState as appLabelState, labelParts as appLabelParts, labelText as appLabelText, labelTargets as appLabelTargets, labelPlacements as appLabelPlacements } from "../renderer/frameLabels";
 
 // The viewer files `doan export` embeds (cli/internal/export/viewer/). They are plain browser
 // scripts, not app code, so this file is where they are held to the app's behaviour.
@@ -477,30 +477,54 @@ describe("frame drawer view", () => {
     expect(v.drawerView(viewer.frames, viewer.total, null).buttonLabel).toBe("No frames");
   });
 
+  // The board's numbers and depths (canvasTree.ts), as shell.js passes them.
+  const tree = (list: readonly object[]) => [appFrameNumbers(list as { parent?: number }[]), appFrameDepths(list as { parent?: number }[])] as const;
+
   test("rows are numbered in document order with a title, else the id, else (no id)", () => {
-    const shown = v.drawerView(frames, frames.length, 3);
-    expect(shown.rows.map((row: { number: number; name: string }) => [row.number, row.name])).toEqual([[1, "Cart — default"], [2, "empty"], [3, "(no id)"], [4, "Payment"]]);
+    const shown = v.drawerView(frames, frames.length, 3, ...tree(frames));
+    expect(shown.rows.map((row: { number: string; depth: number; name: string }) => [row.number, row.depth, row.name])).toEqual([["1", 0, "Cart — default"], ["2", 0, "empty"], ["3", 0, "(no id)"], ["4", 0, "Payment"]]);
     expect(shown.rows.map((row: { current: boolean }) => row.current)).toEqual([false, false, false, true]);
     expect(shown).toMatchObject({ enabled: true, buttonLabel: "4. Payment", ariaLabel: "Frame 4: Payment", note: null });
     // The same names the app's drawer shows.
-    for (const [index, row] of shown.rows.entries()) expect(row.name).toBe(frameLabel(frames[index]!, index).name);
+    for (const [index, row] of shown.rows.entries()) expect(row.name).toBe(frameShownName(frames[index]!));
   });
 
   test("the assembled shell script keeps (no id) for a frame with an empty id", () => {
-    const rows = runInNewContext(`${lib}\n${viewerAppJs}\n${playerJs}\ndrawerView([{ id: "" }], 1, 0).rows`, {}) as { name: string }[];
+    const rows = runInNewContext(`${lib}\n${viewerAppJs}\n${playerJs}\ndrawerView([{ id: "" }], 1, 0, ["1"], [0]).rows`, {}) as { name: string }[];
     expect(rows.map(row => row.name)).toEqual(["(no id)"]);
   });
 
+  test("the drawer's indent and per-depth number columns are the app's", () => {
+    // The viewer's list also pins its own place (left: 0) under the trigger; its width is the app's.
+    expect(declarations(shellCss, ".doan-frame-list")).toEqual(expect.arrayContaining(declarations(stylesCss, ".doan-frame-list")));
+    for (const selector of [".doan-frame-row", ".doan-frame-num", ".doan-frame-name", ".doan-frame-num:is(.seg-2, .seg-3, .seg-4)", ".doan-frame-num.seg-2", ".doan-frame-num.seg-3", ".doan-frame-num.seg-4"]) {
+      expect(declarations(shellCss, selector), selector).toEqual(declarations(stylesCss, selector));
+      expect(declarations(shellCss, selector).length, selector).toBeGreaterThan(0);
+    }
+    // The viewer defaults the depth in the rule itself: its :root holds only the app's tokens.
+    const indent = (css: string) => [...css.matchAll(/^\.doan-frame-row \{ (padding-inline-start: [^;]+);/gm)].map(match => match[1]!);
+    expect(indent(shellCss).map(part => part.replace("var(--frame-depth, 0)", "var(--frame-depth)"))).toEqual(indent(stylesCss));
+    expect(indent(shellCss)).toHaveLength(1);
+  });
+
   test("with no frame in view the button says Frames", () => {
-    expect(v.drawerView(frames, frames.length, null)).toMatchObject({ enabled: true, buttonLabel: "Frames", ariaLabel: "Frames" });
+    expect(v.drawerView(frames, frames.length, null, ...tree(frames))).toMatchObject({ enabled: true, buttonLabel: "Frames", ariaLabel: "Frames" });
+  });
+
+  test("a nested frame's row carries its hierarchical number and depth, and the button names it so", () => {
+    const nested = [{ id: "survey" }, { id: "info", parent: 0 }, { id: "form", title: "Form", parent: 1 }, { id: "deep", parent: 2 }, { id: "deeper", parent: 3 }, { id: "home" }].map((f, i) => ({ ...f, x: 0, y: i * 10, width: 100, height: 100 }));
+    const shown = v.drawerView(nested, nested.length, 2, ...tree(nested));
+    expect(shown.rows.map((row: { number: string; depth: number }) => [row.number, row.depth])).toEqual([["1", 0], ["1.1", 1], ["1.1.1", 2], ["1.1.1.1", 3], ["1.1.1.1.1", 4], ["2", 0]]);
+    expect(shown).toMatchObject({ buttonLabel: "1.1.1. Form", ariaLabel: "Frame 1.1.1: Form" });
   });
 
   test("after 1,000 frames the note says how many are left out", () => {
     const listed = Array.from({ length: 1000 }, (_, i) => ({ id: `f${i}`, x: 0, y: 0, width: 1, height: 1 }));
-    expect(v.drawerView(listed, 1240, 0).note).toBe("Showing the first 1,000 frames. 240 more aren’t listed.");
-    expect(v.drawerView(listed, 1000, 0).note).toBeNull();
-    expect(v.drawerView(listed, 1001, 0).note).toBe("Showing the first 1,000 frames. 1 more aren’t listed.");
-    expect(v.drawerView(listed, 1234567, 0).note).toBe("Showing the first 1,000 frames. 1,233,567 more aren’t listed.");
+    const [numbers, depths] = tree(listed);
+    expect(v.drawerView(listed, 1240, 0, numbers, depths).note).toBe("Showing the first 1,000 frames. 240 more aren’t listed.");
+    expect(v.drawerView(listed, 1000, 0, numbers, depths).note).toBeNull();
+    expect(v.drawerView(listed, 1001, 0, numbers, depths).note).toBe("Showing the first 1,000 frames. 1 more aren’t listed.");
+    expect(v.drawerView(listed, 1234567, 0, numbers, depths).note).toBe("Showing the first 1,000 frames. 1,233,567 more aren’t listed.");
   });
 });
 
@@ -615,7 +639,7 @@ describe("tool keys are the app's", () => {
     // Targets with closest(), inside and outside an open menu, list, popover or dialog (the app's open-overlay rule).
     ...[...OPEN_SURFACES, ...NOTHING_OPEN].map(([name, chain]): [string, unknown] => [`inside ${name}`, drawn(chain)]),
   ];
-  const keys: [string, string][] = [["KeyV", "v"], ["KeyH", "h"], ["KeyV", "ㅍ"], ["KeyH", "ㅗ"], ["KeyV", "V"], ["Space", " "], ["KeyB", "v"], ["KeyA", "a"], ["Escape", "Escape"], ["Digit1", "!"], ["Digit2", "@"], ["Digit2", "2"]];
+  const keys: [string, string][] = [["KeyV", "v"], ["KeyH", "h"], ["KeyV", "ㅍ"], ["KeyH", "ㅗ"], ["KeyV", "V"], ["Space", " "], ["KeyB", "v"], ["KeyA", "a"], ["Escape", "Escape"], ["Digit1", "!"], ["Digit2", "@"], ["Digit2", "2"], ["KeyZ", "z"], ["KeyZ", "ㅋ"]];
   const flags: [string, Partial<ShortcutEvent>][] = [
     ["plain", {}], ["a repeat", { repeat: true }], ["an IME composition", { isComposing: true }], ["keyCode 229", { keyCode: 229 }],
     ["⌘", { metaKey: true }], ["⌃", { ctrlKey: true }], ["⌥", { altKey: true }], ["⇧", { shiftKey: true }], ["a handled key", { defaultPrevented: true }],
@@ -637,7 +661,8 @@ describe("tool keys are the app's", () => {
     // The table reaches every answer, a held Space's release on any target included.
     const answers = new Set(events.map(([, event]) => JSON.stringify(v.toolShortcut(event, { canvasPage: true }))));
     expect([...answers].sort()).toEqual([JSON.stringify({ kind: "space", down: false }), JSON.stringify({ kind: "space", down: true }), JSON.stringify({ kind: "tool", tool: "hand" }), JSON.stringify({ kind: "tool", tool: "select" }),
-      JSON.stringify({ kind: "zoomSelection" }), JSON.stringify({ kind: "play" }), "null"].sort());
+      JSON.stringify({ kind: "zoomSelection" }), JSON.stringify({ kind: "play" }), JSON.stringify({ kind: "zoom", down: true, out: false }), JSON.stringify({ kind: "zoom", down: true, out: true }),
+      JSON.stringify({ kind: "zoom", down: false, out: false }), "null"].sort());
     for (const [where, target] of targets) expect(v.toolShortcut(press({ type: "keyup", code: "Space", key: " ", metaKey: true, isComposing: true, repeat: true, target }), { canvasPage: true }), where).toEqual({ kind: "space", down: false });
   });
 
@@ -763,6 +788,16 @@ describe("key messages from the canvas", () => {
     expect(v.parseMessage({ type: "key", key: "ShiftSpace" })).toBeNull();
   });
 
+  // The held Z (PRODUCT §5 item 3 'Export and viewer'): ⌥ held in the canvas makes it zoom out.
+  test("keeps Z down with its ⌥ and Z up", () => {
+    expect(v.parseMessage({ type: "key", key: "Z", down: true, out: false, extra: 1 })).toEqual({ type: "key", key: "Z", down: true, out: false });
+    expect(v.parseMessage({ type: "key", key: "Z", down: true, out: true })).toEqual({ type: "key", key: "Z", down: true, out: true });
+    expect(v.parseMessage({ type: "key", key: "Z", down: false })).toEqual({ type: "key", key: "Z", down: false, out: false });
+    for (const data of [{ type: "key", key: "Z" }, { type: "key", key: "Z", down: "true" }, { type: "key", key: "Z", down: true, out: "yes" }, { type: "key", key: "z", down: true }]) {
+      expect(v.parseMessage(data)).toBeNull();
+    }
+  });
+
   test.each([
     ["Alt", { type: "key", key: "Alt", alt: true }], ["a letter", { type: "key", key: "a" }], ["a lower-case v", { type: "key", key: "v" }],
     ["Space without down", { type: "key", key: "Space" }], ["Space with a string down", { type: "key", key: "Space", down: "true" }],
@@ -861,7 +896,7 @@ describe("viewer files", () => {
     const body = shellHtml.replace(/<!--[\s\S]*?-->/, "");
     const counts = new Map<string, number>();
     for (const m of body.matchAll(/\{\{([A-Za-z_]+)\}\}/g)) counts.set(m[1]!, (counts.get(m[1]!) ?? 0) + 1);
-    expect(Object.fromEntries(counts)).toEqual({ PROJECT: 3, INITIAL: 1, HUE: 1, NAME: 3, WIDTH: 1, META: 1, FONT: 1, STYLE: 1, SCRIPT: 1, SRCDOC: 1 });
+    expect(Object.fromEntries(counts)).toEqual({ PROJECT: 3, THUMB: 1, NAME: 3, WIDTH: 1, META: 1, FONT: 1, STYLE: 1, SCRIPT: 1, SRCDOC: 1 });
     // The comment documents the placeholders by name: a brace form in it would be replaced too.
     expect(shellHtml.match(/<!--[\s\S]*?-->/)?.[0]).not.toContain("{{");
     for (const name of ["lib.js", "measure.js", "shell.js", "shell.css"]) expect(files[name], name).not.toContain("{{");
@@ -913,7 +948,7 @@ describe("without JavaScript", () => {
     expect(shellJs.split("\n").filter(line => !line.startsWith("//") && line.trim() !== "")[0]).toBe('document.documentElement.classList.add("js");');
     // The project separator stays with the static breadcrumb.
     const header = /<header[\s\S]*?<\/header>/.exec(shellHtml)?.[0] ?? "";
-    expect(header).toMatch(/<nav class="doan-canvas-trail" aria-label="Breadcrumb">[\s\S]*?<span class="doan-canvas-project"[\s\S]*?hue-\{\{HUE\}\}[\s\S]*?\{\{INITIAL\}\}[\s\S]*?\{\{PROJECT\}\}[\s\S]*?doan-canvas-sep-root[\s\S]*?id="name"/);
+    expect(header).toMatch(/<nav class="doan-canvas-trail" aria-label="Breadcrumb">[\s\S]*?<span class="doan-canvas-project"[\s\S]*?\{\{THUMB\}\}[\s\S]*?\{\{PROJECT\}\}[\s\S]*?doan-canvas-sep-root[\s\S]*?id="name"/);
     expect(header.indexOf('class="ov-sep"')).toBeGreaterThan(header.indexOf('id="name"'));
     expect(header.indexOf('class="ov-title-wrap"')).toBeGreaterThan(header.indexOf('class="ov-sep"'));
     expect(header.indexOf('class="doan-canvas-head-tools"')).toBeGreaterThan(header.indexOf('class="ov-title-wrap"'));
@@ -1068,6 +1103,12 @@ describe("tokens are the app's", () => {
   });
 });
 
+// The held Z draws the app's Capture area marquee (docs/design/canvas.md 'Marquee').
+test("the held Z's marquee is the app's capture marquee", () => {
+  expect(declarations(shellCss, ".capture-marquee")).toEqual(declarations(stylesCss, ".capture-marquee"));
+  expect(declarations(shellCss, ".capture-marquee").length).toBeGreaterThan(0);
+});
+
 describe("the content panel", () => {
   test("the window is the app's grey and the panel sits 8 from every edge, white, clipped, with 24 on all four corners drawn over it", () => {
     expect(declarations(shellCss, "body")).toContain("background: var(--bg-app)");
@@ -1209,6 +1250,26 @@ describe("the board iframe's ancestors never clip with four equal radii", () => 
     for (const element of chain) {
       expect(declared(shellCss, element, radius), JSON.stringify(element)).toEqual([]);
     }
+  });
+
+  // With documents (docs.js, docs.css): the document iframe is a second cross-origin host and can be wider than its panel,
+  // so only the panel rounds, on its start corners; with the panel open the canvas panel's cover keeps only its end corners.
+  test("export with documents: the document iframe's chain rounds only the panel's start corners, the canvas chain stays unrounded", () => {
+    const docsCss = read("docs.css"), docsJs = read("docs.js"), css = shellCss + "\n" + docsCss;
+    expect(docsJs).toContain('var frame = el("iframe", { class: "doc-frame", sandbox: "allow-scripts", "data-pending": "" });');
+    expect(docsJs).toContain("body.append(frame, status);");
+    expect(docsJs).toContain("panel.append(docHead, body);");
+    expect(docsJs).toContain("column.append(panel, handle, menu);");
+    expect(docsJs).toContain("canvasPanel.parentNode.insertBefore(column, canvasPanel);");
+    const html = { tag: "html", classes: [], attributes: ["data-docs"] };
+    const panel = { tag: "aside", id: "doan-docs-panel", classes: ["right", "ov-right", "doan-docs-panel"], attributes: ["class", "id", "role", "aria-label"] };
+    const docChain = [{ tag: "iframe", classes: ["doc-frame"], attributes: ["class", "sandbox", "data-pending", "title", "srcdoc", "style"] },
+      { tag: "div", classes: ["doan-docs-body"], attributes: ["class"] }, panel, { tag: "div", classes: ["doan-docs-column"], attributes: ["class", "style", "inert"] },
+      { tag: "body", classes: [] }, html];
+    for (const element of docChain.filter(e => e !== panel)) expect(declared(css, element, radius), JSON.stringify(element)).toEqual([]);
+    expect(declared(css, panel, radius)).toEqual(["right.doan-docs-panel { border-radius: var(--radius-container) 0 0 var(--radius-container) }".replace(/^/, ".")]);
+    for (const element of [...exportChain().slice(0, -1), html]) expect(declared(css, element, radius), JSON.stringify(element)).toEqual([]);
+    expect(declarations(docsCss, 'html[data-docs="open"] .doan-canvas-panel::after')).toEqual(["border-radius: 0 var(--radius-container) var(--radius-container) 0"]);
   });
 
   // The exported player's run iframe is as large as the app's, so its chain splits the clip the same way. The chain is
@@ -1451,16 +1512,17 @@ describe("tool wiring", () => {
     expect(code(measure)).not.toMatch(/event\.code === "Key[VH]"/);
   });
 
-  test("the canvas iframe's pointer-events follow layerShown alone", () => {
+  // The held Z's surface (data-zoom) takes the pointer instead of the pan surface.
+  test("the canvas iframe's pointer-events follow layerShown alone, unless the held Z's surface is up", () => {
     expect(code(shellJs)).not.toMatch(/pointerEvents|pointer-events/);
     const writes = code(shellJs).match(/toggleAttribute\("data-pan"[^;]*;/g) ?? [];
-    expect(writes).toEqual(['toggleAttribute("data-pan", layerShown(tool, spaceHeld, drag !== null, boardDrawn()));']);
+    expect(writes).toEqual(['toggleAttribute("data-pan", zoom === null && layerShown(tool, spaceHeld, drag !== null, boardDrawn()));']);
     expect(code(shellJs).match(/data-pan/g)).toHaveLength(1);
   });
 
   test("a drag ends on pointerup, pointercancel and lost capture, and needs the primary button", () => {
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) expect(shellJs, type).toContain(`board.addEventListener("${type}", endDrag);`);
-    expect(shellJs).toMatch(/board\.addEventListener\("pointerdown", \(event\) => \{\s*if \(!layerShown\(tool, spaceHeld, false, boardDrawn\(\)\) \|\| event\.button !== 0 \|\| drag !== null\) return;/);
+    expect(shellJs).toMatch(/board\.addEventListener\("pointerdown", \(event\) => \{\s*if \(board\.dataset\.zoom !== undefined \|\| !layerShown\(tool, spaceHeld, false, boardDrawn\(\)\) \|\| event\.button !== 0 \|\| drag !== null\) return;/);
     expect(shellJs).toContain("board.setPointerCapture(event.pointerId);");
     expect(shellJs).toMatch(/panScroll\(/);
   });
@@ -1477,7 +1539,7 @@ describe("tool wiring", () => {
   // pans the canvas shows the hand itself.
   test("the page tells the canvas when the board pans, once per change and again for a newly loaded document", () => {
     const sync = /function syncSurface\(\) \{[\s\S]*?\n\}/.exec(code(shellJs))?.[0] ?? "";
-    expect(sync).toMatch(/const pan = board\.toggleAttribute\("data-pan", layerShown\(tool, spaceHeld, drag !== null, boardDrawn\(\)\)\);/);
+    expect(sync).toMatch(/const pan = board\.toggleAttribute\("data-pan", zoom === null && layerShown\(tool, spaceHeld, drag !== null, boardDrawn\(\)\)\);/);
     expect(sync).toMatch(/if \(pan !== panTold && canvas\.contentWindow\) \{\s*panTold = pan;\s*canvas\.contentWindow\.postMessage\(\{ type: "pan", pan \}, "\*"\);/);
     // The reset runs before releaseInput redraws the surface.
     const load = /canvas\.addEventListener\("load", \(\) => \{[\s\S]*?\n\}\);/.exec(code(shellJs))?.[0] ?? "";
@@ -1546,7 +1608,7 @@ describe("tool wiring", () => {
   test("the canvas lets Space go on blur and pagehide, and sends every Space release", () => {
     expect(measure).toContain('addEventListener("blur", releaseSpace);');
     expect(measure).toContain('addEventListener("pagehide", releaseSpace);');
-    expect(measure).toMatch(/addEventListener\("keyup", \(event\) => \{\s*if \(toolShortcut\(event, \{ canvasPage: true \}\) === null\) return;[\s\S]*?post\(\{ type: "key", key: "Space", down: false \}\);\s*\}\);/);
+    expect(measure).toMatch(/addEventListener\("keyup", \(event\) => \{\s*const shortcut = toolShortcut\(event, \{ canvasPage: true \}\);[\s\S]*?if \(shortcut === null\) return;[\s\S]*?post\(\{ type: "key", key: "Space", down: false \}\);\s*\}\);/);
     // Bubble phase: a key the canvas's own scripts handled stays theirs.
     expect(measure).not.toMatch(/addEventListener\("key(down|up)",[\s\S]*?\{ capture: true \}\s*\);/);
   });
@@ -1581,17 +1643,20 @@ describe("tool wiring", () => {
 
 // The page `assemble` writes (cli/internal/export/assemble.go), filled from shell.html. Without lib.js and measure.js
 // (`reports: false`) the canvas never reports a layout, so the page stays before its first view until the timeout.
-const viewerPage = (body: string, { width = 800, reports = true, scripted = true } = {}, beforeShell?: () => void, beforeCanvas?: () => void): string => {
+const viewerPage = (body: string, { width = 800, reports = true, scripted = true, image = "" } = {}, beforeShell?: () => void, beforeCanvas?: () => void): string => {
   const head = reports ? `<script>(function () {\n${beforeCanvas ? `(${beforeCanvas})();` : ""}\n${lib}\n${canvasInspectScripts}\n${measure}\n})();</script>` : "";
   const canvas = `<!doctype html><html><head>${head}</head><body style="margin:0">${body}</body></html>`;
+  const thumb = image
+    ? `<img class="shell-thumbnail" alt="" aria-hidden="true" style="object-fit:cover;background:var(--surface-panel)" src="${image}">`
+    : '<span class="shell-thumbnail hue-indigo" aria-hidden="true">N</span>';
   const values: Record<string, string> = {
-    PROJECT: "northwind-customer-portal", INITIAL: "N", HUE: "indigo",
+    PROJECT: "northwind-customer-portal", THUMB: thumb,
     NAME: "checkout", WIDTH: String(width), META: JSON.stringify({ name: "checkout", width }).replace(/</g, "\\u003c"), STYLE: shellCss,
     // No face: these pages use the fallback font and need not decode the 93 KB face each time.
     FONT: "",
     SCRIPT: scripted ? `(function () {\n${beforeShell ? `(${beforeShell})();` : ""}\n${lib}\n${viewerAppJs}\n${playerJs}\n${playerJs ? "if (!startPlayer()) " : ""}(function () {\n${boardInspectScripts}\n${shellJs}\n})();\n})();` : "", SRCDOC: canvas.replace(/&/g, "&amp;").replace(/"/g, "&quot;"),
   };
-  return shellHtml.replace(/\{\{(PROJECT|INITIAL|HUE|NAME|WIDTH|META|FONT|STYLE|SCRIPT|SRCDOC)\}\}/g, (_, key: string) => values[key]!);
+  return shellHtml.replace(/\{\{(PROJECT|THUMB|NAME|WIDTH|META|FONT|STYLE|SCRIPT|SRCDOC)\}\}/g, (_, key: string) => values[key]!);
 };
 const twoFrames = '<section data-doan-frame="cart" data-doan-title="Cart" style="height:600px">Cart</section><section data-doan-frame="pay" data-doan-title="Payment" style="height:600px">Payment</section>';
 
@@ -1794,6 +1859,128 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     await frame.page().keyboard.press("Escape");
     await frame.locator("#inspect-empty").waitFor();
     expect(await frame.evaluate(() => document.activeElement?.id)).toBe("board");
+  });
+
+  // Figma's hold-Z zoom tool and ⌥Z (https://www.nobledesktop.com/shortcuts/figma/mac), as the app's canvas page has it.
+  test("a held Z zooms in at a click, out with ⌥, fits a dragged area with the capture marquee, and gives the tool back", async () => {
+    const frame = await openCanvas(twoFrames);
+    const board = frame.locator("#board");
+    const stage = frame.locator("#stage");
+    const page = frame.page();
+    const box = (await board.boundingBox())!;
+    const at = { x: box.x + 300, y: box.y + 200 };
+    const scale = () => stage.evaluate(el => el.style.transform);
+    await board.focus();
+    await page.mouse.move(at.x, at.y);
+    await page.keyboard.down("z");
+    try {
+      await expect.poll(() => board.getAttribute("data-zoom")).toBe("in");
+      expect(await board.getAttribute("data-pan")).toBeNull();
+      expect(await frame.locator("#canvas").evaluate(el => getComputedStyle(el).pointerEvents)).toBe("none");
+      await page.mouse.click(at.x, at.y);
+      await expect.poll(scale).toBe("scale(1.25)");
+      await page.keyboard.down("Alt");
+      await expect.poll(() => board.getAttribute("data-zoom")).toBe("out");
+      await page.mouse.click(at.x, at.y);
+      await expect.poll(scale).toBe("scale(1)");
+      await page.keyboard.up("Alt");
+      await expect.poll(() => board.getAttribute("data-zoom")).toBe("in");
+      const marquee = frame.locator(".capture-marquee");
+      await page.mouse.move(box.x + 100, box.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 300, box.y + 200, { steps: 4 });
+      expect(await marquee.evaluate(el => [el.style.width, el.style.height])).toEqual(["200px", "100px"]);
+      await page.mouse.up();
+      await marquee.waitFor({ state: "hidden" });
+      const fitted = await board.evaluate(el => Math.min(4, (el.clientWidth - 64) / 200, (el.clientHeight - 160) / 100));
+      expect(Number(/scale\(([\d.]+)\)/.exec(await scale())![1])).toBeCloseTo(fitted, 6);
+    } finally { await page.keyboard.up("z"); }
+    await expect.poll(() => board.getAttribute("data-zoom")).toBeNull();
+    expect(await frame.locator('[data-tool="select"]').getAttribute("aria-pressed")).toBe("true");
+  });
+
+  // PRODUCT §5 item 2 'Toolbar': the board takes no clicks or selection while Z is held.
+  test("a Z click and a Z drag keep the selection and send the canvas no clear", async () => {
+    const frame = await openCanvas(twoFrames);
+    const canvas = (await (await frame.locator("#canvas").elementHandle())!.contentFrame())!;
+    await clickCanvas(frame.frameLocator("#canvas").locator("section").first(), { x: 12, y: 8 });
+    const mark = frame.locator("#selected-mark");
+    await mark.waitFor();
+    type Heard = Window & { heard?: string[] };
+    await canvas.evaluate(() => { (window as Heard).heard = []; addEventListener("message", event => { if (event.source === parent && typeof event.data?.type === "string") (window as Heard).heard!.push(event.data.type); }); });
+    const board = frame.locator("#board");
+    const box = (await board.boundingBox())!;
+    const page = frame.page();
+    await board.focus();
+    await page.keyboard.down("z");
+    try {
+      await expect.poll(() => board.getAttribute("data-zoom")).toBe("in");
+      await page.mouse.click(box.x + 300, box.y + 200);
+      await page.mouse.move(box.x + 100, box.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 300, box.y + 200, { steps: 4 });
+      await page.mouse.up();
+    } finally { await page.keyboard.up("z"); }
+    await expect.poll(() => board.getAttribute("data-zoom")).toBeNull();
+    await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const heard = await canvas.evaluate(() => (window as Heard).heard!);
+    expect(heard.filter(type => type === "inspect-clear-text" || type === "inspect-clear")).toEqual([]);
+    expect(await mark.isVisible()).toBe(true);
+  });
+
+  // Chrome's context menu would take the primary release, and the zoom surface would stay up after Z.
+  test("a right press during a Z drag opens no context menu, and a move with the primary button up ends the drag", async () => {
+    const frame = await openCanvas(twoFrames);
+    type Menus = Window & { menus?: boolean[] };
+    await frame.evaluate(() => { (window as Menus).menus = []; addEventListener("contextmenu", event => { (window as Menus).menus!.push(event.defaultPrevented); }); });
+    const board = frame.locator("#board");
+    const box = (await board.boundingBox())!;
+    const page = frame.page();
+    await board.focus();
+    await page.keyboard.down("z");
+    try {
+      await page.mouse.move(box.x + 100, box.y + 100);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 300, box.y + 200, { steps: 4 });
+      await board.dispatchEvent("contextmenu", { bubbles: true, cancelable: true });
+      expect(await frame.evaluate(() => (window as Menus).menus!)).toEqual([true]);
+      await board.evaluate(el => el.dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, buttons: 0, bubbles: true, clientX: 10, clientY: 10 })));
+      await frame.locator(".capture-marquee").waitFor({ state: "hidden" });
+    } finally { await page.keyboard.up("z"); await page.mouse.up(); }
+    await expect.poll(() => board.getAttribute("data-zoom")).toBeNull();
+  });
+
+  // As the app's captureShown: the hover and the Option measurement are not drawn while Z is held.
+  test("a held Z hides the hover mark and the measurement, and keeps the selection mark", async () => {
+    const frame = await openCanvas(twoFrames);
+    const sections = frame.frameLocator("#canvas").locator("section");
+    await clickCanvas(sections.first(), { x: 12, y: 8 });
+    await frame.locator("#selected-mark").waitFor();
+    await pointAt(sections.nth(1), { x: 20, y: 20 });
+    const hover = frame.locator("#hover-mark");
+    await expect.poll(() => hover.isVisible()).toBe(true);
+    const page = frame.page();
+    await page.keyboard.down("z");
+    try {
+      await expect.poll(() => hover.isVisible()).toBe(false);
+      await page.keyboard.down("Alt");
+      expect(await hover.isVisible()).toBe(false);
+      expect(await hover.getAttribute("class")).not.toContain("measuring");
+      expect(await frame.locator("#selected-mark").isVisible()).toBe(true);
+    } finally { await page.keyboard.up("Alt"); await page.keyboard.up("z"); }
+  });
+
+  test("a Z held in the canvas raises the zoom surface, and its release lowers it", async () => {
+    const frame = await openCanvas(twoFrames);
+    const board = frame.locator("#board");
+    await clickCanvas(frame.frameLocator("#canvas").locator("section").first(), { x: 12, y: 8 });
+    await frame.frameLocator("#canvas").locator("body").evaluate(body => { body.tabIndex = -1; body.focus(); });
+    await frame.waitForFunction(() => document.activeElement === document.getElementById("canvas"));
+    await frame.page().keyboard.down("z");
+    try {
+      await expect.poll(() => board.getAttribute("data-zoom")).toBe("in");
+    } finally { await frame.page().keyboard.up("z"); }
+    await expect.poll(() => board.getAttribute("data-zoom")).toBeNull();
   });
 
   test("Space preserves the inspected frame while switching to Hand clears it", async () => {
@@ -3362,6 +3549,23 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     }
   });
 
+  test("a project image takes the initial's place in the crumb: same box, fitted by cover, loaded from the file itself", async () => {
+    const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+    const box = (frame: Frame) => frame.evaluate(() => {
+      const thumb = document.querySelector(".doan-canvas-project .shell-thumbnail")!.getBoundingClientRect();
+      const name = document.querySelector(".doan-canvas-project-name")!.getBoundingClientRect();
+      return { width: thumb.width, height: thumb.height, top: thumb.top, left: thumb.left, nameLeft: name.left };
+    });
+    const initial = await box(await dom.load(viewerPage(twoFrames, { reports: false, scripted: false })));
+    const frame = await dom.load(viewerPage(twoFrames, { reports: false, scripted: false, image: pixel }));
+    expect(await box(frame)).toEqual(initial);
+    const image = frame.locator(".doan-canvas-project img.shell-thumbnail");
+    expect(await image.evaluate(img => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth)).toBe(1);
+    expect(await image.evaluate(img => ({ fit: getComputedStyle(img).objectFit, hue: img.className }))).toEqual({ fit: "cover", hue: "shell-thumbnail" });
+    expect(await frame.locator(".doan-canvas-project").getAttribute("aria-label")).toBe("northwind-customer-portal");
+    expect(await frame.locator(".doan-canvas-project .shell-thumbnail[aria-hidden=true]").count()).toBe(1);
+  });
+
   test("the viewer hides names in order and keeps named icons at every header width", async () => {
     const frame = await open('<section data-doan-frame="payment" data-doan-title="Payment authorization settings for international orders">Payment</section>');
     for (const width of [720, 719, 660, 659, 600, 599, 520, 519, 440, 439]) {
@@ -3561,11 +3765,13 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     // 4 above the button itself, as the app's popover (side top, sideOffset 4), not above the tools row's ring.
     expect(await frame.evaluate(() => document.getElementById("play")!.getBoundingClientRect().top - document.getElementById("play-drawer")!.getBoundingClientRect().bottom)).toBeCloseTo(4, 1);
     expect(await list.getByRole("group").evaluateAll(groups => groups.map(group => [group.getAttribute("aria-label"), Array.from(group.querySelectorAll('[role="option"]'), row => row.textContent)]))).toEqual([
-      ["Cart and 1 more", ["1Cart", "3Payment"]], ["Frames without links", ["6Card"]],
+      ["Cart and 1 more", ["1 Cart", "2 Payment"]], ["Frames without links", ["4.1 Card"]],
     ]);
-    expect(await frame.evaluate(() => document.activeElement?.textContent)).toBe("1Cart");
+    // Each number in its depth's column, as the app's prototype drawers.
+    expect(await list.locator(".doan-frame-num").evaluateAll(nodes => nodes.map(node => node.className))).toEqual(["doan-frame-num", "doan-frame-num", "doan-frame-num seg-2"]);
+    expect(await frame.evaluate(() => document.activeElement?.textContent)).toBe("1 Cart");
     await frame.page().keyboard.press("ArrowDown");
-    expect(await frame.evaluate(() => document.activeElement?.textContent)).toBe("3Payment");
+    expect(await frame.evaluate(() => document.activeElement?.textContent)).toBe("2 Payment");
     await frame.page().keyboard.press("Escape");
     expect(await list.isHidden()).toBe(true);
     expect(await frame.evaluate(() => document.activeElement?.id)).toBe("play");
@@ -3819,7 +4025,7 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     expect(atLoad).toEqual({ mark: false, box: false });
   });
 
-  // Frame labels: the app's frameLabels.ts (viewerApp.js) over the top-level frames, in the board's unscaled layer.
+  // Frame labels: the app's frameLabels.ts (viewerApp.js) over every frame, in the board's unscaled layer.
   const frameLabelOf = (frame: Frame, text: string) => frame.locator("#frame-labels .frame-label", { hasText: text });
   const shownLabels = (frame: Frame) => frame.locator("#frame-labels .frame-label:not([hidden])").evaluateAll(nodes => nodes.map(node => [node.textContent, node.classList.contains("playable")]));
   const labelClass = (frame: Frame, text: string) => frameLabelOf(frame, text).evaluate(el => [...el.classList].filter(name => name === "selected" || name === "hover").join(" "));
@@ -3842,9 +4048,12 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
 
   test("each top-level frame has its drawer row's words in a label just above its top-left corner, and a press selects that frame", async () => {
     const frame = await openCanvas(`${playBoard}<section data-doan-frame="narrow" style="width:40px;height:40px"></section>`, 320);
-    // Nested Row and Card have none but keep their numbers; Cart and Payment carry the drawer's Play mark; a frame narrower than 56 px on screen has none.
-    expect(await shownLabels(frame)).toEqual([["1. Cart", true], ["3. Payment", true], ["4. Bad", false], ["5. Screen", false], ["7. Plain", false]]);
-    expect(await frameLabelOf(frame, "8. narrow").isHidden()).toBe(true);
+    // Nested Row (1.1) and Card (4.1) sit 20 px inside their parents, so their labels would overlap their parents' and are
+    // left out; top-level frames take the board's hierarchical numbers; Cart and Payment carry the drawer's Play mark; a frame narrower than 56 px on screen has none.
+    expect(await shownLabels(frame)).toEqual([["1. Cart", true], ["2. Payment", true], ["3. Bad", false], ["4. Screen", false], ["5. Plain", false]]);
+    expect(await frameLabelOf(frame, "6. narrow").isHidden()).toBe(true);
+    expect(await frameLabelOf(frame, "1.1. Row").isHidden()).toBe(true);
+    expect(await frameLabelOf(frame, "4.1. Card").isHidden()).toBe(true);
     expect(await frame.locator("#frame-labels").getAttribute("aria-hidden")).toBe("true");
     expect(await frame.locator("#frame-labels [tabindex]").count()).toBe(0);
     // Cart is at the canvas's top left, Payment 200 canvas px below it. Read in the page: a box Playwright reads inside the
@@ -3853,7 +4062,7 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
       const boxes = await frame.evaluate(() => {
         const canvas = document.getElementById("canvas")!.getBoundingClientRect();
         const scale = canvas.width / document.getElementById("canvas")!.offsetWidth;
-        const tags = [...document.querySelectorAll("#frame-labels .frame-label")].slice(0, 2).map(el => el.getBoundingClientRect());
+        const tags = [...document.querySelectorAll("#frame-labels .frame-label:not([hidden])")].slice(0, 2).map(el => el.getBoundingClientRect());
         return { canvas: { left: canvas.left, top: canvas.top }, scale, tags: tags.map(tag => ({ left: tag.left, bottom: tag.bottom, height: tag.height })) };
       });
       for (const [index, y] of [[0, 0], [1, 200]] as const) {
@@ -3869,22 +4078,22 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     await placed();
     await frame.locator("#board").press("Shift+Digit0");
     const view = await scrollOf(frame);
-    await frameLabelOf(frame, "3. Payment").click();
+    await frameLabelOf(frame, "2. Payment").click();
     await expect.poll(() => reason(frame)).toBe("Play “Payment”");
     expect(await frame.locator("#size-label").textContent()).toBe("320 × 200");
     // The pointer is still on it, so it shows the hover too.
-    await expect.poll(() => labelClass(frame, "3. Payment")).toBe("selected hover");
+    await expect.poll(() => labelClass(frame, "2. Payment")).toBe("selected hover");
     expect(await frame.evaluate(() => document.activeElement?.id)).toBe("board");
     expect(await scrollOf(frame)).toEqual(view);
     // Esc once leaves a top-level frame.
     await frame.page().keyboard.press("Escape");
     await frame.locator("#selection-box").waitFor({ state: "hidden" });
-    expect(await labelClass(frame, "3. Payment")).toBe("hover");
+    expect(await labelClass(frame, "2. Payment")).toBe("hover");
     // ⌘ and Shift press as a plain press does; an element inside a frame does not select its label.
     await frameLabelOf(frame, "1. Cart").click({ modifiers: ["Meta"] });
     await expect.poll(() => labelClass(frame, "1. Cart")).toBe("selected hover");
-    await frameLabelOf(frame, "4. Bad").click({ modifiers: ["Shift"] });
-    await expect.poll(() => labelClass(frame, "4. Bad")).toBe("selected hover");
+    await frameLabelOf(frame, "3. Bad").click({ modifiers: ["Shift"] });
+    await expect.poll(() => labelClass(frame, "3. Bad")).toBe("selected hover");
     await selectDirect(frame, '[data-doan-id="buy"]');
     await expect.poll(() => frame.locator("#size-label").textContent()).toBe("120 × 40");
     expect(await frame.locator("#frame-labels .frame-label.selected").count()).toBe(0);
@@ -4010,13 +4219,55 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     await expect.poll(() => mark.isHidden()).toBe(true);
   });
 
+  // Form (1.1) and Done (1.2) sit 40 px inside Survey, leaving their labels room above them at 100 %.
+  const nestedBoard = '<section data-doan-frame="survey" data-doan-title="Survey" style="height:400px;padding:40px 20px;box-sizing:border-box"><div data-doan-frame="form" data-doan-title="Form" style="width:200px;height:120px">Form</div><div data-doan-frame="done" data-doan-title="Done" style="width:200px;height:120px;margin-top:40px">Done</div></section><section data-doan-frame="home" data-doan-title="Home" style="height:200px">Home</section>';
+
+  test("a nested frame has its own label: hovering it draws that frame's hover mark, not its parent's, and a press selects it", async () => {
+    const frame = await openCanvas(nestedBoard, 320);
+    expect(await shownLabels(frame)).toEqual([["1. Survey", false], ["1.1. Form", false], ["1.2. Done", false], ["2. Home", false]]);
+    const mark = frame.locator("#hover-mark");
+    await frameLabelOf(frame, "1.1. Form").hover();
+    await expect.poll(() => mark.isVisible()).toBe(true);
+    // The click-step target here would be Survey; the label names Form itself.
+    expect(await mark.evaluate(el => [(el as HTMLElement).style.left, (el as HTMLElement).style.top, (el as HTMLElement).style.width, (el as HTMLElement).style.height])).toEqual(["20px", "40px", "200px", "120px"]);
+    expect(await labelClass(frame, "1.1. Form")).toBe("hover");
+    expect(await labelClass(frame, "1. Survey")).toBe("");
+    await frameLabelOf(frame, "1.2. Done").hover();
+    await expect.poll(() => mark.evaluate(el => (el as HTMLElement).style.top)).toBe("200px");
+    expect(await labelClass(frame, "1.2. Done")).toBe("hover");
+    await frameLabelOf(frame, "1.1. Form").click();
+    await expect.poll(() => labelClass(frame, "1.1. Form")).toBe("selected hover");
+    expect(await frame.locator("#size-label").textContent()).toBe("200 × 120");
+    expect(await labelClass(frame, "1. Survey")).toBe("");
+  });
+
+  test("the frame drawer indents a nested frame's row and numbers it in its depth's column, as the app's drawer; a flat canvas's rows stay as they were", async () => {
+    const rowsOf = async (frame: Frame) => {
+      await frame.locator("#drawer-button").click();
+      const rows = await frame.locator("#drawer-list [role=option]").evaluateAll(nodes => nodes.map(node => [`${node.querySelector(".doan-frame-num")!.textContent}${node.childNodes[1]!.textContent}${node.querySelector(".doan-frame-name")!.textContent}`, node.querySelector(".doan-frame-num")!.className, getComputedStyle(node).paddingInlineStart, (node as HTMLElement).style.getPropertyValue("--frame-depth")]));
+      return rows;
+    };
+    const flat = await openCanvas(twoFrames, 320);
+    expect(await rowsOf(flat)).toEqual([["1 Cart", "doan-frame-num", "12px", ""], ["2 Payment", "doan-frame-num", "12px", ""]]);
+    const deep = '<section data-doan-frame="a" style="height:300px;padding:40px"><div data-doan-frame="b" style="padding:40px"><div data-doan-frame="c" style="padding:40px"><div data-doan-frame="d" style="padding:40px"><div data-doan-frame="e" style="height:40px"></div></div></div></div></section>';
+    const frame = await openCanvas(nestedBoard + deep, 320);
+    expect(await rowsOf(frame)).toEqual([
+      ["1 Survey", "doan-frame-num", "12px", ""], ["1.1 Form", "doan-frame-num seg-2", "36px", "1"], ["1.2 Done", "doan-frame-num seg-2", "36px", "1"], ["2 Home", "doan-frame-num", "12px", ""],
+      ["3 a", "doan-frame-num", "12px", ""], ["3.1 b", "doan-frame-num seg-2", "36px", "1"], ["3.1.1 c", "doan-frame-num seg-3", "60px", "2"], ["3.1.1.1 d", "doan-frame-num seg-4", "84px", "3"], ["3.1.1.1.1 e", "doan-frame-num seg-4", "84px", "4"],
+    ]);
+    // A row moves to its frame; the button then names the innermost frame at the centre with its hierarchical number.
+    await frame.locator("#drawer-list [role=option]").nth(1).click();
+    await expect.poll(() => frame.locator("#drawer-button").getAttribute("aria-label")).toBe("Frame 1.1: Form");
+    expect(await frame.locator("#drawer-button").textContent()).toContain("1.1. Form");
+  });
+
   test("Option over a label measures from the selection to its frame", async () => {
     const frame = await openCanvas(playBoard, 320);
     await selectDirect(frame, '[data-doan-id="buy"]');
     await frame.locator("#selection-box").waitFor();
     await frame.page().keyboard.down("Alt");
     try {
-      await frameLabelOf(frame, "3. Payment").hover();
+      await frameLabelOf(frame, "2. Payment").hover();
       await frame.locator("#measure").waitFor();
       const lines = appMeasureLines({ x: 20, y: 20, width: 120, height: 40 }, { x: 0, y: 200, width: 320, height: 200 }).filter(line => !line.dashed);
       expect(await frame.locator("#measure .measure-label:not([hidden])").allTextContents()).toEqual(lines.map(line => String(line.to - line.from)));
@@ -4216,8 +4467,8 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
   });
 
   test("at 56 px a four-digit number and the Play icon stay whole; only the name is cut", async () => {
-    const nested = Array.from({ length: 998 }, (_, i) => `<i data-doan-frame="n${i}" style="display:block;height:0"></i>`).join("");
-    const frame = await openCanvas(`<section data-doan-frame="host" style="height:40px">${nested}</section><section data-doan-frame="last" data-doan-title="A long frame name" data-doan-prototype="56x40" style="width:56px;height:40px"></section>`, 320);
+    const before = Array.from({ length: 999 }, (_, i) => `<i data-doan-frame="n${i}" style="display:block;width:0;height:0"></i>`).join("");
+    const frame = await openCanvas(`${before}<section data-doan-frame="last" data-doan-title="A long frame name" data-doan-prototype="56x40" style="width:56px;height:40px"></section>`, 320);
     const tag = frameLabelOf(frame, "1000. A long frame name");
     await tag.waitFor();
     const parts = await tag.evaluate(el => {
@@ -4289,9 +4540,12 @@ describe("frame labels in the exported viewer", () => {
       { id: "c".repeat(200), cut: true, prototype: "10x10", x: 0, y: 400, width: 320, height: 100 },
       { id: "a", title: "Again", x: 400, y: 0, width: 200, height: 100 },
     ];
-    const labels = appTopFrames(frames as never);
-    expect(app.topFrames(frames)).toEqual(labels);
-    expect(labels.map(label => label.index)).toEqual([0, 2, 3, 4]);
+    const labels = appLabelTargets(frames as never);
+    expect(app.labelTargets(frames)).toEqual(labels);
+    expect(labels.map(label => [label.index, label.number])).toEqual([[0, "1"], [1, "1.1"], [2, "2"], [3, "3"], [4, "4"]]);
+    for (const view of [{ x: 0, y: 0, scale: 1 }, { x: 0, y: 40, scale: 0.6 }, { x: 0, y: 200, scale: 3 }]) {
+      expect(app.labelPlacements(labels, view, { width: 800, height: 600 }), JSON.stringify(view)).toEqual(appLabelPlacements(labels, view, { width: 800, height: 600 }));
+    }
     for (const label of labels) {
       expect(app.labelText(label)).toBe(appLabelText(label));
       expect(app.labelParts(label)).toEqual(appLabelParts(label));
@@ -4311,7 +4565,7 @@ describe("frame labels in the exported viewer", () => {
   });
 
   test("the page code copies none of them by hand", () => {
-    for (const name of ["topFrames", "labelParts", "labelText", "labelPlacement", "labelsMeasured", "labelPress", "labelState", "labelDragging"]) {
+    for (const name of ["labelTargets", "labelParts", "labelText", "labelPlacement", "labelPlacements", "labelsMeasured", "labelPress", "labelState", "labelDragging", "frameNumbers", "frameDepths", "numberColumn"]) {
       expect(shellJs + lib + shellInspectScripts.replace(viewerAppJs, ""), name).not.toMatch(new RegExp(`function ${name}\\b|const ${name} =`));
     }
   });
@@ -4321,7 +4575,7 @@ describe("frame labels in the exported viewer", () => {
     expect(template).not.toBe("");
     for (const [name, source] of Object.entries({ "prototype.html": protoHtml, "prototype.css": protoCss, "prototype.js": protoJs, "player.js": playerJs, "player template": template })) {
       expect(source, name).not.toBe("");
-      expect(source, name).not.toMatch(/frame-label|topFrames|labelText|labelPlacement/);
+      expect(source, name).not.toMatch(/frame-label|labelTargets|labelText|labelPlacement/);
     }
   });
 
@@ -4409,7 +4663,7 @@ describe("viewerApp.js: the app's judgments, generated", () => {
       expect(app.linkGroups(frames, placement.gotos), placement.name).toEqual(appLinkGroups(frames, placement.gotos));
       expect(app.linkGroups(frames, placement.gotos), placement.name).toEqual(placement.groups);
       const playable = appPlayableFrames(frames);
-      const rows = frames.flatMap((frame, index) => playable[index] ? [{ key: frame.id, id: frame.id, number: index + 1, name: frame.id, current: index === 0, mark: frame.prototype! }] : []);
+      const rows = frames.flatMap((frame, index) => playable[index] ? [{ key: frame.id, id: frame.id, number: String(index + 1), name: frame.id, current: index === 0, mark: frame.prototype! }] : []);
       expect(app.groupDrawer(rows, placement.gotos), placement.name).toEqual(appGroupDrawer(rows, placement.gotos));
     }
   });
@@ -4498,12 +4752,15 @@ describe("viewerApp.js: the app's judgments, generated", () => {
     expect(app.prototypeScriptSource("f", 3, "about:srcdoc").endsWith('})("f", 3, "about:srcdoc"); void 0;')).toBe(true);
     expect(appPrototypeScriptSource("f", 3, "about:srcdoc").endsWith('})("f", 3, "about:srcdoc"); void 0;')).toBe(true);
     expect(app.prototypeScriptSource("f", 3, "about:srcdoc")).not.toMatch(/<\/script|<!--/i);
-    const frames = [{ id: "home", title: "Home", size: "390x844", number: 1 }, { id: "pay", size: "390x844", number: 3 }];
+    const reported = [{ id: "home", title: "Home", size: "390x844", index: 0 }, { id: "pay", size: "390x844", index: 2 }];
+    const parents = [null, 0, 0];
+    const frames = [{ id: "home", title: "Home", size: "390x844", number: "1" }, { id: "pay", size: "390x844", number: "1.2" }];
     const gotos = [{ value: "pay", frames: ["home"] }];
     const reports: unknown[] = [
-      { gen: 2, state: "ready", size: "390x844", frames, gotos }, { gen: 2, state: "missing", frames, gotos }, { gen: 2, state: "unmarked", frames: [], gotos: [] },
-      { gen: 2, state: "ready", size: "0x1", frames, gotos }, { gen: 2, state: "ready", size: "390x844", frames, gotos, extra: 1 }, { gen: 0, state: "missing", frames, gotos },
-      { gen: 2, frames, gotos }, { gen: 2, state: "ready", size: "390x844", frames: [{ ...frames[0], id: "x".repeat(201) }], gotos }, "ready", null,
+      { gen: 2, state: "ready", size: "390x844", frames: reported, parents, gotos }, { gen: 2, state: "missing", frames: reported, parents, gotos },
+      { gen: 2, state: "unmarked", frames: [], parents: [], gotos: [] }, { gen: 2, state: "ready", size: "0x1", frames: reported, parents, gotos },
+      { gen: 2, state: "ready", size: "390x844", frames: reported, parents, gotos, extra: 1 }, { gen: 0, state: "missing", frames: reported, parents, gotos },
+      { gen: 2, frames: reported, parents, gotos }, { gen: 2, state: "ready", size: "390x844", frames: [{ ...reported[0], id: "x".repeat(201) }], parents, gotos }, "ready", null,
     ];
     for (const report of reports) {
       expect(app.parseRunReport("prototype", report), JSON.stringify(report)).toEqual(appParseRunReport("prototype", report));
@@ -4512,7 +4769,7 @@ describe("viewerApp.js: the app's judgments, generated", () => {
     for (const mark of ["390x844", "0x1", "390x844\\n", null]) expect(app.parsePrototypeMark(mark)).toEqual(appParsePrototypeMark(mark));
     expect(app.PROTOTYPE_LOAD_TIMEOUT_MS).toBe(PROTOTYPE_LOAD_TIMEOUT_MS);
     expect([app.LOADING_LABEL, app.RETRY, app.CLOSE]).toEqual([LOADING_LABEL, RETRY, CLOSE]);
-    const blank = [{ id: "a", title: "", size: "390x844", number: 1 }, { id: "b", title: "  ", size: "390x844", number: 2 }, { id: "c", title: " C ", size: "390x844", number: 3 }];
+    const blank = [{ id: "a", title: "", size: "390x844", number: "1" }, { id: "b", title: "  ", size: "390x844", number: "2" }, { id: "c", title: " C ", size: "390x844", number: "3" }];
     for (const view of [{ frames, frame: "home", gotos }, { frames, frame: "gone", gotos: [] }, { frames: [], frame: "home", gotos: [] }, { frames: blank, frame: "a", gotos: [] }]) {
       expect(app.drawerGroups(view)).toEqual(appDrawerGroups(view));
     }

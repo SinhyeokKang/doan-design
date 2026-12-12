@@ -1,0 +1,9 @@
+{
+  "id": "W28",
+  "title": "Group related screens of a multi-area canvas in titled group frames",
+  "focus": "write",
+  "init": {
+    "tokenCss": "styles/tokens.css"
+  },
+  "selection": null
+}

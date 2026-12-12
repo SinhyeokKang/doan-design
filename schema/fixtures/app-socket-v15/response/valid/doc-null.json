@@ -1,0 +1,25 @@
+{
+  "v": 15,
+  "ok": true,
+  "result": {
+    "selections": [
+      {
+        "canvas": {
+          "path": ".doan/canvases/a.html",
+          "id": "a"
+        },
+        "frame": {
+          "id": "f-1",
+          "title": "Frame 1"
+        },
+        "element": {
+          "doanId": "e-1",
+          "selector": "[data-doan-id=\"e-1\"]",
+          "html": "<button>Item 1</button>",
+          "text": "Item 1"
+        }
+      }
+    ],
+    "doc": null
+  }
+}

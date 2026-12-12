@@ -553,6 +553,8 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
   let pendingTimer = false;
   let firstLayoutAt: number | null = null;
   let hoverEl: EventTarget | null = null;
+  // The frame a label hover named: hovered as itself, not as the frame a click would enter first, until the pointer moves.
+  let hoverFromLabel: Element | null = null;
   let alt = false;
   // ⌘ turns the hover to the direct target (a ⌘-click's); a click itself reads its own metaKey.
   let meta = false;
@@ -590,6 +592,7 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
   // A pointer resting over the canvas keeps the cursor this out-of-process document last set until it moves, so the
   // drag layer's own grab cursor shows only after a move; this sheet shows the hand at once.
   let hand: CSSStyleSheet | null = null;
+  let zoomSheet: CSSStyleSheet | null = null;
   const setPicking = (next: number | null) => {
     picking = next;
     // A pick takes the canvas's clicks: a text range or drag in progress ends without a read.
@@ -851,7 +854,7 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
   };
   const postHover = () => {
     const over = hoverEl;
-    const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" || selectionDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta, shift);
+    const el = !isElement(over) || isRoot(over) || textDrag?.state === "drag" || selectionDrag?.state === "drag" ? null : picking !== null ? over : selectTarget(over, meta || over === hoverFromLabel, shift);
     const list = currentList();
     // With several selected, Option hides hover and measures nothing over any selected node or its descendants.
     const insideMultiMeasure = alt && list.length > 1 && over !== null && isElement(over) && list.some(sel => withinSelection(sel, over));
@@ -1155,10 +1158,12 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
       if (typeof data.shift !== "boolean") return;
     } else if (type === "hover-hand") {
       if (typeof data.hand !== "boolean") return;
+    } else if (type === "hover-zoom") {
+      if (data.zoom !== "in" && data.zoom !== "out" && data.zoom !== "none") return;
     } else if (type === "hover-at") {
       if (typeof x !== "number" || typeof y !== "number" || !Number.isFinite(x) || !Number.isFinite(y)) return;
     } else if (type !== "clear" && type !== "hover-leave" && type !== "select-parent") return;
-    if (type === "hover-alt" || type === "hover-meta" || type === "hover-shift" || type === "hover-hand" || type === "hover-leave" || type === "hover-at" || type === "hover-frame") {
+    if (type === "hover-alt" || type === "hover-meta" || type === "hover-shift" || type === "hover-hand" || type === "hover-zoom" || type === "hover-leave" || type === "hover-at" || type === "hover-frame") {
       if (next <= hoverSeq) return;
       hoverSeq = next;
     } else {
@@ -1178,20 +1183,28 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
     } else if (type === "hover-hand") {
       handMode = data.hand === true;
       hand = cursorSheet(hand, handMode, "grab");
+    } else if (type === "hover-zoom") {
+      // One sheet per cursor, so a switch between in and out swaps it.
+      zoomSheet = cursorSheet(zoomSheet, false, "");
+      if (data.zoom !== "none") zoomSheet = cursorSheet(null, true, `zoom-${data.zoom}`);
     } else if (type === "hover-leave") {
+      hoverFromLabel = null;
       hoverEl = null;
       lastHover = "";
     } else if (type === "hover-at" && typeof x === "number" && typeof y === "number") {
       // The pointer rests where the app names (this document's client px) and no move will come to say what is under
       // it; the dedupe value is emptied as after a leave, so the same rect is sent again.
+      hoverFromLabel = null;
       hoverEl = drawnAt(x, y, document.elementFromPoint(x, y));
       lastHover = "";
       postHover();
     } else if (type === "hover-frame") {
-      // A frame label is under the app's pointer: the frame is hovered as the pointer over its own background would be.
+      // A frame label is under the app's pointer: the frame itself is hovered, as a ⌘ hover names it, not the frame a click
+      // on its background would enter first.
       const el = document.querySelectorAll("[data-doan-frame]")[index as number];
       if (el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id) return;
       hoverEl = el;
+      hoverFromLabel = el;
       lastHover = "";
       postHover();
     } else if (type === "clear") {
@@ -1581,6 +1594,7 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
       // The element under the cursor changes without a pointermove. While ⌥ is held the app measures to the hover target,
       // a rect that follows the board's move, so it stays until the pointer moves.
       if (!alt) {
+        hoverFromLabel = null;
         hoverEl = null;
         postHover();
       }
@@ -1678,6 +1692,7 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
   );
 
   let spaceHeld = false;
+  let zoomHeld = false;
 
   // A nested iframe has no script of ours; a click inside it only shows here
   // as focus moving into it.
@@ -1699,6 +1714,10 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
     if (spaceHeld) {
       spaceHeld = false;
       postSelection("key", { key: "Space", down: false });
+    }
+    if (zoomHeld) {
+      zoomHeld = false;
+      postSelection("key", { key: "Z", down: false });
     }
     setTimeout(() => {
       const active = document.activeElement;
@@ -1737,6 +1756,7 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
       alt = event.altKey;
       meta = event[PRIMARY];
       shift = event.shiftKey;
+      hoverFromLabel = null;
       hoverEl = event.target;
       hoverAt = textDrag?.state === "drag" ? null : { x: event.clientX, y: event.clientY, target: event.target };
       if (hoverQueued) return;
@@ -1755,6 +1775,7 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
     "pointerout",
     (event: PointerEvent) => {
       if (event.relatedTarget !== null) return;
+      hoverFromLabel = null;
       hoverEl = null;
       postHover();
     },
@@ -1806,6 +1827,11 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
           postSelection("key", { key: "Shift2" });
         }
       }
+      // The held Z takes ⌥, which the Alt key messages carry.
+      if (event.code === "KeyZ" && !event.repeat && !event.isComposing && event.keyCode !== 229 && !event.metaKey && !event.ctrlKey && !editable(event.target)) {
+        zoomHeld = true;
+        postSelection("key", { key: "Z", down: true });
+      }
       if (event.key !== "Escape" || event.isComposing || event.keyCode === 229) return;
       // Esc while picking cancels only the pick, wherever focus is in the canvas; the selection stays.
       if (picking !== null) {
@@ -1827,6 +1853,10 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
         // Focus and modifiers can change between the press and release.
         spaceHeld = false;
         postSelection("key", { key: "Space", down: false });
+      }
+      if (event.code === "KeyZ") {
+        zoomHeld = false;
+        postSelection("key", { key: "Z", down: false });
       }
       if (event.key === (PRIMARY === "metaKey" ? "Meta" : "Control")) {
         meta = false;
@@ -2034,6 +2064,7 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
     // The hover hid through the drag and the pointer may rest where it was before; without emptying the dedupe value the
     // same rect would never be sent again.
     lastHover = "";
+    hoverFromLabel = null;
     hoverEl = point === null ? null : drawnAt(point.x, point.y, document.elementFromPoint(point.x, point.y));
     postHover();
   };
@@ -2176,6 +2207,7 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
     }
     // Clear the hover dedupe key so a pointer resting over a board element gets its hover outline back at once.
     lastHover = "";
+    hoverFromLabel = null;
     hoverEl = point === null ? null : drawnAt(point.x, point.y, document.elementFromPoint(point.x, point.y));
     postHover();
   };

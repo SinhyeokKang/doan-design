@@ -36,6 +36,9 @@ import { ADD_PAGE_CHANNELS, AddPageSession } from "./addPage";
 import { addPageRequest } from "./addPageRequest";
 import { onboardingComplete, readCompletion, writeCompletion } from "./onboarding/completion";
 import { cloneEnv, locateGit } from "./onboarding/clone";
+import { gitDirs } from "./onboarding/gitConfig";
+import { PullRunner, runPull, worktreeTop, type PullOutcome } from "./onboarding/gitPull";
+import { pullAgentState, pullDecision, worktreeRoots, type PullState } from "./worktreePull";
 import type { SeparatePreview } from "./onboarding/separatePlan";
 import { parseGitHubUrl, repositoryKey } from "./onboarding/repository";
 import { previewSeparate, selectSeparate } from "./onboarding/separate";
@@ -60,7 +63,8 @@ import { createAddFlow, type AddFlow } from "./addProjects";
 import { setCliRuntimePath, runInit, cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
 import { BOARD_EXPORT_CHANNELS, createBoardExport, createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
 import { createCanvasTrash, TRASH_REFUSED, trashBusy } from "./canvasTrash";
-import { createConfigBridge, type ConfigBridge } from "./configBridge";
+import { createConfigBridge, THUMBNAIL_DIALOG, type ConfigBridge } from "./configBridge";
+import { projectImageRequest } from "./projectImage";
 import { linkedSources } from "./source";
 import { aboutCli, aboutText, aboutTool, type AboutRead } from "./about";
 import { PROVIDERS } from "./agentAuth/types";
@@ -106,8 +110,9 @@ import { senderAllowed, type WindowKind } from "./senderAllowed";
 import { usagePublisher, usageVisible } from "./usageWindows";
 import { INSTALL_URLS, notificationSettingsUrl, parseExternalTarget, type SettingsPageTarget } from "./settings";
 import { createInstallOpener } from "./installCommand";
-import { startShell, type Shell, type ProjectInitResult } from "./shell";
+import { docFile, startShell, type Shell, type ProjectInitResult } from "./shell";
 import { guardLoopback } from "./serve/loopback";
+import { underDocSegment } from "./serve/docPage";
 import { refusesRemoteDebugging } from "./remoteDebugging";
 import { createThrottle } from "./throttle";
 import { createThumbnails, type ThumbnailReply, type Thumbnails } from "./thumbnails";
@@ -119,6 +124,10 @@ import { renderRequests } from "./renderRequests";
 import { launchedInBackground, revealFor } from "./backgroundReveal";
 import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiState";
 import { linkTarget } from "./openLink";
+import { DOC_BUNDLE } from "./docBundle";
+import { docFrameProven, docLinkDecision, docLinkRequest, docOfLink, type DocLinkAnswer } from "./docChannel";
+import { activeDoc, listedShownDoc, sendViewing, shownDocReport, type ShownDocReport } from "./shownDoc";
+import { promptViewing } from "./conversation/prompt";
 import { linksInArgv, openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
 import { sidebarSection } from "./sidebarSnapshot";
 import { applyWork, expireWork, nextWorkExpiry, retainWorkRoots, workItems, workItemsChanged, type WorkState } from "./workState";
@@ -159,10 +168,10 @@ export type TokenCssChoice = { kind: "selected"; choiceId: string; path: string 
 
 export type ViewCommand = "zoomIn" | "zoomOut" | "actualSize" | "fit" | "zoomSelection" | "reload";
 // Menu items whose work belongs to the renderer's screen state.
-export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "find" | "findNext" | "findPrevious" | "toggleSidebar" | "toggleUi" | "collapseAll" | "undoSelection" | "redoSelection";
+export type MenuCommand = "home" | "quickOpen" | "newConversation" | "pickFromCanvas" | "find" | "findNext" | "findPrevious" | "toggleSidebar" | "toggleUi" | "toggleDocuments" | "collapseAll" | "undoSelection" | "redoSelection";
 // What the renderer reports so main can enable menu items. `projectSettings`: the "settings" screen is Project Settings,
 // which enables the menu as Settings does except Collapse All Projects (`collapsible`: the sidebar has a row to fold).
-export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean; collapsible?: boolean }
+export interface MenuInputs { screen: Screen; modal: boolean; choose?: boolean; locked?: boolean; overview?: boolean; pickerAvailable?: boolean; sidebarHidden?: boolean; uiHidden?: boolean; projectSettings?: boolean; collapsible?: boolean; documentsAvailable?: boolean; documentsOpen?: boolean }
 export type RemoveResult = { kind: "removed" } | { kind: "unavailable" } | { kind: "busy" } | { kind: "loading" } | { kind: "groupChanged"; paths: string[] };
 export type LocateResult = { kind: "located"; root: string } | { kind: "refused"; message: string } | { kind: "cancelled" } | { kind: "unavailable" };
 // The onboarding Project step's folder picker: a path only. Inspection, registration and setup go through the
@@ -308,6 +317,8 @@ let inspector: Inspector | undefined;
 // One selection list app-wide; the socket answers it only for
 // its own project. Memory only, never written to disk.
 let selections: Selection[] = [];
+// The canvas page's shown document (shownDoc.ts), for `doan active`, the turn prompt's `viewing` and the link channel.
+let shownDocState: ShownDocReport = null;
 const clearSelection = (): void => { selections = []; };
 // The canvas page's canvas as read state accepted it (read-state:showing).
 let shownCanvas: { root: string; path: string } | null = null;
@@ -576,7 +587,7 @@ function editHistory(kind: "undo" | "redo"): NonNullable<MenuItemConstructorOpti
 // Page zoom and reload roles would act on the whole window; the view commands go to the renderer, which zooms the
 // board and reloads only the canvas. The menu is rebuilt whenever its enablement changes.
 function menuEnabledNow() {
-  return menuState(menuInputs.screen, menuInputs.modal, { wizardOpen: onboardingOpen || buddyIntroOpen, choose: menuInputs.choose === true, locked: menuInputs.locked === true, overview: menuInputs.overview === true, pickerAvailable: menuInputs.pickerAvailable === true, prototypeFocused, collapsible: menuInputs.collapsible === true, projectSettings: menuInputs.projectSettings === true });
+  return menuState(menuInputs.screen, menuInputs.modal, { wizardOpen: onboardingOpen || buddyIntroOpen, choose: menuInputs.choose === true, locked: menuInputs.locked === true, overview: menuInputs.overview === true, pickerAvailable: menuInputs.pickerAvailable === true, prototypeFocused, collapsible: menuInputs.collapsible === true, projectSettings: menuInputs.projectSettings === true, documentsAvailable: menuInputs.documentsAvailable === true });
 }
 
 function setMenu(): void {
@@ -637,6 +648,7 @@ function setMenu(): void {
         submenu: [
           // Their names follow the renderer's columns, which is why `sidebarHidden` and `uiHidden` are menu inputs.
           { label: menuInputs.sidebarHidden === true ? "Show Sidebar" : "Hide Sidebar", accelerator: "CmdOrCtrl+B", enabled: enabled.toggleSidebar, click: command("toggleSidebar") },
+          { label: menuInputs.documentsOpen === true ? "Hide Documents" : "Show Documents", accelerator: "Shift+CmdOrCtrl+D", enabled: enabled.toggleDocuments, click: command("toggleDocuments") },
           // No key equivalent: on macOS it would take ⌥L's "¬" from text fields, so the renderer handles ⌥L itself.
           { label: "Collapse All Projects", enabled: enabled.collapseAll, click: command("collapseAll") },
           { label: menuInputs.uiHidden === true ? "Show UI" : "Hide UI", accelerator: "CmdOrCtrl+\\", enabled: enabled.toggleUi, click: command("toggleUi") },
@@ -686,12 +698,13 @@ const realHomeDirectory = (): string => realHome(homeDirectory());
 function setMenuInputs(next: MenuInputs): void {
   if (next.screen === menuInputs.screen && next.modal === menuInputs.modal &&
     next.choose === menuInputs.choose && next.locked === menuInputs.locked && next.overview === menuInputs.overview &&
-    next.pickerAvailable === menuInputs.pickerAvailable && next.sidebarHidden === menuInputs.sidebarHidden && next.uiHidden === menuInputs.uiHidden && next.projectSettings === menuInputs.projectSettings && next.collapsible === menuInputs.collapsible) return;
+    next.pickerAvailable === menuInputs.pickerAvailable && next.sidebarHidden === menuInputs.sidebarHidden && next.uiHidden === menuInputs.uiHidden && next.projectSettings === menuInputs.projectSettings && next.collapsible === menuInputs.collapsible &&
+    next.documentsAvailable === menuInputs.documentsAvailable && next.documentsOpen === menuInputs.documentsOpen) return;
   menuInputs = next;
   setMenu();
 }
 
-const MENU_FLAGS = ["choose", "locked", "overview", "pickerAvailable", "sidebarHidden", "uiHidden", "projectSettings", "collapsible"] as const;
+const MENU_FLAGS = ["choose", "locked", "overview", "pickerAvailable", "sidebarHidden", "uiHidden", "projectSettings", "collapsible", "documentsAvailable", "documentsOpen"] as const;
 function parseMenuInputs(value: unknown): MenuInputs | null {
   if (typeof value !== "object" || value === null || !("screen" in value) || !("modal" in value)) return null;
   const flags = MENU_FLAGS.filter(flag => flag in value);
@@ -792,8 +805,8 @@ function createWindow(buddy: BuddyId): BrowserWindow {
   inspector = createInspector({ debugger: window.webContents.debugger, window: debuggerOf, documents, canvasUrl: listedCanvasUrl });
   // A reloaded or crashed renderer has lost the selection it reported, and starts on Home with no toast up; an in-page
   // navigation is not a new document.
-  window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
-  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; sidebarState = null; readState?.showing(null); canvasFramesSent = null; documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
+  window.webContents.on("render-process-gone", () => { clearSelection(); shownCanvas = null; shownDocState = null; sidebarState = null; readState?.showing(null); documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
+  window.webContents.on("did-navigate", () => { clearSelection(); shownCanvas = null; shownDocState = null; sidebarState = null; readState?.showing(null); canvasFramesSent = null; documents.clear(); setMenuInputs(HOME); rendererReplaced(); });
   // Only the renderer showed and could cancel the Add Projects page's clone. First run's may belong to the CLI, so
   // it keeps running.
   window.webContents.on("render-process-gone", () => addPage?.rendererGone());
@@ -981,6 +994,25 @@ function isFolder(path: string): boolean {
   try { return statSync(path).isDirectory(); } catch { return false; }
 }
 
+// The project menu's Pull, one per repository. The menu reads which registered roots it holds up.
+const pulls = new PullRunner(() => send("pull:changed", pullStates()));
+// Real paths, so two worktrees reaching one repository through different links share one pull.
+function pullKey(top: string): { top: string; common: string } | null {
+  const dirs = gitDirs(top);
+  if (!("commonDir" in dirs)) return null;
+  try { return { top: realpathSync.native(top), common: realpathSync.native(dirs.commonDir) }; } catch { return null; }
+}
+function pullStates(): PullState[] {
+  const running = pulls.pulling();
+  if (running.length === 0) return [];
+  return (shell?.entries() ?? []).flatMap((entry): PullState[] => {
+    const top = worktreeTop(entry.path), key = top === null ? null : pullKey(top);
+    if (!key) return [];
+    if (running.some(item => item.top === key.top)) return [{ root: entry.path, state: "pulling" as const }];
+    return running.some(item => item.common === key.common) ? [{ root: entry.path, state: "otherPulling" as const }] : [];
+  });
+}
+
 function storedPath(value: unknown): string | null {
   if (typeof value !== "object" || value === null || Object.keys(value).length !== 1 || !("path" in value) || typeof value.path !== "string") return null;
   const path = value.path;
@@ -1013,6 +1045,10 @@ async function start(): Promise<void> {
   canvasSeen = seenStore;
   const fingerprints = createFingerprints();
   let shellEntries: () => FolderEntry[] = () => [];
+  const docFingerprint = (root: string, path: string): Promise<string | null> => {
+    const entry = shellEntries().find(item => item.path === root);
+    return fingerprints.ofDoc(docFile(root, entry?.kind === "list" ? entry.sources ?? [] : [], path));
+  };
   const seen = createReadState({
     local: seenStore,
     fingerprint: (root, path) => fingerprints.of(root, path),
@@ -1025,13 +1061,25 @@ async function start(): Promise<void> {
       if (!main) return null;
       return shownDocument(documents.frames(), (frame, url) => documents.current(frame, url), main, { url: row.url, root, path: row.path })?.hash ?? null;
     },
+    // Main's own read of the file, as the raw route finds it (a source's `.doan/source/` path in that source's folder).
+    docFingerprint: (root, path) => docFingerprint(root, path),
+    // The panel's report counts only once main proves the window's document iframe committed that document's page.
+    async shownDoc() {
+      const shown = listedShownDoc(shownDocState, shellEntries());
+      const report = shownDocState;
+      const entry = shellEntries().find(item => item.path === shown?.root);
+      const url = entry?.kind === "list" ? entry.canvases.find(row => row.path === report?.canvas)?.docs?.find(doc => doc.path === shown?.path)?.url : undefined;
+      const main = url === undefined ? null : await windowDebugger?.mainFrame();
+      if (shown === null || report === null || url === undefined || !main || !docFrameProven(documents.frames(), main, url)) return null;
+      return { root: shown.root, canvas: report.canvas, doc: shown.path };
+    },
     changed: () => send("folders", seen.decorate(shellEntries())),
     problem: (root, problem) => send("read-state:problem", { root, problem }),
   });
   readState = seen;
   documents.onChange(() => seen.documentsChanged());
   documents.onChange(() => void windowDebugger?.mainFrame().then(main => {
-    const urls = main ? canvasFrameUrls(documents.frames(), main) : [], text = JSON.stringify(urls);
+    const base = shell?.tokenBase, urls = main ? canvasFrameUrls(documents.frames(), main, url => base !== undefined && underDocSegment(url, base)) : [], text = JSON.stringify(urls);
     if (text !== canvasFramesSent) { canvasFramesSent = text; send("canvas:frames", urls); }
   }));
   // One login-shell probe at a time, shared by agent facts, clone and the CLI's git (read only when first needed).
@@ -1095,6 +1143,7 @@ async function start(): Promise<void> {
     migrate: async aliases => seenStore.copyRoots(aliases) && await moveUiStateRoots(join(userData, "ui-state.json"), aliases),
     home: realHomeDirectory(),
     cliEnv: gitEnv,
+    docBundle: DOC_BUNDLE,
   });
   shell = ready;
   shellEntries = () => ready.entries();
@@ -1234,6 +1283,8 @@ async function start(): Promise<void> {
   // reports that the app is not running.
   runtime = await startRuntime(userData, {
     isOpen, selection: () => selections.at(-1) ?? null, selections: () => selections,
+    doc: root => activeDoc(shownDocState, ready.entries(), root),
+    openDoc: request => openCanvasRequests.openDoc(request),
     work(request) { updateWork(applyWork(workState, request, Date.now())); },
     // Before the conversation service exists no turn runs, so every update is dropped.
     conversationWork(request) {
@@ -1612,7 +1663,7 @@ async function start(): Promise<void> {
     const project = ready.entries().find(entry => entry.path === root);
     return project?.kind === "list" ? project.canvases : [];
   // A send or start before acceptance holds Restart to Update without an event, so the gate is asked on list changes too.
-  }, root => { broadcast({ channel: "conversation:listChanged", value: { root } }); updates?.conversationsChanged(); }, { sources, drafts: conversationDrafts, files: queueFiles(attachments), defaultEffort: (root, provider, model) => modelCatalog?.defaultEffort(root, provider, model), fast: (root, provider, model) => modelCatalog?.fast(root, provider, model) === true,
+  }, root => { broadcast({ channel: "conversation:listChanged", value: { root } }); updates?.conversationsChanged(); }, { sources, drafts: conversationDrafts, files: queueFiles(attachments), defaultEffort: (root, provider, model) => modelCatalog?.defaultEffort(root, provider, model), models: (root, provider, connectionId) => modelCatalog?.listed(root, provider, connectionId), fast: (root, provider, model) => modelCatalog?.fast(root, provider, model) === true,
     limitWindows: (provider, connectionId) => usage ? usage.limitWindows(provider, connectionId) : Promise.resolve([]), resumed: listener => { powerMonitor.on("resume", listener); }, notice: event => notify.event(event) }, id => notify.close(id),
   // A stage is a live signal beside the events, never one of them: its own channel, sent to the same windows as events.
   id => { updateConversationWork(endConversationWork(conversationWork, id)); updates?.conversationsChanged(); }, notice => broadcast({ channel: "conversation:handoff", value: notice }), signal => broadcast({ channel: "conversation:stage", value: signal }),
@@ -1640,11 +1691,16 @@ async function start(): Promise<void> {
   modelCatalog = new ModelCatalog((root, runtime) => conversationService.prepareListing(root, runtime), input => conversationService.readListing(input, listModels));
   const skillCatalog = new SkillCatalog((root, provider) => conversationService.prepareListing(root, provider), input => conversationService.readListing(input, listSkills));
   const conversationRequest = conversationHandler(conversationService, () => ready.entries(), { models: modelCatalog, skills: skillCatalog, attachments });
+  // The main window's panel at Send, for a send in the shown canvas's project (shownDoc.ts).
+  const mainViewing = (root: string) => {
+    const doc = sendViewing(shownDocState, ready.entries(), root);
+    return promptViewing({ window: "main", documentsOpen: doc !== undefined, doc: doc ?? null });
+  };
   control = new AppControl({ attachments: new ControlAttachments(attachments, root => {
       const entry = ready.entries().find(item => item.path === root); if (entry?.kind !== "list") return null;
       return [entry.path, ...(entry.sources ?? []).flatMap(source => source.state === "mapped" && source.path ? [source.path] : [])];
     }), conversations: conversationService, operations: controlOperations, models: modelCatalog, skills: skillCatalog, entries: () => seen.decorate(ready.entries()),
-    fingerprint: (root, path) => fingerprints.of(root, path), markCanvas: (root, path, fingerprint) => seen.markInspected(root, path, fingerprint),
+    fingerprint: (root, path) => fingerprints.of(root, path), docFingerprint, markCanvas: (root, path, fingerprint, docs) => seen.markInspected(root, path, fingerprint, docs),
     trash: canvasTrash,
     prototype: prototype.controller,
     // Reveals only handles recognized by the canvas or prototype export service.
@@ -1682,8 +1738,8 @@ async function start(): Promise<void> {
       const kind = senderKind(event);
       if (kind !== "prototype") {
         const reply = carriesAttachments(method) && kind === "main"
-          ? await attachmentHandlers.conversation("main", value, () => conversationRequest(true, method, value))
-          : await conversationRequest(kind === "main", method, value);
+          ? await attachmentHandlers.conversation("main", value, () => conversationRequest(true, method, value, undefined, mainViewing))
+          : await conversationRequest(kind === "main", method, value, undefined, mainViewing);
         if (kind === "main" && method === "takeDraft") draftTaken("main", reply);
         return reply;
       }
@@ -1781,6 +1837,28 @@ async function start(): Promise<void> {
     return accepted;
   });
   handle("read-state:retry", false, (event, value: unknown) => fromWindow(event) ? seen.retry(value) : false);
+  handle("pull:get", [], (event, value: unknown) => fromWindow(event) && value === undefined ? pullStates() : []);
+  handle("pull:run", { kind: "refused", reason: "unavailable" }, async (event, value: unknown): Promise<PullOutcome> => {
+    const root = storedPath(value);
+    if (!fromWindow(event) || root === null) return { kind: "refused", reason: "unavailable" };
+    const entries = shellEntries(), entry = entries.find(item => item.path === root);
+    const group = worktreeRoots(root, entries.map(item => item.path), worktreeTop);
+    const key = group && pullKey(group.top);
+    const running = pulls.pulling();
+    const inFlight = !key ? null : running.some(item => item.top === key.top) ? "pulling" : running.some(item => item.common === key.common) ? "otherPulling" : null;
+    const agent = pullAgentState(group?.roots ?? [root], { pending: conversationService.pendingRoots(), conversations: at => conversationService.list(at), work: workItems(workState) });
+    const refused = pullDecision({ entry, agent, inFlight });
+    if (refused) return { kind: "refused", reason: refused };
+    if (!group || !key) return { kind: "failed", code: "pull_failed" };
+    const run = pulls.run(key, async (signal): Promise<PullOutcome> => {
+      const git = await cloneGit();
+      return git ? runPull({ git: git.git, env: git.env, top: key.top, home: homeDirectory(), signal }) : { kind: "failed", code: "git_missing" };
+    });
+    if (run === "busy") return { kind: "refused", reason: "pulling" };
+    const outcome = await run;
+    if (outcome.kind === "pulled") ready.reread(group.roots);
+    return outcome;
+  });
   handle("canvas:copy-path", { kind: "stale" }, (event, value: unknown) => fromWindow(event) ? copyCanvasPath(shellEntries(), value, text => clipboard.writeText(text)) : { kind: "stale" });
   const flow = createAddFlow({
     ls: async target => folderState(await runLs(cli, target)),
@@ -2029,6 +2107,24 @@ async function start(): Promise<void> {
     const target = parseExternalTarget(value);
     return target === null ? "failed" : openInstall(target, authIpc?.toolFacts(target) ?? null);
   });
+  // The canvas page reports the document its open panel shows; a malformed report reads as nothing shown.
+  handle("documents:shown", undefined, (event, value: unknown) => {
+    if (!fromWindow(event)) return;
+    shownDocState = shownDocReport(value) ?? null;
+    readState?.documentsChanged();
+  });
+  // A link the document iframe posted (docChannel.ts): acted on only for a page main made for that canvas's listed
+  // document and committed by exactly one of the window's iframes. External links open only from main's own read of the file.
+  handle("doc:link", { kind: "refused" }, async (event, value: unknown): Promise<DocLinkAnswer> => {
+    const request = docLinkRequest(value);
+    if (!fromWindow(event) || request === null) return { kind: "refused" };
+    const doc = docOfLink(ready.entries(), request);
+    const main = await windowDebugger?.mainFrame();
+    if (doc === null || !main || !docFrameProven(documents.frames(), main, request.url)) return { kind: "refused" };
+    const answer = await docLinkDecision(request.href, doc, () => ready.docText(request.url));
+    if (answer.kind !== "external") return answer;
+    try { await electronShell.openExternal(answer.url); return answer; } catch { return { kind: "refused" }; }
+  });
   // Links in agent replies: https only, rebuilt by main from the request.
   handle("shell:openLink", false, async (_event, value: unknown) => {
     const url = linkTarget(value);
@@ -2116,11 +2212,12 @@ async function start(): Promise<void> {
     gitEnv,
     // Every worktree of the project shows the mode, and an unset-up one's Not set up notice depends on it.
     storageWritten: root => ready.reread(groupRoots(ready.entries(), root)),
+    thumbnailWritten: root => ready.projectImageWritten(root),
     epoch: root => ready.entries().some(entry => entry.path === root && entry.kind === "list") ? ready.epoch(root) : null,
     async pick(root, kind, serve) {
       const window = win;
       if (!window || window.isDestroyed()) return null;
-      const picked = await dialog.showOpenDialog(window, kind === "tokenCss"
+      const picked = await dialog.showOpenDialog(window, kind === "thumbnail" ? THUMBNAIL_DIALOG : kind === "tokenCss"
         ? { title: "Choose Token CSS", properties: ["openFile"], defaultPath: root, filters: [{ name: "CSS", extensions: ["css"] }] }
         : kind === "source" ? { title: "Choose Source Folder", properties: ["openDirectory"], defaultPath: root }
         : serve === "file" ? { title: "Add File", properties: ["openFile"], defaultPath: root }
@@ -2143,6 +2240,12 @@ async function start(): Promise<void> {
     if (typeof value === "object" && value !== null && "root" in value && typeof value.root === "string" && ready.entries().some(entry => entry.path === value.root)) ready.reread(groupRoots(ready.entries(), value.root));
   });
   handle("config:session-end", undefined, () => { bridge.clear(); });
+  // The project image's bytes, read now, for a thumbnail root a stored folder shows (FolderEntry.projectImage.root);
+  // never served, so canvases cannot reach it.
+  handle("projectImage:get", null, (_event, value: unknown) => {
+    const root = projectImageRequest(value);
+    return root === null ? null : ready.projectImage(root);
+  });
 
   const completed = onboardingComplete(readCompletion(userData));
   onboardingOpen = !completed;
@@ -2219,6 +2322,10 @@ app.on("before-quit", (event) => {
     // After conversations: their runs hold auth leases whose working credentials are written back here.
     try { await agentAuth?.quit(); } catch (error) {
       console.error("doan: agent sign-in cleanup failed during quit", error);
+    }
+    // A fetch stops; a fast-forward already under way finishes, so the worktree is never left half-updated.
+    try { await pulls.quit(); } catch (error) {
+      console.error("doan: pull cleanup failed during quit", error);
     }
     // Each adder owns only its clones; stopping them removes their temporary directories.
     const projects = await Promise.allSettled([onboarding, addPage].map(async adder => { await adder?.quit(); }));

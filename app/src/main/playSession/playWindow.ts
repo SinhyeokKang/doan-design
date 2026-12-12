@@ -117,7 +117,7 @@ addEventListener("message", (event) => {
   if (keys.length === 2 && keys.includes("goto")) {
     const goto = data.goto;
     if ((goto === null || (typeof goto === "string" && goto.length <= 200)) && globalThis.doanGotos.length < ${PLAY_GOTO_QUEUE}) globalThis.doanGotos.push({ gen: data.gen, goto });
-  } else if (keys.length === 3 && keys.includes("frames") && keys.includes("gotos")) {
+  } else if (keys.length === 4 && keys.includes("frames") && keys.includes("parents") && keys.includes("gotos")) {
     let text = null;
     try { text = JSON.stringify(data); } catch {}
     if (typeof text === "string" && text.length <= ${MAX_PLAY_REPORT}) globalThis.doanFrames = text;

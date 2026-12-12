@@ -1,0 +1,6 @@
+:root { --ink: #1d2939; --surface: #fff; --brand: #275be8; --on-brand: #fff; --line: #ccd2da; --space: 16px; --radius: 8px; --font: system-ui, sans-serif; }
+body { margin: 0; font-family: var(--font); color: var(--ink); background: var(--surface); }
+.btn { display: inline-flex; align-items: center; justify-content: center; padding: 12px 20px; border: 0; border-radius: var(--radius); font: inherit; font-weight: 600; }
+.btn-solid { color: var(--on-brand); background: var(--brand); }
+.btn-solid:disabled { opacity: .5; }
+.btn-solid:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }

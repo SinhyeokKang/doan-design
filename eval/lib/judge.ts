@@ -19,9 +19,9 @@ const VERDICTS = ["pass", "partial", "fail"];
 const LAYERS: readonly Layer[] = ["guide", "output", "check", "product", "none"];
 export const CONTROL_LAYERS: readonly Layer[] = ["control", "product", "none"];
 
-// Cross-family judging is the standing /agent-eval exception (AGENTS.md 'Runtime differences').
-export function judgeFor(agent: Agent): Agent {
-  return agent === "claude" ? "codex" : "claude";
+// Claude judges every run, a Codex one included (AGENTS.md 'Runtime differences').
+export function judgeFor(_agent: Agent): Agent {
+  return "claude";
 }
 
 export function judgeCommand(judge: Agent, prompt: string, outFile: string, codexServers: readonly string[] = []): { cmd: string; args: string[] } {

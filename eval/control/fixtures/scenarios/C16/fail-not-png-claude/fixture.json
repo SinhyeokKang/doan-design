@@ -1,0 +1,22 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "the seed ends with a .doan/thumbnail.png that is not a PNG",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "endState": {
+    "thumbnail": "not_png"
+  },
+  "fails": [
+    "thumbnail-set"
+  ],
+  "exact": true
+}

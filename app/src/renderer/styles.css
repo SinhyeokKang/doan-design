@@ -66,6 +66,8 @@ code, kbd { font-family: var(--type-family); }
 /* Same layer as the drag layer, so the canvas chrome stays clickable. The controller toggles it and the marquee with
    `hidden`, so neither rule sets display. */
 .capture-layer { position: absolute; inset: 0; z-index: 0; cursor: crosshair; }
+.capture-layer[data-zoom="in"] { cursor: zoom-in; }
+.capture-layer[data-zoom="out"] { cursor: zoom-out; }
 .capture-marquee { position: absolute; border: 1px solid var(--border-focus); box-shadow: 0 0 0 1px var(--surface-panel); background: var(--affordance-backdrop-hover); pointer-events: none; }
 /* Capture snapshot, set by attribute because the CSP blocks inline styles. Opacity only, never visibility or display,
    so focus and layout stay; !important beats the agent glow's opacity animation. */
@@ -458,7 +460,7 @@ code, kbd { font-family: var(--type-family); }
 @media (forced-colors: active) { .mark.jump-highlight { border-width: 3px; border-color: Highlight; box-shadow: none; } .mark.jump-highlight:not(.jump-point) { margin: -3px; } .mark.jump-highlight::before { display: none; } }
 
 /* The Overview covers the canvas panel in the same cell; the panel stays laid out beneath it. */
-.workspace > .doan-canvas-panel, .workspace > .ov { grid-column: 2; grid-row: -2; }
+.workspace > .doan-canvas-panel, .workspace > .ov { grid-column: 3; grid-row: -2; }
 .ov { min-height: 0; overflow: auto; padding: 4px 24px 24px; position: relative; z-index: 1; background: var(--bg-app); }
 .thumb { aspect-ratio: 16 / 10; background: var(--surface-inset); border-bottom: 1px solid var(--border-standard); position: relative; overflow: hidden; display: grid; place-items: center; }
 .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; }
@@ -517,8 +519,9 @@ body:has(.shell-top) { background: transparent; }
 :root { --hop-lift: 0; }
 /* The sidebar's width: App sets the remembered one on the root element, so every shell follows it (sidebarSize.ts). */
 :root { --doan-sidebar-width: 220px; }
-/* App sets the two panel widths (0 while folded); the Overview has no inspector. */
-.workspace.app-shell { grid-template-columns: var(--doan-sidebar-width) minmax(0, 1fr) var(--doan-inspector-width) var(--doan-right-width); grid-template-rows: var(--size-chrome) minmax(0, 1fr); gap: 0; padding: 0 8px 8px; background: transparent; }
+/* App sets the panel widths (0 while folded); the Overview has no inspector and no documents panel. */
+:root { --doan-docs-column: 0px; }
+.workspace.app-shell { grid-template-columns: var(--doan-sidebar-width) var(--doan-docs-column) minmax(0, 1fr) var(--doan-inspector-width) var(--doan-right-width); grid-template-rows: var(--size-chrome) minmax(0, 1fr); gap: 0; padding: 0 8px 8px; background: transparent; }
 .shell-top.top { position: relative; padding: 0 8px; gap: 0; border: 0; background: transparent; }
 .shell-top .traffic-space { width: 72px; }
 /* Fullscreen has no traffic lights, so the header drops that space and its left padding. No transition: macOS is
@@ -601,6 +604,9 @@ body:has(.shell-top) { background: transparent; }
 /* As .doan-resize-cover: no row hovers under a drag, and the cursor stays default. */
 .project-drag-cover { position: fixed; inset: 0; z-index: 1000; cursor: default; }
 .shell-thumbnail { display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-thumbnail); font-size: 10px; font-weight: var(--type-weight-semibold); line-height: 16px; }
+/* A project image fills the tile at every size; transparent parts show the panel. */
+.shell-thumbnail.has-image { background: var(--surface-panel); }
+.shell-thumbnail.has-image > img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
 /* Thumbnail and chevron share one 16px spot so the name never moves. :focus-visible, not :focus-within: a click
    focuses the row, which would keep the chevron after the pointer leaves. */
 .shell-lead { position: relative; display: grid; flex: none; width: var(--size-icon); height: var(--size-icon); }
@@ -724,6 +730,11 @@ body:has(.shell-top) { background: transparent; }
 .shell-worktree > .ob-chip { flex: none; }
 .shell-worktree > span > span, .shell-worktree small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-worktree small { margin-top: var(--space-half); color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+/* A two-line worktree row aligns its icon and trailing mark with the first line, as the reasoned rows do. */
+.shell-project-menu .doan-menu-item.shell-worktree { align-items: flex-start; }
+.shell-project-menu .shell-worktree > svg, .shell-project-menu .shell-worktree > .row-slot { margin-block: calc((var(--type-body-sm-line-height) - var(--size-icon)) / 2); }
+/* Pull's upstream line stays on one line, cut like a worktree path; a reason line wraps. */
+.shell-project-menu .shell-menu-reason.pull-upstream { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace > .doan-canvas-panel { margin-left: var(--space-2); background: var(--surface-panel); border-radius: var(--radius-container) 0 0 var(--radius-container); }
 .workspace > .ov { margin-left: var(--space-2); background: var(--surface-panel); border-radius: var(--radius-container) 0 0 var(--radius-container); }
 .workspace > .right-stack { border-radius: 0 var(--radius-container) var(--radius-container) 0; overflow: hidden; }
@@ -1045,6 +1056,12 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .queue-schedule:not(:empty) { margin: var(--space-1) 0 var(--space-2); }
 .queue-schedule { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-subtle); }
 .queue-schedule svg { width: var(--size-icon); height: var(--size-icon); color: var(--text-metadata); }
+/* The document the panel shows, above the composer card: the agent gets it with the next message. */
+.composer-viewing { display: flex; align-items: center; gap: var(--space-2); min-width: 0; margin: var(--space-1) 0 var(--space-2); padding: 0 var(--space-4); color: var(--text-subtle); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.queue-schedule:not(:empty):has(+ .composer-viewing) { margin-bottom: 0; }
+.composer-viewing > svg { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-metadata); }
+.composer-viewing > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composer-viewing .title { color: var(--text-standard); }
 /* Name and summary truncate; the tooltip lists every attachment. */
 .queue { container-type: inline-size; }
 .queue-attachment { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 180px; font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-subtle); }
@@ -1079,7 +1096,7 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 
 .workspace.with-strip { grid-template-rows: var(--size-chrome) auto minmax(0, 1fr); }
 .workspace.with-strip > :is(.side, .right-stack) { grid-row: -3 / -1; }
-.workspace > .strip-slot { grid-column: 2; grid-row: -3; z-index: 2; margin-left: var(--space-2); padding: var(--space-3) var(--space-3) 0; background: var(--surface-panel); border-radius: var(--radius-container) 0 0 0; }
+.workspace > .strip-slot { grid-column: 3; grid-row: -3; z-index: 2; margin-left: var(--space-2); padding: var(--space-3) var(--space-3) 0; background: var(--surface-panel); border-radius: var(--radius-container) 0 0 0; }
 .workspace.with-strip > :is(.doan-canvas-panel, .ov) { border-top-left-radius: 0; }
 .strip-agent { display: inline-grid; place-items: center; flex: none; }
 .strip-agent .logo, .strip-alert, .strip-ok { width: var(--size-icon); height: var(--size-icon); }
@@ -1186,7 +1203,22 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 .settings-panel .doan-dialog { letter-spacing: normal; }
 .project-settings-title { display: flex; align-items: center; gap: var(--space-3); }
 .project-settings-title .doan-chip { font-weight: var(--type-weight-regular); }
-.settings-title .project-settings-thumbnail.shell-thumbnail { width: var(--size-control-sm); height: var(--size-control-sm); font-size: var(--type-body-sm-size); line-height: var(--size-control-sm); letter-spacing: var(--type-body-sm-letter-spacing); }
+/* The ImageWell is the h1's sibling, so the heading's name stays the project's. */
+.project-settings-title-row { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.project-settings-title-row > .settings-title { min-width: 0; }
+.project-settings-title-row > .project-image-well.shell-thumbnail { position: relative; width: var(--size-control-sm); height: var(--size-control-sm); font-size: var(--type-body-sm-size); line-height: var(--size-control-sm); letter-spacing: var(--type-body-sm-letter-spacing); }
+.project-image-well:is([aria-disabled="true"], .is-static) { cursor: default; }
+.project-image-cover { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: var(--bg-scrim); color: var(--text-on-prominent); visibility: hidden; }
+.project-image-cover svg { width: var(--size-icon); height: var(--size-icon); }
+.project-image-well:is(:hover, :focus-visible, .is-drop, [aria-expanded="true"]):not([aria-disabled="true"]) .project-image-cover { visibility: visible; }
+/* The composer's drop outline (.drop-target), outside the well; forced colours would drop the accent. */
+.project-image-well.is-drop { outline: 2px dashed var(--text-accent); outline-offset: 2px; }
+@media (forced-colors: active) { .project-image-well.is-drop { outline: 2px solid Highlight; } }
+.project-image-busy { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: color-mix(in srgb, var(--surface-panel) 55%, transparent); }
+.project-image-well:not(.has-image) > .project-image-busy { background: transparent; }
+.project-image-well[aria-busy="true"] .project-image-initial { visibility: hidden; }
+.project-image-msg { margin-top: var(--space-2); }
+.project-image-menu .doan-menu-item > svg { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
 .project-settings-grow { flex: 1; min-width: 0; }
 .project-settings-token { display: flex; align-items: center; gap: var(--space-2); min-height: var(--size-control-lg); padding-block: var(--space-2); }
 .project-settings-token > svg, .project-settings-path svg { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
@@ -1252,6 +1284,9 @@ html[data-selection-drag-cursor="default"], html[data-selection-drag-cursor="def
 /* Reduced motion stops the spinner (ds/controls.css). */
 .conversation-thread .msg-sending { display: inline-flex; align-items: center; gap: var(--space-1h); color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
 .conversation-thread .msg-sending > .doan-spinner { width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.conversation-thread .msg-viewing { display: inline-flex; align-items: center; gap: var(--space-1h); max-width: 100%; color: var(--text-metadata); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); }
+.conversation-thread .msg-viewing > svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); }
+.conversation-thread .msg-viewing > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conversation-thread .msg-agent { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; user-select: text; }
 .conversation-thread .msg-agent p { font-size: var(--type-label-size); line-height: var(--type-label-line-height); letter-spacing: var(--type-label-letter-spacing); overflow-wrap: anywhere; }
 .conversation-thread .msg-agent .muted { color: var(--text-metadata); }
@@ -1701,6 +1736,16 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-frame-list { width: 320px; }
 .doan-frame-row { gap: var(--space-2); }
 .doan-frame-num { flex: none; min-width: var(--space-6); color: var(--text-metadata); font-variant-numeric: tabular-nums; }
+/* The board drawer indents a level by the sidebar tree's step, capped at three steps; the whole row moves, number
+   included. Prototype drawers set no depth. */
+:root { --frame-depth: 0; }
+.doan-frame-row { padding-inline-start: calc(var(--space-3) + min(var(--frame-depth), 3) * (var(--size-icon) + var(--space-2))); }
+/* A column per depth sized to a single-digit number there (Geist tabular "2.1" 19.52, "2.1.1" 30.66, "2.1.1.1" 41.81),
+   right-aligned before the name; a wider number widens its own row's column only. */
+.doan-frame-num:is(.seg-2, .seg-3, .seg-4) { text-align: end; }
+.doan-frame-num.seg-2 { min-width: var(--space-5); }
+.doan-frame-num.seg-3 { min-width: 31px; }
+.doan-frame-num.seg-4 { min-width: 42px; }
 .doan-frame-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Row marks are not actions; each keeps its word for assistive technology. */
 .doan-frame-current { flex: none; display: inline-flex; align-items: center; color: var(--text-metadata); }
@@ -1731,8 +1776,8 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .workspace.app-shell[data-panel-motion], .pw[data-panel-motion] { transition: grid-template-columns var(--time-panel-enter) var(--ease-settle), column-gap var(--time-panel-enter) var(--ease-settle); }
 .workspace > .doan-conv-column { position: relative; display: flex; min-width: 0; min-height: 0; }
 /* Placed by column, not order: the inspector column sits between the board and the right column. */
-.workspace > :is(.doan-conv-column, .right-stack) { grid-column: 4; }
-.workspace > .doan-insp-column { grid-column: 3; grid-row: -2; position: relative; display: flex; min-width: 0; min-height: 0; }
+.workspace > :is(.doan-conv-column, .right-stack) { grid-column: 5; }
+.workspace > .doan-insp-column { grid-column: 4; grid-row: -2; position: relative; display: flex; min-width: 0; min-height: 0; }
 .workspace.with-strip > :is(.doan-conv-column, .doan-insp-column) { grid-row: -3 / -1; }
 /* Folded, the node stays for the open button's aria-controls; it stays visible until the column has closed. */
 .doan-conv-column[data-collapsed] { visibility: hidden; }
@@ -1742,6 +1787,38 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .workspace[data-panel="collapsed"] > .doan-canvas-panel { border-top-right-radius: var(--radius-container); border-bottom-right-radius: var(--radius-container); }
 .workspace[data-panel="collapsed"] > .strip-slot { border-top-right-radius: var(--radius-container); }
 .right.doan-conv-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; border-radius: 0 var(--radius-container) var(--radius-container) 0; overflow: hidden; }
+/* The documents panel: a column between the sidebar and the board. Open, it takes the canvas panel's start corners and
+   its gap from the sidebar; a 1px divider is its end edge. Folded or absent, its column is 0. */
+.doan-docs-column { position: relative; display: flex; min-width: 0; min-height: 0; }
+.workspace > .doan-docs-column { grid-column: 2; grid-row: -2; }
+.workspace.with-strip > .doan-docs-column { grid-row: -3 / -1; }
+.workspace[data-docs="open"] > .doan-docs-column { margin-left: var(--space-2); }
+:root[data-sidebar="hidden"] .workspace > .doan-docs-column { margin-left: 0; }
+.workspace[data-docs="open"] > :is(.doan-canvas-panel, .strip-slot) { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.doan-docs-column[data-collapsed] { visibility: hidden; }
+.workspace[data-panel-motion] > .doan-docs-column[data-collapsed] { transition: visibility 0s linear var(--time-panel-enter); }
+/* overflow keeps a panel the narrow-window rule squeezed below its minimum inside its column. */
+.right.doan-docs-panel { flex: 1; min-width: 0; display: flex; flex-direction: column; border-left: 0; border-right: 1px solid var(--border-standard); border-radius: var(--radius-container) 0 0 var(--radius-container); overflow: hidden; }
+.doan-docs-title > svg.lead { flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle); }
+.doan-docs-title > svg.lead.warn { color: var(--text-warning); }
+.doan-docs-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+/* A panel the narrow-window rule squeezed below its 280 minimum cuts the document and its status off at its edge
+   instead of rewrapping them a few letters wide over the head. */
+.doan-docs-body > :is(.doc-frame, .canvas-status) { right: auto; width: max(100%, 279px); }
+.doan-docs-body > .doc-frame { position: absolute; inset: 0 auto 0 0; height: 100%; border: 0; background: var(--surface-panel); }
+.doan-docs-body > .doc-frame[data-pending] { visibility: hidden; }
+/* Find in document is pressed while the document's find bar is open. */
+.doan-docs-find[aria-expanded="true"] { background: var(--affordance-backdrop-pressed); }
+/* The shared handle, on the panel's end edge instead of its start. */
+.doan-panel-handle.doan-docs-handle { left: auto; right: calc(-1 * var(--space-1)); }
+.doan-canvas-head .doan-panel-show[data-panel-target="documents"] { flex: none; }
+/* 8 on each side of the divider, as between Reload and the end's Show buttons. */
+.doan-canvas-head .doan-docs-sep { margin-inline: 0; }
+/* A document row leads with a 14px file-text, or file-warning for an unavailable one; its second line is the path, or the reason. */
+.doan-docs-menu .cv-head > svg { flex: none; width: var(--size-icon-sm); height: var(--size-icon-sm); color: var(--text-metadata); }
+.doan-docs-menu .cv-head > svg.warn { color: var(--text-warning); }
+.conv-preview.warn { white-space: normal; }
+.doan-docs-body .status-path { font-family: var(--type-family-mono); font-size: var(--type-caption-size); line-height: var(--type-caption-line-height); letter-spacing: var(--type-caption-letter-spacing); color: var(--text-standard); overflow-wrap: anywhere; }
 .doan-conv-head { display: flex; align-items: center; min-height: var(--size-chrome); padding-right: var(--space-2); }
 .doan-conv-head .rp-head { flex: 1; min-width: 0; }
 .doan-conv-head .doan-icon-button { color: var(--text-standard); }
@@ -1985,13 +2062,13 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
    line is the grid's padding edge. */
 .doan-panel-handle.doan-sidebar-handle { grid-column: 1 / 2; grid-row: 2 / -1; left: 100%; }
 /* A shell grid child, because .right-stack clips its rounded corner and would cut a handle inside it in half. */
-.doan-panel-handle.doan-overview-handle { grid-column: 4 / 5; grid-row: 2 / -1; }
+.doan-panel-handle.doan-overview-handle { grid-column: 5 / 6; grid-row: 2 / -1; }
 .doan-panel-handle:focus-visible { box-shadow: 0 0 0 2px var(--border-focus); }
 @media (forced-colors: active) { .doan-panel-handle:focus-visible { outline: 2px solid Highlight; } }
 /* Covers the window while dragging: the canvas iframe cannot take the pointer, and the cursor stays col-resize. */
 .doan-resize-cover { position: fixed; inset: 0; z-index: 1000; cursor: col-resize; }
 /* A hidden sidebar also drops its handle and gap. Only a toggle animates (data-sidebar-motion), never a drag or resize. */
-:root[data-sidebar="hidden"] .workspace.app-shell { grid-template-columns: 0px minmax(0, 1fr) var(--doan-inspector-width) var(--doan-right-width); }
+:root[data-sidebar="hidden"] .workspace.app-shell { grid-template-columns: 0px var(--doan-docs-column) minmax(0, 1fr) var(--doan-inspector-width) var(--doan-right-width); }
 /* Auto-placed panels would fall into the empty first column without this; the right columns are already numbered. */
 :root[data-sidebar="hidden"] .home-shell { grid-template-columns: 0px minmax(0, 1fr); }
 :root[data-sidebar="hidden"] .home-shell > .home-panel { grid-column: 2; }
@@ -2242,11 +2319,11 @@ button.anchor-chip[aria-disabled="true"] { cursor: default; }
 
 /* Covers the main and right columns; header and sidebar stay usable. z-index above panel handles (4), under the toast
    (6) and portalled menus (50); .workspace has no z-index, so these compare in the root context. */
-.workspace > .problem-overlay { z-index: 5; grid-column: 2 / 5; grid-row: -2; min-height: 0; display: flex; overflow-y: auto; margin-left: var(--space-2); padding-block: var(--space-6); border-radius: var(--radius-container); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); background: color-mix(in srgb, var(--surface-panel) 60%, transparent); -webkit-backdrop-filter: blur(var(--blur-sm)); backdrop-filter: blur(var(--blur-sm)); }
+.workspace > .problem-overlay { z-index: 5; grid-column: 2 / 6; grid-row: -2; min-height: 0; display: flex; overflow-y: auto; margin-left: var(--space-2); padding-block: var(--space-6); border-radius: var(--radius-container); font-size: var(--type-body-sm-size); line-height: var(--type-body-sm-line-height); letter-spacing: var(--type-body-sm-letter-spacing); background: color-mix(in srgb, var(--surface-panel) 60%, transparent); -webkit-backdrop-filter: blur(var(--blur-sm)); backdrop-filter: blur(var(--blur-sm)); }
 @media (prefers-reduced-transparency: reduce) { .workspace > .problem-overlay { background: var(--surface-panel); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 .workspace > .problem-overlay.reading { background: var(--surface-panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* The overlay takes the right column's cell, so that column needs its own or drops into a new row. */
-.workspace.overlaid > :is(.right-stack, .doan-conv-column) { grid-column: 4; }
+.workspace.overlaid > :is(.right-stack, .doan-conv-column) { grid-column: 5; }
 .workspace.overlaid:not(.with-strip) > :is(.right-stack, .doan-conv-column) { grid-row: -2; }
 /* The strip sits above the overlay and stays answerable. */
 .workspace.with-strip > .problem-overlay { grid-row: -3 / -1; }

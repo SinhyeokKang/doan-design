@@ -632,6 +632,36 @@ describe("Claude run mode in the index", () => {
   });
 });
 
+// continuedTurns: the turns that continued the conversation on another sign-in's new session (continuation.ts). An entry
+// an earlier build wrote has none; a malformed item drops alone, the rest of the entry stays.
+describe("continued turns in the index", () => {
+  const claude = (id: string): ConversationMetadata => ({ conversationId: id, root: "/repo", title: id,
+    owner: { kind: "doan", provider: "claude", connectionId: "conn-1", accountId: "acct-1", workspaceId: null, profile: "claude" },
+    session: { runtime: "claude", origin: "new", sessionId: id, configDir: "/profiles/claude", cwd: "/repo" } });
+  it("round-trips the turns without changing the version, and reads an entry without them", () => {
+    const f = seed(); const store = new ConversationStore(f.root);
+    const continued = { ...claude("continued"), continuedTurns: ["t1", "t2"] };
+    store.save([claude("plain"), continued]);
+    expect(JSON.parse(readFileSync(f.index, "utf8")).v).toBe(3);
+    expect(new ConversationStore(f.root).list()).toEqual([claude("plain"), continued]);
+    expect(new ConversationStore(f.root).list()[0]).not.toHaveProperty("continuedTurns");
+  });
+  it.each([["a number", [1, "t2"]], ["an empty id", ["", "t2"]], ["a null", [null, "t2"]], ["an overlong id", ["x".repeat(600), "t2"]]])("drops %s alone and keeps the rest of the entry", (_label, continuedTurns) => {
+    const kept = { ...claude("kept"), model: "opus", seenSeq: 4 };
+    const read = parseIndex(JSON.stringify({ v: 3, conversations: [{ ...kept, continuedTurns }] }));
+    expect(read).toEqual({ ok: true, entries: [{ ...kept, continuedTurns: ["t2"] }] });
+  });
+  it.each([["a string", "t1"], ["an object", { t: 1 }], ["null", null]])("drops a continuedTurns that is %s and keeps the entry", (_label, continuedTurns) => {
+    const read = parseIndex(JSON.stringify({ v: 3, conversations: [{ ...claude("odd"), continuedTurns }] }));
+    expect(read).toEqual({ ok: true, entries: [claude("odd")] });
+  });
+  it("keeps only the newest 64 turns of a longer list", () => {
+    const turns = Array.from({ length: 70 }, (_, n) => `t${n}`);
+    const read = parseIndex(JSON.stringify({ v: 3, conversations: [{ ...claude("long"), continuedTurns: turns }] }));
+    expect(read).toEqual({ ok: true, entries: [{ ...claude("long"), continuedTurns: turns.slice(6) }] });
+  });
+});
+
 describe("last seq", () => {
   const delta = { type: "message.delta", messageId: "m", text: "a" } as const;
   const id = "00000000-0000-4000-8000-000000000001";

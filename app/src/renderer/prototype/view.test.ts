@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { PROTOTYPE_LOAD_TIMEOUT_MS, type PrototypePhase, type PrototypeView } from "../../main/prototype/ipc";
 import { covered, drawerGroups, drawerLabel, exportAvailability, linkMove, linkToast, liveText, LOADING_LABEL, modeTooltip, otherMode, stateScene, TIMEOUT_DETAIL, viewportKey, windowTitle } from "./view";
 
-const frames = [{ id: "checkout", title: "Checkout", size: "390x844", number: 1 }, { id: "account", size: "390x844", number: 3 }];
+const frames = [{ id: "checkout", title: "Checkout", size: "390x844", number: "1" }, { id: "account", size: "390x844", number: "3" }];
 const view = (over: Partial<PrototypeView> = {}): PrototypeView => ({
   gen: 2, root: "/r", path: ".doan/canvases/a.html", frame: "checkout", title: "Checkout", canvas: "Checkout flow", phase: "ready", mode: "fit", run: { url: "http://127.0.0.1/a.html", markWidth: 390, markHeight: 844 }, frames, gotos: [], canGoBack: false, canGoForward: false, previousStopped: false, panel: { open: false, width: null }, canvasRow: "present", ...over,
 });
@@ -76,19 +76,19 @@ describe("covered", () => {
 describe("drawerGroups", () => {
   test("lists the run's frames in its order with their canvas numbers, the playing one current", () => {
     expect(drawerGroups(view())).toEqual([{ label: "Frames without links", rows: [
-      { key: "checkout", id: "checkout", number: 1, name: "Checkout", current: true, group: 0 },
-      { key: "account", id: "account", number: 3, name: "account", current: false, group: 0 },
+      { key: "checkout", id: "checkout", number: "1", name: "Checkout", current: true, group: 0 },
+      { key: "account", id: "account", number: "3", name: "account", current: false, group: 0 },
     ] }]);
   });
 
   test("groups the run's frames by its links, linked groups first", () => {
-    const frames = [{ id: "home", size: "390x844", number: 1 }, { id: "checkout", title: "Checkout", size: "390x844", number: 2 }, { id: "done", title: "Done", size: "390x844", number: 4 }];
+    const frames = [{ id: "home", size: "390x844", number: "1" }, { id: "checkout", title: "Checkout", size: "390x844", number: "2" }, { id: "done", title: "Done", size: "390x844", number: "4" }];
     const groups = drawerGroups(view({ frames, gotos: [{ value: "done", frames: ["checkout"] }] }));
     expect(groups.map(group => [group.label, group.rows.map(row => row.id)])).toEqual([["Checkout and 1 more", ["checkout", "done"]], ["Frames without links", ["home"]]]);
   });
 
   test("an empty or blank title names the row by its id, a padded one trimmed", () => {
-    const frames = [{ id: "a", title: "", size: "390x844", number: 1 }, { id: "b", title: "  ", size: "390x844", number: 2 }, { id: "c", title: " C ", size: "390x844", number: 3 }];
+    const frames = [{ id: "a", title: "", size: "390x844", number: "1" }, { id: "b", title: "  ", size: "390x844", number: "2" }, { id: "c", title: " C ", size: "390x844", number: "3" }];
     expect(drawerGroups(view({ frames })).flatMap(group => group.rows).map(row => row.name)).toEqual(["a", "b", "C"]);
   });
 

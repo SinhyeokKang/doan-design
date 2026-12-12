@@ -212,12 +212,12 @@ func activeCode(t *testing.T, ctx Context, root, code string) *Error {
 
 func TestActiveSendsRootAndReturnsSelection(t *testing.T) {
 	root := realPath(t, initialized(t))
-	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":14,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"element":{"doanId":"cta","selector":"[data-doan-id=\"cta\"]","html":"<a>Go</a>","text":"Go"}}]}}`)}
+	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":15,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"element":{"doanId":"cta","selector":"[data-doan-id=\"cta\"]","html":"<a>Go</a>","text":"Go"}}]}}`)}
 	o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
 	if failure != nil {
 		t.Fatal(failure)
 	}
-	if req := <-app.requests; !reflect.DeepEqual(req, map[string]any{"v": float64(14), "token": testToken, "root": root}) {
+	if req := <-app.requests; !reflect.DeepEqual(req, map[string]any{"v": float64(15), "token": testToken, "root": root}) {
 		t.Fatal(req)
 	}
 	sel := map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "element": map[string]any{"doanId": "cta", "selector": `[data-doan-id="cta"]`, "html": "<a>Go</a>", "text": "Go"}}
@@ -229,7 +229,7 @@ func TestActiveSendsRootAndReturnsSelection(t *testing.T) {
 
 func TestActiveMultiSelectionAndHumanOutput(t *testing.T) {
 	root := realPath(t, initialized(t))
-	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":14,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"hero"},"element":{"doanId":"first","selector":"#first"}},{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"footer"},"element":{"doanId":"cta","selector":"#cta","html":"<a>Go</a>","text":"Go"}}]}}`)}
+	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":15,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"hero"},"element":{"doanId":"first","selector":"#first"}},{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"footer"},"element":{"doanId":"cta","selector":"#cta","html":"<a>Go</a>","text":"Go"}}]}}`)}
 	o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
 	if failure != nil {
 		t.Fatal(failure)
@@ -247,11 +247,11 @@ func TestActiveMultiSelectionAndHumanOutput(t *testing.T) {
 
 func TestActiveFallsBackToV1OnEarlierApp(t *testing.T) {
 	root := realPath(t, initialized(t))
-	reqs := make(chan map[string]any, 2)
+	reqs := make(chan map[string]any, 3)
 	calls := 0
 	app := &fakeApp{requests: reqs, respond: func(c net.Conn, _ []byte) {
 		calls++
-		if calls == 1 {
+		if calls <= 2 {
 			c.Write([]byte(`{"v":1,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v1 request."}}` + "\n"))
 		} else {
 			c.Write([]byte(`{"v":1,"ok":true,"result":{"selection":{"root":"` + root + `","canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"main"}}}}` + "\n"))
@@ -262,10 +262,9 @@ func TestActiveFallsBackToV1OnEarlierApp(t *testing.T) {
 	if failure != nil {
 		t.Fatal(failure)
 	}
-	firstReq := <-reqs
-	secondReq := <-reqs
-	if firstReq["v"] != float64(14) || secondReq["v"] != float64(1) {
-		t.Fatalf("requests = %v, %v; want v14 then v1", firstReq["v"], secondReq["v"])
+	first, second, third := <-reqs, <-reqs, <-reqs
+	if first["v"] != float64(15) || second["v"] != float64(14) || third["v"] != float64(1) {
+		t.Fatalf("requests = %v, %v, %v; want v15, v14, then v1", first["v"], second["v"], third["v"])
 	}
 	want := map[string]any{"repo": root, "selection": map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "frame": map[string]any{"id": "main"}}}
 	if !reflect.DeepEqual(o.Result, want) {
@@ -276,9 +275,68 @@ func TestActiveFallsBackToV1OnEarlierApp(t *testing.T) {
 	}
 }
 
+// An app from before documents answers v15 with its v1 refusal and v14 as before; the result then has no doc.
+func TestActiveFallsBackToV14OnEarlierApp(t *testing.T) {
+	root := realPath(t, initialized(t))
+	reqs := make(chan map[string]any, 2)
+	calls := 0
+	app := &fakeApp{requests: reqs, respond: func(c net.Conn, _ []byte) {
+		calls++
+		if calls == 1 {
+			c.Write([]byte(`{"v":1,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v1 request."}}` + "\n"))
+		} else {
+			c.Write([]byte(`{"v":14,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"main"}}]}}` + "\n"))
+		}
+		c.Close()
+	}}
+	o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
+	if failure != nil {
+		t.Fatal(failure)
+	}
+	if first, second := <-reqs, <-reqs; first["v"] != float64(15) || second["v"] != float64(14) {
+		t.Fatalf("requests = %v, %v; want v15 then v14", first["v"], second["v"])
+	}
+	sel := map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "frame": map[string]any{"id": "main"}}
+	if want := map[string]any{"repo": root, "selection": sel, "selections": []any{sel}}; !reflect.DeepEqual(o.Result, want) {
+		t.Fatalf("got %+v, want %+v", o.Result, want)
+	}
+}
+
+func TestActiveDoc(t *testing.T) {
+	root := realPath(t, initialized(t))
+	doc := map[string]any{"path": ".doan/canvases/a.spec.md", "title": "Spec"}
+	sel := map[string]any{"canvas": map[string]any{"path": ".doan/canvases/a.html"}, "frame": map[string]any{"id": "main"}}
+	for _, tt := range []struct {
+		name, line string
+		want       map[string]any
+		text       string
+	}{
+		{"shown with a selection", `{"v":15,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"main"}}],"doc":{"path":".doan/canvases/a.spec.md","title":"Spec"}}}`,
+			map[string]any{"repo": root, "selection": sel, "selections": []any{sel}, "doc": doc}, "1 selected\n- .doan/canvases/a.html (frame: main)\nViewing document: Spec (.doan/canvases/a.spec.md)"},
+		{"shown without a selection", `{"v":15,"ok":true,"result":{"doc":{"path":".doan/canvases/a.spec.md","title":"Spec"}}}`,
+			map[string]any{"repo": root, "doc": doc}, "No active selection\nViewing document: Spec (.doan/canvases/a.spec.md)"},
+		{"folded panel", `{"v":15,"ok":true,"result":{"doc":null}}`, map[string]any{"repo": root, "doc": nil}, "No active selection"},
+		{"another root", `{"v":15,"ok":true,"result":{}}`, map[string]any{"repo": root}, "No active selection"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(tt.line)}
+			o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
+			if failure != nil {
+				t.Fatal(failure)
+			}
+			if !reflect.DeepEqual(o.Result, tt.want) || o.Text != tt.text {
+				t.Fatalf("got %#v %q\nwant %#v %q", o.Result, o.Text, tt.want, tt.text)
+			}
+		})
+	}
+	// A doc path the schema refuses fails the reply.
+	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":15,"ok":true,"result":{"doc":{"path":"/etc/a.md","title":"Spec"}}}`)}
+	activeCode(t, activeContext(t, root, app.dial(t)), root, "internal_error")
+}
+
 func TestActiveV14OmittedPassesThroughJSONAndHumanOutput(t *testing.T) {
 	root := realPath(t, initialized(t))
-	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":14,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"footer"},"element":{"doanId":"cta","selector":"#cta","html":"<a>Go</a>","text":"Go"}}],"omitted":3}}`)}
+	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":15,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"footer"},"element":{"doanId":"cta","selector":"#cta","html":"<a>Go</a>","text":"Go"}}],"omitted":3}}`)}
 	o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
 	if failure != nil {
 		t.Fatal(failure)
@@ -303,11 +361,11 @@ func TestActiveV1FallbackErrorsAndNoRetryOnOtherBadRequest(t *testing.T) {
 		{"retry bad_token", `{"v":1,"ok":false,"error":{"code":"bad_token","message":"m"}}`, "app_not_running"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			reqs := make(chan map[string]any, 2)
+			reqs := make(chan map[string]any, 3)
 			calls := 0
 			app := &fakeApp{requests: reqs, respond: func(c net.Conn, _ []byte) {
 				calls++
-				if calls == 1 {
+				if calls <= 2 {
 					c.Write([]byte(`{"v":1,"ok":false,"error":{"code":"bad_request","message":"The request is not an app-socket v1 request."}}` + "\n"))
 				} else {
 					c.Write([]byte(tt.retry + "\n"))
@@ -315,8 +373,8 @@ func TestActiveV1FallbackErrorsAndNoRetryOnOtherBadRequest(t *testing.T) {
 				c.Close()
 			}}
 			activeCode(t, activeContext(t, root, app.dial(t)), root, tt.wantCode)
-			if calls != 2 {
-				t.Fatalf("calls = %d; want 2", calls)
+			if calls != 3 {
+				t.Fatalf("calls = %d; want 3", calls)
 			}
 		})
 	}
@@ -338,7 +396,7 @@ func TestActiveV1FallbackErrorsAndNoRetryOnOtherBadRequest(t *testing.T) {
 
 func TestActiveNoSelection(t *testing.T) {
 	root := realPath(t, initialized(t))
-	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":14,"ok":true,"result":{}}`)}
+	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(`{"v":15,"ok":true,"result":{}}`)}
 	o, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil)
 	if failure != nil || !reflect.DeepEqual(o.Result, map[string]any{"repo": root}) {
 		t.Fatal(o, failure)
@@ -353,16 +411,16 @@ func TestActiveAppErrors(t *testing.T) {
 		code    string
 		step    string
 	}{
-		{"bad_token", reply(`{"v":14,"ok":false,"error":{"code":"bad_token","message":"m"}}`), "app_not_running", "open Doan"},
-		{"project_not_open", reply(`{"v":14,"ok":false,"error":{"code":"project_not_open","message":"m"}}`), "project_not_open", ""},
-		{"bad_request", reply(`{"v":14,"ok":false,"error":{"code":"bad_request","message":"m"}}`), "internal_error", ""},
+		{"bad_token", reply(`{"v":15,"ok":false,"error":{"code":"bad_token","message":"m"}}`), "app_not_running", "open Doan"},
+		{"project_not_open", reply(`{"v":15,"ok":false,"error":{"code":"project_not_open","message":"m"}}`), "project_not_open", ""},
+		{"bad_request", reply(`{"v":15,"ok":false,"error":{"code":"bad_request","message":"m"}}`), "internal_error", ""},
 		{"response v 2", reply(`{"v":2}`), "app_protocol_mismatch", ""},
 		{"not json", reply(`<html>`), "internal_error", ""},
 		{"closed without response", func(c net.Conn, _ []byte) { c.Close() }, "app_not_running", "outside the sandbox"},
-		{"partial line then close", func(c net.Conn, _ []byte) { c.Write([]byte(`{"v":14`)); c.Close() }, "internal_error", ""},
+		{"partial line then close", func(c net.Conn, _ []byte) { c.Write([]byte(`{"v":15`)); c.Close() }, "internal_error", ""},
 		{"oversized line", func(c net.Conn, _ []byte) { c.Write(bytes.Repeat([]byte(" "), 64<<10+1)); c.Close() }, "internal_error", ""},
 		{"valid json over the cap", func(c net.Conn, _ []byte) {
-			ok := `{"v":14,"ok":true,"result":{}}`
+			ok := `{"v":15,"ok":true,"result":{}}`
 			c.Write([]byte(ok + strings.Repeat(" ", 64<<10+1-len(ok)) + "\n"))
 			c.Close()
 		}, "internal_error", ""},
@@ -385,7 +443,7 @@ func TestActiveAppErrors(t *testing.T) {
 
 func TestActiveLineAtCapIsRead(t *testing.T) {
 	root := realPath(t, initialized(t))
-	line := `{"v":14,"ok":true,"result":{}}`
+	line := `{"v":15,"ok":true,"result":{}}`
 	line += strings.Repeat(" ", maxResponseLine-len(line)-1)
 	app := &fakeApp{requests: make(chan map[string]any, 1), respond: reply(line)}
 	if _, failure := Active(activeContext(t, root, app.dial(t)), Flags{Repo: root}, nil); failure != nil {
@@ -510,8 +568,8 @@ func TestRunActiveOverRealSocket(t *testing.T) {
 			c.Write([]byte(`{"v":1,"ok":false,"error":{"code":"bad_request","message":"m"}}` + "\n"))
 			return
 		}
-		if req["v"] == float64(14) {
-			c.Write([]byte(`{"v":14,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"main","title":"Main"}}]}}` + "\n"))
+		if req["v"] == float64(15) {
+			c.Write([]byte(`{"v":15,"ok":true,"result":{"selections":[{"canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"main","title":"Main"}}]}}` + "\n"))
 			return
 		}
 		c.Write([]byte(`{"v":1,"ok":true,"result":{"selection":{"root":"` + root + `","canvas":{"path":".doan/canvases/a.html"},"frame":{"id":"main","title":"Main"}}}}` + "\n"))

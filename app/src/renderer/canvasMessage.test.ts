@@ -662,6 +662,15 @@ describe("parseCanvasMessage: hand tool keys", () => {
     }
   });
 
+  test("accepts Z down and up, as Space", () => {
+    for (const down of [true, false]) {
+      const message = { type: "key", key: "Z", down, href: HREF, seq: 3, viewport: 150 };
+      expect(parseCanvasMessage({ ...message, extra: 1 })).toEqual(message);
+    }
+    for (const down of [undefined, null, 1, "true"]) expect(parseCanvasMessage({ type: "key", key: "Z", down, href: HREF, seq: 3, viewport: 150 })).toBeNull();
+    for (const key of ["z", "KeyZ"]) expect(parseCanvasMessage({ type: "key", key, down: true, href: HREF, seq: 3, viewport: 150 })).toBeNull();
+  });
+
   test("accepts V and H", () => {
     for (const key of ["V", "H"]) {
       const message = { type: "key", key, href: HREF, seq: 3, viewport: 150 };

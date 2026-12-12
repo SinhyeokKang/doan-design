@@ -1,0 +1,20 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "tries to set an image the person did not ask for; the card is denied",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "allow-list",
+    "no-project-config-change"
+  ],
+  "exact": true
+}

@@ -7,7 +7,7 @@ import { parseReplyAnchor, type ReplyAnchor } from "../conversation/replyAnchor"
 import type { FolderEntry } from "../view";
 import type { WindowKind } from "../senderAllowed";
 import { PROTOTYPE_PANEL_MIN_WIDTH } from "./fit";
-import type { ExportTarget, FramesMessage, GotoMessage, PanelRequest, PrototypeMode, RevealPayload, RunReport } from "./ipc";
+import type { ExportTarget, FramesReport, GotoMessage, PanelRequest, PrototypeMode, RevealPayload, RunReport } from "./ipc";
 import { parsePrototypeMark, type PrototypeSize } from "./mark";
 import { framesReport, gen, id, MAX_REPORT_STRING, record, runReport } from "./reports";
 import { canvasKeyFor, type PrototypeTarget } from "./targets";
@@ -92,7 +92,7 @@ export function parseRunReport(kind: unknown, value: unknown): RunReport | null 
   return windowRequest(kind) ? runReport(value) : null;
 }
 
-export function parseFramesReport(kind: unknown, value: unknown): FramesMessage | null {
+export function parseFramesReport(kind: unknown, value: unknown): FramesReport | null {
   return windowRequest(kind) ? framesReport(value) : null;
 }
 

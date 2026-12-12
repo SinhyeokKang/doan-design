@@ -5,9 +5,9 @@ import { createServer, type Server, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PLATFORM, type Platform } from "./platform";
-import { MAX_SELECTIONS, type ActiveSelectionLast, type ActiveSelectionSummary, type ActiveV14Response, type ActiveV14Selections, type OpenRequest, type OpenResponse, type PrototypeRequest, type PrototypeResponse, type RemoveRequest, type RemoveResponse, type RenderRequest, type RenderResponse, type RenderCheckRequest, type RenderCheckV13Request, type WorkOther, type WorkRequest, type WorkResponse, type OnboardingRequest, type OnboardingResponse, type RuntimeFile, type Selection, type SocketErrorCode, type SocketRequest, type SocketResponse } from "../formats/types";
+import { MAX_SELECTIONS, type ActiveDoc, type ActiveV15Response, type OpenDocRequest, type OpenDocResponse, type ActiveSelectionLast, type ActiveSelectionSummary, type ActiveV14Response, type ActiveV14Selections, type OpenRequest, type OpenResponse, type PrototypeRequest, type PrototypeResponse, type RemoveRequest, type RemoveResponse, type RenderRequest, type RenderResponse, type RenderCheckRequest, type RenderCheckV13Request, type WorkOther, type WorkRequest, type WorkResponse, type OnboardingRequest, type OnboardingResponse, type RuntimeFile, type Selection, type SocketErrorCode, type SocketRequest, type SocketResponse } from "../formats/types";
 import { checkRefusal, type CheckAnswer } from "./renderCheckRequests";
-import { validateActiveV14Request, validateRenderCheckRequest, validateRenderCheckV13Request, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
+import { validateActiveV15Request, validateOpenDocRequest, validateActiveV14Request, validateRenderCheckRequest, validateRenderCheckV13Request, validateOpenRequest, validatePrototypeRequest, validateRemoveRequest, validateRenderRequest, validateWorkRequest, validateOnboardingRequest, validateSocketRequest } from "../formats/validate";
 import { autoRegisterRoot } from "./autoFolders";
 import { canvasKind } from "../formats/canvasPath";
 import type { ConversationUpdate } from "./conversationWork";
@@ -34,6 +34,9 @@ export interface ActiveState {
   isOpen(root: string): boolean;
   selection(): Selection | null;
   selections(): readonly Selection[];
+  // The document the main window's panel shows for `root` (v15): undefined when the shown canvas belongs to another
+  // root, null when the panel is folded, shows nothing, or its listed path does not fit v15's docPath.
+  doc?(root: string): ActiveDoc | null | undefined;
 }
 export interface RuntimeState extends ActiveState {
   // A terminal start, update or done (never one naming a conversation).
@@ -49,6 +52,8 @@ export interface RuntimeState extends ActiveState {
   // Called only with a schema-valid v4 request whose token matched and whose root is registered. It must answer
   // inside the 2 s deadline (deepLinks.ts OPEN_ANSWER_TIMEOUT_MS).
   open(request: OpenRequest): Promise<OpenResponse>;
+  // `doan open --doc` (app-socket v16), checked as v4's open is; the same deadline.
+  openDoc?(request: OpenDocRequest): Promise<OpenDocResponse>;
   // `doan open --prototype` (app-socket v6) once its schema, token and registered root passed. Answers at once: the
   // play starts, or the window comes forward, before the reply.
   playPrototype(request: PrototypeRequest): PrototypeResponse;
@@ -138,16 +143,31 @@ function lastSelection(item: Selection): ActiveSelectionLast {
 // from every item and keeps html/text only on the last item. If the serialized UTF-8 reply line exceeds the 64 KiB
 // socket limit (e.g. multi-byte or JSON-escaped characters), oldest items are dropped from the front until it fits,
 // always keeping the last item and reporting the dropped count in `omitted`.
-export function activeResult(list: readonly Selection[], root: string): { selections?: ActiveV14Selections; omitted?: number } {
+// v15 passes its `doc` so the line is measured with it.
+export function activeResult(list: readonly Selection[], root: string, v: 14 | 15 = 14, doc?: { doc: ActiveDoc | null }): { selections?: ActiveV14Selections; omitted?: number } {
   if (list.length === 0 || list.length > MAX_SELECTIONS || !list.every((item) => item.root === root)) return {};
   const last = lastSelection(list[list.length - 1]!);
   const earlier = list.slice(0, -1).map(summarySelection);
   for (let start = 0; start < earlier.length; start += 1) {
     const selections: ActiveV14Selections = [...earlier.slice(start), last];
     const result: { selections: ActiveV14Selections; omitted?: number } = start > 0 ? { selections, omitted: start } : { selections };
-    if (Buffer.byteLength(`${JSON.stringify({ v: 14, ok: true, result })}\n`, "utf8") <= LINE_LIMIT) return result;
+    if (Buffer.byteLength(`${JSON.stringify({ v, ok: true, result: { ...result, ...doc } })}\n`, "utf8") <= LINE_LIMIT) return result;
   }
   return earlier.length > 0 ? { selections: [last], omitted: earlier.length } : { selections: [last] };
+}
+
+// The v15 active result: v14's selections and the shown document, absent for another root's canvas.
+export function activeV15Result(list: readonly Selection[], root: string, doc: ActiveDoc | null | undefined): { selections?: ActiveV14Selections; omitted?: number; doc?: ActiveDoc | null } {
+  const shown = doc === undefined ? undefined : { doc };
+  return { ...activeResult(list, root, 15, shown), ...shown };
+}
+
+function activeV15Error(code: SocketErrorCode, message: string): ActiveV15Response {
+  return { v: 15, ok: false, error: { code, message } };
+}
+
+function openDocError(code: "bad_request" | "bad_token" | "project_not_open", message: string): OpenDocResponse {
+  return { v: 16, ok: false, error: { code, message } };
 }
 
 function activeV14Error(code: SocketErrorCode, message: string): ActiveV14Response {
@@ -248,8 +268,9 @@ function workApplied(state: RuntimeState, request: WorkRequest): WorkResponse {
 }
 
 // Unknown versions keep the v1 refusal. No version exposes state before its token matched. conversation: the app
-// conversations' credential, accepted for v1, v3, v4, v6, v10, v11, v13 and v14; onboarding and removal take the full token.
-type Answer = SocketResponse | ActiveV14Response | OnboardingResponse | WorkResponse | OpenResponse | PrototypeResponse | RemoveResponse | RenderResponse | CheckAnswer;
+// conversations' credential, accepted for v1, v3, v4, v6, v10, v11, v13, v14, v15 and v16; onboarding and removal take
+// the full token.
+type Answer = SocketResponse | ActiveV14Response | ActiveV15Response | OpenDocResponse | OnboardingResponse | WorkResponse | OpenResponse | PrototypeResponse | RemoveResponse | RenderResponse | CheckAnswer;
 export async function answerLine(line: string, token: string, state: RuntimeState, conversation?: string): Promise<Answer> {
   let value: unknown;
   try { value = JSON.parse(line); } catch { value = null; }
@@ -260,6 +281,19 @@ export async function answerLine(line: string, token: string, state: RuntimeStat
     if (!scoped(value.token)) return activeV14Error("bad_token", "The token does not match this app.");
     if (!state.isOpen(value.root)) return activeV14Error("project_not_open", "The project is not open in Doan.");
     return { v: 14, ok: true, result: activeResult(state.selections(), value.root) };
+  }
+  if (checkV === 15 && state.doc !== undefined) {
+    if (!validateActiveV15Request(value)) return activeV15Error("bad_request", "The request is not an app-socket v15 request.");
+    if (!scoped(value.token)) return activeV15Error("bad_token", "The token does not match this app.");
+    if (!state.isOpen(value.root)) return activeV15Error("project_not_open", "The project is not open in Doan.");
+    return { v: 15, ok: true, result: activeV15Result(state.selections(), value.root, state.doc(value.root)) };
+  }
+  if (checkV === 16 && state.openDoc !== undefined) {
+    if (!validateOpenDocRequest(value)) return openDocError("bad_request", "The request is not an app-socket v16 request.");
+    if (!scoped(value.token)) return openDocError("bad_token", "The token does not match this app.");
+    if (!state.isOpen(value.root)) return openDocError("project_not_open", "The project is not open in Doan.");
+    try { return await state.openDoc(value); }
+    catch (error) { console.error("doan: open request failed", error); return openDocError("bad_request", "Doan could not handle this request."); }
   }
   if (checkV === 11 || checkV === 13) {
     const request = checkV === 11 ? (validateRenderCheckRequest(value) ? value : null) : validateRenderCheckV13Request(value) ? value : null;

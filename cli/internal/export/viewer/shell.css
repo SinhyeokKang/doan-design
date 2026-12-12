@@ -353,6 +353,13 @@ html:not(.js) :is(.ov-sep:not(.doan-canvas-sep-root), .ov-title-wrap, .doan-canv
 .doan-frame-list[hidden], .doan-zoom-menu[hidden] { display: none; }
 .doan-frame-row { gap: var(--space-2); }
 .doan-frame-num { flex: none; min-width: var(--space-6); color: var(--text-metadata); font-variant-numeric: tabular-nums; }
+/* The board drawer indents a level by the sidebar tree's step, capped at three steps, and numbers columns per depth
+   (styles.css .doan-frame-row, .doan-frame-num.seg-*). The player's drawers set no depth. */
+.doan-frame-row { padding-inline-start: calc(var(--space-3) + min(var(--frame-depth, 0), 3) * (var(--size-icon) + var(--space-2))); }
+.doan-frame-num:is(.seg-2, .seg-3, .seg-4) { text-align: end; }
+.doan-frame-num.seg-2 { min-width: var(--space-5); }
+.doan-frame-num.seg-3 { min-width: 31px; }
+.doan-frame-num.seg-4 { min-width: 42px; }
 .doan-frame-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* The viewed frame's Eye (styles.css .doan-frame-current). */
 .doan-frame-current { flex: none; display: inline-flex; align-items: center; color: var(--text-metadata); }
@@ -469,6 +476,11 @@ html:not(.js) .doan-canvas-bottom { display: none; }
 /* Hand over canvas text and through its text drag. */
 .board[data-pan][data-text] { cursor: text; }
 .board[data-pan] .canvas { pointer-events: none; }
+.board[data-zoom] .canvas { pointer-events: none; }
+.board[data-zoom="in"] { cursor: zoom-in; }
+.board[data-zoom="out"] { cursor: zoom-out; }
+/* The held Z's area: the app's Capture area marquee, placed in the panel over the board. */
+.capture-marquee { position: absolute; border: 1px solid var(--border-focus); box-shadow: 0 0 0 1px var(--surface-panel); background: var(--affordance-backdrop-hover); pointer-events: none; }
 /* The canvas as the CSS alone shows it: its doan:width wide, one screen high. */
 .canvas { height: 100vh; }
 .vw-noscript { position: absolute; z-index: 1; top: var(--space-4); left: var(--space-4); right: var(--space-4); }
@@ -611,6 +623,7 @@ html:not(.js) .doan-canvas-bottom { display: none; }
 .frame-label[hidden] { display: none; }
 .frame-label:is(.hover, .selected) { color: var(--text-accent); }
 .board[data-pan] .frame-label { pointer-events: none; }
+.board[data-zoom] .frame-label { pointer-events: none; }
 @media (forced-colors: active) {
   .frame-label:is(.hover, .selected) { forced-color-adjust: none; color: Highlight; }
 }

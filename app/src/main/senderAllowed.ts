@@ -13,6 +13,8 @@ const mainOnly = new Set([
   "conversation-work:get",
   "project:choose-token-css", "project:init",
   "folders:remove", "folders:locate", "folders:reveal", "folders:open", "folders:reopen",
+  // The canvas page's shown document and the document panel's link channel (docChannel.ts).
+  "documents:shown", "doc:link",
   "selection:set", "inspect:get", "thumbnails:get", "thumbnails:visible", "menu:state", "shell:activity", "ui-state:get", "ui-state:save",
   "onboarding:choose-folder", "folders:get",
   // The Retry of a failed project-list save.
@@ -21,6 +23,8 @@ const mainOnly = new Set([
   "onboarding:separate-preview", "onboarding:choose-doan-folder", "onboarding:new-folder", "onboarding:new-folder-cancel",
   // The canvas page says which canvas it shows, the read-state toast's Retry, and the sidebar's Mark all as read and Copy path.
   "read-state:showing", "read-state:retry", "read-state:mark-read", "canvas:copy-path",
+  // The project menu's Pull and the roots a running pull holds up.
+  "pull:run", "pull:get",
   "window:visible",
   // The header drops the traffic-light space in fullscreen.
   "window:fullscreen",
@@ -63,6 +67,8 @@ const mainOnly = new Set([
   "mcp-connectors:list", "mcp-connectors:add", "mcp-connectors:connect", "mcp-connectors:disconnect", "mcp-connectors:remove", "mcp-connectors:cancel", "mcp-connectors:open-link",
   "mcp-connectors:set-antigravity-reuse",
   "config:read", "config:write", "config:choose",
+  // A project image's bytes for the main window's surfaces; the prototype window shows no project image.
+  "projectImage:get",
   // The sidebar's canvas row menu; Show in Finder takes only an id main gave for a file it wrote.
   "canvas:trashPlan", "canvas:trash", "canvas:export", "canvas:revealExport",
   // The board context menu's exports; board:exportRunning is an event main sends, not a request.

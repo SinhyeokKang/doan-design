@@ -1,0 +1,4 @@
+[
+  ["check", ".doan/canvases/checkout.html", "--repo", "{{repo}}", "--json"],
+  ["work", "done", ".doan/canvases/checkout.html", "--repo", "{{repo}}", "--json"]
+]

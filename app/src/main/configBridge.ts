@@ -2,7 +2,7 @@ import { relInside } from "./serve/path";
 import { readSourceRepositories } from "./onboarding/gitConfig";
 import type { SourceCandidates } from "./onboarding/repository";
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, win32 } from "node:path";
 import { PLATFORM } from "./platform";
 import { validateEnvelope } from "../formats/validate";
@@ -13,7 +13,8 @@ import { storageFacts, type StorageFacts } from "./storage";
 
 // Config parsing and writes stay in Go (ARCHITECTURE §7 'Config bridge').
 
-export type ConfigKind = "tokenCss" | "serve" | "source";
+// thumbnail: the project image (`doan config --thumbnail`), a file anywhere the person picks.
+export type ConfigKind = "tokenCss" | "serve" | "source" | "thumbnail";
 // A shared path's dialog that picks only files or only folders; none picks either in one dialog.
 export type ServePick = "file" | "folder";
 // A configured source as the config names it: `name` only in v3.
@@ -24,6 +25,12 @@ export interface ConfiguredSource { name?: string; remote: string }
 export type ConfigReply =
   | ({ kind: "config"; root: string; tokenCss: string | null; serve: string[]; changed: boolean; repositoryCreated?: true; sources?: ConfiguredSource[]; guidance?: string } & StorageFacts)
   | { kind: "error"; message: string }
+  | { kind: "unavailable" };
+// A project image write (`--thumbnail`, `--thumbnail-clear`): path is the file the CLI wrote or removed, in the main
+// checkout when the root is another worktree. An error keeps the CLI's code, so the page can say why an image was refused.
+export type ProjectImageWriteReply =
+  | ({ kind: "thumbnail"; root: string; path: string; cleared: boolean } & StorageFacts)
+  | { kind: "error"; message: string; code?: string }
   | { kind: "unavailable" };
 export type ConfigChoice = ({ kind: "selected"; choiceId: string; path: string } & Partial<SourceCandidates>) | { kind: "cancelled" } | { kind: "unavailable" };
 
@@ -41,6 +48,24 @@ export interface ConfigBridgeDeps {
   // A mode write succeeded for root: it applies to every worktree of the project, so main reads them all again. Also
   // after a failed repository creation, which may have left a .git/ that makes the folder read as inside Git.
   storageWritten?(root: string): void;
+  // A project image write through root succeeded: its thumbnail root is read again.
+  thumbnailWritten?(root: string): void;
+}
+
+// The project image picker: image files only; no default folder, since the image usually lives outside the project.
+// Only options Windows' dialog honours too (PRODUCT 'Panels').
+export const THUMBNAIL_DIALOG = {
+  title: "Choose Project Image",
+  buttonLabel: "Choose",
+  properties: ["openFile"] as ["openFile"],
+  filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
+};
+
+// A path the page got from a dropped file (preload droppedPath). A dropped file may lie outside every project, so only
+// its form is checked here: an absolute path to a regular file now. The CLI decides whether the image is accepted.
+export function droppedImagePath(value: unknown): value is string {
+  if (typeof value !== "string" || value.includes("\0") || !isAbsolute(value)) return false;
+  try { return statSync(value).isFile(); } catch { return false; }
 }
 
 interface Choice { root: string; kind: ConfigKind; path: string; epoch: number }
@@ -103,6 +128,27 @@ export function configReply(root: string, run: CliRun): ConfigReply {
   return { kind: "config", root, tokenCss: tokenCss ?? null, serve, changed, ...(created ? { repositoryCreated: true as const } : {}),
     ...(sources ? { sources: sources.map(({ name, remote }) => ({ ...(name === undefined ? {} : { name }), remote })) } : {}),
     ...(guidance === undefined ? {} : { guidance }), ...storageFacts(envelope.result) };
+}
+
+// The reply to `--thumbnail`/`--thumbnail-clear`: `result.thumbnail` is the file's absolute path, `result.cleared` whether
+// it was removed.
+export function thumbnailReply(root: string, run: CliRun): ProjectImageWriteReply {
+  // A run that did not answer with JSON fails in the words every config call uses.
+  const failed = (): ProjectImageWriteReply => {
+    const reply = configReply(root, run);
+    return reply.kind === "error" ? reply : { kind: "error", message: UNEXPECTED };
+  };
+  if (run.spawnError !== undefined || run.timedOut) return failed();
+  let value: unknown;
+  try { value = JSON.parse(run.stdout); } catch { return failed(); }
+  if (!validateEnvelope(value)) return { kind: "error", message: UNEXPECTED };
+  const envelope = value as { ok: true; result: unknown } | { ok: false; error: { code: string; message: string } };
+  if (!envelope.ok) return { kind: "error", message: envelope.error.message, code: envelope.error.code };
+  const result: unknown = envelope.result;
+  const path: unknown = typeof result === "object" && result !== null ? Reflect.get(result, "thumbnail") : undefined;
+  const cleared: unknown = typeof result === "object" && result !== null ? Reflect.get(result, "cleared") : undefined;
+  if (run.exitCode !== 0 || typeof path !== "string" || typeof cleared !== "boolean") return { kind: "error", message: UNEXPECTED };
+  return { kind: "thumbnail", root, path, cleared, ...storageFacts(result as object) };
 }
 
 // A storage write made outside Project Settings (a clone's Keep out of Git), told apart by the CLI's code: a run that
@@ -170,6 +216,21 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
     return next;
   };
 
+  // A project image write, in the same per-root queue as every other call. The image is read again after a write that
+  // happened, even when the session ended meanwhile.
+  const imageCall = (target: string, args: string[]): Promise<ProjectImageWriteReply> => {
+    const epoch = deps.epoch(target);
+    const generation = session;
+    const next = (queues.get(target) ?? Promise.resolve()).then(async (): Promise<ProjectImageWriteReply> => {
+      if (generation !== session || deps.epoch(target) !== epoch) return { kind: "unavailable" };
+      const reply = thumbnailReply(target, await deps.run(target, args));
+      if (reply.kind === "thumbnail") deps.thumbnailWritten?.(target);
+      return generation === session ? reply : { kind: "unavailable" };
+    });
+    queues.set(target, next.catch(() => undefined));
+    return next;
+  };
+
   const sourceWrite = (target: string, args: Parameters<typeof call>[1]) => call(target, args, reply => {
     if (reply.kind === "config") deps.storageWritten?.(target);
   });
@@ -195,7 +256,7 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
 
     async choose(value: unknown): Promise<ConfigChoice> {
       const picks = exact(value, ["root", "kind", "pick"]);
-      if (!(picks || exact(value, ["root", "kind"])) || (value.kind !== "tokenCss" && value.kind !== "serve" && value.kind !== "source")) return { kind: "unavailable" };
+      if (!(picks || exact(value, ["root", "kind"])) || (value.kind !== "tokenCss" && value.kind !== "serve" && value.kind !== "source" && value.kind !== "thumbnail")) return { kind: "unavailable" };
       if (picks && (value.kind !== "serve" || (value.pick !== "file" && value.pick !== "folder"))) return { kind: "unavailable" };
       const target = root(value);
       const kind: ConfigKind = value.kind;
@@ -213,7 +274,7 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
       return { kind: "selected", choiceId, path, ...(kind === "source" ? readSourceRepositories(path) : {}) };
     },
 
-    write(value: unknown): Promise<ConfigReply> {
+    write(value: unknown): Promise<ConfigReply | ProjectImageWriteReply> {
       const unavailable = Promise.resolve<ConfigReply>({ kind: "unavailable" });
       if (typeof value !== "object" || value === null || !("op" in value)) return unavailable;
       const op = value.op;
@@ -271,6 +332,23 @@ export function createConfigBridge(deps: ConfigBridgeDeps) {
         return call(target, ["--storage", storage, ...(gitInit ? ["--git-init"] : [])], reply => {
           if (reply.kind === "config" || (gitInit && reply.kind === "error")) deps.storageWritten?.(target);
         });
+      }
+      if (op === "setThumbnail" || op === "clearThumbnail") {
+        const byChoice = op === "setThumbnail" && exact(value, ["root", "op", "choiceId"]);
+        const byPath = op === "setThumbnail" && exact(value, ["root", "op", "path"]);
+        const target = byChoice || byPath || (op === "clearThumbnail" && exact(value, ["root", "op"])) ? root(value as Record<string, unknown>) : null;
+        if (target === null) return unavailable;
+        let args = ["--thumbnail-clear"];
+        if (byChoice) {
+          const choice = take(target, "thumbnail", Reflect.get(value, "choiceId"));
+          if (!choice) return unavailable;
+          args = ["--thumbnail", choice.path];
+        } else if (byPath) {
+          const path: unknown = Reflect.get(value, "path");
+          if (!droppedImagePath(path)) return unavailable;
+          args = ["--thumbnail", path];
+        }
+        return imageCall(target, args);
       }
       if (op === "clearTokenCss") {
         const target = exact(value, ["root", "op"]) ? root(value) : null;

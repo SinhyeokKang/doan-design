@@ -1,0 +1,1 @@
+I'm working in this checkout of our repository. Use our logo, `brand/logo.png`, as the picture Doan shows for this project, so it appears wherever Doan lists the project. Don't commit anything. Tell me where the picture ended up.

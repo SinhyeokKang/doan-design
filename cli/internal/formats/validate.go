@@ -21,8 +21,9 @@ func (refusingLoader) Load(url string) (any, error) {
 var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 	compiler := jsonschema.NewCompiler()
 	compiler.UseLoader(refusingLoader{})
-	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v6", "app-socket.v7", "app-socket.v10", "app-socket.v11", "app-socket.v13", "app-socket.v14"}
-	// Register every file before compiling any: app-socket v3, v6 and v10 $ref v4 by its absolute $id.
+	files := []string{"control-auth.v1", "config.v1", "config.v2", "config.v3", "cli-envelope.v1", "runtime.v1", "app-socket.v1", "app-socket.v2", "app-socket.v3", "app-socket.v4", "app-socket.v6", "app-socket.v7", "app-socket.v10", "app-socket.v11", "app-socket.v13", "app-socket.v14", "app-socket.v15", "app-socket.v16"}
+	// Register every file before compiling any: app-socket v3, v6, v10 and v16 $ref v4 by its absolute $id, v15 refs v14
+	// and v16 refs v15.
 	for _, name := range files {
 		filename := name + ".schema.json"
 		data, err := schema.Files.ReadFile(filename)
@@ -67,6 +68,10 @@ var validators = sync.OnceValues(func() (map[string]*jsonschema.Schema, error) {
 		"render-check-v13-response": schemaBase + "app-socket.v13.schema.json#/$defs/response",
 		"active-v14-request":        schemaBase + "app-socket.v14.schema.json#/$defs/request",
 		"active-v14-response":       schemaBase + "app-socket.v14.schema.json#/$defs/response",
+		"active-v15-request":        schemaBase + "app-socket.v15.schema.json#/$defs/request",
+		"active-v15-response":       schemaBase + "app-socket.v15.schema.json#/$defs/response",
+		"open-v16-request":          schemaBase + "app-socket.v16.schema.json#/$defs/request",
+		"open-v16-response":         schemaBase + "app-socket.v16.schema.json#/$defs/response",
 	}
 	compiled := make(map[string]*jsonschema.Schema, len(targets))
 	for name, url := range targets {
@@ -144,3 +149,9 @@ func ValidateActiveV14Request(value any) error {
 func ValidateActiveV14Response(value any) error {
 	return validate("active-v14-response", value)
 }
+
+func ValidateActiveV15Request(value any) error  { return validate("active-v15-request", value) }
+func ValidateActiveV15Response(value any) error { return validate("active-v15-response", value) }
+
+func ValidateOpenV16Request(value any) error  { return validate("open-v16-request", value) }
+func ValidateOpenV16Response(value any) error { return validate("open-v16-response", value) }

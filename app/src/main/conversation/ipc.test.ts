@@ -541,18 +541,6 @@ describe("conversation list, seen marker and send extras", () => {
       expect(await h.handle(true, "send", { conversationId: id, text: "y" })).toEqual({ error: "unknown" });
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
-  // An earlier sign-in's conversation is its own refusal, not collapsed into unknown or session_unavailable.
-  it("passes account_changed, workspace_changed and sign_in_changed through a send", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "doan-ipc-"));
-    try {
-      const h = sendFixture(dir);
-      const id = (await h.handle(true, "start", { root: "/repo", mode: "newDesign", runtime: "claude", text: "x" }) as { conversationId: string }).conversationId;
-      for (const code of ["account_changed", "workspace_changed", "sign_in_changed"]) {
-        h.send.mockRejectedValueOnce(new Error(code));
-        expect(await h.handle(true, "send", { conversationId: id, text: "y" })).toEqual({ error: code });
-      }
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-  });
 });
 
 // The queue channels and the returned draft.

@@ -100,3 +100,7 @@ jobs:
           npx vitest run src/platform/labels.test.ts src/main/platform.test.ts src/main/windowsPath.test.ts src/main/update/eligibility.test.ts
           # The rest of this file checks the macOS rule through the default platform.
           npx vitest run src/main/serve/path.test.ts -t 'on Windows'
+      - name: Worktree Pull with real git
+        working-directory: app
+        # Windows hooks path, refused repository config and the fetch's process-tree stop, against local bare remotes.
+        run: npx vitest run src/main/onboarding/gitPull.test.ts

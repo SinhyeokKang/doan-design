@@ -160,7 +160,7 @@ describe("information that only a tooltip carries", () => {
   });
 
   test("a frame row shows its name", () => {
-    const markup = html(<DrawerListbox label="Frames" groups={[{ label: "Frames", rows: [{ key: "cart", id: "cart", number: 1, name: "Cart and checkout", current: false, group: 0 }] }]} active="cart" currentWord="Viewing" onKeyDown={noop} onPick={noop} onFocusRow={noop} nodes={new Map()} />);
+    const markup = html(<DrawerListbox label="Frames" groups={[{ label: "Frames", rows: [{ key: "cart", id: "cart", number: "1", name: "Cart and checkout", current: false, group: 0 }] }]} active="cart" currentWord="Viewing" onKeyDown={noop} onPick={noop} onFocusRow={noop} nodes={new Map()} />);
     expect(markup).not.toContain("title=");
     expect(markup).toContain('<span data-tip="">Cart and checkout</span>');
   });

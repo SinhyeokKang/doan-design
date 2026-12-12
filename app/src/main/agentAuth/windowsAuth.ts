@@ -13,10 +13,21 @@ const HOME_ISOLATED = new Set<Provider>(["grok", "antigravity", "copilot"]);
 export function isolatedHome(provider: Provider, env: Record<string, string>, profileDir: string, platform: Platform): Record<string, string> {
   if (platform !== "win32" || !HOME_ISOLATED.has(provider)) return env;
   const out: Record<string, string> = {};
-  for (const [name, value] of Object.entries(env)) if (name.toUpperCase() !== "USERPROFILE" && name.toUpperCase() !== "COPILOT_HOME") out[name] = value;
+  for (const [name, value] of Object.entries(env)) if (!["USERPROFILE", "COPILOT_HOME", "GH_CONFIG_DIR"].includes(name.toUpperCase())) out[name] = value;
   out.USERPROFILE = profileDir;
+  // Hides the user's %APPDATA%\GitHub CLI config, not gh's Credential Manager token (status checks drop gh: pathWithoutGh).
+  out.GH_CONFIG_DIR = win32.join(profileDir, ".config", "gh");
   if (provider === "copilot") out.COPILOT_HOME = win32.join(profileDir, ".copilot");
   return out;
+}
+
+// gh keeps its login in Credential Manager, which no profile variable hides, and Copilot without a login of its own runs
+// `gh auth token` from PATH: a status check gets a PATH without any directory that holds gh.exe.
+export function pathWithoutGh(path: string, exists: (path: string) => boolean): string {
+  return path.split(";").filter(entry => {
+    const dir = entry.trim().replace(/^"(.*)"$/, "$1");
+    return !/^[A-Za-z]:[\\/]/.test(dir) || !exists(win32.join(dir, "gh.exe"));
+  }).join(";");
 }
 
 // The Agent SDK launches Claude Code from one executable path, so on Windows only the native claude.exe works: on PATH,

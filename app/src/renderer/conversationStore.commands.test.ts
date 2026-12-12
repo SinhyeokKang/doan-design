@@ -59,6 +59,21 @@ test("a boundary pushed in this run joins the read's, before or after the read, 
   expect(host.changed).not.toHaveBeenCalled();
 });
 
+// A continuation's boundary names the same turn a command's may: they are kept apart, so neither replaces the other.
+test("a continuation's boundary is kept apart from command boundaries, from the read and from a signal", async () => {
+  const { store, host } = harness();
+  doan.readConversation!.mockImplementationOnce(async () => ({ events: history, lastSeq: history.at(-1)!.seq, turn: "ended", commands: { boundaries: [{ turnId: "t1", kind: "compacted" }, { turnId: "t1", kind: "continued" }] } }));
+  store.track(A);
+  await flush();
+  expect(store.boundaries(A)).toEqual(new Map([["t1", "compacted"]]));
+  expect(store.continued(A)).toEqual(new Map([["t1", "continued"]]));
+  host.changed.mockClear();
+  store.boundary({ conversationId: A, turnId: "t2", kind: "continuedEmpty" });
+  expect(store.continued(A)).toEqual(new Map([["t1", "continued"], ["t2", "continuedEmpty"]]));
+  expect(store.boundaries(A)).toEqual(new Map([["t1", "compacted"]]));
+  expect(host.changed).toHaveBeenCalled();
+});
+
 test("a card belongs to its draft key until dismissed or replaced, and redraws", () => {
   const { store, host } = harness();
   const key = `conversation:${A}`;

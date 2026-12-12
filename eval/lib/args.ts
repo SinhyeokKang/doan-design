@@ -1,5 +1,7 @@
 export type Agent = "claude" | "codex";
 export const AGENTS: Agent[] = ["claude", "codex"];
+// Rounds run Claude only unless --agents names Codex (AGENTS.md 'Runtime differences').
+const DEFAULT_AGENTS: Agent[] = ["claude"];
 
 export interface Options {
   scenarios: string[] | null;
@@ -23,7 +25,7 @@ function list(value: string | undefined, flag: string): string[] {
 export function parseArgs(argv: string[], now: Date): Options {
   const pad = (n: number) => String(n).padStart(2, "0");
   const options: Options = {
-    scenarios: null, agents: [...AGENTS], repeat: 1,
+    scenarios: null, agents: [...DEFAULT_AGENTS], repeat: 1,
     round: `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`,
     selfTest: false, judge: true,
   };

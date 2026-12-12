@@ -8,6 +8,8 @@ const mainOnly = [
   "conversation-work:get",
   "project:choose-token-css", "project:init",
   "folders:remove", "folders:locate", "folders:reveal", "folders:open", "folders:reopen",
+  // The canvas page's shown document and the document panel's link channel.
+  "documents:shown", "doc:link",
   "selection:set", "inspect:get", "thumbnails:get", "thumbnails:visible", "menu:state", "shell:activity", "ui-state:get", "ui-state:save",
   "onboarding:choose-folder", "folders:get",
   // The Retry of a failed project-list save.
@@ -16,6 +18,7 @@ const mainOnly = [
   "onboarding:separate-preview", "onboarding:choose-doan-folder", "onboarding:new-folder", "onboarding:new-folder-cancel",
   // The canvas page says which canvas it shows, the read-state toast's Retry, and the sidebar's Mark all as read and Copy path.
   "read-state:showing", "read-state:retry", "read-state:mark-read", "canvas:copy-path",
+  "pull:run", "pull:get",
   // Toasts need native visibility.
   "window:visible",
   // The header drops the traffic-light space in fullscreen.
@@ -41,7 +44,9 @@ const mainOnly = [
 ];
 const setupAndAuth = ["setup:open-external", "setup:open-install",
   "agent-auth:read", "agent-auth:check", "agent-auth:sign-in", "agent-auth:cancel", "agent-auth:submit-code", "agent-auth:open-link", "agent-auth:sign-out",
-  "config:read", "config:write", "config:choose"];
+  "config:read", "config:write", "config:choose",
+  // A project image's bytes: the prototype window shows no project image.
+  "projectImage:get"];
 // The Settings page's own requests, and the two events main sends it.
 const settingsPage = ["preferences:read", "preferences:write", "notifications:test", "notifications:open-settings", "about:read", "about:copy", "config:session-start", "config:session-end"];
 const settingsPageEvents = ["notifications:click", "settings-page:open"];

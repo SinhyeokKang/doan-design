@@ -7,6 +7,7 @@ import type { ResponseRecord } from "../document/bindings";
 import { PLATFORM } from "../platform";
 import { fingerprintOf } from "../seenFingerprint";
 import { sourcePrefix, type ProjectSource } from "../source";
+import { DOC_MAX_BYTES, docPageCsp, docPageHtml, docTextProblem, parseDocRoute, type DocBundle } from "./docPage";
 import { sourceMetadata, withheld, inScope, parseServePath, relInside } from "./path";
 
 export interface ServedFolder {
@@ -22,6 +23,8 @@ export interface LocalServer {
   addFolder(folder: ServedFolder): string;
   updateFolder(key: string, folder: ServedFolder): void;
   removeFolder(key: string): void;
+  // A served document's text as the raw route reads it, or null for anything the raw route refuses.
+  docText(key: string, rel: string): Promise<string | null>;
   close(): Promise<void>;
 }
 
@@ -63,7 +66,8 @@ function entityTag(stat: BigIntStats): string {
   return `"${createHash("sha256").update(`${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`).digest("hex").slice(0, 32)}"`;
 }
 
-export async function startServer(onResponse: (record: ResponseRecord) => void = () => {}): Promise<LocalServer> {
+// `bundle`: the document page's script and style (docPage.ts); without it the page loads nothing.
+export async function startServer(onResponse: (record: ResponseRecord) => void = () => {}, bundle: DocBundle = new Map()): Promise<LocalServer> {
   const token = randomBytes(32).toString("hex");
   const folders = new Map<string, ServedFolder>();
   let port = 0;
@@ -76,30 +80,15 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
     // The token alone does not stop DNS rebinding: a canvas script can read it
     // from `location` and hand it to a page on another name that resolves here.
     if (req.headers.host !== `${HOST}:${port}` || (req.method !== "GET" && req.method !== "HEAD")) return notFound(res);
+    const route = parseDocRoute(req.url ?? "", token);
+    if (route !== null) return handleDoc(req, res, route);
     const parsed = parseServePath(req.url ?? "", token);
     const folder = parsed && folders.get(parsed.folderKey);
     if (!parsed || !folder) return notFound(res);
+    const located = await locate(folder, parsed.rel);
+    if (located === null) return notFound(res);
+    const { realFile, rel, virtual, prefix } = located;
 
-    // `fs.promises.realpath` returns the on-disk spelling (case, NFC/NFD), so the scope comparison needs no separate step.
-    // The JS `fs.realpath`/`realpathSync` keep the request's spelling and must not be used.
-    // With sources configured, both namespaces are theirs alone: a request there never falls through to the Doan folder.
-    const virtual = !!folder.sources?.length && sourceNamespace(parsed.rel);
-    const source = virtual ? folder.sources?.find(candidate => parsed.rel.startsWith(sourcePrefix(candidate))) : undefined;
-    const prefix = source ? sourcePrefix(source) : "";
-    const requested = parsed.rel.slice(prefix.length);
-    if (virtual && (source?.state !== "mapped" || !source.path || withheld(requested) || sourceMetadata(requested))) return notFound(res);
-    let realRoot: string;
-    let realFile: string;
-    try {
-      realRoot = await realpath(source?.path ?? folder.root);
-      // Windows: Go and Node may spell the same real folder in another letter case.
-      if (source && (PLATFORM === "win32" ? relInside(source.path ?? "", realRoot) !== "" : realRoot !== source.path)) return notFound(res);
-      realFile = await realpath(PLATFORM === "win32" ? win32.join(realRoot, requested) : `${realRoot}/${requested}`);
-    } catch {
-      return notFound(res);
-    }
-    const rel = relInside(realRoot, realFile);
-    if (rel === null || (virtual && sourceMetadata(rel)) || (!virtual && !!folder.sources?.length && sourceNamespace(rel)) || !inScope(rel, source?.scope ?? folder.scope)) return notFound(res);
 
     // Everything after this works on the fd, so the file served is the one
     // opened here; ELOOP from a swapped link is a 404 like any other error.
@@ -181,6 +170,76 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
     }
   }
 
+  // `fs.promises.realpath` returns the on-disk spelling (case, NFC/NFD), so the scope comparison needs no separate step.
+  // The JS `fs.realpath`/`realpathSync` keep the request's spelling and must not be used.
+  // With sources configured, both namespaces are theirs alone: a request there never falls through to the Doan folder.
+  async function locate(folder: ServedFolder, requestedRel: string): Promise<{ realFile: string; rel: string; virtual: boolean; prefix: string } | null> {
+    const virtual = !!folder.sources?.length && sourceNamespace(requestedRel);
+    const source = virtual ? folder.sources?.find(candidate => requestedRel.startsWith(sourcePrefix(candidate))) : undefined;
+    const prefix = source ? sourcePrefix(source) : "";
+    const requested = requestedRel.slice(prefix.length);
+    if (virtual && (source?.state !== "mapped" || !source.path || withheld(requested) || sourceMetadata(requested))) return null;
+    let realRoot: string;
+    let realFile: string;
+    try {
+      realRoot = await realpath(source?.path ?? folder.root);
+      // Windows: Go and Node may spell the same real folder in another letter case.
+      if (source && (PLATFORM === "win32" ? relInside(source.path ?? "", realRoot) !== "" : realRoot !== source.path)) return null;
+      realFile = await realpath(PLATFORM === "win32" ? win32.join(realRoot, requested) : `${realRoot}/${requested}`);
+    } catch {
+      return null;
+    }
+    const rel = relInside(realRoot, realFile);
+    if (rel === null || (virtual && sourceMetadata(rel)) || (!virtual && !!folder.sources?.length && sourceNamespace(rel)) || !inScope(rel, source?.scope ?? folder.scope)) return null;
+    return { realFile, rel, virtual, prefix };
+  }
+
+  // The document page, its raw markdown and its bundle: never recorded for the seen state (a canvas could fetch them) and
+  // never cached, like a canvas document (POSTMORTEM 2026-12-08). The page and raw route check the scope on every request.
+  async function handleDoc(req: IncomingMessage, res: ServerResponse, route: NonNullable<ReturnType<typeof parseDocRoute>>): Promise<void> {
+    if (route.kind === "bundle") {
+      const file = bundle.get(route.name);
+      if (file === undefined) return notFound(res);
+      return sendText(req, res, 200, file.type, typeof file.body === "string" ? Buffer.from(file.body, "utf8") : Buffer.from(file.body));
+    }
+    const read = await readDoc(route.folderKey, route.rel, route.kind === "raw");
+    if (route.kind === "page") {
+      return read.status === 404 ? notFound(res) : sendText(req, res, 200, "text/html; charset=utf-8", Buffer.from(docPageHtml(token), "utf8"), { "Content-Security-Policy": docPageCsp(`http://${HOST}:${port}`, token, route.folderKey) });
+    }
+    // The page reads the raw route's refusal to show "missing"; the ordinary route's 404 tells a canvas no more than this.
+    // 413 and 415 tell it why it shows the unreadable state; only an in-scope document gets either.
+    return sendText(req, res, read.status, read.status === 200 ? "text/markdown; charset=utf-8" : "text/plain; charset=utf-8", read.text ?? Buffer.alloc(0));
+  }
+
+  // One read of a document for the raw route and main's link channel: the ordinary route's scope (locate), `.md` as the
+  // disk spells it (`.MD` is not a document), opened without following links or blocking on a FIFO, a regular file.
+  // `content` false stops after those checks (the page route).
+  async function readDoc(folderKey: string, rel: string, content: boolean): Promise<{ status: 200 | 404 | 413 | 415; text?: Buffer }> {
+    const folder = folders.get(folderKey);
+    if (folder === undefined) return { status: 404 };
+    const located = await locate(folder, rel);
+    if (located === null || !located.rel.endsWith(".md")) return { status: 404 };
+    let file: FileHandle;
+    try { file = await openNoFollow(located.realFile); } catch { return { status: 404 }; }
+    try {
+      const stat = await file.stat();
+      if (!stat.isFile()) return { status: 404 };
+      if (!content) return { status: 200 };
+      if (stat.size > DOC_MAX_BYTES) return { status: 413 };
+      const bytes = Buffer.alloc(stat.size);
+      let filled = 0;
+      while (filled < bytes.length) {
+        const { bytesRead } = await file.read(bytes, filled, bytes.length - filled, filled);
+        if (bytesRead === 0) break;
+        filled += bytesRead;
+      }
+      const text = bytes.subarray(0, filled);
+      return docTextProblem(text) !== null ? { status: 415 } : { status: 200, text };
+    } finally {
+      await file.close().catch(() => undefined);
+    }
+  }
+
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(0, HOST, () => {
@@ -209,6 +268,10 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
     removeFolder(key) {
       folders.delete(key);
     },
+    async docText(key, rel) {
+      const read = await readDoc(key, rel, true);
+      return read.status === 200 && read.text ? read.text.toString("utf8") : null;
+    },
     close() {
       return new Promise((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
@@ -232,4 +295,10 @@ function notFound(res: ServerResponse): void {
 function fail(res: ServerResponse): void {
   if (res.headersSent) res.destroy();
   else notFound(res);
+}
+
+// The sandboxed page fetches with an opaque origin, hence the CORS header (ARCHITECTURE §3).
+function sendText(req: IncomingMessage, res: ServerResponse, status: number, type: string, body: Buffer, extra: Record<string, string> = {}): void {
+  res.writeHead(status, { "Content-Type": type, "Content-Length": body.length.toString(), "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Access-Control-Allow-Origin": "null", ...extra });
+  res.end(req.method === "HEAD" ? undefined : body);
 }

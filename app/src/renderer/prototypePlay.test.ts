@@ -157,9 +157,10 @@ describe("playDrawer", () => {
     expect(drawer.label).toBe("Prototype frames in a");
     // cta's link names its enclosing cart; the link inside the cut frame has no playable frame around it (the walk
     // skips the cut id and finds nothing above it), and home's link to the genuine long id joins them.
+    // The board drawer's numbers: cta (2.1) and inside-cut (5.1) are nested, so long is 6, not its place 8.
     expect(rows(drawer.groups)).toEqual([
-      ["Home and 1 more", [["home", 1, false], ["long", 8, false]]],
-      ["Cart and 1 more", [["cart", 2, false], ["checkout", 4, false]]],
+      ["Home and 1 more", [["home", "1", false], ["long", "6", false]]],
+      ["Cart and 1 more", [["cart", "2", false], ["checkout", "3", false]]],
     ]);
   });
 
@@ -177,7 +178,7 @@ describe("playDrawer", () => {
 
   test("a frame without links goes to the last group", () => {
     const drawer = playDrawer(withLinks(frames, []), null);
-    expect(rows(drawer.groups)).toEqual([["Frames without links", [["checkout", 1, false], ["phone", 5, false]]]]);
+    expect(rows(drawer.groups)).toEqual([["Frames without links", [["checkout", "1", false], ["phone", "4", false]]]]);
   });
 
   test("a pick plays the chosen row's frame with its own mark, whatever is selected", () => {

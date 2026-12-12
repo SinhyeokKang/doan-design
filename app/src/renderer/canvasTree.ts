@@ -25,8 +25,45 @@ export function frameName(frame: { id: string; title?: string | undefined }): st
   return frameTitle(frame.title) ?? frame.id;
 }
 
-export function frameLabel(frame: { id: string; title?: string }, index: number): { number: number; name: string } {
-  return { number: index + 1, name: frameName(frame) || "(no id)" };
+// The name a label, a drawer row or a Quick Open line shows.
+export function frameShownName(frame: { id: string; title?: string | undefined }): string {
+  return frameName(frame) || "(no id)";
+}
+
+// `parent` is the nearest enclosing frame's index in the same list. Ancestors come first in document order, so one
+// that is not an earlier frame (a parent left out of the list) makes the frame top-level.
+function parentOf(frames: readonly { parent?: number }[], index: number): number | undefined {
+  const parent = frames[index]?.parent;
+  return parent !== undefined && Number.isInteger(parent) && parent >= 0 && parent < index ? parent : undefined;
+}
+
+// Siblings count from 1 in document order: `2`, then `2.1` under it. Every surface numbers frames this way.
+export function frameNumbers(frames: readonly { parent?: number }[]): string[] {
+  const numbers: string[] = [];
+  const children = new Map<number | undefined, number>();
+  frames.forEach((_, index) => {
+    const parent = parentOf(frames, index);
+    const count = (children.get(parent) ?? 0) + 1;
+    children.set(parent, count);
+    numbers.push(parent === undefined ? `${count}` : `${numbers[parent]}.${count}`);
+  });
+  return numbers;
+}
+
+export function frameDepths(frames: readonly { parent?: number }[]): number[] {
+  const depths: number[] = [];
+  frames.forEach((_, index) => {
+    const parent = parentOf(frames, index);
+    depths.push(parent === undefined ? 0 : depths[parent]! + 1);
+  });
+  return depths;
+}
+
+// Outermost first.
+export function frameAncestors(frames: readonly { parent?: number }[], index: number): number[] {
+  const ancestors: number[] = [];
+  for (let at = parentOf(frames, index); at !== undefined; at = parentOf(frames, at)) ancestors.push(at);
+  return ancestors.reverse();
 }
 
 // WAI-ARIA APG Tree View. A longer buffer searches from the current row inclusive, so typing "ab" stays on "abacus"

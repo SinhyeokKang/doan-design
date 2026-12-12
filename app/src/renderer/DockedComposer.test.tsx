@@ -442,3 +442,15 @@ test("an unavailable Send now takes the shared disabled ink", () => {
   expect(rules.length).toBeGreaterThan(0);
   expect(rules.every(selector => selector.includes(":not([data-disabled])"))).toBe(true);
 });
+
+test("the Viewing line names the document the documents panel shows, under the schedule line and above the card", () => {
+  const html = render({ viewing: "Checkout spec" });
+  expect(html).toContain('<div class="composer-viewing"><svg');
+  expect(html).toContain("<span>Viewing <span class=\"title\">Checkout spec</span></span>");
+  expect(html.indexOf("queue-schedule")).toBeLessThan(html.indexOf("composer-viewing"));
+  expect(html.indexOf("composer-viewing")).toBeLessThan(html.indexOf("composer-input"));
+  for (const viewing of [null, undefined]) expect(render(viewing === undefined ? {} : { viewing })).not.toContain("composer-viewing");
+  // The line takes the buddy's floor above the card, as the queue does: the buddy steps aside.
+  expect(html).toMatch(/class="docked-buddy-slot"[^>]*data-queue=""/);
+  expect(render()).not.toMatch(/class="docked-buddy-slot"[^>]*data-queue=""/);
+});

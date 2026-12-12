@@ -36,7 +36,7 @@ export type ToastEvent =
   | { type: "hover" | "focus" | "hidden" | "modal"; on: boolean }
   | { type: "action" }
   // Same element, so focus on its button stays.
-  | { type: "update"; id: string; message: string; action: string; busy: boolean }
+  | { type: "update"; id: string; message: string; action?: string; busy: boolean }
   | { type: "dismiss"; id: string }
   // The old element unmounted without a mouseleave or blur, so the hover and focus pauses go; Toast re-reads them.
   | { type: "leftDialog" }
@@ -79,9 +79,9 @@ export function toastState(state: ToastState, event: ToastEvent): ToastState {
       return gone(base, state.toast, "action");
     case "update": {
       if (state.toast?.id !== event.id) return base;
-      const { busy: _busy, ...rest } = state.toast;
+      const { busy: _busy, action: _action, ...rest } = state.toast;
       // A settled action starts a fresh full time, as a new toast would.
-      return { ...base, toast: { ...rest, message: event.message, action: event.action, ...(event.busy ? { busy: true as const } : {}) }, remainingMs: event.busy ? state.remainingMs : TOAST_MS };
+      return { ...base, toast: { ...rest, message: event.message, ...(event.action ? { action: event.action } : {}), ...(event.busy ? { busy: true as const } : {}) }, remainingMs: event.busy ? state.remainingMs : TOAST_MS };
     }
     case "dismiss":
       if (state.toast?.id !== event.id) return base;

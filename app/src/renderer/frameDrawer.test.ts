@@ -32,12 +32,22 @@ describe("frameDrawerView", () => {
     expect(view.enabled).toBe(true);
     expect(view.buttonLabel).toBe("2. Payment");
     expect(view.ariaLabel).toBe("Frame 2: Payment");
-    expect(view.rows.map(row => [row.index, row.number, row.name, row.current])).toEqual([
-      [0, 1, "Home", false],
-      [1, 2, "Payment", true],
-      [2, 3, "c", false],
+    expect(view.rows.map(row => [row.index, row.number, row.depth, row.name, row.current])).toEqual([
+      [0, "1", 0, "Home", false],
+      [1, "2", 0, "Payment", true],
+      [2, "3", 0, "c", false],
     ]);
     expect(view.truncatedNote).toBeNull();
+  });
+
+  test("numbers and indents nested frames by the hierarchy, in document order, and names the viewed nested frame on the button", () => {
+    const nested = (id: string, title: string, parent?: number) => ({ ...frame(id, title), ...(parent === undefined ? {} : { parent }) });
+    const frames = [nested("map", "Journey"), nested("guide", "Guide"), nested("survey", "Survey", 1), nested("form", "Form", 2), nested("done", "Done", 2), nested("home", "Home", 1), nested("layout", "Layout")];
+    const view = frameDrawerView(board({ layout: { frames, truncated: false }, currentFrame: 3 }));
+    expect(view.rows.map(row => [row.number, row.depth, row.name])).toEqual([
+      ["1", 0, "Journey"], ["2", 0, "Guide"], ["2.1", 1, "Survey"], ["2.1.1", 2, "Form"], ["2.1.2", 2, "Done"], ["2.2", 1, "Home"], ["3", 0, "Layout"],
+    ]);
+    expect(view).toMatchObject({ buttonLabel: "2.1.1. Form", ariaLabel: "Frame 2.1.1: Form" });
   });
 
   test("marks only frames with a valid prototype mark and an id no other frame has, as metadata", () => {

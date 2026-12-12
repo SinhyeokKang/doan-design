@@ -4,22 +4,25 @@ import { join } from "node:path";
 import { CANVAS_DIRS, canvasDir } from "../../formats/canvasPath";
 import { canonicalDirectory, openRegular, readRegular, readDescriptor, CONVERSATION_HISTORY_BYTES } from "./io";
 import { absolutePath, object, sameCanvas } from "./sessions";
-import { anchorTokens, LIMITS, validAnchor } from "./prompt";
+import { anchorTokens, LIMITS, validAnchor, validViewing } from "./prompt";
 import { validAuthId, validOwner } from "../agentAuth/metadata";
 import { claudeRunModeId, permissionModeId, type ClaudeRunMode, type PermissionModeId } from "./permissionMode";
 import { QUESTION_LIMITS } from "./question";
 import { CANVAS_ID } from "./replyAnchor";
 import { validStoredProvider, type ConversationOwner, type StoredProvider } from "../agentAuth/types";
 import { CHAIN_STEPS } from "./handoff";
+import { CONTINUED_TURNS_LIMIT } from "./continuation";
 import { presetId } from "./commandAction";
 import { ACTIVITY_ACTIONS, FAILURE_CODES, FAST_UNUSED_REASONS, INTERRUPT_REASONS, TASK_STATUSES, type AttachmentRecord, type Canvas, type ConversationEvent, type EventPayload, type HandoffOrigin, type Runtime } from "./types";
 interface SessionBinding<R> { runtime: R; origin: "resumed" | "new" | "newDesign"; sessionId: string; configDir: string; cwd: string }
 export type ExternalSession = SessionBinding<Runtime>;
 // canvasesAtStart: an earlier build's, still read, never written. fromHome: a Home newDesign whose turns carry Home's
 // paragraph. seenSeq: absent counts as seen. permissionMode: Default is no key. claudeRunMode: absent when none seen.
+// continuedTurns: the turns that went on in a new session of another sign-in (continuation.ts), oldest first.
 interface MetadataBase {
   conversationId: string; root: string; canvas?: Canvas; title: string;
   model?: string; effort?: string; fast?: true; permissionMode?: Exclude<PermissionModeId, "default">; claudeRunMode?: ClaudeRunMode; canvasesAtStart?: Canvas[]; fromHome?: true; seenSeq?: number;
+  continuedTurns?: string[];
 }
 // Legacy-external conversations keep the shared two-runtime session; doan-owned ones run on an app provider.
 export type ConversationMetadata = MetadataBase & (
@@ -79,7 +82,7 @@ function parseIndexFile(text: string): IndexFile {
   const archived = new Set(version === 3 ? [] : raw.conversations.filter(m => m.state === "archived").map(m => m.conversationId));
   const entries = raw.conversations.map((m): ConversationMetadata => {
     const { state: _state, ...rawEntry } = m;
-    const entry = readClaudeRunMode(storedMode(rawEntry));
+    const entry = readContinuedTurns(readClaudeRunMode(storedMode(rawEntry)));
     const owned = version === 1 ? { ...entry, owner: { kind: "legacy-external" } } as ConversationMetadata : entry;
     if (!archived.has(m.conversationId)) return owned;
     const { seenSeq: _seen, ...rest } = owned;
@@ -103,6 +106,15 @@ function readClaudeRunMode(m: ConversationMetadata): ConversationMetadata {
   const { claudeRunMode: _unknown, ...rest } = m;
   return rest as ConversationMetadata;
 }
+// Unknown to earlier builds, which keep it on save: a malformed item drops alone, a malformed list drops the key, and
+// only the newest CONTINUED_TURNS_LIMIT stay. Losing one loses only its boundary line.
+function readContinuedTurns(m: ConversationMetadata): ConversationMetadata {
+  const stored: unknown = m.continuedTurns;
+  if (!("continuedTurns" in m)) return m;
+  const { continuedTurns: _stored, ...rest } = m;
+  if (!Array.isArray(stored)) return rest as ConversationMetadata;
+  return { ...rest, continuedTurns: stored.filter(validId).slice(-CONTINUED_TURNS_LIMIT) } as ConversationMetadata;
+}
 // The kind an action belongs to, or null for any other value.
 function actionOf(value: unknown): string | null {
   return Object.entries(ACTIVITY_ACTIONS).find(([action]) => action === value)?.[1] ?? null;
@@ -119,7 +131,8 @@ function payload(value: Record<string, unknown>, read = false): value is Record<
     // A handoff's first message holds the earlier agent's text as written, so its markers are not anchor tokens.
     case "user.message": return str(value.text) && Array.isArray(value.anchors) && [...value.anchors].every(validAnchor) &&
       (value.origin === undefined ? anchorTokens(value.text, value.anchors) !== null : validOrigin(value.origin) && value.anchors.length <= LIMITS.anchors && bounded(value.text, LIMITS.text)) &&
-      (value.attachments === undefined || (Array.isArray(value.attachments) && (value.origin === undefined || value.attachments.length <= LIMITS.attachments) && [...value.attachments].every(validAttachment)));
+      (value.attachments === undefined || (Array.isArray(value.attachments) && (value.origin === undefined || value.attachments.length <= LIMITS.attachments) && [...value.attachments].every(validAttachment))) &&
+      (value.viewing === undefined || (value.origin === undefined && validViewing(value.viewing)));
     case "handoff.requested": return object(value.canvas) && bounded(value.canvas.path, LIMITS.path) && bounded(value.text, LIMITS.text) && via(value.via);
     case "handoff.resolved":
       if ((value.canvas !== undefined && !(object(value.canvas) && bounded(value.canvas.path, LIMITS.path))) || !via(value.via)) return false;

@@ -3,7 +3,7 @@ import { editableTarget } from "./selection";
 // A pick is not one: it runs ahead of the tool for a moment and leaves it as it was.
 export type CanvasTool = "select" | "hand";
 
-export type ToolShortcut = { kind: "tool"; tool: CanvasTool } | { kind: "space"; down: boolean } | { kind: "zoomSelection" } | { kind: "play" };
+export type ToolShortcut = { kind: "tool"; tool: CanvasTool } | { kind: "space"; down: boolean } | { kind: "zoom"; down: boolean; out: boolean } | { kind: "zoomSelection" } | { kind: "play" };
 
 export type ShortcutEvent = Pick<KeyboardEvent, "type" | "code" | "key" | "repeat" | "isComposing" | "keyCode" | "defaultPrevented" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & { target: unknown };
 
@@ -43,10 +43,16 @@ export function inFindBar(target: unknown): boolean {
 }
 
 // By `code`, so a Korean layout's ㅍ and ㅗ still switch tools and ⇧2 is one key on every layout. A Space release always
-// counts: one pressed on the canvas may be released over the composer, and a held Space must not outlive the key.
+// counts: one pressed on the canvas may be released over the composer, and a held Space must not outlive the key. So
+// does a Z release; Z alone takes ⌥, which makes it zoom out.
 export function toolShortcut(event: ShortcutEvent, context: { canvasPage: boolean }): ToolShortcut | null {
-  if (event.type === "keyup") return event.code === "Space" ? { kind: "space", down: false } : null;
+  if (event.type === "keyup") return event.code === "Space" ? { kind: "space", down: false } : event.code === "KeyZ" ? { kind: "zoom", down: false, out: false } : null;
   if (event.type !== "keydown") return null;
+  if (event.code === "KeyZ") {
+    if (!context.canvasPage || event.repeat || event.isComposing || event.keyCode === 229 || event.defaultPrevented) return null;
+    if (event.metaKey || event.ctrlKey || editableTarget(event.target) || inOpenOverlay(event.target)) return null;
+    return { kind: "zoom", down: true, out: event.altKey };
+  }
   const tool = TOOL_KEYS[event.code];
   const zoom = event.code === "Digit2" && event.shiftKey;
   if (tool === undefined && !zoom && event.code !== "Space") return null;

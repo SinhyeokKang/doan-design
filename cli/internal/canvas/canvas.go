@@ -17,6 +17,10 @@ type Frame struct {
 	Title, Implements *string
 	// Prototype is the raw data-doan-prototype value, nil when absent.
 	Prototype *string
+	// Parent is the index in the same Frames list of the nearest enclosing frame, nil for a top-level frame.
+	Parent *int
+	// Number is the hierarchical number ("2", "2.1"), from FrameNumbers.
+	Number string
 }
 
 // Goto is one data-doan-goto element outside <template>.
@@ -32,14 +36,29 @@ type Goto struct {
 type Component struct {
 	Value, Element, Frame string
 }
+
+// DocMeta is one <meta name="doan:doc"> in <head>, as written. HasContent tells a missing content from an empty one.
+type DocMeta struct {
+	Content    string
+	HasContent bool
+	Title      *string
+}
+
+// MaxDocs is how many doan:doc metas a canvas attaches; check reports the rest as too_many_docs.
+const MaxDocs = 32
+
 type Canvas struct {
 	Path, ID, Title, WidthRaw        string
 	HasID, IDDup, HasWidth, WidthDup bool
 	Width                            int
-	BodyMeta                         map[string]bool
-	Frames                           []Frame
-	DoanIDs, Links, ExternalURLs     []string
-	Styles                           Scan
+	// BodyMeta names the doan:* metas found outside <head>, <template> contents included.
+	BodyMeta map[string]bool
+	// Docs holds the first MaxDocs doan:doc metas in <head>, in document order; DocsOmitted counts the rest.
+	Docs                         []DocMeta
+	DocsOmitted                  int
+	Frames                       []Frame
+	DoanIDs, Links, ExternalURLs []string
+	Styles                       Scan
 	// UseRefs holds the reference of each SVG <use> outside <template> that
 	// names something other than a fragment of this document, as written.
 	UseRefs []string
@@ -137,7 +156,7 @@ func Parse(path string, data []byte) (Canvas, error) { return parse(path, data, 
 func ParseListing(path string, data []byte) (Canvas, error) { return parse(path, data, true) }
 
 func parse(path string, data []byte, listing bool) (Canvas, error) {
-	c := Canvas{Path: path, BodyMeta: map[string]bool{}, Frames: []Frame{}, StrayPrototypes: []string{}, Gotos: []Goto{}, Components: []Component{}, BoardControls: []string{}, ClickHandlers: []ClickHandler{}, InlineScripts: []string{}, ScriptSrcs: []string{}, DoanIDs: []string{}, Links: []string{}, ExternalURLs: []string{}, Styles: Scan{Defs: map[string]bool{}},
+	c := Canvas{Path: path, BodyMeta: map[string]bool{}, Docs: []DocMeta{}, Frames: []Frame{}, StrayPrototypes: []string{}, Gotos: []Goto{}, Components: []Component{}, BoardControls: []string{}, ClickHandlers: []ClickHandler{}, InlineScripts: []string{}, ScriptSrcs: []string{}, DoanIDs: []string{}, Links: []string{}, ExternalURLs: []string{}, Styles: Scan{Defs: map[string]bool{}},
 		Custom: CustomText{Uses: newCustomUse()}}
 	// Parser resource limits can fail even when the reader cannot.
 	root, err := html.Parse(bytes.NewReader(data))
@@ -151,10 +170,14 @@ func parse(path string, data []byte, listing bool) (Canvas, error) {
 		}
 	}
 	titleSeen := false
-	var visit func(*html.Node, bool, []string)
-	visit = func(n *html.Node, inHead bool, frames []string) {
+	// parent is the Frames index of the innermost enclosing frame, -1 outside every frame.
+	var visit func(*html.Node, bool, []string, int)
+	visit = func(n *html.Node, inHead bool, frames []string, parent int) {
 		if n.Type == html.ElementNode {
 			if n.Data == "template" {
+				if hasDocMeta(n) {
+					c.BodyMeta["doan:doc"] = true
+				}
 				return
 			}
 			if n.Data == "head" {
@@ -172,6 +195,20 @@ func parse(path string, data []byte, listing bool) (Canvas, error) {
 			}
 			if n.Data == "meta" {
 				name := lower(attrs["name"])
+				if name == "doan:doc" {
+					if !inHead {
+						c.BodyMeta[name] = true
+					} else if len(c.Docs) == MaxDocs {
+						c.DocsOmitted++
+					} else {
+						d := DocMeta{}
+						d.Content, d.HasContent = attrs["content"]
+						if v, ok := attrs["data-doan-title"]; ok {
+							d.Title = &v
+						}
+						c.Docs = append(c.Docs, d)
+					}
+				}
 				if name == "doan:canvas" || name == "doan:width" {
 					if !inHead {
 						c.BodyMeta[name] = true
@@ -213,6 +250,11 @@ func parse(path string, data []byte, listing bool) (Canvas, error) {
 				if v, ok := attrs["data-doan-prototype"]; ok {
 					f.Prototype = &v
 				}
+				if parent >= 0 {
+					p := parent
+					f.Parent = &p
+				}
+				parent = len(c.Frames)
 				c.Frames = append(c.Frames, f)
 				frames = append(frames, id)
 			} else if v, ok := attrs["data-doan-prototype"]; ok && !listing {
@@ -220,7 +262,7 @@ func parse(path string, data []byte, listing bool) (Canvas, error) {
 			}
 			if listing {
 				for child := n.FirstChild; child != nil; child = child.NextSibling {
-					visit(child, inHead, frames)
+					visit(child, inHead, frames, parent)
 				}
 				return
 			}
@@ -306,10 +348,17 @@ func parse(path string, data []byte, listing bool) (Canvas, error) {
 			}
 		}
 		for child := n.FirstChild; child != nil; child = child.NextSibling {
-			visit(child, inHead, frames)
+			visit(child, inHead, frames, parent)
 		}
 	}
-	visit(root, false, nil)
+	visit(root, false, nil, -1)
+	parents := make([]*int, len(c.Frames))
+	for i, f := range c.Frames {
+		parents[i] = f.Parent
+	}
+	for i, n := range FrameNumbers(parents) {
+		c.Frames[i].Number = n
+	}
 	if listing {
 		return c, nil
 	}
@@ -326,6 +375,23 @@ func parse(path string, data []byte, listing bool) (Canvas, error) {
 	c.Elements = elementsOf(root)
 	c.Malformed = MalformedMarkup(data)
 	return c, nil
+}
+
+// hasDocMeta reports whether a doan:doc meta sits anywhere below n, such as in a <template> the walk skips.
+func hasDocMeta(n *html.Node) bool {
+	for ch := n.FirstChild; ch != nil; ch = ch.NextSibling {
+		if ch.Type == html.ElementNode && ch.Data == "meta" {
+			for _, a := range ch.Attr {
+				if a.Namespace == "" && a.Key == "name" && lower(a.Val) == "doan:doc" {
+					return true
+				}
+			}
+		}
+		if hasDocMeta(ch) {
+			return true
+		}
+	}
+	return false
 }
 
 // Elements holds lowercased tag names, classes (".x") and ids ("#x"): quirks mode compares classes and ids

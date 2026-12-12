@@ -38,6 +38,20 @@ export type ActiveV14Response =
   | { v: 14; ok: true; result: { selections?: ActiveV14Selections; omitted?: number } }
   | { v: 14; ok: false; error: { code: SocketErrorCode; message: string } };
 
+// The document the main window's panel shows (app-socket v15 `doc`), as `doan ls` lists it.
+export interface ActiveDoc { path: string; title: string }
+
+export interface ActiveV15Request {
+  v: 15;
+  token: string;
+  root: string;
+}
+
+// `doc` absent: the shown canvas belongs to another root; null: the panel is folded or shows nothing.
+export type ActiveV15Response =
+  | { v: 15; ok: true; result: { selections?: ActiveV14Selections; omitted?: number; doc?: ActiveDoc | null } }
+  | { v: 15; ok: false; error: { code: SocketErrorCode; message: string } };
+
 export interface RuntimeFile {
   v: 1;
   socket: string;
@@ -207,6 +221,10 @@ export type OpenRequest = { v: 4; token: string; root: string; path: string; fra
 export type OpenFrameResult = "found" | "missing" | "none";
 export type OpenErrorCode = "bad_request" | "bad_token" | "project_not_open" | "canvas_not_found" | "busy" | "not_ready";
 export type OpenResponse = { v: 4; ok: true; opened: true; frame: OpenFrameResult } | { v: 4; ok: false; error: { code: OpenErrorCode; message: string } };
+// `doan open --doc` (app-socket v16): v4's request plus an attached document to show in the panel.
+export type OpenDocRequest = { v: 16; token: string; root: string; path: string; frame?: string; doc: string };
+export type OpenDocResult = "shown" | "missing";
+export type OpenDocResponse = { v: 16; ok: true; opened: true; frame: OpenFrameResult; doc: OpenDocResult } | { v: 16; ok: false; error: { code: OpenErrorCode; message: string } };
 
 export type PrototypeRequest = { v: 6; token: string; root: string; path: string; frame: string; mark: string };
 export type PrototypeErrorCode = "bad_request" | "bad_token" | "project_not_open" | "canvas_not_found" | "busy" | "not_ready";

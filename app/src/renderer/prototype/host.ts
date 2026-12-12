@@ -1,6 +1,6 @@
 import type { Rect } from "../../main/prototype/fit";
 import type { FramesMessage, GotoMessage, PrototypePhase, RunMessage } from "../../main/prototype/ipc";
-import { framesReport, runReport } from "../../main/prototype/reports";
+import { framesMessage, runMessage } from "../../main/prototype/reports";
 
 // Pure, so the window's order of events is tested without one.
 
@@ -82,16 +82,15 @@ export function forwardedMessage(event: { source: unknown; origin: string; data:
   if (typeof data !== "object" || data === null || Array.isArray(data) || (data as { gen?: unknown }).gen !== run.gen) return null;
   // Forward the checked copy: the check reads a list's indices only, and a named property on it would ride along.
   if ("state" in data) {
-    const report = runReport(data);
-    if (report === null) return null;
-    return { kind: "result", message: report.state === "ready" ? { ...report, size: (data as Record<string, unknown>).size as string } : report };
+    const message = runMessage(data);
+    return message === null ? null : { kind: "result", message };
   }
   if ("key" in data) {
     const keys = Object.keys(data);
     return keys.length === 2 && keys.includes("gen") && Reflect.get(data, "key") === "z" ? { kind: "key", message: { gen: run.gen, key: "z" } } : null;
   }
   if (!("goto" in data)) {
-    const message = framesReport(data);
+    const message = framesMessage(data);
     return message === null ? null : { kind: "frames", message };
   }
   const message = gotoMessage(data);
