@@ -90,3 +90,4 @@
 - V2 완료: C16·C17 추가, round `control-eval-project-image-261212{,b,c}` 기록, U-082. lead에 질문: 앱 대화 에이전트가 `doan config --thumbnail`을 쓰는 것(추천: ARCHITECTURE CLI 우선 규칙대로 받아들임), Codex 판정 모델 거절로 Claude run 판정 불가
 - V2 후속: C16 두 경로 통과, U-082 닫음(`be53c0569`·`2a4b41bfb`·`fea0a596d`). 판정 거절은 계정 문제(개인 ChatGPT 구독 2026-12-10 종료, free plan에서 `gpt-6.2-sol` 거절) — 바꾼 것 없음, lead에 알림(사용자 판단)
 - Z(문서 승격) 시작: worktree `pt-z`, Opus medium. 판단(정해진 문서 규칙대로 결론을 정확히 옮기기)이 필요해 Opus
+- T 완료: probe exit 0, 51 확인 PASS, real-state PASS(`.scratch/handoff-T.md`). 냉시동 15회 중 1회가 200 ms 초과(첫 냉시동, 다섯 프로젝트 284–484 ms) → lead 기준대로 (b)로 바꿈. Config error worktree가 이미지 대신 첫 글자(spec 5 결함). 둘 다 H(dispatch `ctx_de915927ff2d`, `pt-h`, Opus medium). develop에도 있는 `.app-shell` 누적은 lead에 알림. 미확인: 실제 Finder 끌기, 네이티브 파일 선택 창, Missing·Not set up, Windows
