@@ -109,6 +109,14 @@ function create(): MarkdownIt {
     }
     return self.renderToken(tokens, idx, options);
   };
+  // A mermaid block is a placeholder holding its source: the page draws it (docPage/render.ts), and shows the source in
+  // place of a diagram it cannot draw.
+  const fence = md.renderer.rules.fence!;
+  md.renderer.rules.fence = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]!;
+    if (token.info.trim().split(/\s+/)[0]!.toLowerCase() !== "mermaid") return fence(tokens, idx, options, env, self);
+    return `<pre class="doan-mermaid"><code>${md.utils.escapeHtml(token.content)}</code></pre>\n`;
+  };
   // The plugin writes `id="fn…"`, `id="fnref…"` and their hrefs around a numeric anchor name, never document text.
   for (const rule of ["footnote_ref", "footnote_open", "footnote_anchor"] as const) {
     const render = md.renderer.rules[rule]!;

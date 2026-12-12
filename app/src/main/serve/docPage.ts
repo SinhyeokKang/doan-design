@@ -11,6 +11,7 @@ export const DOC_MAX_BYTES = 1_048_576;
 export type DocRoute = { kind: "page" | "raw"; folderKey: string; rel: string } | { kind: "bundle"; name: string };
 
 // The bundle the page loads, by fixed name: a request never joins a path, so it reads the same from an asar or on Windows.
+// Besides these three, the table holds the entry's chunks (mermaid) under the names the build gave them.
 export type DocBundle = ReadonlyMap<string, { type: string; body: string | Uint8Array }>;
 export const DOC_SCRIPT = "doc.js";
 export const DOC_STYLE = "doc.css";
@@ -64,14 +65,15 @@ export function underDocSegment(url: string, tokenBase: string): boolean {
   return parsed.origin === base.origin && parsed.pathname.startsWith(`${prefix}${DOC_SEGMENT}/`);
 }
 
-// The page runs only the app's bundle; it may fetch only its folder's raw documents and show only its folder's images.
+// The page runs only the app's bundle (a module; its chunks need the server's `Access-Control-Allow-Origin: null`); it may fetch only its folder's raw documents and show only its folder's images.
 // `sandbox allow-scripts` keeps the origin opaque even when the page is opened outside the app's sandboxed iframe.
 export function docPageCsp(origin: string, token: string, folderKey: string): string {
   const bundle = `${origin}/t/${token}/${DOC_SEGMENT}/bundle/`;
   return [
     "default-src 'none'",
     `script-src ${bundle}`,
-    `style-src ${bundle}`,
+    // Mermaid writes a <style> into each diagram and style attributes on its shapes (both, or its shapes fill black).
+    `style-src ${bundle} 'unsafe-inline'`,
     `font-src ${bundle}`,
     `img-src ${origin}/t/${token}/${folderKey}/ data:`,
     `connect-src ${origin}/t/${token}/${DOC_SEGMENT}/raw/${folderKey}/`,
@@ -85,7 +87,7 @@ export function docPageCsp(origin: string, token: string, folderKey: string): st
 // the HTML.
 export function docPageHtml(token: string): string {
   const bundle = `/t/${token}/${DOC_SEGMENT}/bundle/`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="${bundle}${DOC_STYLE}"></head><body><main id="doc"></main><script src="${bundle}${DOC_SCRIPT}"></script></body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="${bundle}${DOC_STYLE}"></head><body><main id="doc"></main><script type="module" src="${bundle}${DOC_SCRIPT}"></script></body></html>`;
 }
 
 // What `doan check` calls doc_unreadable besides the size: a NUL byte (binary) or bytes that are not UTF-8.

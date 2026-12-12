@@ -10,21 +10,27 @@ describe("document page bundle", () => {
   test("the entry is a module with the markdown renderer, within the PoC's entry size", () => {
     expect(script).toContain("user-content-");
     expect(Buffer.byteLength(script)).toBeLessThanOrEqual(186_683);
-    expect(script).not.toMatch(/securityLevel|flowchart-v2/);
+    expect(script).not.toMatch(/mermaidAPI|flowchart-v2|DOMPurify/);
   });
 
   test("mermaid lives in chunks, and every import names a chunk of the table", () => {
     expect(chunks.length).toBeGreaterThan(1);
     const all = chunks.map(name => DOC_BUNDLE.get(name)!.body as string).join("\n");
-    expect(all).toContain("securityLevel");
+    expect(all).toContain("mermaidAPI");
+    const imported = new Set<string>();
     for (const name of ["doc.js", ...chunks]) {
       const body = DOC_BUNDLE.get(name)!.body as string;
       expect(DOC_BUNDLE.get(name)!.type, name).toBe("text/javascript; charset=utf-8");
-      for (const [, target] of body.matchAll(/(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s*)["'`]([^"'`]+)["'`]/g)) {
+      const statics = body.matchAll(/(?:^|[;}\n])\s*(?:import|export)\s*(?:[\w$\s{},*]+\bfrom\s*)?["'`]([^"'`]+)["'`]/g);
+      const dynamics = body.matchAll(/\bimport\(\s*["'`]([^"'`]+)["'`]\s*\)/g);
+      for (const [, target] of [...statics, ...dynamics]) {
         expect(target, `${name} imports ${target}`).toMatch(/^\.\/[A-Za-z0-9_-]+\.js$/);
         expect(DOC_BUNDLE.has(target!.slice(2)), `${name} imports ${target}`).toBe(true);
+        imported.add(target!.slice(2));
       }
     }
+    // Every chunk is reached from the entry: the matches above found the real imports.
+    expect([...imported].sort()).toEqual(expect.arrayContaining(chunks.sort()));
   });
 
   test("every name is one plain path segment", () => {

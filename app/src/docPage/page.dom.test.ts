@@ -173,8 +173,8 @@ test("a mermaid flowchart draws as a styled SVG in its block, and the page says 
 });
 
 test("a broken mermaid block shows why and its source in place, and the rest still draws", async () => {
-  const source = "flowchart TD\n  Cart -- \n";
-  writeFileSync(join(repo, ".doan/canvases/app/broken.md"), ["# Broken", "", "```mermaid", source.trimEnd(), "```", "", "```mermaid", "flowchart TD", "  A --> B", "```", "", "After"].join("\n"));
+  const source = "flowchart TD\n  Cart --\n";
+  writeFileSync(join(repo, ".doan/canvases/app/broken.md"), ["# Broken", "", "```mermaid", "flowchart TD", "  Cart --", "```", "", "```mermaid", "flowchart TD", "  A --> B", "```", "", "After"].join("\n"));
   const { outer, page } = await show(".doan/canvases/app/broken.md");
   expect((await got(outer)).filter(message => message.kind === "state").map(message => message.state)).toEqual(["shown"]);
   const error = page.locator(".doan-mermaid-error");
@@ -194,7 +194,8 @@ test("a diagram's labels and click lines run nothing", async () => {
   await page.locator(".doan-mermaid svg, .doan-mermaid-error").first().waitFor();
   for (const node of await page.locator(".doan-mermaid svg .node").all()) await node.click({ force: true }).catch(() => undefined);
   expect(await page.evaluate(() => (window as unknown as { ran?: unknown }).ran)).toBeUndefined();
-  expect(await page.locator("#doc img").count()).toBe(0);
+  // Mermaid's sanitizer keeps a label's tag but none of its handlers.
+  expect(await page.locator("#doc *").evaluateAll(nodes => nodes.flatMap(node => [...node.attributes].map(attribute => attribute.name)).filter(name => name.startsWith("on")))).toEqual([]);
 });
 
 test("a document without a diagram loads no mermaid chunk", async () => {

@@ -1,4 +1,5 @@
-import { docAnchorId, docMarkdownHtml } from "../main/docMarkdown";
+import { docAnchorId } from "../main/docMarkdown";
+import { renderDocument } from "./render";
 import { DOC_MESSAGE, docFetchState, docImageUrl, docPageCommand, docPagePaths, type DocPageMessage, type DocPageState } from "./protocol";
 
 // The document page's script: served from the bundle table (serve/docPage.ts) into a sandboxed iframe with an opaque
@@ -18,14 +19,14 @@ let latest = 0;
 async function render(rev: number): Promise<void> {
   const call = ++latest;
   let state: DocPageState;
-  let html = "";
+  let drawn: HTMLElement | null = null;
   try {
     if (paths === null || root === null) throw new Error("not a document page");
     const response = await fetch(paths.raw, { cache: "no-store", credentials: "omit" });
     state = docFetchState(response.status);
     if (state === "shown") {
       const markdown = await response.text();
-      html = docMarkdownHtml(markdown, { image: src => docImageUrl(src, location.origin, paths) });
+      drawn = await renderDocument(markdown, { image: src => docImageUrl(src, location.origin, paths) });
     }
   } catch {
     state = "failed";
@@ -34,7 +35,7 @@ async function render(rev: number): Promise<void> {
   if (root !== null) {
     // Redrawn in place: the scroll stays where the person left it (a file change, a Retry).
     const scroll = { x: window.scrollX, y: window.scrollY };
-    root.innerHTML = state === "shown" ? html : "";
+    root.replaceChildren(...(state === "shown" && drawn !== null ? drawn.childNodes : []));
     root.hidden = state !== "shown";
     window.scrollTo(scroll.x, scroll.y);
   }

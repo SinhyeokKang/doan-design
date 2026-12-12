@@ -10,17 +10,31 @@ const ENTRY = fileURLToPath(new URL("./index.ts", import.meta.url));
 const STYLE = fileURLToPath(new URL("./doc.css", import.meta.url));
 const FONT = fileURLToPath(new URL("../renderer/public/fonts/geist/Geist.woff2", import.meta.url));
 
-export async function buildDocBundle(): Promise<{ "doc.js": string; "doc.css": string; "Geist.woff2": string }> {
+// A module entry `doc.js` and its chunks (mermaid and its diagrams, imported only for a document with a diagram), each
+// named by one plain path segment for the table.
+export async function buildDocBundle(): Promise<{ scripts: Record<string, string>; "doc.css": string; "Geist.woff2": string }> {
   const result = await build({
     configFile: false,
     logLevel: "warn",
     publicDir: false,
-    build: { write: false, minify: true, emptyOutDir: false, lib: { entry: ENTRY, formats: ["iife"], name: "doanDocPage", fileName: () => "doc.js" } },
+    build: {
+      write: false,
+      minify: true,
+      emptyOutDir: false,
+      modulePreload: false,
+      // Not lib mode, which keeps an ES build's whitespace: the entry and chunks are minified like the app.
+      rolldownOptions: { input: ENTRY, preserveEntrySignatures: false, output: { format: "es", entryFileNames: "doc.js", chunkFileNames: "c-[hash].js" } },
+    },
   });
   const outputs = (Array.isArray(result) ? result : [result]) as Rollup.RollupOutput[];
-  const chunk = outputs.flatMap(output => output.output).find((item): item is Rollup.OutputChunk => item.type === "chunk" && item.isEntry);
-  if (chunk === undefined) throw new Error("document page bundle has no entry chunk");
-  return { "doc.js": chunk.code, "doc.css": await readFile(STYLE, "utf8"), "Geist.woff2": (await readFile(FONT)).toString("base64") };
+  const chunks = outputs.flatMap(output => output.output).filter((item): item is Rollup.OutputChunk => item.type === "chunk");
+  if (!chunks.some(chunk => chunk.isEntry && chunk.fileName === "doc.js")) throw new Error("document page bundle has no entry chunk");
+  const scripts: Record<string, string> = {};
+  for (const chunk of chunks) {
+    if (!/^[A-Za-z0-9_-]+\.js$/.test(chunk.fileName)) throw new Error(`document page chunk ${chunk.fileName} is not one plain path segment`);
+    scripts[chunk.fileName] = chunk.code;
+  }
+  return { scripts, "doc.css": await readFile(STYLE, "utf8"), "Geist.woff2": (await readFile(FONT)).toString("base64") };
 }
 
 export function docBundlePlugin(): Plugin {
