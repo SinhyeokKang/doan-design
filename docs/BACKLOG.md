@@ -278,9 +278,14 @@ What Doan has not settled or not shown yet: product questions without a decision
   - Native key chords with the panel open (⇧⌘D, ⌘F, ⌘R, ⌘=): driven through their menu items, never pressed. ⇧⌘D from inside the document iframe is unchecked.
   - Tab leaving the document iframe: no channel carries it and it was not tried.
   - Windows (Ctrl+Shift+D, the panel at 150% scale, `*-windows*` path rules in a real run), the 1.1 MB too-large block and a render failure from a real error (reached by routing the raw fetch to a 500).
-  - Evals run Claude only with a Claude judge: W26 and H10 pass their checks and the judge; the control-eval rounds never open the documents panel (no seed attaches a document). The eval reader misses a file read inside a command with process substitution (seen in R13b). U-080 recurred in R8e (docs/USABILITY-EVAL.md).
+  - Evals run Claude only with a Claude judge: W28 and H10 pass their checks and the judge; the control-eval rounds never open the documents panel (no seed attaches a document). The eval reader misses a file read inside a command with process substitution (seen in R13b). U-080 recurred in R8e (docs/USABILITY-EVAL.md).
+
+- Project image on Windows (PRODUCT §5 item 0 'Project image', ARCHITECTURE §12 'Project image'): only CI's `windows` job ran its unit tests (the rename retry on a sharing refusal, the control tool's Windows path forms and withheld aliases). Picking, dropping, writing from another worktree, the watcher holding handles on an unstored main checkout and its parent, and `doan_change_project_config` with Windows paths were not checked in the real app.
 
 ## Known defects
+
+- Project image through app control (ARCHITECTURE §4 'Built-in in-app control'): `thumbnail_set` checks the path at the request and when the page begins the operation, but the CLI opens it afterwards, so swapping the path for a link in those milliseconds writes a 256 px copy of an image outside the scope. Only image formats are taken, so no other content leaks, and it needs a process racing the turn's end. To close it, main would copy the image from a checked `O_NOFOLLOW` descriptor into a temporary file and pass that to the CLI.
+- Project image in the real app, macOS (PRODUCT §5 item 0 'Project image'): a drag from Finder was not made (a CDP drag of real files accepted PNG, JPEG, WebP and GIF; Finder's MIME types per format are unchecked), and the native image picker window itself was replaced in the probe (its title, button and filters were checked as arguments).
 
 - Worktree Pull limits: between the press's check and git's start an agent can begin work; a refusal only main sees (an unaccepted start) shows as the result toast after the menu closed; toasts name the project, never the worktree; a branch tracking a remote given by URL or `.`, or one whose upstream sits only in the global config, fails as `pull_failed` or `no_upstream`; a checkout made outside Doan updates the menu's detached state only when the listing is read again; `gc --auto` that git detaches after a fetch is not waited for; a reftable repository reads as detached.
 

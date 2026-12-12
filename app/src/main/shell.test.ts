@@ -12,6 +12,8 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, inject, onTestFinished, test, vi } from "vitest";
@@ -19,8 +21,13 @@ import { projectKey } from "../renderer/homeCards";
 import { canvasMtimes, startShell, type FolderFocus, type Shell, type ShellHooks } from "./shell";
 import type { FolderState } from "./folderState";
 import type { FolderEntry } from "./view";
+import { pngHeader } from "./projectImage.fixture";
 
 const cli = inject("doanCli");
+// A row keeps its last listing's project image while not a list: its own root outside Git, and no main checkout for the
+// fake CLI's `/c/.git`, which is no directory.
+const ownImage = (root: string) => ({ kind: "available", root, path: join(root, ".doan", "thumbnail.png") });
+const NO_MAIN = { kind: "unavailable", reason: "mainEmpty" };
 const tmp = realpathSync(mkdtempSync(join(tmpdir(), "doan-shell-test-")));
 let count = 0;
 const shells: Shell[] = [];
@@ -162,7 +169,7 @@ describe("shell races", () => {
     const gated = gatedCli();
     const { shell, changes } = await start(gated.path);
     await shell.open(root);
-    expect(shell.entries()).toEqual([{ path: root, kind: "loading" }]);
+    expect(shell.entries()).toEqual([{ path: root, kind: "loading", projectImage: ownImage(root) }]);
     await shell.remove([root]);
     const afterRemove = changes.length;
     writeFileSync(gated.gate, "");
@@ -182,7 +189,7 @@ describe("shell races", () => {
     await shell.open(root);
     await vi.waitFor(() => expect(latest(changes)).toEqual([expect.objectContaining({ path: root, kind: "list" })]), until);
     rmSync(root, { recursive: true, force: true });
-    await vi.waitFor(() => expect(latest(changes)).toEqual([{ path: root, kind: "notFound" }]), until);
+    await vi.waitFor(() => expect(latest(changes)).toEqual([{ path: root, kind: "notFound", projectImage: ownImage(root) }]), until);
     writeRepo(root);
     // An already stored folder still resolves to its root, so a caller can show it.
     expect(await shell.open(root)).toEqual({ root });
@@ -517,12 +524,12 @@ describe("reopening stored folders", () => {
     const root = writeRepo(dir());
     const { shell, changes } = await opened(root);
     rmSync(root, { recursive: true, force: true });
-    await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: root, kind: "notFound" }]), until);
+    await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: root, kind: "notFound", projectImage: ownImage(root) }]), until);
     if (state === "restored") writeRepo(root);
     if (state === "uninitialized") mkdirSync(root);
     const checkpoint = changes.length;
     await shell.reopen(root);
-    expect(changes[checkpoint]).toEqual([{ path: root, kind: "loading" }]);
+    expect(changes[checkpoint]).toEqual([{ path: root, kind: "loading", projectImage: ownImage(root) }]);
     const kind = state === "restored" ? "list" : state === "missing" ? "notFound" : "uninitialized";
     await vi.waitFor(() => expect(shell.entries()[0]?.kind).toBe(kind), until);
     if (state === "restored") {
@@ -544,7 +551,7 @@ describe("reopening stored folders", () => {
     chmodSync(executable, 0o755);
     const checkpoint = changes.length;
     await shell.reopen(root);
-    expect(changes[checkpoint]).toEqual([{ path: root, kind: "loading" }]);
+    expect(changes[checkpoint]).toEqual([{ path: root, kind: "loading", projectImage: ownImage(root) }]);
     await vi.waitFor(() => expect(shell.entries()[0]?.kind).toBe("list"), until);
     expect(saved(foldersFile)).toEqual([root]);
   });
@@ -648,7 +655,7 @@ describe("project setup and upward refresh", () => {
     writeRepo(root, "{");
     expect(await shell.initialize(sub, null)).toMatchObject({ kind: "unavailable" });
     // The CLI names the parent's config, the file to fix; the row stays the subfolder.
-    expect(shell.entries()).toEqual([{ path: sub, kind: "error", message: expect.stringContaining("Cannot read config"), config: join(root, ".doan/config.json") }]);
+    expect(shell.entries()).toEqual([{ path: sub, kind: "error", message: expect.stringContaining("Cannot read config"), config: join(root, ".doan/config.json"), projectImage: ownImage(sub) }]);
     expect(saved(foldersFile)).toEqual([sub]);
     expect(existsSync(join(sub, ".doan"))).toBe(false);
   });
@@ -767,11 +774,11 @@ exit 9
   test("a folder outside Git reads as not set up with notGit, except the home folder and above it", async () => {
     const root = dir(); const fake = gitInitCli("exit 9");
     const { shell } = await uninitialized(root, fake.path);
-    await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: root, kind: "uninitialized", notGit: true }]), until);
+    await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: root, kind: "uninitialized", notGit: true, projectImage: ownImage(root) }]), until);
     // Doan never creates a repository in the home folder or above it, so nothing plans one there.
     for (const home of [root, join(root, "ada")]) {
       const other = await uninitialized(root, fake.path, { home });
-      await vi.waitFor(() => expect(other.shell.entries()).toEqual([{ path: root, kind: "uninitialized" }]), until);
+      await vi.waitFor(() => expect(other.shell.entries()).toEqual([{ path: root, kind: "uninitialized", projectImage: ownImage(root) }]), until);
     }
   });
 
@@ -793,7 +800,8 @@ exit 9
     const { shell } = await uninitialized(root, fake.path);
     expect(await shell.initialize(root, null, "local", true)).toEqual({ kind: "error", code: "cleanup_failed",
       message: `Setup failed, and Doan couldn’t remove the Git repository it created at ${root}/.git.`, guidance: "Remove it or keep it, then try again." });
-    expect(shell.entries()).toEqual([{ path: root, kind: "uninitialized" }]);
+    // The .git/ it left makes the folder its own main checkout, not set up.
+    expect(shell.entries()).toEqual([{ path: root, kind: "uninitialized", projectImage: { kind: "unavailable", reason: "mainNotSetUp", main: root } }]);
   });
 
   test("a local setup refused in the home folder says Doan creates no repository there", async () => {
@@ -812,7 +820,7 @@ exit 9
     process.env.HOME = dir();
     onTestFinished(() => { process.env.HOME = home; });
     const { shell } = await uninitialized(root);
-    await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: root, kind: "uninitialized", notGit: true }), until);
+    await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: root, kind: "uninitialized", notGit: true, projectImage: ownImage(root) }), until);
     expect(await shell.initialize(root, null, "local", true)).toEqual({ kind: "success" });
     expect(shell.entries()[0]).toMatchObject({ path: root, kind: "list", storage: "local" });
     const head = statSync(join(root, ".git", "HEAD")).ino;
@@ -900,7 +908,7 @@ describe("storing, removing and restoring", () => {
     const { shell } = await start();
     expect(await shell.store([plain])).toEqual([plain]);
     // The temp folder belongs to no Git repository, so ls says Keep out of Git would need a new one.
-    await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: plain, kind: "uninitialized", notGit: true }]), until);
+    await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: plain, kind: "uninitialized", notGit: true, projectImage: ownImage(plain) }]), until);
   });
 
   test("remove reports the stored paths it removed and saves the rest", async () => {
@@ -1066,7 +1074,7 @@ describe("storing, removing and restoring", () => {
     await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "list", git: { common: "/c/.git", branch: "main" }, lastCommon: "/c/.git" }), until);
     git.mode("error");
     shell.rereadAll();
-    await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: root, kind: "error", message: "bad config", config: join(root, ".doan/config.json"), lastCommon: "/c/.git" }), until);
+    await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: root, kind: "error", message: "bad config", config: join(root, ".doan/config.json"), lastCommon: "/c/.git", projectImage: NO_MAIN }), until);
   });
 
   // PRODUCT §5 item 1: the group is the common dir and the Doan root's path inside the repository, so a failing row
@@ -1093,7 +1101,7 @@ describe("storing, removing and restoring", () => {
     await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "list", lastCommon: "/c/.git" }), until);
     git.mode("unreadable");
     shell.rereadAll();
-    await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: root, kind: "cliError", reason: "canvases unreadable", lastCommon: "/c/.git" }), until);
+    await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: root, kind: "cliError", reason: "canvases unreadable", lastCommon: "/c/.git", projectImage: NO_MAIN }), until);
   });
 });
 
@@ -1183,7 +1191,7 @@ exit 2
     expect(shell.adopt(w, view(w, [main, w]))).toBe(false);
     expect(shell.entries().map(entry => entry.path)).toEqual([main, w]);
     await shell.reopen(w);
-    expect(shell.entries()[1]).toEqual({ path: w, kind: "loading", autoRegistered: true, lastCommon: "/c/.git" });
+    expect(shell.entries()[1]).toEqual({ path: w, kind: "loading", autoRegistered: true, lastCommon: "/c/.git", projectImage: NO_MAIN });
   });
 
   test("a reorder keeps the auto-registered mark", async () => {
@@ -1201,7 +1209,8 @@ exit 2
     await vi.waitFor(() => expect(saved(file)).toEqual([main, w]), until);
     await Promise.all(shells.splice(0).map((shell) => shell.dispose()));
     const shell = await startShell(file, git.path, () => {}); shells.push(shell);
-    expect(shell.entries()).toEqual([{ path: main, kind: "loading" }, { path: w, kind: "loading", autoRegistered: true }]);
+    // Each row is read from disk before its listing (the fake CLI's Git is not on disk: the folder's own root).
+    expect(shell.entries()).toEqual([{ path: main, kind: "loading", projectImage: ownImage(main) }, { path: w, kind: "loading", autoRegistered: true, projectImage: ownImage(w) }]);
     await vi.waitFor(() => expect(listed(shell.entries(), w)).toMatchObject({ autoRegistered: true }), until);
   });
 
@@ -1226,7 +1235,7 @@ exit 2
   test("a vanished hand-added root still shows as missing", async () => {
     const { shell, removed, main, w } = await adopted();
     rmSync(main, { recursive: true, force: true });
-    await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: main, kind: "notFound", lastCommon: "/c/.git" }), until);
+    await vi.waitFor(() => expect(shell.entries()[0]).toEqual({ path: main, kind: "notFound", lastCommon: "/c/.git", projectImage: NO_MAIN }), until);
     expect(shell.entries().map(entry => entry.path)).toEqual([main, w]);
     expect(removed).not.toHaveBeenCalled();
   });
@@ -1240,7 +1249,7 @@ exit 2
     chmodSync(parent, 0o000);
     try {
       started.shell.rereadAll();
-      await vi.waitFor(() => expect(started.shell.entries()[1]).toEqual({ path: w, kind: "notFound", autoRegistered: true, lastCommon: "/c/.git" }), until);
+      await vi.waitFor(() => expect(started.shell.entries()[1]).toEqual({ path: w, kind: "notFound", autoRegistered: true, lastCommon: "/c/.git", projectImage: NO_MAIN }), until);
     } finally {
       chmodSync(parent, 0o755);
     }
@@ -1270,7 +1279,7 @@ exit 2
     const { shell, removed, w, git } = await adopted();
     git.mode("uninit");
     shell.rereadAll();
-    await vi.waitFor(() => expect(shell.entries()[1]).toEqual({ path: w, kind: "uninitialized", autoRegistered: true, lastCommon: "/c/.git" }), until);
+    await vi.waitFor(() => expect(shell.entries()[1]).toEqual({ path: w, kind: "uninitialized", autoRegistered: true, lastCommon: "/c/.git", projectImage: NO_MAIN }), until);
     expect(removed).not.toHaveBeenCalled();
   });
 
@@ -1281,7 +1290,7 @@ exit 2
     // Only W is in this mode: the hand-added main would itself take the upward re-root, and its watcher can re-read it.
     git.mode("up", w);
     void shell.reopen(w);
-    await vi.waitFor(() => expect(shell.entries()[1]).toEqual({ path: w, kind: "uninitialized", autoRegistered: true, lastCommon: "/c/.git" }), until);
+    await vi.waitFor(() => expect(shell.entries()[1]).toEqual({ path: w, kind: "uninitialized", autoRegistered: true, lastCommon: "/c/.git", projectImage: NO_MAIN }), until);
     await sleep(300);
     expect(shell.entries().map(entry => entry.path)).toEqual([main, w]);
     for (const change of changes.slice(checkpoint)) expect(change.focus).toBeUndefined();
@@ -1399,4 +1408,203 @@ test("setup of a discovered nested worktree keeps its own folder when the outer 
   expect(await shell.initialize(nested, null)).toMatchObject({ kind: "success" });
   expect(saved(foldersFile)).toEqual([nested]);
   expect(existsSync(join(nested, ".doan/config.json"))).toBe(true);
+});
+
+// The project image (projectImage.ts): the main checkout's `.doan/thumbnail.png`, shared by every worktree.
+describe("project image", () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.email=t@example.com", "-c", "user.name=t", ...args], { cwd, stdio: "ignore" });
+  const image = (side: number) => pngHeader(side, side);
+  const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const imageOf = (entries: FolderEntry[], root: string) => entries.find(entry => entry.path === root)?.projectImage;
+  // A write repeated more often than the watcher's 200 ms debounce would keep putting its read off.
+  const slowRetry = { timeout: 8_000, interval: 400 };
+
+  // A main checkout (set up or not) and a linked worktree set up on its own.
+  function project(mainSetUp = true): { main: string; worktree: string } {
+    const main = dir();
+    git(main, "init", "-q", "-b", "main");
+    git(main, "commit", "-q", "--allow-empty", "-m", "init");
+    const worktree = join(tmp, `w${count++}`);
+    git(main, "worktree", "add", "-q", "-b", `b${count}`, worktree);
+    if (mainSetUp) writeRepo(main);
+    writeRepo(worktree);
+    return { main, worktree };
+  }
+
+  test("an image there at launch goes out with the first listing of every worktree", async () => {
+    const { main, worktree } = project();
+    const bytes = image(256);
+    writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+    const { shell, changes } = await start();
+    await shell.store([main, worktree]);
+    const expected = { kind: "available", root: main, path: join(main, ".doan", "thumbnail.png"), hash: sha(bytes) };
+    await vi.waitFor(() => {
+      expect(imageOf(shell.entries(), main)).toEqual(expected);
+      expect(imageOf(shell.entries(), worktree)).toEqual(expected);
+    }, until);
+    // No listing ever went out without the image, so the renderer never draws the letter first.
+    for (const entry of changes.flat().filter(entry => entry.kind === "list")) expect(entry.projectImage).toEqual(expected);
+    expect(Buffer.from(shell.projectImage(main)!.bytes).equals(Buffer.from(bytes))).toBe(true);
+    // Only a thumbnail root a stored folder shows is read.
+    expect(shell.projectImage(worktree)).toBeNull();
+    expect(shell.projectImage(join(tmp, "elsewhere"))).toBeNull();
+  });
+
+  test("a change made in the main checkout reaches a worktree whose main checkout is not stored", async () => {
+    const { main, worktree } = project();
+    const { shell } = await start();
+    await shell.store([worktree]);
+    await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toEqual({ kind: "available", root: main, path: join(main, ".doan", "thumbnail.png") }), until);
+    const bytes = image(128);
+    // Repeated until seen: the image watcher just opened, and a stream that has not started misses a write.
+    await vi.waitFor(() => {
+      writeFileSync(join(main, ".doan/.thumbnail-x1.tmp"), bytes);
+      renameSync(join(main, ".doan/.thumbnail-x1.tmp"), join(main, ".doan/thumbnail.png"));
+      expect(imageOf(shell.entries(), worktree)).toMatchObject({ hash: sha(bytes) });
+    }, slowRetry);
+    rmSync(join(main, ".doan/thumbnail.png"));
+    await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).not.toHaveProperty("hash"), until);
+  });
+
+  test("a main checkout that is not set up leaves the image unavailable until it is", async () => {
+    const { main, worktree } = project(false);
+    const { shell } = await start();
+    await shell.store([worktree]);
+    await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toEqual({ kind: "unavailable", reason: "mainNotSetUp", main }), until);
+    // Watched as the candidate, but no stored folder shows it: its file is not served.
+    mkdirSync(join(main, ".doan"));
+    writeFileSync(join(main, ".doan/thumbnail.png"), image(256));
+    expect(shell.projectImage(main)).toBeNull();
+    await vi.waitFor(() => {
+      writeRepo(main);
+      expect(imageOf(shell.entries(), worktree)).toMatchObject({ kind: "available", root: main });
+    }, slowRetry);
+  });
+
+  test("a deleted main checkout reads as missing", async () => {
+    const { main, worktree } = project();
+    rmSync(main, { recursive: true, force: true });
+    const { shell } = await start();
+    await shell.store([worktree]);
+    await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toEqual({ kind: "unavailable", reason: "mainMissing", main }), until);
+  });
+
+  // The worktree's own `doan ls` does not run again: the image watcher's republish has to tell missing from not set up.
+  test("a main checkout deleted while its worktree is stored reads as missing", async () => {
+    const { main, worktree } = project();
+    writeFileSync(join(main, ".doan/thumbnail.png"), image(256));
+    const { shell } = await start();
+    await shell.store([worktree]);
+    await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toMatchObject({ kind: "available", root: main, hash: expect.any(String) }), until);
+    rmSync(main, { recursive: true, force: true });
+    await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toEqual({ kind: "unavailable", reason: "mainMissing", main }), slowRetry);
+  });
+
+  test("a main checkout without the worktree's Doan subfolder reads as not set up", async () => {
+    const { main, worktree } = project(false);
+    const sub = writeRepo(join(worktree, "web"));
+    rmSync(join(worktree, ".doan"), { recursive: true, force: true });
+    const { shell } = await start();
+    await shell.store([sub]);
+    await vi.waitFor(() => expect(imageOf(shell.entries(), sub)).toEqual({ kind: "unavailable", reason: "mainNotSetUp", main: join(main, "web") }), until);
+  });
+
+  test("Doan's own write is read again at once, without waiting for the watcher", async () => {
+    const { main, worktree } = project();
+    const { shell } = await start();
+    await shell.store([worktree]);
+    await vi.waitFor(() => expect(imageOf(shell.entries(), worktree)).toMatchObject({ kind: "available" }), until);
+    const bytes = image(64);
+    writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+    shell.projectImageWritten(worktree);
+    expect(imageOf(shell.entries(), worktree)).toMatchObject({ hash: sha(bytes) });
+  });
+
+  // A problem row has no git info from `doan ls`: its thumbnail root comes from the Git metadata on disk.
+  test("a Config error worktree of a project with an image shows the image", async () => {
+    const { main, worktree } = project();
+    const bytes = image(256);
+    writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+    writeFileSync(join(worktree, ".doan/config.json"), "{");
+    const { shell } = await start();
+    await shell.store([worktree]);
+    await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "error", projectImage: { kind: "available", root: main, hash: sha(bytes) } }), until);
+    expect(Buffer.from(shell.projectImage(main)!.bytes).equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  test("a worktree not set up shows the project's image", async () => {
+    const { main, worktree } = project();
+    const bytes = image(256);
+    writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+    rmSync(join(worktree, ".doan"), { recursive: true, force: true });
+    const { shell } = await start();
+    await shell.store([worktree]);
+    await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "uninitialized", projectImage: { kind: "available", root: main, hash: sha(bytes) } }), until);
+  });
+
+  // The launch's first paint: <userData>/project-images.json says what each folder showed last time.
+  describe("remembered at launch", () => {
+    function launch(folders: string[], remembered: Record<string, unknown>): Promise<Shell> & { foldersFile: string } {
+      const foldersFile = join(dir(), "folders.json");
+      writeFileSync(foldersFile, JSON.stringify(folders));
+      writeFileSync(join(foldersFile, "..", "project-images.json"), JSON.stringify({ v: 1, folders: remembered }));
+      const started = startShell(foldersFile, cli, () => {}).then(shell => { shells.push(shell); return shell; });
+      return Object.assign(started, { foldersFile });
+    }
+    const memoryOf = (foldersFile: string) => JSON.parse(readFileSync(join(foldersFile, "..", "project-images.json"), "utf8")) as { folders: Record<string, unknown> };
+
+    // The memory is only for a folder that is gone: a folder that is there is read from disk, so an image added while
+    // Doan was off is never first drawn as the hue and initial.
+    test("a folder that is there is read from disk, not from what was remembered", async () => {
+      const { main, worktree } = project();
+      const bytes = image(256);
+      writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+      const noImage = dir();
+      const path = join(main, ".doan", "thumbnail.png");
+      const started = launch([worktree, noImage], {
+        // Last run the main checkout was not set up; it got set up and an image while Doan was off.
+        [worktree]: { kind: "unavailable", reason: "mainNotSetUp", main },
+        [noImage]: { kind: "available", root: "/elsewhere", path: "/elsewhere/.doan/thumbnail.png" },
+        "/not/stored": { kind: "available", root: "/not/stored", path: "/not/stored/.doan/thumbnail.png" },
+      });
+      const shell = await started;
+      expect(shell.entries()).toEqual([
+        { path: worktree, kind: "loading", projectImage: { kind: "available", root: main, path, hash: sha(bytes) } },
+        { path: noImage, kind: "loading", projectImage: { kind: "available", root: noImage, path: join(noImage, ".doan", "thumbnail.png") } },
+      ]);
+      // The bytes are served before the first listing, so the tile goes from empty to the photo.
+      expect(Buffer.from(shell.projectImage(main)!.bytes).equals(Buffer.from(bytes))).toBe(true);
+      // The file follows what went out, without the hash, and drops a folder no longer stored.
+      await vi.waitFor(() => expect(shell.entries().map(entry => entry.kind)).toEqual(["list", "uninitialized"]), until);
+      await vi.waitFor(() => expect(memoryOf(started.foldersFile).folders).toEqual({
+        [worktree]: { kind: "available", root: main, path },
+        [noImage]: { kind: "available", root: noImage, path: join(noImage, ".doan", "thumbnail.png") },
+      }), until);
+    });
+
+    test("a missing worktree keeps the remembered image, read now", async () => {
+      const { main, worktree } = project();
+      const bytes = image(256);
+      writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+      const path = join(main, ".doan", "thumbnail.png");
+      rmSync(worktree, { recursive: true, force: true });
+      const shell = await launch([worktree], { [worktree]: { kind: "available", root: main, path } });
+      expect(shell.entries()).toEqual([{ path: worktree, kind: "loading", projectImage: { kind: "available", root: main, path, hash: sha(bytes) } }]);
+      await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: worktree, kind: "notFound", projectImage: { kind: "available", root: main, path, hash: sha(bytes) } }]), until);
+    });
+
+    test("a missing worktree keeps a remembered unavailable state", async () => {
+      const gone = join(dir(), "gone");
+      const shell = await launch([gone], { [gone]: { kind: "unavailable", reason: "mainMissing", main: "/gone/main" } });
+      await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: gone, kind: "notFound", projectImage: { kind: "unavailable", reason: "mainMissing", main: "/gone/main" } }]), until);
+    });
+
+    test("with nothing remembered, a loading worktree reads its project's image from disk", async () => {
+      const { main, worktree } = project();
+      const bytes = image(256);
+      writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+      const shell = await launch([worktree], {});
+      expect(shell.entries()).toEqual([{ path: worktree, kind: "loading", projectImage: { kind: "available", root: main, path: join(main, ".doan", "thumbnail.png"), hash: sha(bytes) } }]);
+    });
+  });
 });

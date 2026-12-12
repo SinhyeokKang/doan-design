@@ -25,6 +25,7 @@ import type { McpService, McpSnapshot } from "./mcpConnectors/service";
 import type { ModelCatalog } from "./conversation/models";
 import type { SkillCatalog } from "./conversation/skills";
 import type { FolderEntry } from "./view";
+import type { ProjectImage } from "./projectImage";
 import { sidebarSortPath, sortShown } from "./sidebarSortPath";
 import type { HtmlFingerprint } from "./seenFingerprint";
 import type { CanvasTrash } from "./canvasTrash";
@@ -137,7 +138,7 @@ const errorOutput = z.object({ status: z.literal("blocked"), error: z.object({ c
 const pageOutput = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
 const operationOutput = z.object({ operationId: z.string(), status: z.enum(["accepted", "waiting_for_user", "running", "completed", "partial", "cancelled", "blocked", "failed"]), targetCount: z.number().optional(), requiresSourceTurnCompletion: z.literal(true).optional(), data: z.unknown().optional(), next: z.string().optional() });
 // The refusal codes a tool answers, the renderer's blocked reasons its descriptions name included (canvas_page_unavailable).
-export const CONTROL_FAILURE_CODES: ReadonlySet<string> = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "doc_not_attached", "canvas_page_unavailable", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project", "result_limit", "not_ready", "not_listed"]);
+export const CONTROL_FAILURE_CODES: ReadonlySet<string> = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "doc_not_attached", "canvas_page_unavailable", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project", "file_missing", "file_unreadable", "file_withheld", "file_link", "image_unsupported", "image_unavailable", "result_limit", "not_ready", "not_listed"]);
 
 // Agents read a bare accepted receipt as done, so an unfinished operation says what is left in the result itself.
 function unfinishedNext(value: Record<string, unknown>): string | undefined {
@@ -201,6 +202,11 @@ export class AppControl {
   project(path: string): FolderEntry {
     const entry = this.host.entries().find(entry => entry.path === path);
     if (!entry) throw new Error("project_not_open"); return entry;
+  }
+
+  // The project image as the folder list carries it (the same listing the Project Settings page compares against).
+  private image(root: string): ProjectImage | undefined {
+    return this.host.entries().find(entry => entry.path === root)?.projectImage;
   }
 
   // A conversation ID is scoped through the app index before its transcript, queue or draft is read.
@@ -270,20 +276,29 @@ export class AppControl {
         const values = cursor ? [] : await Promise.all(args.sections.map(async section => ({ section, data: section === "connectors" ? publicConnectorFacts(this.host.settings.connectors()) : await this.host.settings[section]() })));
         return this.records.read(caller.conversationId, JSON.stringify(["settings", query]), () => values.flatMap(value => chunks(value.section, value.data)), Math.min(args.limit, 12), cursor);
       });
-    tool("doan_read_project_config", "Read the registered project's current sources, Token CSS, serve paths and Git/local storage facts through ConfigBridge.",
+    tool("doan_read_project_config", "Read the registered project's current sources, Token CSS, serve paths, Git/local storage facts and project image through ConfigBridge. thumbnail.present says whether the project image is set; thumbnail.path is .doan/thumbnail.png in the main checkout, or null when the main checkout is missing or not set up with Doan.",
       { root, ...page }, pageOutput, true, async (args, caller) => {
-        this.project(args.root); const { cursor, ...query } = args, config = cursor ? null : await this.host.settings.config(args.root);
-        return this.records.read(caller.conversationId, JSON.stringify(["config", query]), () => chunks("config", { config, expectedState: config ? projectConfigState(config) : null }), Math.min(args.limit, 12), cursor);
+        this.project(args.root); const { cursor, ...query } = args, config = cursor ? null : await this.host.settings.config(args.root), image = this.image(args.root);
+        const thumbnail = { present: image?.kind === "available" && !!image.hash, path: image?.kind === "available" ? image.path : null };
+        return this.records.read(caller.conversationId, JSON.stringify(["config", query]), () => chunks("config", { config, thumbnail, expectedState: config ? projectConfigState(config, image) : null }), Math.min(args.limit, 12), cursor);
       });
-    tool("doan_change_project_config", "Start an inspected Project Settings workflow after this turn finishes: source add/relink/removal, Token CSS, shared paths or Doan storage. Reuse expectedState from doan_read_project_config. Native choices and existing source/resource-sharing/Git-creation confirmations remain person-owned. No arbitrary path or fabricated choice ID is accepted; the operation reports the actual ConfigBridge result.",
+    tool("doan_change_project_config", "Start an inspected Project Settings workflow after this turn finishes: source add/relink/removal, Token CSS, shared paths, Doan storage or the project image. Reuse expectedState from doan_read_project_config. Native choices and existing source/resource-sharing/Git-creation confirmations remain person-owned. Only when the person asks for a project image: thumbnail_set takes a PNG, JPEG, WebP or GIF file inside the project or its linked sources, its path relative to the project or absolute, and thumbnail_clear removes the image; both are refused at once as image_unavailable when thumbnail.path is null (the main checkout is missing or not set up with Doan). Doan saves a 256 px copy as .doan/thumbnail.png in the main checkout, which every worktree shows. A path is refused before the request as file_missing (no file there), file_unreadable (Doan can't read it; choose another file), file_outside_project (put the file inside the project first), file_withheld (inside .git or a .env name; move it elsewhere in the project), file_link (a symbolic link; give the file it points to) or image_unsupported (not one of those formats), and checked again when the write starts. No other arbitrary path or fabricated choice ID is accepted; the operation reports the actual ConfigBridge result, with the file written and the Doan files mode for the image.",
       { root, expectedState: z.string().min(1).max(1000000), change: z.discriminatedUnion("kind", [
-        z.object({ kind: z.enum(["token_choose", "token_clear", "serve_add", "source_add"]) }).strict(),
+        z.object({ kind: z.enum(["token_choose", "token_clear", "serve_add", "source_add", "thumbnail_clear"]) }).strict(),
         z.object({ kind: z.literal("serve_remove"), path: z.string().min(1).max(4096) }).strict(),
         z.object({ kind: z.enum(["source_relink", "source_remove"]), source: z.object({ name: id.optional(), remote: z.string().min(1).max(4096) }).strict() }).strict(),
         z.object({ kind: z.literal("storage"), value: z.enum(["repo", "local"]) }).strict(),
+        z.object({ kind: z.literal("thumbnail_set"), path: z.string().min(1).max(4096) }).strict(),
       ]) }, operationOutput, false, async (args, caller) => {
         this.project(args.root); const config = await this.host.settings.config(args.root);
-        if (projectConfigState(config) !== args.expectedState) throw new Error("state_changed");
+        if (projectConfigState(config, this.image(args.root)) !== args.expectedState) throw new Error("state_changed");
+        if ((args.change.kind === "thumbnail_set" || args.change.kind === "thumbnail_clear") && this.image(args.root)?.kind !== "available") throw new Error("image_unavailable");
+        if (args.change.kind === "thumbnail_set") {
+          // The page writes the resolved file; main checks it again as the write starts, since it may have become a link.
+          const path = this.host.attachments.imagePath(args.root, args.change.path);
+          return this.host.operations.request(caller, { kind: "project_config", root: args.root, expectedState: args.expectedState, change: { kind: "thumbnail_set", path } }, undefined, true,
+            () => { if (this.host.attachments.imagePath(args.root, path) !== path) throw new Error("file_link"); });
+        }
         const change = "source" in args.change ? { kind: args.change.kind, source: { remote: args.change.source.remote, ...(args.change.source.name !== undefined ? { name: args.change.source.name } : {}) } } : args.change;
         return this.host.operations.request(caller, { kind: "project_config", root: args.root, expectedState: args.expectedState, change }, undefined, true);
       });

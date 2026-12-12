@@ -275,7 +275,7 @@ func TestFillShellMatchesAReplacer(t *testing.T) {
 	}
 	replacer := strings.NewReplacer(pairs...)
 	for _, shell := range []string{
-		"", "{{", "{", "}}", "{{{NAME}}", "{{{{SRCDOC}}}}", "{{NAME", "a{{NAME}}b{{SRCDOC}}{{X}}c", "{{WIDTH}}{{WIDTH}}", "{{nAME}}{{META}}",
+		"", "{{", "{", "}}", "{{{NAME}}", "{{{{SRCDOC}}}}", "{{NAME", "a{{NAME}}b{{SRCDOC}}{{X}}c", "{{WIDTH}}{{WIDTH}}", "{{nAME}}{{META}}", "{{THUMB}}{{PROJECT}}", "{{{THUMB}}}", "{{HUE}}{{INITIAL}}",
 	} {
 		var got strings.Builder
 		fillShell(shell, func(s string) { got.WriteString(s) }, func(key string) {

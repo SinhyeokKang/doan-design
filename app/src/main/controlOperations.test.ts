@@ -225,3 +225,27 @@ it("brings the window forward only for requests that wait on the person", () => 
   expect(raises.filter(item => !controlRaisesWindow(item))).toEqual([]);
   expect(stays.filter(item => controlRaisesWindow(item))).toEqual([]);
 });
+
+// An after-turn request's own check runs again when the page starts the write (doan_change_project_config thumbnail_set).
+it("admits a renderer write only when the request's own check passes again, and keeps that check's code", async () => {
+  let request: ControlUiRequest | undefined, ok = true;
+  const operations = new ControlOperations({ authorize: () => {}, present: value => { request = value; return true; }, cancel: () => {} });
+  const project = { kind: "project_config" as const, root: "/repo", expectedState: "s", change: { kind: "thumbnail_set" as const, path: "/repo/cover.png" } };
+  const admit = vi.fn(() => { if (!ok) throw new Error("file_link"); });
+  const first = operations.request(caller, project, undefined, true, admit);
+  operations.turnEnded("a", "one", false);
+  if (!request) throw new Error("missing request");
+  expect(admit).not.toHaveBeenCalled();
+  expect(await operations.answer({ ...request, phase: "begin" })).toBe(true);
+  expect(admit).toHaveBeenCalledTimes(1);
+  expect(operations.get(caller, first.operationId).status).toBe("running");
+
+  ok = false; request = undefined;
+  const second = operations.request({ ...caller, turnId: "two" }, project, undefined, true, admit);
+  operations.turnEnded("a", "two", false);
+  if (!request) throw new Error("missing request");
+  expect(await operations.answer({ ...(request as ControlUiRequest), phase: "begin" })).toBe(false);
+  expect(operations.get(caller, second.operationId)).toMatchObject({ status: "blocked", data: { reason: "file_link" } });
+  operations.complete((request as ControlUiRequest).id, (request as ControlUiRequest).nonce, { reason: "request_expired_or_changed" }, "blocked");
+  expect(operations.get(caller, second.operationId)).toMatchObject({ status: "blocked", data: { reason: "file_link" } });
+});

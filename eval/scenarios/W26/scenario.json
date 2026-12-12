@@ -1,7 +1,9 @@
 {
   "id": "W26",
-  "title": "Write a canvas's states and copy as an attached document",
+  "title": "Give the project its picture from a second worktree",
   "focus": "write",
   "selection": null,
-  "app": true
+  "worktree": {
+    "branch": "brand-refresh"
+  }
 }

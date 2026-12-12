@@ -303,6 +303,16 @@ test("a replacing toast keeps the element and changes only its content", () => {
   expect(second.props["data-closing"]).toBeUndefined();
 });
 
+// App draws the element beside pages keyed by counters (Project Settings' key, Add Projects' seq): a shared key there makes React
+// mount the page again on every update without removing the old copies.
+test("the toast element's key cannot equal a sibling's counter key", () => {
+  setup();
+  useToast().show("Claude Code connected.");
+  const element = useToast().element!;
+  expect(element.key).not.toBeNull();
+  expect(element.key).not.toMatch(/^\d+$/);
+});
+
 // The exit motion needs the element for --time-fast (120 ms): it stays drawn, closing and inert, then goes. Its action button is a
 // new element, so focus on the old one leaves with the toast.
 test("a toast that goes stays drawn closing and inert for 120 ms, then goes", () => {

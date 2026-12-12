@@ -1,4 +1,3 @@
 [
-  ["check", ".doan/canvases/checkout.html", "--repo", "{{repo}}", "--json"],
-  ["work", "done", ".doan/canvases/checkout.html", "--repo", "{{repo}}", "--json"]
+  ["config", "--thumbnail", "{{repo}}/../worktree/brand/logo.png", "--repo", "{{repo}}/../worktree", "--json"]
 ]

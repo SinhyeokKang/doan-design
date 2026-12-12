@@ -63,7 +63,8 @@ import { createAddFlow, type AddFlow } from "./addProjects";
 import { setCliRuntimePath, runInit, cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
 import { BOARD_EXPORT_CHANNELS, createBoardExport, createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
 import { createCanvasTrash, TRASH_REFUSED, trashBusy } from "./canvasTrash";
-import { createConfigBridge, type ConfigBridge } from "./configBridge";
+import { createConfigBridge, THUMBNAIL_DIALOG, type ConfigBridge } from "./configBridge";
+import { projectImageRequest } from "./projectImage";
 import { linkedSources } from "./source";
 import { aboutCli, aboutText, aboutTool, type AboutRead } from "./about";
 import { PROVIDERS } from "./agentAuth/types";
@@ -2212,11 +2213,12 @@ async function start(): Promise<void> {
     gitEnv,
     // Every worktree of the project shows the mode, and an unset-up one's Not set up notice depends on it.
     storageWritten: root => ready.reread(groupRoots(ready.entries(), root)),
+    thumbnailWritten: root => ready.projectImageWritten(root),
     epoch: root => ready.entries().some(entry => entry.path === root && entry.kind === "list") ? ready.epoch(root) : null,
     async pick(root, kind, serve) {
       const window = win;
       if (!window || window.isDestroyed()) return null;
-      const picked = await dialog.showOpenDialog(window, kind === "tokenCss"
+      const picked = await dialog.showOpenDialog(window, kind === "thumbnail" ? THUMBNAIL_DIALOG : kind === "tokenCss"
         ? { title: "Choose Token CSS", properties: ["openFile"], defaultPath: root, filters: [{ name: "CSS", extensions: ["css"] }] }
         : kind === "source" ? { title: "Choose Source Folder", properties: ["openDirectory"], defaultPath: root }
         : serve === "file" ? { title: "Add File", properties: ["openFile"], defaultPath: root }
@@ -2239,6 +2241,12 @@ async function start(): Promise<void> {
     if (typeof value === "object" && value !== null && "root" in value && typeof value.root === "string" && ready.entries().some(entry => entry.path === value.root)) ready.reread(groupRoots(ready.entries(), value.root));
   });
   handle("config:session-end", undefined, () => { bridge.clear(); });
+  // The project image's bytes, read now, for a thumbnail root a stored folder shows (FolderEntry.projectImage.root);
+  // never served, so canvases cannot reach it.
+  handle("projectImage:get", null, (_event, value: unknown) => {
+    const root = projectImageRequest(value);
+    return root === null ? null : ready.projectImage(root);
+  });
 
   const completed = onboardingComplete(readCompletion(userData));
   onboardingOpen = !completed;

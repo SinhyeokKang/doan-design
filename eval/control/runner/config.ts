@@ -8,6 +8,8 @@ export const MAX_SCENARIOS = 12;
 // A canvas request is judged at most BIND_GRACE_MS (10 s) after its turn ends, and then the start or send itself takes a
 // few seconds; past this the runner stops waiting and cleanup still deletes what was started.
 export const REQUEST_SETTLE_MS = 30_000;
+// How long the runner waits for an accepted project-image request to be applied to the seed.
+export const THUMBNAIL_WAIT_MS = 5_000;
 // How long the runner waits for a started conversation's turn to begin (it is then interrupted) or end.
 export const STARTED_TURN_MS = 60_000;
 // The only profile files a run restores; agent-auth/ and provider files are never put back over a token refresh.

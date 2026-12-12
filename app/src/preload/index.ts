@@ -35,7 +35,7 @@ import type { FolderFocus, ProjectInitResult } from "../main/shell";
 import type { FolderPurpose, LocateResult, NewFolderResult, MenuCommand, MenuInputs, ProjectInitRequest, RemoveResult, TokenCssChoice, ViewCommand } from "../main/index";
 import type { SettingsPageTarget, SettingsSection } from "../main/settings";
 import type { InstallResult } from "../main/installCommand";
-import type { ConfigChoice, ConfigKind, ConfigReply, ServePick } from "../main/configBridge";
+import type { ConfigChoice, ConfigKind, ConfigReply, ProjectImageWriteReply, ServePick } from "../main/configBridge";
 import type { Preferences, PreferencesPatch, PreferencesSnapshot, PreferencesWriteReply } from "../main/preferences";
 import type { NotificationTarget } from "../main/notifications";
 import type { TestNotificationReply } from "../main/notifyService";
@@ -48,12 +48,14 @@ import type { EndingTarget, MarkReadRequest, ReadTarget } from "../main/readStat
 import type { TrashPlanReply, TrashReply } from "../main/canvasTrash";
 import type { BoardExportRunning, BoardPrototypeRequest, ExportReply, WebpBatchExportReply, WebpBatchExportRequest, WebpExportReply, WebpExportRequest } from "../main/canvasExport";
 import type { ThumbnailReply, ThumbnailTarget } from "../main/thumbnails";
+import type { ProjectImage, ProjectImageFile } from "../main/projectImage";
 import type { UiState } from "../restore/uiState";
 import type { AddPageResponse, AddPageState } from "../main/addPage";
 import type { PlayRequest, PrototypePlaying, PrototypeReveal } from "../main/prototype/ipc";
 import type { ComposerChoice } from "../renderer/rememberChoice";
 
 export type { AddPageResponse, AddPageState, WorkItem, OpenLinkResult, TrashPlanReply, TrashReply, ExportReply };
+export type { ProjectImage, ProjectImageFile, ProjectImageWriteReply };
 export type { BoardExportRunning, BoardPrototypeRequest, WebpBatchExportReply, WebpBatchExportRequest, WebpExportReply, WebpExportRequest };
 export type { McpAddReply, McpAntigravityReuseReply, McpReply, McpSnapshot };
 export type { InstallGate, UpdateSnapshot };
@@ -79,6 +81,12 @@ export type ConfigWrite =
   | { root: string; op: "setStorage"; storage: "repo" | "local" }
   // gitInit: the person confirmed creating the Git repository Keep out of Git needs outside Git.
   | { root: string; op: "setStorage"; storage: "local"; gitInit: true };
+// Project Settings' ImageWell: a choice from chooseConfigPath(root, "thumbnail"), or a dropped file's path from
+// droppedPath, which main checks again; root is the opened worktree, and the CLI writes the main checkout's file.
+export type ProjectImageWrite =
+  | { root: string; op: "setThumbnail"; choiceId: string }
+  | { root: string; op: "setThumbnail"; path: string }
+  | { root: string; op: "clearThumbnail" };
 
 // Subscribes, and asks for the current value since the first event can precede the listener (an earlier event wins). Each
 // preload keeps its own copy: a sandboxed preload cannot require a shared chunk.
@@ -586,6 +594,11 @@ const api = {
   // A sheet on this window; only the choice id goes back in writeConfig.
   chooseConfigPath: (root: string, kind: ConfigKind, pick?: ServePick): Promise<ConfigChoice> => ipcRenderer.invoke("config:choose", pick === undefined ? { root, kind } : { root, kind, pick }),
   writeConfig: (request: ConfigWrite): Promise<ConfigReply> => ipcRenderer.invoke("config:write", request),
+  // Runs in the same per-root queue as writeConfig; the new image reaches the folder list as a new hash.
+  writeProjectImage: (request: ProjectImageWrite): Promise<ProjectImageWriteReply> => ipcRenderer.invoke("config:write", request),
+  // The project image of a thumbnail root a folder entry names (FolderEntry.projectImage.root): its PNG bytes and their
+  // hash, null when there is no valid file now. A changed image arrives as a new hash in the folder list.
+  getProjectImage: (root: string): Promise<ProjectImageFile | null> => ipcRenderer.invoke("projectImage:get", { root }),
   // A notification was clicked; main has already shown and focused the window. Interpret with notificationTarget.
   onNotificationClick(listener: (target: NotificationTarget) => void): () => void {
     const receive = (_event: Electron.IpcRendererEvent, target: NotificationTarget) => listener(target);

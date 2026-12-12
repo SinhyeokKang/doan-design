@@ -481,6 +481,11 @@ test("settings page calls use fixed channels and pass their requests as data", a
     [() => api.chooseConfigPath("/repo", "serve", "folder"), ["config:choose", { root: "/repo", kind: "serve", pick: "folder" }]],
     [() => api.writeConfig({ root: "/repo", op: "removeServe", path: "styles" }), ["config:write", { root: "/repo", op: "removeServe", path: "styles" }]],
     [() => api.writeConfig({ root: "/repo", op: "setStorage", storage: "local" }), ["config:write", { root: "/repo", op: "setStorage", storage: "local" }]],
+    [() => api.chooseConfigPath("/repo", "thumbnail"), ["config:choose", { root: "/repo", kind: "thumbnail" }]],
+    [() => api.writeProjectImage({ root: "/repo", op: "setThumbnail", choiceId: "c1" }), ["config:write", { root: "/repo", op: "setThumbnail", choiceId: "c1" }]],
+    [() => api.writeProjectImage({ root: "/repo", op: "setThumbnail", path: "/Users/me/logo.png" }), ["config:write", { root: "/repo", op: "setThumbnail", path: "/Users/me/logo.png" }]],
+    [() => api.writeProjectImage({ root: "/repo", op: "clearThumbnail" }), ["config:write", { root: "/repo", op: "clearThumbnail" }]],
+    [() => api.getProjectImage("/main"), ["projectImage:get", { root: "/main" }]],
   ];
   for (const [call, args] of calls) {
     await call();

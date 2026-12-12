@@ -67,6 +67,8 @@ const mainOnly = new Set([
   "mcp-connectors:list", "mcp-connectors:add", "mcp-connectors:connect", "mcp-connectors:disconnect", "mcp-connectors:remove", "mcp-connectors:cancel", "mcp-connectors:open-link",
   "mcp-connectors:set-antigravity-reuse",
   "config:read", "config:write", "config:choose",
+  // A project image's bytes for the main window's surfaces; the prototype window shows no project image.
+  "projectImage:get",
   // The sidebar's canvas row menu; Show in Finder takes only an id main gave for a file it wrote.
   "canvas:trashPlan", "canvas:trash", "canvas:export", "canvas:revealExport",
   // The board context menu's exports; board:exportRunning is an event main sends, not a request.

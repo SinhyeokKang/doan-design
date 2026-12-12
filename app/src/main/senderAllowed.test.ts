@@ -44,7 +44,9 @@ const mainOnly = [
 ];
 const setupAndAuth = ["setup:open-external", "setup:open-install",
   "agent-auth:read", "agent-auth:check", "agent-auth:sign-in", "agent-auth:cancel", "agent-auth:submit-code", "agent-auth:open-link", "agent-auth:sign-out",
-  "config:read", "config:write", "config:choose"];
+  "config:read", "config:write", "config:choose",
+  // A project image's bytes: the prototype window shows no project image.
+  "projectImage:get"];
 // The Settings page's own requests, and the two events main sends it.
 const settingsPage = ["preferences:read", "preferences:write", "notifications:test", "notifications:open-settings", "about:read", "about:copy", "config:session-start", "config:session-end"];
 const settingsPageEvents = ["notifications:click", "settings-page:open"];

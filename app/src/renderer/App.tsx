@@ -59,6 +59,7 @@ import { noticeToast, skippedChipsToast } from "./selection";
 import { CanvasAgent } from "./CanvasAgent";
 import { workingCanvas, type WorkingCanvas } from "./agentIndicator";
 import { projectNames } from "./projectRow";
+import { projectImages } from "./projectImageStore";
 import { ArrowLeft, ArrowRight, Crosshair, Plus, Scan, Settings, LayoutGrid, MessageCircle, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Home } from "./Home";
 import { ProblemOverlay } from "./ProblemOverlay";
@@ -776,6 +777,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       }
       entriesRef.current = next;
       allEntriesRef.current = all;
+      projectImages.setFolders(all);
       setEntries(next); setAllEntries(all); instance.updateEntries(next, all); setFoldersSeen(true);
       live.current.leaveVanished(before, next);
     });
@@ -1767,8 +1769,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
   }, []);
-  // Only the 'Use a folder on your Mac' card takes a file drop; elsewhere the window refuses files so it never opens one.
-  // A target that took the drag has already prevented the default; text and links are left to fields.
+  // Only the 'Use a folder on your Mac' card, the composers and Project Settings' header take a file drop; elsewhere the
+  // window refuses files so it never opens one. A target that took or refused the drag has already prevented the
+  // default; text and links are left to fields.
   useEffect(() => {
     const refuse = (event: DragEvent) => {
       if (event.defaultPrevented || !Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;

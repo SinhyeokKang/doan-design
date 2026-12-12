@@ -28,6 +28,8 @@ Where things live, one entry per directory. File-level detail is in the code; ru
 - `cli/internal/export/`: the `doan export` pipeline — local references resolved against the serving scope, HTML and CSS rewritten into data, the size cap and the viewer page assembly (`ARCHITECTURE.md` §3 'Exported canvas and viewer').
   - `viewer/`: the embedded page files of the exported canvas viewer and the exported prototype player; `app/src/main/exportViewer.test.ts` pins their copies of app code.
   - `exporttest/`: seed repository fixtures that only tests import.
+- `cli/internal/thumbnail/`: the project image — the shared thumbnail root, the image header checks, decoding, orientation, centre crop and resize, and the atomic write and clear behind `doan config --thumbnail` (`ARCHITECTURE.md` §12 'Project image').
+  - `testdata/`: CMYK JPEG and WebP decoding fixtures copied from Go and `golang.org/x/image`; its `README` names their origin and license.
 - `cli/internal/formats/`: Go validation.
 
 ## Shared formats

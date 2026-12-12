@@ -872,7 +872,7 @@ describe("viewer files", () => {
     const body = shellHtml.replace(/<!--[\s\S]*?-->/, "");
     const counts = new Map<string, number>();
     for (const m of body.matchAll(/\{\{([A-Za-z_]+)\}\}/g)) counts.set(m[1]!, (counts.get(m[1]!) ?? 0) + 1);
-    expect(Object.fromEntries(counts)).toEqual({ PROJECT: 3, INITIAL: 1, HUE: 1, NAME: 3, WIDTH: 1, META: 1, FONT: 1, STYLE: 1, SCRIPT: 1, SRCDOC: 1 });
+    expect(Object.fromEntries(counts)).toEqual({ PROJECT: 3, THUMB: 1, NAME: 3, WIDTH: 1, META: 1, FONT: 1, STYLE: 1, SCRIPT: 1, SRCDOC: 1 });
     // The comment documents the placeholders by name: a brace form in it would be replaced too.
     expect(shellHtml.match(/<!--[\s\S]*?-->/)?.[0]).not.toContain("{{");
     for (const name of ["lib.js", "measure.js", "shell.js", "shell.css"]) expect(files[name], name).not.toContain("{{");
@@ -924,7 +924,7 @@ describe("without JavaScript", () => {
     expect(shellJs.split("\n").filter(line => !line.startsWith("//") && line.trim() !== "")[0]).toBe('document.documentElement.classList.add("js");');
     // The project separator stays with the static breadcrumb.
     const header = /<header[\s\S]*?<\/header>/.exec(shellHtml)?.[0] ?? "";
-    expect(header).toMatch(/<nav class="doan-canvas-trail" aria-label="Breadcrumb">[\s\S]*?<span class="doan-canvas-project"[\s\S]*?hue-\{\{HUE\}\}[\s\S]*?\{\{INITIAL\}\}[\s\S]*?\{\{PROJECT\}\}[\s\S]*?doan-canvas-sep-root[\s\S]*?id="name"/);
+    expect(header).toMatch(/<nav class="doan-canvas-trail" aria-label="Breadcrumb">[\s\S]*?<span class="doan-canvas-project"[\s\S]*?\{\{THUMB\}\}[\s\S]*?\{\{PROJECT\}\}[\s\S]*?doan-canvas-sep-root[\s\S]*?id="name"/);
     expect(header.indexOf('class="ov-sep"')).toBeGreaterThan(header.indexOf('id="name"'));
     expect(header.indexOf('class="ov-title-wrap"')).toBeGreaterThan(header.indexOf('class="ov-sep"'));
     expect(header.indexOf('class="doan-canvas-head-tools"')).toBeGreaterThan(header.indexOf('class="ov-title-wrap"'));
@@ -1599,17 +1599,20 @@ describe("tool wiring", () => {
 
 // The page `assemble` writes (cli/internal/export/assemble.go), filled from shell.html. Without lib.js and measure.js
 // (`reports: false`) the canvas never reports a layout, so the page stays before its first view until the timeout.
-const viewerPage = (body: string, { width = 800, reports = true, scripted = true } = {}, beforeShell?: () => void, beforeCanvas?: () => void): string => {
+const viewerPage = (body: string, { width = 800, reports = true, scripted = true, image = "" } = {}, beforeShell?: () => void, beforeCanvas?: () => void): string => {
   const head = reports ? `<script>(function () {\n${beforeCanvas ? `(${beforeCanvas})();` : ""}\n${lib}\n${canvasInspectScripts}\n${measure}\n})();</script>` : "";
   const canvas = `<!doctype html><html><head>${head}</head><body style="margin:0">${body}</body></html>`;
+  const thumb = image
+    ? `<img class="shell-thumbnail" alt="" aria-hidden="true" style="object-fit:cover;background:var(--surface-panel)" src="${image}">`
+    : '<span class="shell-thumbnail hue-indigo" aria-hidden="true">N</span>';
   const values: Record<string, string> = {
-    PROJECT: "northwind-customer-portal", INITIAL: "N", HUE: "indigo",
+    PROJECT: "northwind-customer-portal", THUMB: thumb,
     NAME: "checkout", WIDTH: String(width), META: JSON.stringify({ name: "checkout", width }).replace(/</g, "\\u003c"), STYLE: shellCss,
     // No face: these pages use the fallback font and need not decode the 93 KB face each time.
     FONT: "",
     SCRIPT: scripted ? `(function () {\n${beforeShell ? `(${beforeShell})();` : ""}\n${lib}\n${viewerAppJs}\n${playerJs}\n${playerJs ? "if (!startPlayer()) " : ""}(function () {\n${boardInspectScripts}\n${shellJs}\n})();\n})();` : "", SRCDOC: canvas.replace(/&/g, "&amp;").replace(/"/g, "&quot;"),
   };
-  return shellHtml.replace(/\{\{(PROJECT|INITIAL|HUE|NAME|WIDTH|META|FONT|STYLE|SCRIPT|SRCDOC)\}\}/g, (_, key: string) => values[key]!);
+  return shellHtml.replace(/\{\{(PROJECT|THUMB|NAME|WIDTH|META|FONT|STYLE|SCRIPT|SRCDOC)\}\}/g, (_, key: string) => values[key]!);
 };
 const twoFrames = '<section data-doan-frame="cart" data-doan-title="Cart" style="height:600px">Cart</section><section data-doan-frame="pay" data-doan-title="Payment" style="height:600px">Payment</section>';
 
@@ -3500,6 +3503,23 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
       expect(await header.locator(selector).count(), selector).toBe(1);
       expect(await header.locator(selector).isHidden(), selector).toBe(true);
     }
+  });
+
+  test("a project image takes the initial's place in the crumb: same box, fitted by cover, loaded from the file itself", async () => {
+    const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+    const box = (frame: Frame) => frame.evaluate(() => {
+      const thumb = document.querySelector(".doan-canvas-project .shell-thumbnail")!.getBoundingClientRect();
+      const name = document.querySelector(".doan-canvas-project-name")!.getBoundingClientRect();
+      return { width: thumb.width, height: thumb.height, top: thumb.top, left: thumb.left, nameLeft: name.left };
+    });
+    const initial = await box(await dom.load(viewerPage(twoFrames, { reports: false, scripted: false })));
+    const frame = await dom.load(viewerPage(twoFrames, { reports: false, scripted: false, image: pixel }));
+    expect(await box(frame)).toEqual(initial);
+    const image = frame.locator(".doan-canvas-project img.shell-thumbnail");
+    expect(await image.evaluate(img => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth)).toBe(1);
+    expect(await image.evaluate(img => ({ fit: getComputedStyle(img).objectFit, hue: img.className }))).toEqual({ fit: "cover", hue: "shell-thumbnail" });
+    expect(await frame.locator(".doan-canvas-project").getAttribute("aria-label")).toBe("northwind-customer-portal");
+    expect(await frame.locator(".doan-canvas-project .shell-thumbnail[aria-hidden=true]").count()).toBe(1);
   });
 
   test("the viewer hides names in order and keeps named icons at every header width", async () => {
