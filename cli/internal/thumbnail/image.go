@@ -7,6 +7,7 @@ import (
 	"image/gif"
 	"image/jpeg"
 	"image/png"
+	"io"
 
 	"golang.org/x/image/draw"
 	"golang.org/x/image/webp"
@@ -123,8 +124,10 @@ func uint24(b []byte) uint32 { return uint32(b[0]) | uint32(b[1])<<8 | uint32(b[
 // jpegSegments calls visit with each marker and its payload up to the first frame header, scan or end.
 func jpegSegments(data []byte, visit func(marker byte, payload []byte) bool) {
 	for i := 2; i+4 <= len(data); {
+		// Skip stray bytes between segments, as the decoders do.
 		if data[i] != 0xFF {
-			return
+			i++
+			continue
 		}
 		marker := data[i+1]
 		if marker == 0xFF {
@@ -260,19 +263,36 @@ func CenterSquare(r image.Rectangle) image.Rectangle {
 	return image.Rect(x, y, x+side, y+side)
 }
 
+var codecs = map[string]struct {
+	config func(io.Reader) (image.Config, error)
+	decode func(io.Reader) (image.Image, error)
+}{
+	"png":  {png.DecodeConfig, png.Decode},
+	"jpeg": {jpeg.DecodeConfig, jpeg.Decode},
+	"gif":  {gif.DecodeConfig, gif.Decode},
+	"webp": {webp.DecodeConfig, webp.Decode},
+}
+
 // Make turns an image file's bytes into the stored thumbnail: the upright center square at Size × Size, as PNG.
 func Make(data []byte) ([]byte, error) {
 	info, err := Inspect(data, int64(len(data)))
 	if err != nil {
 		return nil, err
 	}
-	decode := map[string]func(r *bytes.Reader) (image.Image, error){
-		"png":  func(r *bytes.Reader) (image.Image, error) { return png.Decode(r) },
-		"jpeg": func(r *bytes.Reader) (image.Image, error) { return jpeg.Decode(r) },
-		"gif":  func(r *bytes.Reader) (image.Image, error) { return gif.Decode(r) },
-		"webp": func(r *bytes.Reader) (image.Image, error) { return webp.Decode(r) },
-	}[info.Format]
-	src, err := decode(bytes.NewReader(data))
+	codec := codecs[info.Format]
+	// Check the decoder's own image size before decoding: the header check reads the size its own way, and only
+	// the decoder's size bounds what decoding allocates.
+	config, err := codec.config(bytes.NewReader(data))
+	if err != nil {
+		return nil, &Rejected{Unreadable}
+	}
+	if config.Width > MaxSide || config.Height > MaxSide {
+		return nil, &Rejected{TooManyPixels}
+	}
+	if config.Width != info.Width || config.Height != info.Height {
+		return nil, &Rejected{Unreadable}
+	}
+	src, err := codec.decode(bytes.NewReader(data))
 	if err != nil || src.Bounds().Empty() {
 		return nil, &Rejected{Unreadable}
 	}

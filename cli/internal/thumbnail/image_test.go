@@ -307,6 +307,14 @@ func TestMake(t *testing.T) {
 	// Left half red, right half blue: rotating by orientation 6 puts red on top.
 	topBottom := exifJPEG(t, halves, 6, false)
 	cut := encodePNG(t, filled(64, 64, red))
+	var plain bytes.Buffer
+	if err := jpeg.Encode(&plain, filled(300, 300, red), nil); err != nil {
+		t.Fatal(err)
+	}
+	firstEnd := 4 + int(binary.BigEndian.Uint16(plain.Bytes()[4:]))
+	stray := append(append(append([]byte{}, plain.Bytes()[:firstEnd]...), 0, 0), plain.Bytes()[firstEnd:]...)
+	mismatch := append([]byte{0xFF, 0xD8, 0xFF, 0, 0, 8, 0xFF, 0xE1, 0, 17, 0, 0}, 0xFF, 0xC0, 0, 11, 8, 0, 16, 0, 16, 1, 1, 0x11, 0)
+	mismatch = append(mismatch, plain.Bytes()[2:]...)
 
 	for _, tt := range []struct {
 		name   string
@@ -356,6 +364,12 @@ func TestMake(t *testing.T) {
 				t.Fatal(img.NRGBAAt(0, 0))
 			}
 		}, ""},
+		{"jpeg with stray bytes between segments", stray, func(t *testing.T, img *image.NRGBA) {
+			if !near(img.NRGBAAt(128, 128), red) {
+				t.Fatal(img.NRGBAAt(128, 128))
+			}
+		}, ""},
+		{"decoder's image size differs from the header check's", mismatch, nil, Unreadable},
 		{"animated webp", webpVP8X(10, 10, 0x02), nil, Animated},
 		{"truncated png", cut[:len(cut)/2], nil, Unreadable},
 		{"truncated jpeg", topBottom[:len(topBottom)-40], nil, Unreadable},
