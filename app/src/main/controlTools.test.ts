@@ -756,6 +756,17 @@ describe("project image control", () => {
     expect(operations.request).not.toHaveBeenCalled();
   });
 
+  it.each([{ kind: "unavailable", reason: "mainNotSetUp", main: "/main" }, { kind: "unavailable", reason: "mainEmpty" }, undefined])("refuses a project image change at once when the image cannot change (%o)", async projectImage => {
+    const imagePath = vi.fn();
+    const unavailable = { entries: () => [{ path: "/repo", kind: "list", ...(projectImage ? { projectImage } : {}) }], settings: { config: vi.fn(async () => CONFIG) }, attachments: { imagePath } } as unknown as Partial<ControlHost>;
+    const { tools, operations } = registered(unavailable);
+    const read = (await call(tools.get("doan_read_project_config")!.handler, { root: "/repo", limit: 12 })).structuredContent;
+    const expectedState = (JSON.parse((read.items as { json: string }[]).map(record => record.json).join("")) as { expectedState: string }).expectedState;
+    for (const change of [{ kind: "thumbnail_set", path: "cover.png" }, { kind: "thumbnail_clear" }])
+      expect((await call(tools.get("doan_change_project_config")!.handler, { root: "/repo", expectedState, change })).structuredContent).toEqual({ status: "blocked", error: { code: "image_unavailable" } });
+    expect(imagePath).not.toHaveBeenCalled(); expect(operations.request).not.toHaveBeenCalled();
+  });
+
   it("says to use it only when the person asks, which files it takes, and where the image goes", () => {
     const { tools } = registered();
     const change = tools.get("doan_change_project_config")!.config.description;
@@ -764,7 +775,7 @@ describe("project image control", () => {
     expect(change).toContain("inside the project or its linked sources");
     expect(change).toContain("relative to the project or absolute");
     expect(change).toContain(".doan/thumbnail.png");
-    for (const code of ["file_outside_project", "file_withheld", "file_link", "file_missing", "file_unreadable", "image_unsupported"]) expect(change).toContain(code);
+    for (const code of ["file_outside_project", "file_withheld", "file_link", "file_missing", "file_unreadable", "image_unsupported", "image_unavailable"]) expect(change).toContain(code);
     expect(tools.get("doan_read_project_config")!.config.description).toContain("project image");
   });
 });

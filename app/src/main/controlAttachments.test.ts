@@ -122,3 +122,17 @@ it("refuses a project image it cannot reach as file_unreadable, not file_missing
     expect(() => control.imagePath(root, "gone/cover.png")).toThrow("file_missing");
   } finally { chmodSync(locked, 0o755); rmSync(dir, { recursive: true, force: true }); }
 });
+
+it("refuses a withheld project image as file_withheld even when its folder cannot be read or the path cannot be read at all", () => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "doan-control-image-")));
+  const locked = join(dir, "repo", ".git", "locked");
+  try {
+    const root = join(dir, "repo");
+    mkdirSync(locked, { recursive: true }); writeFileSync(join(locked, "cover.png"), "png"); chmodSync(locked, 0o000);
+    const store = new AttachmentStore(join(dir, "attachments"), { thumbnail: () => null, reencode: () => null });
+    const control = new ControlAttachments(store, requested => requested === root ? [root] : null);
+    expect(() => control.imagePath(root, ".git/locked/cover.png")).toThrow("file_withheld");
+    expect(() => control.imagePath(root, ".env\0/cover.png")).toThrow("file_withheld");
+    expect(() => control.imagePath(root, "a\0.svg")).toThrow("image_unsupported");
+  } finally { chmodSync(locked, 0o755); rmSync(dir, { recursive: true, force: true }); }
+});

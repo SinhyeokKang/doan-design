@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import withheldCases from "../../../schema/fixtures/serve-withheld/cases.json";
-import { imagePathFor, judgeImagePath, type ImagePathFacts } from "./controlImagePath";
+import { imagePathFor, judgeImagePath, judgeImageName, type ImagePathFacts } from "./controlImagePath";
 
 const ROOT = "/Users/alex/code/acme", SOURCE = "/Users/alex/code/brand";
 const roots = [{ written: ROOT, real: ROOT }, { written: SOURCE, real: SOURCE }];
@@ -58,6 +58,17 @@ describe("judgeImagePath", () => {
     expect(judgeImagePath("C:\\code\\acme\\art\\cover.png", file("C:\\code\\acme\\art\\cover.png"), win, "win32")).toEqual({ ok: true, path: "C:\\code\\acme\\art\\cover.png" });
     expect(judgeImagePath("c:\\Code\\Acme\\cover.png", file("c:\\Code\\Acme\\cover.png"), win, "win32")).toEqual({ ok: true, path: "c:\\Code\\Acme\\cover.png" });
     expect(judgeImagePath("D:\\code\\acme\\cover.png", file("D:\\code\\acme\\cover.png"), win, "win32")).toEqual({ ok: false, code: "file_outside_project" });
+  });
+});
+
+// Judged before the filesystem is touched, so an unreadable or malformed withheld path still answers as withheld.
+describe("judgeImageName", () => {
+  it("refuses a withheld or non-image name from the path alone", () => {
+    expect(judgeImageName(`${ROOT}/.git/locked/cover.png`, roots, "darwin")).toBe("file_withheld");
+    expect(judgeImageName(`${ROOT}/.env\0/cover.png`, roots, "darwin")).toBe("file_withheld");
+    expect(judgeImageName(`${ROOT}/logo.svg`, roots, "darwin")).toBe("image_unsupported");
+    expect(judgeImageName("C:\\code\\acme\\cover.png:stream", [{ written: "C:\\code\\acme", real: "C:\\code\\acme" }], "win32")).toBe("file_withheld");
+    expect(judgeImageName(`${ROOT}/art/cover.png`, roots, "darwin")).toBeNull();
   });
 });
 

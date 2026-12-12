@@ -2,7 +2,7 @@ import { lstatSync, realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { AttachmentStore, MAX_ATTACHMENTS, attachmentsWithinRoots } from "./attachments";
 import type { StartAttachments } from "./conversation/service";
-import { imagePathFor, judgeImagePath, type ImagePathFacts } from "./controlImagePath";
+import { imagePathFor, judgeImageName, judgeImagePath, type ImagePathFacts } from "./controlImagePath";
 
 // Issues file references only inside current registered roots and rechecks the original entries before acceptance.
 export class ControlAttachments {
@@ -37,7 +37,8 @@ export class ControlAttachments {
   imagePath(root: string, path: string): string {
     const roots = this.roots(root); if (!roots) throw new Error("project_not_open");
     const scope = roots.flatMap(written => { try { return [{ written, real: realpathSync.native(written) }]; } catch { return []; } });
-    const typed = imagePathFor(root, path);
+    const typed = imagePathFor(root, path), named = judgeImageName(typed, scope);
+    if (named) throw new Error(named);
     let facts: ImagePathFacts = { real: null, link: false, file: false };
     try { const link = lstatSync(typed).isSymbolicLink(), real = realpathSync.native(typed); facts = { real, link, file: statSync(real).isFile() }; }
     catch (error) {

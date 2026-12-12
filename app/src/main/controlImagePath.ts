@@ -22,12 +22,18 @@ const inside = (roots: readonly string[], path: string, platform: Platform) => {
   return null;
 };
 
+// The path as written, judged before the filesystem is touched: a withheld name stays withheld even where reading it fails.
+export function judgeImageName(typed: string, roots: readonly ImageScopeRoot[], platform: Platform = PLATFORM): ImagePathRefusal | null {
+  const asWritten = inside(roots.flatMap(root => [root.written, root.real]), typed, platform);
+  if (asWritten !== null && withheld(asWritten, platform)) return "file_withheld";
+  return IMAGE_NAME.test(typed) ? null : "image_unsupported";
+}
+
 // The serve rule's withheld names apply as written and as resolved (ARCHITECTURE §3 'Never served'). A link is refused
 // outright, so the file checked is the file the CLI reads.
 export function judgeImagePath(typed: string, facts: ImagePathFacts, roots: readonly ImageScopeRoot[], platform: Platform = PLATFORM): { ok: true; path: string } | { ok: false; code: ImagePathRefusal } {
-  const asWritten = inside(roots.flatMap(root => [root.written, root.real]), typed, platform);
-  if (asWritten !== null && withheld(asWritten, platform)) return { ok: false, code: "file_withheld" };
-  if (!IMAGE_NAME.test(typed)) return { ok: false, code: "image_unsupported" };
+  const named = judgeImageName(typed, roots, platform);
+  if (named) return { ok: false, code: named };
   if (facts.real === null) return { ok: false, code: "file_missing" };
   if (facts.link) return { ok: false, code: "file_link" };
   const asResolved = inside(roots.map(root => root.real), facts.real, platform);
