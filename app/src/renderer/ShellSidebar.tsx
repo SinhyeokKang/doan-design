@@ -17,6 +17,7 @@ import { projectExpanded } from "./shellNavigation";
 import { ProjectImageThumb } from "./ProjectImageThumb";
 import { imageRow } from "./projectImageRules";
 import { rowProblem, typeaheadNext } from "./canvasTree";
+import { toolShortcut } from "./canvasTool";
 import { ResizeHandle } from "./ConversationPanel";
 import type { PanelBounds } from "./rightPanelSize";
 import { displayPath } from "./projectDisplay";
@@ -82,6 +83,8 @@ interface Props {
   projectSettings(root: string): void;
   // On Home and the pages the sidebar marks no current project or canvas.
   home?: boolean;
+  // The canvas page is shown, where a focused row leaves the tool keys to the canvas (PRODUCT §5 item 2 'Toolbar').
+  toolKeys?: boolean;
   // The Home row is current only on Home itself, not on a page that shows Home's sidebar (PRODUCT §5 item 3).
   homeCurrent?: boolean;
   // The Home row above the projects.
@@ -514,7 +517,7 @@ export function ShellSidebar(props: Props) {
     else if (event.key === "ArrowRight") { event.preventDefault(); row.right(event.altKey); }
     else if (event.key === "ArrowLeft") { event.preventDefault(); row.left(event.altKey); }
     else if (event.key === "Enter" || event.key === " ") { event.preventDefault(); row.activate(); }
-    else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey && !(props.toolKeys && toolShortcut(event.nativeEvent, { canvasPage: true }))) {
       const now = Date.now(); buffer.current = { text: (now - buffer.current.at < 500 ? buffer.current.text : "") + event.key.toLowerCase(), at: now };
       const match = typeaheadNext(rows.map(row => row.name), index, buffer.current.text);
       if (match !== null) { event.preventDefault(); focus(rows[match]?.key); }
