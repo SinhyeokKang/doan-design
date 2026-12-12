@@ -78,16 +78,18 @@ function mermaidError(source: string, reason: string): HTMLElement {
   return block;
 }
 
-async function drawMermaid(holder: HTMLElement): Promise<void> {
+// The browser's message for a chunk that did not load names its URL, and so the session token: a fixed reason instead.
+const LOAD_FAILED = "Doan couldn’t load its diagram renderer.";
+
+async function drawMermaid(holder: HTMLElement, load: () => Promise<Mermaid>): Promise<void> {
   const blocks = [...holder.querySelectorAll<HTMLElement>("pre.doan-mermaid")];
   if (blocks.length === 0) return;
   let library: Mermaid | null = null;
-  let failure = "";
-  try { library = await loadMermaid(); } catch (error) { failure = mermaidReason(error); }
+  try { library = await load(); } catch { /* every block below shows LOAD_FAILED */ }
   // One at a time: mermaid renders through shared state.
   for (const block of blocks) {
     const source = block.textContent;
-    if (library === null) { block.replaceWith(mermaidError(source, failure)); continue; }
+    if (library === null) { block.replaceWith(mermaidError(source, LOAD_FAILED)); continue; }
     const id = `doan-mermaid-${++sequence}`;
     try {
       const { svg } = await library.render(id, source);
@@ -104,10 +106,11 @@ async function drawMermaid(holder: HTMLElement): Promise<void> {
   }
 }
 
-// The document drawn into a detached element, so the caller swaps it in at once and keeps the reader's scroll.
-export async function renderDocument(markdown: string, options: DocMarkdownOptions): Promise<HTMLElement> {
+// The document drawn into a detached element, so the caller swaps it in at once and keeps the reader's scroll. `load`
+// stands in for mermaid's dynamic import in tests.
+export async function renderDocument(markdown: string, options: DocMarkdownOptions, load: () => Promise<Mermaid> = loadMermaid): Promise<HTMLElement> {
   const holder = document.createElement("div");
   holder.innerHTML = docMarkdownHtml(markdown, options);
-  await drawMermaid(holder);
+  await drawMermaid(holder, load);
   return holder;
 }
