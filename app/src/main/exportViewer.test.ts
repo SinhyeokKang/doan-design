@@ -495,7 +495,9 @@ describe("frame drawer view", () => {
   });
 
   test("the drawer's indent and per-depth number columns are the app's", () => {
-    for (const selector of [".doan-frame-num:is(.seg-2, .seg-3, .seg-4)", ".doan-frame-num.seg-2", ".doan-frame-num.seg-3", ".doan-frame-num.seg-4"]) {
+    // The viewer's list also pins its own place (left: 0) under the trigger; its width is the app's.
+    expect(declarations(shellCss, ".doan-frame-list")).toEqual(expect.arrayContaining(declarations(stylesCss, ".doan-frame-list")));
+    for (const selector of [".doan-frame-row", ".doan-frame-num", ".doan-frame-name", ".doan-frame-num:is(.seg-2, .seg-3, .seg-4)", ".doan-frame-num.seg-2", ".doan-frame-num.seg-3", ".doan-frame-num.seg-4"]) {
       expect(declarations(shellCss, selector), selector).toEqual(declarations(stylesCss, selector));
       expect(declarations(shellCss, selector).length, selector).toBeGreaterThan(0);
     }
