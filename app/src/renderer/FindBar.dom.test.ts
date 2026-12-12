@@ -445,6 +445,19 @@ test("Windows: the Enter and Escape that ended a composition (keydown \"Process\
   await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
 });
 
+test("Windows: with a step's tooltip open, the echoed Escape leaves the bar open", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame, "order");
+  await answer(frame, "order", 12, 0);
+  await step(frame, "Next match").hover();
+  await frame.getByRole("tooltip").first().waitFor();
+  await endComposition(frame, "order", "Escape", true);
+  await frame.waitForTimeout(200);
+  expect(await kinds(frame, "close")).toEqual([]);
+  await press(frame, "Escape");
+  await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
+});
+
 test("Windows: an Esc while composing (keydown \"Process\") keeps the field's text", { timeout: 60_000 }, async () => {
   const frame = await probe();
   await open(frame, "order");

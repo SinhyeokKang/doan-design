@@ -59,7 +59,7 @@ test("the echo arriving right after compositionend, before its timer, is still d
 });
 
 test("Windows: the Escape or Enter that ended a composition (keydown \"Process\") is dropped once as it comes back", () => {
-  for (const [code, key] of [["Escape", "Escape"], ["Enter", "Enter"], ["NumpadEnter", "Enter"]]) {
+  for (const [code, key] of [["Escape", "Escape"], ["Enter", "Enter"], ["NumpadEnter", "Enter"]] as const) {
     const own = imeEcho();
     expect(press(own, windowsComposing(code)), code).toBe("composing");
     expect(press(own, plain(key)), code).toBe("echo");

@@ -114,7 +114,7 @@ test("after a download: the setup panel is the local one, and the clone result h
 test("Escape closes the dialog, Tab stays inside it, and a composing key is left alone", () => {
   const nodes = [0, 1, 2].map(() => ({ focus: vi.fn() }));
   const close = vi.fn();
-  const key = (over: Record<string, unknown>) => ({ key: "Tab", shiftKey: false, nativeEvent: { isComposing: false, keyCode: 9 }, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...over });
+  const key = (over: Record<string, unknown>) => ({ key: "Tab", shiftKey: false, nativeEvent: { code: "Tab", isComposing: false, keyCode: 9 }, preventDefault: vi.fn(), stopPropagation: vi.fn(), ...over });
   const escape = key({ key: "Escape" });
   cloneDialogKey(escape, nodes, nodes[0], close);
   expect(close).toHaveBeenCalledOnce();
@@ -125,7 +125,7 @@ test("Escape closes the dialog, Tab stays inside it, and a composing key is left
   expect(forward.preventDefault).toHaveBeenCalled();
   cloneDialogKey(key({ shiftKey: true }), nodes, nodes[0], close);
   expect(nodes[2]!.focus).toHaveBeenCalled();
-  cloneDialogKey(key({ key: "Escape", nativeEvent: { isComposing: true, keyCode: 229 } }), nodes, nodes[0], close);
+  cloneDialogKey(key({ key: "Escape", nativeEvent: { code: "Escape", isComposing: true, keyCode: 229 } }), nodes, nodes[0], close);
   expect(close).toHaveBeenCalledOnce();
 });
 
@@ -149,7 +149,7 @@ test("focus: a closed dialog returns to Find repository; a cancelled folder pane
 test("the Esc echoed after an IME composition leaves a child dialog open; the next Esc closes it", () => {
   const close = vi.fn(), keys = dialogKeys(close);
   const escape = (isComposing: boolean, keyCode: number) => {
-    const event = { key: "Escape", nativeEvent: { key: "Escape", isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    const event = { key: "Escape", nativeEvent: { code: "Escape", isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
     keys(event);
     return event;
   };
@@ -165,7 +165,7 @@ test("the Esc echoed after an IME composition leaves a child dialog open; the ne
 test("Windows: the Esc echoed after a composition leaves a child dialog open; the next Esc closes it", () => {
   const close = vi.fn(), keys = dialogKeys(close);
   const escape = (name: string, isComposing: boolean, keyCode: number) => {
-    const event = { key: name, nativeEvent: { key: name, code: "Escape", isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    const event = { key: name, nativeEvent: { code: "Escape", isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
     keys(event);
     return event;
   };
@@ -180,7 +180,7 @@ test("Windows: the clone dialog's Esc echoed after a composition (keydown \"Proc
   const nodes = [0, 1].map(() => ({ focus: vi.fn() }));
   const close = vi.fn();
   const key = (name: string, isComposing: boolean, keyCode: number) =>
-    cloneDialogKey({ key: name, shiftKey: false, nativeEvent: { key: name, code: "Escape", isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() }, nodes, nodes[0], close);
+    cloneDialogKey({ key: name, shiftKey: false, nativeEvent: { code: "Escape", isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() }, nodes, nodes[0], close);
   key("Process", true, 229);
   key("Escape", false, 27);
   expect(close).not.toHaveBeenCalled();
