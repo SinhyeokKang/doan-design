@@ -353,6 +353,45 @@ test("⌘F with the documents panel folded finds on the board even after the doc
   expect(boardBar()?.props.target).toBe("canvas");
 });
 
+// A problem document has no page to search: ⌘F goes to the board, and a bar already open on the document closes.
+const PROBLEM: DocRow = { path: SPEC.path, title: SPEC.title, problem: "missing" };
+
+test("⌘F finds on the board when the shown document is a problem with no page, even after it was touched", async () => {
+  await canvasPage([PROBLEM, PAY]);
+  menu("toggleDocuments");
+  panel()!.onTouch(); render();
+  menu("find");
+  expect(boardBar()?.props.target).toBe("canvas");
+  expect(docBar()).toBeNull();
+});
+
+test("the document's bar closes when its document turns into a problem, and focus goes to the board", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  panel()!.onFind(); render();
+  expect(docBar()?.props.target).toBe("document");
+  const focus = vi.fn();
+  (pane() as unknown as { viewport: { current: { focus?: () => void } } }).viewport.current.focus = focus;
+  vi.stubGlobal("document", { ...document, activeElement: document.body });
+  listeners.folders!(listing([PROBLEM, PAY])); render();
+  expect(docBar()).toBeNull();
+  expect(boardBar()).toBeNull();
+  expect(panel()!.findOpen).toBe(false);
+  expect(focus).toHaveBeenCalledTimes(1);
+});
+
+test("a document turning into a problem leaves focus alone when it was somewhere else", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  panel()!.onFind(); render();
+  const focus = vi.fn();
+  (pane() as unknown as { viewport: { current: { focus?: () => void } } }).viewport.current.focus = focus;
+  vi.stubGlobal("document", { ...document, activeElement: {} });
+  listeners.folders!(listing([PROBLEM, PAY])); render();
+  expect(docBar()).toBeNull();
+  expect(focus).not.toHaveBeenCalled();
+});
+
 // Stage 2 marks: Show documents carries a document's change and shows the first changed document in doan:doc order.
 test("Show documents with a changed document is badged and shows the first changed one in meta order", async () => {
   const NOTES: DocRow = { path: ".doan/canvases/a.notes.md", title: "Notes", url: "http://127.0.0.1/t/x/_doan/doc/k/a.notes.md", rev: 0 };

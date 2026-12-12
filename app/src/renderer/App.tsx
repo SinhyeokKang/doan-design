@@ -3034,12 +3034,24 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const menuPicker = canvasPageShown && pickerReady;
   // The find bar belongs to one canvas on the shown page (following its canvas ID): another canvas, leaving the page, a
   // pick or capture mode closes it. The query is remembered for this run only.
-  // The document's bar also closes with the documents panel. One bar at a time; the query is shared.
+  // The document's bar also closes with the documents panel, or when the shown document has no page (a problem document:
+  // Find in document is disabled then, so the bar would only count nothing). One bar at a time; the query is shared.
+  const documentFindable = documentsShown && !!shownDoc?.url;
   const findHost = canvasPageShown && !overlaid && !state.picking && !state.capturing ? findHostKey(state.open) : null;
-  if (find !== null && (find.key !== findHost || (find.target === "document" && !documentsShown))) setFind(null);
+  const documentFindLost = find?.target === "document" && documentsShown && !documentFindable;
+  if (find !== null && (find.key !== findHost || (find.target === "document" && !documentsShown) || documentFindLost)) setFind(null);
+  // The disabled Find in document button cannot take the focus a closed bar gives up: the board gets it, unless it was elsewhere.
+  const lostFindFocus = useRef(false);
+  if (documentFindLost) lostFindFocus.current = true;
+  useEffect(() => {
+    if (!lostFindFocus.current) return;
+    lostFindFocus.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body || (typeof Element !== "undefined" && active instanceof Element && active.closest(".doan-docs-column") !== null)) viewport.current?.focus();
+  });
   function findCommand(name: FindCommand) {
     const allowed = findAllowed({ canvasPage: canvasPageShown, covered: overlaidRef.current, modal: live.current.modal, overlay: overlayOpen(document), picking: state.picking, capturing: state.capturing });
-    const target = findTarget(findTouched.current, documentsShown);
+    const target = findTarget(findTouched.current, documentFindable);
     const action = findMenuAction(name, { allowed, open: find?.target === target, remembered: lastFind.current });
     if (action === null || findHost === null) return;
     setFind(current => current === null || current.target !== target || action.kind === "open"
