@@ -139,7 +139,7 @@ async function canvasPage(docs: DocRow[] | undefined = [SPEC, PAY]) {
 }
 type PanelProps = Parameters<typeof DocumentsPanel>[0];
 const panel = () => find<PanelProps>(DocumentsPanel)[0]?.props;
-const pane = () => all(tree).find(element => "viewport" in element.props)!.props as { documents: { open: boolean; show(): void } | null };
+const pane = () => all(tree).find(element => "viewport" in element.props)!.props as { documents: { open: boolean; show(): void; changed?: boolean } | null };
 const menu = (name: string) => { listeners.menu!(name as never); render(); };
 const lastMenu = () => doan.setMenuState!.mock.calls.at(-1)![0] as Record<string, unknown>;
 const lastShown = () => doan.documentShown!.mock.calls.at(-1)![0] as unknown;
@@ -350,4 +350,21 @@ test("⌘F with the documents panel folded finds on the board even after the doc
   menu("toggleDocuments");
   menu("find");
   expect(boardBar()?.props.target).toBe("canvas");
+});
+
+// Stage 2 marks: Show documents carries a document's change and shows the first changed document in doan:doc order.
+test("Show documents with a changed document is badged and shows the first changed one in meta order", async () => {
+  const NOTES: DocRow = { path: ".doan/canvases/a.notes.md", title: "Notes", url: "http://127.0.0.1/t/x/_doan/doc/k/a.notes.md", rev: 0 };
+  await canvasPage([SPEC, { ...PAY, unseen: "new" }, { ...NOTES, unseen: "changed" }]);
+  expect(pane().documents).toEqual({ open: false, show: expect.any(Function), changed: true });
+  pane().documents!.show(); render();
+  expect(panel()!.open).toBe(true);
+  expect(panel()!.shown.path).toBe(PAY.path);
+});
+
+test("Show documents without a changed document keeps the remembered one", async () => {
+  await canvasPage([SPEC, PAY]);
+  pane().documents!.show(); render();
+  expect(panel()!.shown.path).toBe(SPEC.path);
+  expect(pane().documents).toEqual({ open: true, show: expect.any(Function) });
 });

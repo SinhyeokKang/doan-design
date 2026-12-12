@@ -728,6 +728,22 @@ describe("documents panel control", () => {
     expect((listedCanvases.items as { docs?: unknown }[])[0]!.docs).toEqual([{ path: doc, title: "Spec" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }]);
   });
 
+  // Stage 2: documents carry their own unread marks; an inspected canvas's read proof covers its documents as inspected.
+  it("doan_list_canvases lists a document's mark and counts it as unread; doan_mark_read marks its documents at the inspected content", async () => {
+    const markCanvas = vi.fn(async () => "marked");
+    const docFingerprint = vi.fn(async (_root: string, path: string) => path === doc ? "sha256:d" : null);
+    const { tools } = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [
+      { path: canvas, id: "a", url: "u", docs: [{ path: doc, title: "Spec", url: "d", unseen: "changed" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }] },
+      { path: ".doan/canvases/b.html", id: "b", url: "v" },
+    ] }], fingerprint: async () => ({ fingerprint: "f" }), markCanvas, docFingerprint } as unknown as Partial<ControlHost>);
+    const unread = (await call(tools.get("doan_list_canvases")!.handler, { root: "/repo", unread: true, limit: 10 })).structuredContent as { items: { path: string; readToken?: string; docs?: unknown }[] };
+    expect(unread.items.map(item => item.path)).toEqual([canvas]);
+    expect(unread.items[0]!.docs).toEqual([{ path: doc, title: "Spec", unseen: "changed" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }]);
+    await call(tools.get("doan_mark_read")!.handler, { root: "/repo", resource: "canvas", targets: [{ id: "a", readToken: unread.items[0]!.readToken }] });
+    expect(markCanvas).toHaveBeenCalledWith("/repo", canvas, "f", [{ path: doc, fingerprint: "sha256:d" }]);
+    expect(tools.get("doan_mark_read")!.config.description).toContain("documents");
+  });
+
   it("descriptions tell the documents panel's markdown documents from a canvas load", () => {
     const { tools } = registered();
     expect(tools.get("doan_change_panels")!.config.description).toContain("documents panel");

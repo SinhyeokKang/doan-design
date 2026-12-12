@@ -1,0 +1,186 @@
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { afterAll, expect, test } from "vitest";
+import { createLocalSeen } from "./canvasSeen";
+import { GRACE_MS, readGitSignal } from "./gitSignal";
+import { createReadState } from "./readState";
+import { createFingerprints, docFingerprintOf, fingerprintOf } from "./seenFingerprint";
+import { DOC_MAX_BYTES } from "./serve/docPage";
+import type { CanvasRow, DocProblem, FolderEntry } from "./view";
+
+// Documents follow the canvases' new and changed rule (canvasSeen.ts): the fingerprint is main's own read of the file
+// (never the `.md` response record a canvas can forge with fetch), keyed by the canvas ID and the document's path from
+// the canvas's folder, so moving a canvas with its documents lights nothing. Shown means shown in the panel, as main
+// proves it (the window's document iframe committed that document's page).
+const tmp = realpathSync(mkdtempSync(join(tmpdir(), "doan-read-docs-")));
+let count = 0;
+afterAll(() => { rmSync(tmp, { recursive: true, force: true }); });
+
+function project(files: Record<string, string>): string {
+  const root = join(tmp, `r${count++}`);
+  mkdirSync(join(root, ".git/refs/heads"), { recursive: true });
+  writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/main\n");
+  for (const [path, text] of Object.entries(files)) write(root, path, text);
+  return root;
+}
+const write = (root: string, path: string, text: string) => { mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); };
+
+type Docs = Record<string, (string | { path: string; problem: DocProblem })[]>;
+
+function app() {
+  const userData = join(tmp, `u${count++}`);
+  mkdirSync(userData, { recursive: true });
+  const local = createLocalSeen(join(userData, "canvas-seen.json"));
+  let entries: FolderEntry[] = [];
+  let shownDoc: { root: string; canvas: string; doc: string } | null = null;
+  let clock = 1_000_000;
+  let timers: { at: number; run: () => void }[] = [];
+  const fingerprints = createFingerprints();
+  const state = createReadState({
+    local,
+    fingerprint: fingerprints.of,
+    docFingerprint: (root, path) => fingerprints.ofDoc(join(root, path)),
+    read: async (root, ids) => (await import("./seenRecords")).readSeen(root, ids),
+    gitSignal: readGitSignal,
+    entries: () => entries,
+    shown: async () => null,
+    shownDoc: async () => shownDoc,
+    changed: () => {},
+    problem: () => {},
+    now: () => clock,
+    after: (ms, run) => { const timer = { at: clock + ms, run }; timers.push(timer); return () => { timers = timers.filter(item => item !== timer); }; },
+  });
+  // Every canvas under .doan/canvases, its ID its file name unless `ids` renames it, with the documents `docs` binds.
+  const list = async (root: string, docs: Docs, ids: Record<string, string> = {}) => {
+    const names = readdirSync(join(root, ".doan/canvases"), { recursive: true, encoding: "utf8" }).filter(name => name.endsWith(".html")).sort();
+    const canvases: CanvasRow[] = names.map(name => {
+      const path = `.doan/canvases/${name}`, stem = basename(name, ".html");
+      return { path, id: ids[stem] ?? stem, url: `http://x/${path}`, mtimeMs: statSync(join(root, path)).mtimeMs,
+        docs: (docs[path] ?? []).map(doc => typeof doc === "string" ? { path: doc, title: basename(doc), url: `http://x/doc/${doc}` } : { path: doc.path, title: basename(doc.path), problem: doc.problem }) };
+    });
+    entries = [...entries.filter(item => item.path !== root), { path: root, kind: "list", canvases, servedRev: 0 }];
+    state.listed(entries);
+    await state.idle();
+  };
+  const advance = async (ms: number) => {
+    clock += ms;
+    for (const timer of timers.filter(item => item.at <= clock)) { timers = timers.filter(item => item !== timer); timer.run(); }
+    await state.idle();
+  };
+  // Every document mark as `<canvas path> <doc path>: verdict`.
+  const marks = (root: string) => {
+    const entry = state.decorate(entries).find(item => item.path === root);
+    return Object.fromEntries((entry?.kind === "list" ? entry.canvases : []).flatMap(row => (row.docs ?? []).flatMap(doc => doc.unseen ? [[`${row.path} ${doc.path}`, doc.unseen]] : [])));
+  };
+  const show = async (value: typeof shownDoc) => { shownDoc = value; state.documentsChanged(); await state.idle(); };
+  return { state, local, list, advance, marks, show, entries: () => entries };
+}
+
+const CANVAS = ".doan/canvases/checkout.html";
+const SPEC = ".doan/canvases/checkout.spec.md";
+const NOTES = ".doan/canvases/checkout.notes.md";
+const sha = (text: string) => docFingerprintOf(Buffer.from(text));
+
+test("the first listing is the baseline; a document bound later lights new after the grace, an edit lights changed", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n", [NOTES]: "# Notes\n" });
+  const { state, list, advance, marks, local, entries } = app();
+  await list(root, { [CANVAS]: [SPEC] });
+  expect(marks(root)).toEqual({});
+  expect(local.root(root)?.docs).toEqual({ checkout: { "checkout.spec.md": { md: sha("# Spec\n") } } });
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  expect(marks(root)).toEqual({});
+  await advance(GRACE_MS);
+  expect(marks(root)).toEqual({ [`${CANVAS} ${NOTES}`]: "new" });
+  write(root, SPEC, "# Spec 2\n");
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed", [`${CANVAS} ${NOTES}`]: "new" });
+  // The canvas itself stays seen: its own mark is apart from its documents'.
+  const listed = state.decorate(entries()).find(item => item.path === root);
+  expect(listed?.kind === "list" && listed.canvases.map(row => row.unseen)).toEqual([undefined]);
+});
+
+test("a document bound right after a branch switch lights nothing", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n" });
+  const { state, list, advance, marks } = app();
+  await list(root, { [CANVAS]: [] });
+  writeFileSync(join(root, ".git/HEAD"), "ref: refs/heads/other\n");
+  state.gitChanged(root);
+  await list(root, { [CANVAS]: [SPEC] });
+  await advance(GRACE_MS);
+  expect(marks(root)).toEqual({});
+});
+
+test("shown in the open panel with main's proof is seen at the file's content; folded, another document or another canvas is not", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n", [NOTES]: "# Notes\n" });
+  const { list, marks, show, local } = app();
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  write(root, SPEC, "# Spec 2\n");
+  write(root, NOTES, "# Notes 2\n");
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  await show(null);
+  await show({ root, canvas: ".doan/canvases/other.html", doc: SPEC });
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed", [`${CANVAS} ${NOTES}`]: "changed" });
+  await show({ root, canvas: CANVAS, doc: NOTES });
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed" });
+  expect(local.root(root)?.docs?.checkout?.["checkout.notes.md"]).toEqual({ md: sha("# Notes 2\n") });
+  // While it stays shown, an edit is seen as the page draws it again.
+  write(root, NOTES, "# Notes 3\n");
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed" });
+});
+
+test("a document the panel shows as a problem is never marked seen, and one over the size limit keeps its mark", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n", [NOTES]: "# Notes\n" });
+  const { list, marks, show } = app();
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  write(root, SPEC, "# Spec 2\n");
+  rmSync(join(root, NOTES));
+  await list(root, { [CANVAS]: [SPEC, { path: NOTES, problem: "missing" }] });
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed" });
+  await show({ root, canvas: CANVAS, doc: NOTES });
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed" });
+  // Over DOC_MAX_BYTES the file is not hashed: the changed mark stays, shown or not.
+  write(root, SPEC, "x".repeat(DOC_MAX_BYTES + 1));
+  await list(root, { [CANVAS]: [SPEC, { path: NOTES, problem: "missing" }] });
+  await show({ root, canvas: CANVAS, doc: SPEC });
+  expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed" });
+});
+
+test("moving a canvas with its documents lights nothing; a shared document left where it was reads as newly bound", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n", ".doan/assets/shared.md": "# Shared\n" });
+  const { list, advance, marks } = app();
+  await list(root, { [CANVAS]: [SPEC, ".doan/assets/shared.md"] });
+  mkdirSync(join(root, ".doan/canvases/03-checkout"), { recursive: true });
+  renameSync(join(root, CANVAS), join(root, ".doan/canvases/03-checkout/checkout.html"));
+  renameSync(join(root, SPEC), join(root, ".doan/canvases/03-checkout/checkout.spec.md"));
+  await list(root, { ".doan/canvases/03-checkout/checkout.html": [".doan/canvases/03-checkout/checkout.spec.md", ".doan/assets/shared.md"] });
+  await advance(GRACE_MS);
+  // The shared document's path from the canvas's folder changed: a limit (handoff), it reads as newly bound.
+  expect(marks(root)).toEqual({ [".doan/canvases/03-checkout/checkout.html .doan/assets/shared.md"]: "new" });
+});
+
+test("Mark all as read marks a canvas's documents at the content judged, even when the canvas itself is seen", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n" });
+  const { state, list, marks, local } = app();
+  await list(root, { [CANVAS]: [SPEC] });
+  write(root, SPEC, "# Spec 2\n");
+  await list(root, { [CANVAS]: [SPEC] });
+  expect(await state.markRead(root, [{ path: CANVAS }])).toEqual([]);
+  expect(marks(root)).toEqual({});
+  expect(local.root(root)?.docs?.checkout?.["checkout.spec.md"]).toEqual({ md: sha("# Spec 2\n") });
+});
+
+test("an explicit mark-read marks documents only at their inspected content", async () => {
+  const root = project({ [CANVAS]: "<p>c</p>", [SPEC]: "# Spec\n", [NOTES]: "# Notes\n" });
+  const { state, list, marks } = app();
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  write(root, SPEC, "# Spec 2\n");
+  write(root, NOTES, "# Notes 2\n");
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  const html = fingerprintOf(readFileSync(join(root, CANVAS)), CANVAS);
+  write(root, NOTES, "# Notes 3\n");
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
+  expect(await state.markInspected(root, CANVAS, html, [{ path: SPEC, fingerprint: sha("# Spec 2\n") }, { path: NOTES, fingerprint: sha("# Notes 2\n") }])).toBe("marked");
+  expect(marks(root)).toEqual({ [`${CANVAS} ${NOTES}`]: "changed" });
+});
