@@ -17,7 +17,10 @@ test("each status block names the document, and only a render failure has Retry"
   expect(docStatus("not_markdown", ".doan/canvases/notes.txt")).toMatchObject({ path: { code: "notes.txt", after: " isn’t a .md file." }, next: "Point the doan:doc tag at a .md file." });
   expect(docStatus("unreadable", path)).toMatchObject({ title: "Can’t read this document", path: { code: "checkout.notes.md" } });
   expect(docStatus("failed", path)).toEqual({ title: "Doan couldn’t draw this document", retry: true });
-  for (const kind of ["missing", "not_served", "not_markdown", "unreadable"] as const) expect(docStatus(kind, path).retry).toBeUndefined();
+  // What the page found tells the two refusals apart; the listing's "unreadable" keeps the combined copy.
+  expect(docStatus("too_large", path)).toEqual({ title: "Can’t read this document", path: { before: "", code: "checkout.notes.md", after: " is too large to show here." }, next: "Open it in an editor." });
+  expect(docStatus("not_text", path)).toEqual({ title: "Can’t read this document", path: { before: "", code: "checkout.notes.md", after: " isn’t a text file or isn’t UTF-8 text." }, next: "Open it in an editor to check its contents." });
+  for (const kind of ["missing", "not_served", "not_markdown", "unreadable", "too_large", "not_text"] as const) expect(docStatus(kind, path).retry).toBeUndefined();
 });
 
 test("the body shows the listing's problem first, then what the page found, else the page", () => {
@@ -26,7 +29,11 @@ test("the body shows the listing's problem first, then what the page found, else
   expect(docBody({}, null)).toBe("unreadable");
   expect(docBody({ url: "u" }, null)).toBeNull();
   expect(docBody({ url: "u" }, "shown")).toBeNull();
-  for (const state of ["missing", "unreadable", "failed"] as const) expect(docBody({ url: "u" }, state)).toBe(state);
+  for (const state of ["missing", "too_large", "not_text", "failed"] as const) expect(docBody({ url: "u" }, state)).toBe(state);
+  // An unreadable listing with a page: the page says which reason, and the combined copy covers the time before it does.
+  expect(docBody({ problem: "unreadable", url: "u" }, null)).toBe("unreadable");
+  expect(docBody({ problem: "unreadable", url: "u" }, "too_large")).toBe("too_large");
+  expect(docBody({ problem: "unreadable", url: "u" }, "not_text")).toBe("not_text");
 });
 
 test("names", () => {

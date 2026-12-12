@@ -324,6 +324,12 @@ describe("canvas documents", () => {
     expect(canvasRows([{ path: ".doan/canvases/a.html", frames: [] }], folderBase)[0]!.docs).toBeUndefined();
   });
 
+  // The page asks the raw route, whose 413 or 415 tells the panel which of the reasons ls folds into "unreadable".
+  test("an unreadable document still gets its page URL, so the page can say why", () => {
+    const [row] = canvasRows([{ path: ".doan/canvases/a.html", frames: [], docs: [{ path: ".doan/canvases/log.md", title: "Log", problem: "unreadable" }] }], folderBase);
+    expect(row!.docs).toEqual([{ path: ".doan/canvases/log.md", title: "Log", problem: "unreadable", url: `${docBase}.doan/canvases/log.md` }]);
+  });
+
   test("keeps at most 32 documents, as the CLI does", () => {
     const docs = Array.from({ length: 40 }, (_, i) => ({ path: `.doan/canvases/d${i}.md`, title: `D${i}` }));
     expect(canvasRows([{ path: ".doan/canvases/a.html", frames: [], docs }], folderBase)[0]!.docs).toHaveLength(32);

@@ -161,3 +161,15 @@ test("a file change before the page listens is drawn once the page says ready", 
   await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [doc], shown: doc.path, revision: "1" });
   await expect.poll(() => frame.locator(".doc-frame").getAttribute("data-pending"), { timeout: 4_000 }).toBeNull();
 });
+
+test("an unreadable document's block says what the page found: too large, or not text", { timeout: 60_000 }, async () => {
+  const log1: Doc = { path: ".doan/canvases/checkout.log.md", title: "Event log", problem: "unreadable", url: page("too_large") };
+  const frame = await probe({ docs: [log1], shown: log1.path });
+  await expect.poll(() => frame.locator(".canvas-status-block p").first().textContent()).toBe("checkout.log.md is too large to show here.");
+  expect(await frame.locator(".canvas-status-block p").nth(1).textContent()).toBe("Open it in an editor.");
+  // The menu row keeps the listing's combined reason.
+  expect(await frame.locator(".doan-docs-title").evaluate(node => document.getElementById(node.getAttribute("aria-describedby") ?? "")?.textContent))
+    .toBe("Too large, not a text file, or not UTF-8. Open it in an editor to check its contents.");
+  await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [{ ...log1, url: page("not_text") }], shown: log1.path });
+  await expect.poll(() => frame.locator(".canvas-status-block p").first().textContent()).toBe("checkout.log.md isn’t a text file or isn’t UTF-8 text.");
+});

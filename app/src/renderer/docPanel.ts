@@ -3,10 +3,10 @@ import type { DocPageState } from "../docPage/protocol";
 import type { DocProblem, DocRow } from "../main/view";
 
 // Why a document cannot show: a problem `doan ls` reported, or what the page found when it read the file.
-export type DocUnavailable = DocProblem | "failed";
+export type DocUnavailable = DocProblem | "too_large" | "not_text" | "failed";
 
 // A status block: a title, a line around the document's path or file name (`before` + code + `after`), and the next
-// step. `doan ls` and the page only say "unreadable", never which of the three reasons, so its copy names all three.
+// step. `doan ls` says only "unreadable", so its copy names all three reasons; the page tells too large from not text.
 export interface DocStatusView { title: string; path?: { before: string; code: string; after: string }; next?: string; retry?: boolean }
 
 export function docFileName(path: string): string {
@@ -31,6 +31,8 @@ export function docStatus(unavailable: DocUnavailable, path: string): DocStatusV
       next: "Move it into .doan/ next to its canvas and update the doan:doc tag, or add its folder to Shared with canvases in Project Settings." };
     case "not_markdown": return { title: "Not a Markdown file", path: { before: "", code: name, after: " isn’t a .md file." }, next: "Point the doan:doc tag at a .md file." };
     case "unreadable": return { title: "Can’t read this document", path: { before: "", code: name, after: " is too large, isn’t a text file, or isn’t UTF-8 text." }, next: "Open it in an editor to check its contents." };
+    case "too_large": return { title: "Can’t read this document", path: { before: "", code: name, after: " is too large to show here." }, next: "Open it in an editor." };
+    case "not_text": return { title: "Can’t read this document", path: { before: "", code: name, after: " isn’t a text file or isn’t UTF-8 text." }, next: "Open it in an editor to check its contents." };
     case "failed": return { title: "Doan couldn’t draw this document", retry: true };
   }
 }
@@ -38,9 +40,11 @@ export function docStatus(unavailable: DocUnavailable, path: string): DocStatusV
 // What the body shows for the listed row and the page's last state: the page (null) or a status. A page that found the
 // file gone or unreadable says so even when the listing has not caught up; the title's mark follows the listing only.
 export function docBody(doc: Pick<DocRow, "problem" | "url">, page: DocPageState | null): DocUnavailable | null {
+  // An unreadable one has a page only to learn which reason: the combined copy until the page says.
+  if (doc.problem === "unreadable" && doc.url) return page === "too_large" || page === "not_text" ? page : "unreadable";
   if (doc.problem) return doc.problem;
   if (!doc.url) return "unreadable";
-  return page === "missing" || page === "unreadable" || page === "failed" ? page : null;
+  return page === null || page === "shown" ? null : page;
 }
 
 // The toast when the shown document leaves the canvas's doan:doc tags.

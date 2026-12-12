@@ -38,7 +38,7 @@ export interface CanvasRow {
 export type DocProblem = "missing" | "not_served" | "not_markdown" | "unreadable";
 
 // `path` and `title` as `doan ls` lists them; the app never resolves a document path itself. `url` is the document page
-// main made (serve/docPage.ts), only for a document without a problem: the panel's iframe takes no other src. `rev` moves
+// main made (serve/docPage.ts), for a document without a problem or an unreadable one: the panel's iframe takes no other src. `rev` moves
 // when the file changed (shell.ts), so the shown page fetches it again.
 export interface DocRow {
   path: string;
@@ -135,7 +135,9 @@ export function docRows(docs: unknown, baseUrl: string): DocRow[] | undefined {
     if (typeof path !== "string" || path === "" || typeof title !== "string") continue;
     const row: DocRow = { path, title };
     if (problem !== undefined) row.problem = typeof problem === "string" && PROBLEMS.has(problem) ? problem as DocProblem : "unreadable";
-    else {
+    // An unreadable document keeps its page too: the raw route's 413 or 415 tells the panel which reason (an unknown
+    // problem, read as unreadable, does not).
+    if (problem === undefined || problem === "unreadable") {
       const url = docPageUrl(baseUrl, path);
       if (url === null) row.problem = "unreadable";
       else row.url = url;

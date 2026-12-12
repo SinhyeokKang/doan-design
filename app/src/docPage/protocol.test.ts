@@ -8,6 +8,9 @@ describe("docPageMessage", () => {
   test("takes the page's messages with exactly their fields", () => {
     expect(docPageMessage({ type: "doan-doc", kind: "ready" })).toEqual({ type: "doan-doc", kind: "ready" });
     expect(docPageMessage({ type: "doan-doc", kind: "state", state: "missing", rev: 2 })).toEqual({ type: "doan-doc", kind: "state", state: "missing", rev: 2 });
+    for (const state of ["too_large", "not_text"]) expect(docPageMessage({ type: "doan-doc", kind: "state", state, rev: 0 })).toEqual({ type: "doan-doc", kind: "state", state, rev: 0 });
+    // The refusals are named apart; the old combined name is not a page state.
+    expect(docPageMessage({ type: "doan-doc", kind: "state", state: "unreadable", rev: 0 })).toBeNull();
     expect(docPageMessage({ type: "doan-doc", kind: "link", href: "other.md#a" })).toEqual({ type: "doan-doc", kind: "link", href: "other.md#a" });
     expect(docPageMessage({ type: "doan-doc", kind: "escape" })).toEqual({ type: "doan-doc", kind: "escape" });
     expect(docPageMessage({ type: "doan-doc", kind: "touch" })).toEqual({ type: "doan-doc", kind: "touch" });
@@ -58,8 +61,9 @@ describe("docFetchState", () => {
   test("reads the raw route's answers", () => {
     expect(docFetchState(200)).toBe("shown");
     expect(docFetchState(404)).toBe("missing");
-    expect(docFetchState(413)).toBe("unreadable");
-    expect(docFetchState(415)).toBe("unreadable");
+    // The two refusals stay apart so the panel can say which: too large (413), not text or not UTF-8 (415).
+    expect(docFetchState(413)).toBe("too_large");
+    expect(docFetchState(415)).toBe("not_text");
     expect(docFetchState(500)).toBe("failed");
   });
 });

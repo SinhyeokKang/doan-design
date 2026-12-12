@@ -4,8 +4,9 @@
 
 export const DOC_MESSAGE = "doan-doc";
 
-// What the page shows after a render: the document, or why not (the raw route's 404, 413/415, anything else).
-export type DocPageState = "shown" | "missing" | "unreadable" | "failed";
+// What the page shows after a render: the document, or why not (the raw route's 404, 413 too large, 415 not text or not
+// UTF-8, anything else), so the panel can say which.
+export type DocPageState = "shown" | "missing" | "too_large" | "not_text" | "failed";
 
 // Page → window. `ready`: the page listens (send `render` and `anchor` again after it, POSTMORTEM 2026-12-07 srcdoc);
 // `state` answers the render of `rev`; `link` is a click on a link, as the page rendered its href; `escape` is Esc
@@ -25,7 +26,7 @@ export type DocPageCommand =
 
 // UTF-16 code units: the longest href the link channel takes (docLinks.ts DOC_HREF_MAX).
 const HREF_MAX = 4_096;
-const STATES: ReadonlySet<string> = new Set<DocPageState>(["shown", "missing", "unreadable", "failed"]);
+const STATES: ReadonlySet<string> = new Set<DocPageState>(["shown", "missing", "too_large", "not_text", "failed"]);
 
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) && Reflect.get(value, "type") === DOC_MESSAGE ? value as Record<string, unknown> : null;
@@ -81,6 +82,7 @@ export function docImageUrl(src: string, origin: string, paths: { folder: string
 export function docFetchState(status: number): DocPageState {
   if (status === 200) return "shown";
   if (status === 404) return "missing";
-  if (status === 413 || status === 415) return "unreadable";
+  if (status === 413) return "too_large";
+  if (status === 415) return "not_text";
   return "failed";
 }
