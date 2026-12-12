@@ -210,14 +210,39 @@ function judgeV2(memory: RootMemory, reads: SeenReads, rows: readonly SeenRow[],
 // `migrated`: the root's `.doan/seen/` was read once and never again; `v2`: older memory kept until migrateRoot.
 
 export type CanvasRecord = { html: string } | { unseen: "new" | "migrated" };
+// A canvas's documents, by the canvas ID and then the document's path from the canvas's folder (as a `doan:doc` meta
+// names it), so moving a canvas with its documents keeps every key: `{md}` (content last shown) or `{unseen: "new"}`.
+export type DocRecord = { md: string } | { unseen: "new" };
+export type DocRecords = Record<string, Record<string, DocRecord>>;
 export interface RootRecord {
   migrated?: true;
   canvases: Record<string, CanvasRecord>;
+  docs?: DocRecords;
   v2?: RootMemory;
 }
 // `corrupt`: not a canvas-seen.json at all; `newer`: a later Doan's, never overwritten.
 export type LocalSeenRead = { kind: "ok"; roots: Map<string, RootRecord> } | { kind: "corrupt" | "newer" };
 
+const docRecord = (value: unknown): value is DocRecord => isObject(value) && Object.keys(value).length === 1 &&
+  ((typeof value.md === "string" && HASH.test(value.md)) || value.unseen === "new");
+// Wrong-typed canvases and entries drop on their own; an empty result is no field.
+function docRecords(value: unknown): DocRecords | undefined {
+  if (!isObject(value)) return undefined;
+  const docs: DocRecords = {};
+  for (const [id, item] of Object.entries(value)) {
+    if (!validCanvasId(id) || !isObject(item)) continue;
+    const kept = Object.fromEntries(Object.entries(item).filter(([key, record]) => key !== "" && docRecord(record)));
+    if (Object.keys(kept).length > 0) docs[id] = kept as Record<string, DocRecord>;
+  }
+  return Object.keys(docs).length > 0 ? docs : undefined;
+}
+// The real path's record wins per document; the alias's fills what it lacks.
+function mergeDocs(real: DocRecords | undefined, alias: DocRecords | undefined): DocRecords | undefined {
+  if (!real && !alias) return undefined;
+  const merged: DocRecords = { ...alias };
+  for (const [id, docs] of Object.entries(real ?? {})) merged[id] = { ...alias?.[id], ...docs };
+  return merged;
+}
 const canvasRecord = (value: unknown): value is CanvasRecord => isObject(value) && Object.keys(value).length === 1 &&
   ((typeof value.html === "string" && HASH.test(value.html)) || value.unseen === "new" || value.unseen === "migrated");
 // A canvas ID such as "constructor" must not read Object.prototype.
@@ -243,6 +268,8 @@ export function parseLocalSeen(text: string): LocalSeenRead {
     } else if (isObject(item)) {
       const canvases = Object.fromEntries(Object.entries(entries(item.canvases, canvasRecord) ?? {}).filter(([id]) => validCanvasId(id)));
       const record: RootRecord = item.migrated === true ? { migrated: true, canvases } : { canvases };
+      const docs = docRecords(item.docs);
+      if (docs) record.docs = docs;
       const memory = memoryOf(item.v2);
       if (memory) record.v2 = memory;
       roots.set(root, record);
@@ -253,7 +280,7 @@ export function parseLocalSeen(text: string): LocalSeenRead {
 
 export function localSeenText(roots: ReadonlyMap<string, RootRecord>): string {
   const value = Object.fromEntries([...roots].map(([root, record]) => [root, {
-    ...(record.migrated ? { migrated: true } : {}), canvases: record.canvases, ...(record.v2 ? { v2: record.v2 } : {}),
+    ...(record.migrated ? { migrated: true } : {}), canvases: record.canvases, ...(record.docs && Object.keys(record.docs).length > 0 ? { docs: record.docs } : {}), ...(record.v2 ? { v2: record.v2 } : {}),
   }]));
   return `${JSON.stringify({ v: 3, roots: value })}\n`;
 }
@@ -357,7 +384,9 @@ export function markRead(record: RootRecord, rows: readonly (Pick<SeenRow, "path
 // what it lacks. Migrated if either was, and then the older memory has nothing left to do.
 export function mergeRoots(real: RootRecord | undefined, alias: RootRecord): RootRecord {
   const canvases = { ...alias.canvases, ...real?.canvases };
-  if (real?.migrated || alias.migrated) return { migrated: true, canvases };
+  const docs = mergeDocs(real?.docs, alias.docs);
+  const withDocs = (record: RootRecord): RootRecord => docs ? { ...record, docs } : record;
+  if (real?.migrated || alias.migrated) return withDocs({ migrated: true, canvases });
   const v2 = alias.v2 ? mergeMemory(real?.v2, alias.v2) : real?.v2;
-  return v2 ? { canvases, v2 } : { canvases };
+  return withDocs(v2 ? { canvases, v2 } : { canvases });
 }

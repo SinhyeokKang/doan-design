@@ -46,6 +46,9 @@ export interface DocRow {
   problem?: DocProblem;
   url?: string;
   rev?: number;
+  // Set by the read state (`readState.ts`) when the document was bound, or its file changed, since it was last shown
+  // in the panel.
+  unseen?: "new" | "changed";
 }
 
 // What the read-state toast tells, with Retry: a canvas whose state could not be saved (`save`) or with a missing or

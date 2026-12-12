@@ -109,7 +109,7 @@ function registered(host: Partial<ControlHost> = {}, mode: NonNullable<ControlCa
   const tools = new Map<string, { config: { description: string; inputSchema: { safeParse(value: unknown): { success: boolean } } }; handler: Handler }>();
   const server = { registerTool: (name: string, config: never, handler: Handler) => { tools.set(name, { config, handler }); } } as unknown as McpServer;
   const operations = { run: vi.fn(), afterTurn: vi.fn(), request: vi.fn(), startFromUi: vi.fn() };
-  const full = { entries: () => [{ path: "/repo", kind: "ok" }], conversations: { list: () => [{ conversationId: "target" }] }, operations, ...host } as unknown as ControlHost;
+  const full = { entries: () => [{ path: "/repo", kind: "ok" }], conversations: { list: () => [{ conversationId: "target" }] }, operations, docFingerprint: async () => null, ...host } as unknown as ControlHost;
   new AppControl(full).register(server, () => caller(mode));
   return { tools, operations };
 }
@@ -732,13 +732,14 @@ describe("documents panel control", () => {
   it("doan_list_canvases lists a document's mark and counts it as unread; doan_mark_read marks its documents at the inspected content", async () => {
     const markCanvas = vi.fn(async () => "marked");
     const docFingerprint = vi.fn(async (_root: string, path: string) => path === doc ? "sha256:d" : null);
-    const { tools } = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [
+    const { tools, operations } = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [
       { path: canvas, id: "a", url: "u", docs: [{ path: doc, title: "Spec", url: "d", unseen: "changed" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }] },
       { path: ".doan/canvases/b.html", id: "b", url: "v" },
     ] }], fingerprint: async () => ({ fingerprint: "f" }), markCanvas, docFingerprint } as unknown as Partial<ControlHost>);
     const unread = (await call(tools.get("doan_list_canvases")!.handler, { root: "/repo", unread: true, limit: 10 })).structuredContent as { items: { path: string; readToken?: string; docs?: unknown }[] };
     expect(unread.items.map(item => item.path)).toEqual([canvas]);
     expect(unread.items[0]!.docs).toEqual([{ path: doc, title: "Spec", unseen: "changed" }, { path: ".doan/canvases/gone.md", title: "gone.md", problem: "missing" }]);
+    operations.run.mockImplementation(async (_caller: unknown, run: () => Promise<unknown>) => run());
     await call(tools.get("doan_mark_read")!.handler, { root: "/repo", resource: "canvas", targets: [{ id: "a", readToken: unread.items[0]!.readToken }] });
     expect(markCanvas).toHaveBeenCalledWith("/repo", canvas, "f", [{ path: doc, fingerprint: "sha256:d" }]);
     expect(tools.get("doan_mark_read")!.config.description).toContain("documents");

@@ -1,4 +1,4 @@
-import { absorbFirst, convertRaw, judge, markRead as markReadRecord, markShown, migrateRoot, uniqueIds, type CanvasRecord, type LocalSeen, type RootRecord, type SeenRow, type Verdict } from "./canvasSeen";
+import { absorbFirst, convertRaw, judge, markRead as markReadRecord, markShown, migrateRoot, uniqueIds, type CanvasRecord, type DocRecord, type LocalSeen, type RootRecord, type SeenRow, type Verdict } from "./canvasSeen";
 import type { HtmlFingerprint } from "./seenFingerprint";
 import { GRACE_MS, settlePending, type GitSignalEntry, type Pending } from "./gitSignal";
 import { validCanvasId, type SeenSnapshot } from "./seenRecords";
@@ -17,6 +17,11 @@ export interface ReadStateDeps {
   entries(): readonly FolderEntry[];
   // The hash of the bytes the canvas page shows for this row, or null while that is not proven (seenProof.ts).
   shown(root: string, row: CanvasRow): Promise<string | null>;
+  // A bound document's fingerprint by its listed path (seenFingerprint.ts ofDoc), null when it cannot be read or is
+  // larger than the panel shows. None by default.
+  docFingerprint?(root: string, path: string): Promise<string | null>;
+  // The document the main window's open panel shows, as main proves it (its document iframe committed that page), or null.
+  shownDoc?(): Promise<{ root: string; canvas: string; doc: string } | null>;
   // The rows' marks moved: send the list again.
   changed(): void;
   // A failure found while the person did not ask for it, for the window to toast when it is on that project.
@@ -27,8 +32,9 @@ export interface ReadStateDeps {
 }
 
 export interface ReadState {
-  // Records only this inspected fingerprint, without navigating or claiming visible-document proof.
-  markInspected(root: string, path: string, fingerprint: string): Promise<"marked" | "changed" | "missing" | "failed">;
+  // Records only this inspected fingerprint, without navigating or claiming visible-document proof; with `docs`, each
+  // document whose file still holds its inspected fingerprint too.
+  markInspected(root: string, path: string, fingerprint: string, docs?: readonly { path: string; fingerprint: string }[]): Promise<"marked" | "changed" | "missing" | "failed">;
   // The entries with `unseen` and `saveFailed` from the last verdicts. Synchronous: verdicts are worked out after each
   // listing and `changed` says when they moved.
   decorate(entries: readonly FolderEntry[]): FolderEntry[];
@@ -72,6 +78,11 @@ interface Run {
   history: GitSignalEntry[];
   timer?: { at: number; cancel: () => void } | undefined;
   failures: Map<string, Failure>;
+  // Documents, as canvases above but keyed `<canvas ID>\n<path from the canvas's folder>`; `docs` by canvas path, then
+  // document path.
+  docs: Map<string, Map<string, { verdict: Verdict | undefined; fingerprint: string | null }>>;
+  docBaseline: Set<string>;
+  docPending: Map<string, Pending>;
 }
 // The canvas page's current canvas. `failed`: a write for it failed in this showing, so it is not tried again until the
 // canvas is shown again or Retry.
@@ -80,6 +91,21 @@ interface Intent { root: string; path: string; failed: boolean }
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const recordOf = (record: RootRecord, id: string): CanvasRecord | undefined => Object.hasOwn(record.canvases, id) ? record.canvases[id] : undefined;
 const withRecord = (record: RootRecord, id: string, value: CanvasRecord): RootRecord => ({ ...record, canvases: { ...record.canvases, [id]: value } });
+// A document's key under its canvas ID: its path from the canvas's folder, which a move of both keeps. Listed paths are
+// repo-relative with `/` on every platform.
+function docKey(canvas: string, doc: string): string {
+  const from = canvas.split("/").slice(0, -1), to = doc.split("/");
+  let same = 0;
+  while (same < from.length && same < to.length - 1 && from[same] === to[same]) same++;
+  return [...Array<string>(from.length - same).fill(".."), ...to.slice(same)].join("/");
+}
+const docRecordOf = (record: RootRecord, id: string, key: string): DocRecord | undefined => {
+  const docs = record.docs && Object.hasOwn(record.docs, id) ? record.docs[id] : undefined;
+  return docs && Object.hasOwn(docs, key) ? docs[key] : undefined;
+};
+const withDoc = (record: RootRecord, id: string, key: string, value: DocRecord): RootRecord =>
+  ({ ...record, docs: { ...record.docs, [id]: { ...(record.docs && Object.hasOwn(record.docs, id) ? record.docs[id] : {}), [key]: value } } });
+interface DocSeenRow { canvas: string; id: string | undefined; path: string; key: string; fingerprint: string | null }
 
 const MAX_TARGETS = 10_000;
 // A Mark all as read request from the window, or null.
@@ -121,7 +147,7 @@ export function createReadState(deps: ReadStateDeps): ReadState {
   const runOf = (root: string): Run => {
     let run = runs.get(root);
     if (!run) {
-      run = { queue: Promise.resolve(), evaluateQueued: false, judged: false, rows: new Map(), absorbed: false, baseline: new Set(), pending: new Map(), history: [], failures: new Map() };
+      run = { queue: Promise.resolve(), evaluateQueued: false, judged: false, rows: new Map(), absorbed: false, baseline: new Set(), pending: new Map(), history: [], failures: new Map(), docs: new Map(), docBaseline: new Set(), docPending: new Map() };
       runs.set(root, run);
     }
     return run;
@@ -144,7 +170,11 @@ export function createReadState(deps: ReadStateDeps): ReadState {
     if (failure?.kind === "id" || (failure?.kind === "save" && (stillShown || failure.hash === state?.fingerprint))) return { unseen, saveFailed: failure.kind };
     return { unseen };
   };
-  const decoration = (run: Run, root: string) => JSON.stringify([...run.rows.keys()].map(path => [path, marks(run, root, path)]));
+  const docMark = (run: Run, canvas: string, doc: string): "new" | "changed" | undefined => {
+    const verdict = run.docs.get(canvas)?.get(doc)?.verdict;
+    return verdict === "new" || verdict === "changed" ? verdict : undefined;
+  };
+  const decoration = (run: Run, root: string) => JSON.stringify([...run.rows.keys()].map(path => [path, marks(run, root, path), [...run.docs.get(path)?.keys() ?? []].map(doc => docMark(run, path, doc) ?? "")]));
   // Moves the canvas page's current canvas, telling the window when that ends a failed showing's failure dot. Only the
   // old canvas's root can move: a new or cleared showing has failed nothing yet.
   const moveIntent = (change: () => void) => {
@@ -167,14 +197,15 @@ export function createReadState(deps: ReadStateDeps): ReadState {
   // Keeps what a later settle can still compare with: the entries from GRACE_MS before the oldest pending ID (or now),
   // and the one entry before them, the value a change in that window is compared against.
   const pruneHistory = (run: Run, at: number) => {
-    const from = Math.min(at, ...[...run.pending.values()].map(item => item.appearedAt)) - GRACE_MS;
+    const from = Math.min(at, ...[...run.pending.values(), ...run.docPending.values()].map(item => item.appearedAt)) - GRACE_MS;
     let keep = 0;
     for (let i = 0; i < run.history.length; i++) if (run.history[i]!.at < from) keep = i;
     run.history.splice(0, keep);
   };
   // Runs the root's evaluation again when its oldest pending ID's grace ends.
   const armTimer = (run: Run, root: string, at: number) => {
-    const due = run.pending.size === 0 ? undefined : Math.min(...[...run.pending.values()].map(item => item.appearedAt)) + GRACE_MS;
+    const waiting = [...run.pending.values(), ...run.docPending.values()];
+    const due = waiting.length === 0 ? undefined : Math.min(...waiting.map(item => item.appearedAt)) + GRACE_MS;
     if (run.timer?.at === due) return;
     run.timer?.cancel();
     run.timer = undefined;
@@ -191,6 +222,12 @@ export function createReadState(deps: ReadStateDeps): ReadState {
       const read = row.error ? null : await deps.fingerprint(root, row.path);
       return { path: row.path, id: row.id, mtimeMs: row.mtimeMs, fingerprint: read?.fingerprint ?? null, raw: read?.raw ?? null };
     }));
+    const docFingerprint = deps.docFingerprint;
+    const docRows: DocSeenRow[] = (await Promise.all(entry.canvases.map(row => Promise.all((row.docs ?? []).map(async (doc): Promise<DocSeenRow> => ({
+      canvas: row.path, id: row.id, path: doc.path, key: docKey(row.path, doc.path),
+      // A document the listing finds a problem with shows nothing of its content: it is never read, so it keeps its mark.
+      fingerprint: doc.problem !== undefined || docFingerprint === undefined ? null : await docFingerprint(root, doc.path),
+    })))))).flat();
     if (runs.get(root) !== run) return;
     const stored = deps.local.root(root);
     let record: RootRecord = stored ?? { canvases: {} };
@@ -202,12 +239,13 @@ export function createReadState(deps: ReadStateDeps): ReadState {
         const snapshot = await deps.read(root, uniqueIds(rows));
         if (runs.get(root) !== run) return;
         record = migrateRoot(v2, snapshot, rows, row => lastOf(run, row) ?? (row.id === undefined ? undefined : v2.known[row.id]));
-      } else record = { migrated: true, canvases: record.canvases };
+      } else record = { migrated: true, canvases: record.canvases, ...(record.docs ? { docs: record.docs } : {}) };
     }
     record = convertRaw(record, rows);
     const at = now();
     observeGit(run, root, at);
     const ids = uniqueIds(rows);
+    const firstListing = !run.absorbed;
     if (!run.absorbed) {
       record = absorbFirst(record, rows);
       run.absorbed = true;
@@ -234,6 +272,28 @@ export function createReadState(deps: ReadStateDeps): ReadState {
       else if (fingerprint !== null) record = withRecord(record, id, { html: fingerprint });
       else run.baseline.add(id);
     }
+    // Documents, by the same rule: the first listing is the baseline, a later one waits its grace unless git explains it.
+    const docKeys = new Set<string>();
+    for (const doc of docRows) {
+      if (doc.id === undefined || !ids.has(doc.id)) continue;
+      const slot = `${doc.id}\n${doc.key}`;
+      docKeys.add(slot);
+      if (docRecordOf(record, doc.id, doc.key) || run.docPending.has(slot)) continue;
+      if (firstListing || run.docBaseline.has(slot)) {
+        if (doc.fingerprint !== null) { record = withDoc(record, doc.id, doc.key, { md: doc.fingerprint }); run.docBaseline.delete(slot); }
+        else run.docBaseline.add(slot);
+      } else run.docPending.set(slot, { appearedAt: at });
+    }
+    for (const [slot, pending] of run.docPending) {
+      const doc = docRows.find(item => item.id !== undefined && `${item.id}\n${item.key}` === slot);
+      if (!doc?.id || !docKeys.has(slot) || docRecordOf(record, doc.id, doc.key)) { run.docPending.delete(slot); continue; }
+      const outcome = settlePending(pending, run.history, at);
+      if (outcome === "pending") continue;
+      run.docPending.delete(slot);
+      if (outcome === "new") record = withDoc(record, doc.id, doc.key, { unseen: "new" });
+      else if (doc.fingerprint !== null) record = withDoc(record, doc.id, doc.key, { md: doc.fingerprint });
+      else run.docBaseline.add(slot);
+    }
     pruneHistory(run, at);
     armTimer(run, root, at);
     // A record this device cannot save stays in memory for the run: the next run's first listing is a baseline again.
@@ -241,6 +301,19 @@ export function createReadState(deps: ReadStateDeps): ReadState {
     const verdicts = judge(record, rows, row => lastOf(run, row));
     const before = run.judged ? decoration(run, root) : null;
     run.rows = new Map(rows.map(row => [row.path, { verdict: verdicts.get(row.path), fingerprint: row.fingerprint }]));
+    const lastDocs = run.docs;
+    run.docs = new Map();
+    for (const doc of docRows) {
+      const last = lastDocs.get(doc.canvas)?.get(doc.path)?.verdict;
+      const kept = doc.id !== undefined && ids.has(doc.id) ? docRecordOf(record, doc.id, doc.key) : undefined;
+      const unique = doc.id !== undefined && ids.has(doc.id);
+      // Like a canvas: no unique ID or unreadable content keeps the last verdict; no record yet (pending) shows nothing.
+      const verdict: Verdict | undefined = !unique ? last : kept === undefined ? undefined : "unseen" in kept ? "new"
+        : doc.fingerprint === null ? last : doc.fingerprint === kept.md ? "seen" : "changed";
+      let canvasDocs = run.docs.get(doc.canvas);
+      if (!canvasDocs) { canvasDocs = new Map(); run.docs.set(doc.canvas, canvasDocs); }
+      canvasDocs.set(doc.path, { verdict, fingerprint: doc.fingerprint });
+    }
     run.judged = true;
     for (const path of [...run.failures.keys()]) if (run.rows.get(path)?.verdict === "seen") run.failures.delete(path);
     if (before !== decoration(run, root)) deps.changed();
@@ -308,6 +381,29 @@ export function createReadState(deps: ReadStateDeps): ReadState {
     await enqueue(current.root, async () => { await mark(current.root, current.path, hash, false, current); });
   };
 
+  // The document the open panel shows, proven by main, is recorded at the content main read from its file: what the page
+  // draws while the file moves on is drawn again at once, so the disk's content is the one the person sees.
+  const markDocOnce = async (): Promise<void> => {
+    const shown = await deps.shownDoc?.();
+    if (!shown) return;
+    const entry = listEntry(shown.root), run = runs.get(shown.root);
+    const row = entry?.canvases.find(item => item.path === shown.canvas);
+    const doc = row?.docs?.find(item => item.path === shown.doc);
+    const state = run?.docs.get(shown.canvas)?.get(shown.doc);
+    if (!entry || !run?.judged || !row || !doc || !state || state.verdict === "seen" || state.fingerprint === null) return;
+    const fingerprint = state.fingerprint;
+    await enqueue(shown.root, async () => {
+      const record = deps.local.root(shown.root);
+      if (!record || row.id === undefined || !uniqueIds(entry.canvases).has(row.id) || run.docs.get(shown.canvas)?.get(shown.doc)?.fingerprint !== fingerprint) return;
+      const key = docKey(row.path, doc.path);
+      // A failed save keeps the dot; the next proof tries again.
+      if (!deps.local.commit(shown.root, withDoc(record, row.id, key, { md: fingerprint }))) return;
+      run.docPending.delete(`${row.id}\n${key}`);
+      run.docBaseline.delete(`${row.id}\n${key}`);
+      await evaluate(shown.root);
+    });
+  };
+
   // One pass at a time; a call during a pass runs one more pass after it, so the latest proof is never missed.
   function tryMark(): Promise<void> {
     if (marking) {
@@ -319,6 +415,7 @@ export function createReadState(deps: ReadStateDeps): ReadState {
         do {
           markAgain = false;
           await markOnce();
+          await markDocOnce();
         // oxlint-disable-next-line typescript/no-unnecessary-condition -- tryMark() sets this while markOnce awaits
         } while (markAgain);
       } finally {
@@ -327,6 +424,25 @@ export function createReadState(deps: ReadStateDeps): ReadState {
     })();
     return marking;
   }
+
+  // Records the unread documents of the canvas at `canvasPath` at the content judged, or only those whose judged content is
+  // `inspected`'s (an explicit mark-read). The same record when nothing is recorded; `slots` to drop from the waits.
+  const readDocs = (record: RootRecord, run: Run, entry: ListEntry, canvasPath: string, inspected?: ReadonlyMap<string, string>): { record: RootRecord; slots: string[] } => {
+    const row = entry.canvases.find(item => item.path === canvasPath);
+    if (row?.id === undefined || !uniqueIds(entry.canvases).has(row.id)) return { record, slots: [] };
+    let next = record;
+    const slots: string[] = [];
+    for (const doc of row.docs ?? []) {
+      const state = run.docs.get(row.path)?.get(doc.path);
+      if (!state || state.fingerprint === null || state.verdict === "seen") continue;
+      if (inspected !== undefined && inspected.get(doc.path) !== state.fingerprint) continue;
+      const key = docKey(row.path, doc.path);
+      next = withDoc(next, row.id, key, { md: state.fingerprint });
+      slots.push(`${row.id}\n${key}`);
+    }
+    return { record: next, slots };
+  };
+  const settledDocs = (run: Run, slots: readonly string[]) => { for (const slot of slots) { run.docPending.delete(slot); run.docBaseline.delete(slot); } };
 
   // The root's local record stays: registering it again compares with it.
   const forget = (root: string) => {
@@ -367,9 +483,14 @@ export function createReadState(deps: ReadStateDeps): ReadState {
         let touched = false;
         const canvases = entry.canvases.map(row => {
           const mark = marks(run, entry.path, row.path);
-          if (!mark.unseen) return row;
+          const docs = row.docs?.map(doc => {
+            const unseen = docMark(run, row.path, doc.path);
+            return unseen ? { ...doc, unseen } : doc;
+          });
+          const docsTouched = docs !== undefined && docs.some((doc, i) => doc !== row.docs?.[i]);
+          if (!mark.unseen && !docsTouched) return row;
           touched = true;
-          return { ...row, ...mark };
+          return docsTouched ? { ...row, ...mark, docs } : { ...row, ...mark };
         });
         // oxlint-disable-next-line typescript/no-unnecessary-condition -- the map callback sets this
         return touched ? { ...entry, canvases } : entry;
@@ -406,7 +527,7 @@ export function createReadState(deps: ReadStateDeps): ReadState {
       return true;
     },
     // Marks only the inspected canvas fingerprint and preserves any later content change.
-    async markInspected(root, path, fingerprint) {
+    async markInspected(root, path, fingerprint, docs = []) {
       let outcome: "marked" | "changed" | "missing" | "failed" = "missing";
       if (!listEntry(root)) return outcome;
       await enqueue(root, async () => {
@@ -417,11 +538,26 @@ export function createReadState(deps: ReadStateDeps): ReadState {
         const current = await deps.fingerprint(root, path);
         if (!current || current.fingerprint !== fingerprint) { outcome = "changed"; return; }
         outcome = await mark(root, path, fingerprint, true, null) ? "marked" : "failed";
+        if (outcome !== "marked" || docs.length === 0) return;
+        // Each document only while its file still holds the inspected content: a later edit stays unread.
+        const run = runs.get(root), record = deps.local.root(root), now = listEntry(root);
+        if (!run || !record || !now) return;
+        const unchanged = new Map<string, string>();
+        for (const doc of docs) {
+          const read = deps.docFingerprint ? await deps.docFingerprint(root, doc.path) : null;
+          if (read !== null && read === doc.fingerprint) unchanged.set(doc.path, read);
+        }
+        const read = readDocs(record, run, now, path, unchanged);
+        if (read.record === record) return;
+        if (!deps.local.commit(root, read.record)) { outcome = "failed"; return; }
+        settledDocs(run, read.slots);
+        await evaluate(root);
       });
       return outcome;
     },
     documentsChanged() {
-      if (intent && !intent.failed) void tryMark();
+      // The canvas's proof waits for a new showing after a failure; a document's never does.
+      void tryMark();
     },
     async retry(value) {
       if (!isObject(value) || typeof value.root !== "string" || (value.path !== undefined && typeof value.path !== "string")) return false;
@@ -448,10 +584,22 @@ export function createReadState(deps: ReadStateDeps): ReadState {
         const rows = entry.canvases.map(row => ({ path: row.path, id: row.id, fingerprint: run.rows.get(row.path)?.fingerprint ?? null, unseen: marks(run, root, row.path).unseen !== undefined }));
         const result = markReadRecord(record, rows, targets);
         const recorded = rows.filter(row => row.unseen && row.id !== undefined && row.fingerprint !== null && recordOf(result.record, row.id) !== recordOf(record, row.id));
-        if (result.record !== record && !deps.local.commit(root, result.record)) {
-          failed = [...result.failed, ...recorded.map(row => ({ path: row.path, hash: row.fingerprint! }))];
+        // A target's documents too, each at the content judged, whether or not the canvas itself is unread.
+        let next = result.record;
+        const slots: string[] = [];
+        const withDocs: string[] = [];
+        for (const target of targets) {
+          const read = readDocs(next, run, entry, target.path);
+          if (read.record !== next) withDocs.push(target.path);
+          next = read.record;
+          slots.push(...read.slots);
+        }
+        if (next !== record && !deps.local.commit(root, next)) {
+          const again = [...result.failed, ...recorded.map(row => ({ path: row.path, hash: row.fingerprint! }))];
+          failed = [...again, ...withDocs.filter(path => !again.some(item => item.path === path)).map(path => ({ path }))];
           return;
         }
+        settledDocs(run, slots);
         failed = result.failed;
         for (const row of recorded) {
           run.pending.delete(row.id!);

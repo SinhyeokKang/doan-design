@@ -9,6 +9,7 @@ import type { DocFindHost } from "./docFind";
 import { docBody, docReason, docStatus } from "./docPanel";
 import { LOADING_DELAY_MS } from "./ConversationThread";
 import { retryButton } from "./ListRetryButton";
+import { SlotMark } from "./SlotMark";
 import { NameTip } from "./NameTip";
 import type { PanelBounds } from "./rightPanelSize";
 import { Tooltip, TooltipContent, TooltipEscape, TooltipTrigger } from "./components/ui/tooltip";
@@ -72,10 +73,13 @@ function DocumentsTitle({ panelOpen, docs, shown, canvasName, onChoose, describe
   // it floats over the board and Radix keeps the page modal.
   if (!panelOpen && menuOpen) setMenuOpen(false);
   const Lead = shown.problem ? FileWarning : FileText;
+  // The shown document is seen as it shows; the title carries another document's change.
+  const another = docs.some(doc => doc.path !== shown.path && doc.unseen);
   return <span className="ov-title-wrap doan-conv-title">
     <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
       <NameTip text={shown.title}><DropdownMenu.Trigger asChild><button type="button" className="ov-title doan-button doan-docs-title" data-ui-size="sm" data-ui-variant="trigger" aria-describedby={describedBy}>
-        <Lead className={shown.problem ? "lead warn" : "lead"} aria-hidden="true" /><span>{shown.title}</span><ChevronDown className="chev" aria-hidden="true" /></button></DropdownMenu.Trigger></NameTip>
+        <Lead className={shown.problem ? "lead warn" : "lead"} aria-hidden="true" /><span>{shown.title}</span>
+        {another && <SlotMark slot={{ kind: "canvas", label: "Another document changed" }} />}<ChevronDown className="chev" aria-hidden="true" /></button></DropdownMenu.Trigger></NameTip>
       <TooltipEscape value={() => setMenuOpen(false)}><DropdownMenu.Portal><DropdownMenu.Content className="doan-floating doan-menu conv-menu doan-docs-menu" aria-label={`Documents on ${canvasName}`} align="start" sideOffset={4} collisionPadding={8}>
         <DropdownMenu.Label className="doan-menu-head">{`Documents on ${canvasName}`}</DropdownMenu.Label>
         <DropdownMenu.RadioGroup value={shown.path} onValueChange={onChoose}>
@@ -83,7 +87,8 @@ function DocumentsTitle({ panelOpen, docs, shown, canvasName, onChoose, describe
             const Mark = doc.problem ? FileWarning : FileText;
             return <div key={doc.path} className="conv-row">
               <DropdownMenu.RadioItem value={doc.path} textValue={doc.title} className={`doan-menu-item conv-item${doc.path === shown.path ? " current" : ""}`}>
-                <span className="cv-head"><Mark className={doc.problem ? "warn" : undefined} aria-hidden="true" /><b className="t">{doc.title}</b></span>
+                <span className="cv-head"><Mark className={doc.problem ? "warn" : undefined} aria-hidden="true" /><b className="t">{doc.title}</b>
+                  {doc.unseen && doc.path !== shown.path && <SlotMark slot={{ kind: "canvas", label: doc.unseen === "new" ? `${doc.title} is new` : `${doc.title} changed since you last viewed it` }} />}</span>
                 <span className={doc.problem ? "conv-preview warn" : "conv-preview"}>{doc.problem ? docReason(doc.problem) : doc.path}</span>
               </DropdownMenu.RadioItem>
             </div>;

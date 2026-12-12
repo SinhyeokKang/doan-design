@@ -252,7 +252,8 @@ test("a changed or new document carries the dot on its menu row; the title carri
   const frame = await probe({ docs: [{ ...SPEC, unseen: "changed" }, states, decisions] as Doc[], shown: SPEC.path });
   const title = frame.locator(".doan-docs-title .row-slot.unseen");
   expect(await title.getAttribute("aria-label")).toBe("Another document changed");
-  await frame.locator(".doan-docs-title").click();
+  // By key, as the other menu tests open it: a press lands wherever the last test left the pointer.
+  await frame.locator(".doan-docs-title").press("Enter");
   await frame.locator('[role="menu"]').waitFor();
   expect(await frame.getByRole("menuitemradio").evaluateAll(rows => rows.map(row => row.querySelector(".row-slot.unseen")?.getAttribute("aria-label") ?? null)))
     .toEqual([null, "States and copy changed since you last viewed it", "Decisions is new"]);

@@ -66,7 +66,10 @@ export interface ControlHost {
   // doan_get_context's sidebar section, from the renderer's last snapshot (sidebarSnapshot.ts).
   sidebar(): unknown;
   fingerprint(root: string, path: string): Promise<HtmlFingerprint | null>;
-  markCanvas(root: string, path: string, fingerprint: string): Promise<string>;
+  // `docs`: the canvas's documents at the content the read proof inspected; each is marked only while its file holds it.
+  markCanvas(root: string, path: string, fingerprint: string, docs: { path: string; fingerprint: string }[]): Promise<string>;
+  // A bound document's fingerprint as main reads its file (seenFingerprint.ts ofDoc).
+  docFingerprint(root: string, path: string): Promise<string | null>;
   document(root: string, path: string): Promise<{ generation: string; fingerprint: string | null } | null>;
   inspect(root: string, path: string, selector: string): Promise<unknown>;
   trash: CanvasTrash;
@@ -190,7 +193,7 @@ function chunks(key: string, value: unknown, seq?: number): RecordChunk[] {
 export class AppControl {
   private conversations = new ControlPages<Row>();
   private records = new ControlPages<RecordChunk>();
-  private canvases = new ControlPages<{ root: string; path: string; id?: string; width?: number; frames?: { id: string; title?: string }[]; unseen?: string; fingerprint: string | null }>();
+  private canvases = new ControlPages<{ root: string; path: string; id?: string; width?: number; frames?: { id: string; title?: string }[]; unseen?: string; fingerprint: string | null; docFingerprints: { path: string; fingerprint: string }[] }>();
   readonly reads = new ControlReads();
   constructor(readonly host: ControlHost) {}
 
@@ -495,7 +498,7 @@ export class AppControl {
           return { status: items.every(item => item.outcome === "deleted") ? "completed" : "partial", data: { items } };
         });
       });
-    tool("doan_mark_read", "Only when the person asks. Mark only inspected conversation sequences or canvas content fingerprints read. Later events or edits remain unread.",
+    tool("doan_mark_read", "Only when the person asks. Mark only inspected conversation sequences or canvas content fingerprints read; a canvas's read proof also covers its attached markdown documents as inspected. Later events or edits remain unread.",
       { root, resource: z.enum(["conversation", "canvas"]), targets: z.array(z.object({ id, readToken: z.string().uuid() }).strict()).min(1).max(100) }, operationOutput, false, (args, caller) => {
         this.project(args.root);
         return this.host.operations.run(caller, async () => {
@@ -505,7 +508,7 @@ export class AppControl {
             const read = this.reads.resolve(caller.conversationId, target.readToken, args.resource, args.root, target.id);
             if (read.kind === "conversation") {
               this.conversation(args.root, target.id); this.host.conversations.markSeen(target.id, read.seq); items.push({ id: target.id, outcome: "marked", throughSeq: read.seq });
-            } else items.push({ id: target.id, outcome: await this.host.markCanvas(args.root, read.path, read.fingerprint) });
+            } else items.push({ id: target.id, outcome: await this.host.markCanvas(args.root, read.path, read.fingerprint, read.docs ?? []) });
           } catch (error) { items.push({ id: target.id, outcome: "blocked", error: refused(error).error }); }
         }
         return { status: items.every(item => item.outcome === "marked") ? "completed" : "partial", data: { items } };
@@ -575,15 +578,19 @@ export class AppControl {
         const entry = this.project(args.root); if (entry.kind !== "list") throw new Error("project_not_open");
         const { cursor, ...query } = args;
         const folder = args.folder && canvasPath(args.root, args.folder.replace(/\/$/, ""));
-        const rows = entry.canvases.filter(row => (!folder || row.path.startsWith(folder + "/")) && (!args.query || row.path.toLowerCase().includes(args.query.toLowerCase())) && (args.unread === undefined || !!row.unseen === args.unread));
+        // A canvas whose documents changed is unread too.
+        const unread = (row: (typeof entry.canvases)[number]) => !!row.unseen || !!row.docs?.some(doc => doc.unseen);
+        const rows = entry.canvases.filter(row => (!folder || row.path.startsWith(folder + "/")) && (!args.query || row.path.toLowerCase().includes(args.query.toLowerCase())) && (args.unread === undefined || unread(row) === args.unread));
         const inspected = cursor ? [] : await Promise.all(rows.map(async row => {
           const hash = await this.host.fingerprint(args.root, row.path);
           return { root: args.root, path: row.path, ...(row.id ? { id: row.id } : {}), ...(row.width ? { width: row.width } : {}), ...(row.frames ? { frames: row.frames } : {}), ...(row.unseen ? { unseen: row.unseen } : {}),
-            ...(row.docs ? { docs: row.docs.map(doc => ({ path: doc.path, title: doc.title, ...(doc.problem ? { problem: doc.problem } : {}) })) } : {}), fingerprint: hash?.fingerprint ?? null };
+            ...(row.docs ? { docs: row.docs.map(doc => ({ path: doc.path, title: doc.title, ...(doc.problem ? { problem: doc.problem } : {}), ...(doc.unseen ? { unseen: doc.unseen } : {}) })) } : {}), fingerprint: hash?.fingerprint ?? null,
+            docFingerprints: row.id ? (await Promise.all((row.docs ?? []).filter(doc => !doc.problem).map(async doc => ({ path: doc.path, fingerprint: await this.host.docFingerprint(args.root, doc.path) }))))
+              .flatMap(doc => doc.fingerprint === null ? [] : [{ path: doc.path, fingerprint: doc.fingerprint }]) : [] };
         }));
         const result = this.canvases.read(caller.conversationId, JSON.stringify(query), () => inspected, args.limit, cursor);
-        return { ...result, items: result.items.map(row => ({ ...row, ...(row.id && row.fingerprint && entry.canvases.filter(other => other.id === row.id).length === 1 ? {
-          readToken: this.reads.capture(caller.conversationId, { kind: "canvas", root: args.root, id: row.id, path: row.path, fingerprint: row.fingerprint }),
+        return { ...result, items: result.items.map(({ docFingerprints, ...row }) => ({ ...row, ...(row.id && row.fingerprint && entry.canvases.filter(other => other.id === row.id).length === 1 ? {
+          readToken: this.reads.capture(caller.conversationId, { kind: "canvas", root: args.root, id: row.id, path: row.path, fingerprint: row.fingerprint, docs: docFingerprints }),
         } : {}) })) };
       });
     tool("doan_inspect_trash", `Inspect fixed canvas paths (relative to the project or absolute) for a later confirmed ${trash} request. The returned state binds file identity and bytes; busy or unsafe files are refused.`,

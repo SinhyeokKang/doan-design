@@ -2969,6 +2969,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   useLayoutEffect(() => { docsBefore.current = { key: docsKey, listed: docsRow !== undefined, empty: canvasDocs.length === 0 }; });
   const documentsShown = documentsAvailable && documentsPanel.open && !(docsKey !== null && docsHeld.current.has(docsKey));
   const documentsShownRef = useRef(documentsShown); documentsShownRef.current = documentsShown;
+  // Folded, Show documents carries a document's change and shows the first changed one in doan:doc order.
+  const changedDoc = documentsShown ? undefined : canvasDocs.find(doc => doc.unseen !== undefined);
   // A document that left the shown canvas's tags: the next one shows and, while the panel is open, the toast names it;
   // focus in the panel goes to its title, or to the board when none is left.
   // Only a change seen on this canvas is told: a document that left while another canvas showed hands over quietly.
@@ -3885,7 +3887,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     <CanvasPane navigation={card && loadedRoot ? { card, root: loadedRoot, homeDirectory, slots: shellSlots, worktree: switchCanvasWorktree } : null}
       viewport={viewport} board={board} overlay={overlay} dragLayer={dragLayer} state={state} view={canvasView.current} command={command} covered={overview !== null || overlaid} overlaid={overlaid}
       zoomTo={scale => controller.current?.zoomTo(scale)} onToolbarEscape={event => controller.current?.toolbarEscape(event)} selectFrame={(index, id) => controller.current?.selectFrame(index, id)} conversation={{ open: rightPanel.open, show: showPanel, badge: panelBadge }}
-      documents={documentsAvailable ? { open: documentsShown, show: () => foldDocuments(true, "title") } : null}
+      documents={documentsAvailable ? { open: documentsShown, show: () => { if (changedDoc) chooseDoc(changedDoc.path); foldDocuments(true, "title"); }, ...(changedDoc ? { changed: true } : {}) } : null}
       inspector={{ open: inspectorPanel.open, fits: canvasPanels.inspectorFits, show: () => foldInspector(true), focused: node => { inspectorShowFocused.current = node; } }}
       agent={{ list: state.open ? run.listState(state.open.folder) : undefined, shown: canvasRun.current!.showing()?.conversationId ?? null, canvas: workingCanvas(state.open, state.unlisted, entry), buddy: buddySelection.shown, running: screen === "workspace" && overview === null, work, entries,
         conversationWork, frames: state.layout?.frames ?? null, onWork: target => controller.current?.setWork(target),

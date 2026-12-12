@@ -109,7 +109,7 @@ import { senderAllowed, type WindowKind } from "./senderAllowed";
 import { usagePublisher, usageVisible } from "./usageWindows";
 import { INSTALL_URLS, notificationSettingsUrl, parseExternalTarget, type SettingsPageTarget } from "./settings";
 import { createInstallOpener } from "./installCommand";
-import { startShell, type Shell, type ProjectInitResult } from "./shell";
+import { docFile, startShell, type Shell, type ProjectInitResult } from "./shell";
 import { guardLoopback } from "./serve/loopback";
 import { underDocSegment } from "./serve/docPage";
 import { refusesRemoteDebugging } from "./remoteDebugging";
@@ -125,7 +125,7 @@ import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiSta
 import { linkTarget } from "./openLink";
 import { DOC_BUNDLE } from "./docBundle";
 import { docFrameProven, docLinkDecision, docLinkRequest, docOfLink, type DocLinkAnswer } from "./docChannel";
-import { activeDoc, sendViewing, shownDocReport, type ShownDocReport } from "./shownDoc";
+import { activeDoc, listedShownDoc, sendViewing, shownDocReport, type ShownDocReport } from "./shownDoc";
 import { promptViewing } from "./conversation/prompt";
 import { linksInArgv, openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
 import { sidebarSection } from "./sidebarSnapshot";
@@ -1044,6 +1044,10 @@ async function start(): Promise<void> {
   canvasSeen = seenStore;
   const fingerprints = createFingerprints();
   let shellEntries: () => FolderEntry[] = () => [];
+  const docFingerprint = (root: string, path: string): Promise<string | null> => {
+    const entry = shellEntries().find(item => item.path === root);
+    return fingerprints.ofDoc(docFile(root, entry?.kind === "list" ? entry.sources ?? [] : [], path));
+  };
   const seen = createReadState({
     local: seenStore,
     fingerprint: (root, path) => fingerprints.of(root, path),
@@ -1055,6 +1059,18 @@ async function start(): Promise<void> {
       const main = await windowDebugger?.mainFrame();
       if (!main) return null;
       return shownDocument(documents.frames(), (frame, url) => documents.current(frame, url), main, { url: row.url, root, path: row.path })?.hash ?? null;
+    },
+    // Main's own read of the file, as the raw route finds it (a source's `.doan/source/` path in that source's folder).
+    docFingerprint: (root, path) => docFingerprint(root, path),
+    // The panel's report counts only once main proves the window's document iframe committed that document's page.
+    async shownDoc() {
+      const shown = listedShownDoc(shownDocState, shellEntries());
+      const report = shownDocState;
+      const entry = shellEntries().find(item => item.path === shown?.root);
+      const url = entry?.kind === "list" ? entry.canvases.find(row => row.path === report?.canvas)?.docs?.find(doc => doc.path === shown?.path)?.url : undefined;
+      const main = url === undefined ? null : await windowDebugger?.mainFrame();
+      if (shown === null || report === null || url === undefined || !main || !docFrameProven(documents.frames(), main, url)) return null;
+      return { root: shown.root, canvas: report.canvas, doc: shown.path };
     },
     changed: () => send("folders", seen.decorate(shellEntries())),
     problem: (root, problem) => send("read-state:problem", { root, problem }),
@@ -1683,7 +1699,7 @@ async function start(): Promise<void> {
       const entry = ready.entries().find(item => item.path === root); if (entry?.kind !== "list") return null;
       return [entry.path, ...(entry.sources ?? []).flatMap(source => source.state === "mapped" && source.path ? [source.path] : [])];
     }), conversations: conversationService, operations: controlOperations, models: modelCatalog, skills: skillCatalog, entries: () => seen.decorate(ready.entries()),
-    fingerprint: (root, path) => fingerprints.of(root, path), markCanvas: (root, path, fingerprint) => seen.markInspected(root, path, fingerprint),
+    fingerprint: (root, path) => fingerprints.of(root, path), docFingerprint, markCanvas: (root, path, fingerprint, docs) => seen.markInspected(root, path, fingerprint, docs),
     trash: canvasTrash,
     prototype: prototype.controller,
     // Reveals only handles recognized by the canvas or prototype export service.
@@ -2094,6 +2110,7 @@ async function start(): Promise<void> {
   handle("documents:shown", undefined, (event, value: unknown) => {
     if (!fromWindow(event)) return;
     shownDocState = shownDocReport(value) ?? null;
+    readState?.documentsChanged();
   });
   // A link the document iframe posted (docChannel.ts): acted on only for a page main made for that canvas's listed
   // document and committed by exactly one of the window's iframes. External links open only from main's own read of the file.
