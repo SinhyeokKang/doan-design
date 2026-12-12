@@ -2,7 +2,7 @@ import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactEl
 import { Popover } from "radix-ui";
 import { Eye, Play } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipEscape } from "./components/ui/tooltip";
-import { drawerKey, drawerOrder, focusedRowAfter, type DrawerGroup, type DrawerRow, type Typed } from "./frameDrawerList";
+import { drawerKey, drawerOrder, focusedRowAfter, numberColumn, type DrawerGroup, type DrawerRow, type Typed } from "./frameDrawerList";
 
 // The prototype drawers' list body: the prototype window's frame menu and the canvas toolbar's Play drawer. Each caller
 // keeps its own Popover.Root and trigger; this is the content, its link groups, its keys and where focus goes in it.
@@ -41,7 +41,7 @@ export function DrawerListbox({ label, groups, active, currentWord, onKeyDown, o
           onFocus={() => onFocusRow(row.key)}
           onPointerMove={event => { if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true }); }}
           onClick={() => onPick(row)}>
-          <span className="doan-frame-num">{row.number}</span><FrameName name={row.name} /><FrameRowMarks current={row.current ? currentWord : null} prototype={false} />
+          <span className={numberColumn(row.number)}>{row.number}</span>{" "}<FrameName name={row.name} /><FrameRowMarks current={row.current ? currentWord : null} prototype={false} />
         </div>)}
       </div>
     </Fragment>)}

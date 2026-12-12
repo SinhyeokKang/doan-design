@@ -28,8 +28,8 @@ function elements(node: ReactNode): ReactElement<Props>[] {
   return Children.toArray(node).flatMap(child => isValidElement<Props>(child) ? [child, ...elements(child.props.children)] : []);
 }
 // Draws one of the header's own parts (FrameDrawer, ZoomControl), which the header leaves as elements.
-function part(name: string): Props[] {
-  const header = CanvasHeader({ navigation: { card: { key: "/repo", name: "demo", rows: [{ kind: "list", path: "/repo", servedRev: 0, canvases: [row] }] }, root: "/repo", homeDirectory: null, worktree: vi.fn() }, state, view: new CanvasViewStore(canvasViewFields(state)), canvasKey: "k", command: vi.fn(), zoomTo: vi.fn(), selectFrame: vi.fn() });
+function part(name: string, shown: CanvasState = state): Props[] {
+  const header = CanvasHeader({ navigation: { card: { key: "/repo", name: "demo", rows: [{ kind: "list", path: "/repo", servedRev: 0, canvases: [row] }] }, root: "/repo", homeDirectory: null, worktree: vi.fn() }, state: shown, view: new CanvasViewStore(canvasViewFields(shown)), canvasKey: "k", command: vi.fn(), zoomTo: vi.fn(), selectFrame: vi.fn() });
   const element = elements(header).find(item => typeof item.type === "function" && item.type.name === name);
   if (!element) throw new Error(`Missing ${name}`);
   return elements((element.type as (props: Props) => ReactNode)(element.props)).map(item => item.props);
@@ -65,5 +65,29 @@ describe("an open header list keeps the printable keys", () => {
     }
     const zoomOut = zoom.find(props => props["aria-label"] === "Zoom out")!;
     expect(toolShortcut(keydownOn("KeyH", drawn([zoom[0]!, zoomOut])), { canvasPage: true })).toEqual({ kind: "tool", tool: "hand" });
+  });
+});
+
+// A nested canvas's drawer (frame-hierarchy): rows indent by depth, and a row's name starts with its number, apart from
+// the name ("2.1 Payment", not "2.1Payment").
+describe("the frame drawer's nested rows", () => {
+  const nested = [frames[0]!, { ...frames[1]!, parent: 0 }, { ...frames[2]!, parent: 1 }, { ...frames[2]!, id: "done", title: "Done" }];
+  const options = () => part("FrameDrawer", { ...state, layout: { ...layout, frames: nested }, currentFrame: 2 }).filter(props => props.role === "option");
+  const childrenOf = (props: Props) => Children.toArray(props.children);
+
+  it("indents a row a step a level and leaves top-level rows as they are", () => {
+    expect(options().map(props => props.style)).toEqual([undefined, { "--frame-depth": 1 }, { "--frame-depth": 2 }, undefined]);
+  });
+
+  it("starts each row with its number in its depth's column, then a space, then the name", () => {
+    for (const [at, [number, className, name]] of [["1", "doan-frame-num", "Cart"], ["1.1", "doan-frame-num seg-2", "Shipping"], ["1.1.1", "doan-frame-num seg-3", "Payment"], ["2", "doan-frame-num", "Done"]].entries()) {
+      const [num, space, label] = childrenOf(options()[at]!) as [ReactElement<Props>, string, ReactElement<Props>];
+      expect([num.props.className, num.props.children, space, label.props.name]).toEqual([className, number, " ", name]);
+    }
+  });
+
+  it("names the viewed nested frame on the button with its hierarchical number", () => {
+    const trigger = part("FrameDrawer", { ...state, layout: { ...layout, frames: nested }, currentFrame: 2 }).find(props => props["aria-haspopup"] === "listbox")!;
+    expect(trigger["aria-label"]).toBe("Frame 1.1.1: Payment");
   });
 });

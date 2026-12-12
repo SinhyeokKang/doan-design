@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="doan:canvas" content="product-areas">
+  <meta name="doan:width" content="2400">
+  <title>Product areas</title>
+  <link rel="stylesheet" href="../../styles/tokens.css">
+  <style>
+    body { font-family: system-ui, sans-serif; color: var(--color-text); background: var(--color-surface); }
+    main { display: flex; flex-direction: column; gap: 64px; }
+    .group { display: flex; flex-wrap: wrap; gap: 32px; padding: 48px var(--space-4) var(--space-4); border: 1px dashed var(--color-text); border-radius: var(--radius); }
+    .screen { width: 360px; padding: var(--space-4); border: 1px solid var(--color-text); border-radius: var(--radius); }
+    label { display: block; margin: var(--space-4) 0; }
+    button { background: var(--color-primary); color: var(--color-surface); padding: var(--space-4); border: 0; border-radius: var(--radius); }
+  </style>
+</head>
+<body>
+<p>Design proposal — these screens are not implemented in code.</p>
+<main>
+<div style="display:flex;flex-wrap:wrap;gap:32px">
+<section class="screen" data-doan-frame="survey-form" data-doan-title="Survey flow › Form">
+<h2>Quick survey</h2><form><label>How was your visit? <input value="Great"></label><label>Comments <textarea>Easy to follow.</textarea></label><button type="button">Submit</button></form>
+</section>
+<section class="screen" data-doan-frame="survey-info" data-doan-title="Survey flow › Info">
+<h2>About this survey</h2><p>It takes two minutes. Answers are anonymous and used to improve onboarding.</p><button type="button">Start</button>
+</section>
+<section class="screen" data-doan-frame="survey-exit" data-doan-title="Survey flow › Exit confirm">
+<h2>Leave the survey?</h2><p>Your answers will not be saved.</p><button type="button">Keep going</button> <button type="button" style="background: var(--color-error)">Leave</button>
+</section>
+<section class="screen" data-doan-frame="billing-plan" data-doan-title="Billing › Plan overview">
+<h2>Your plan</h2><p>Team — $24 per seat each month.</p><button type="button">Change plan</button>
+</section>
+<section class="screen" data-doan-frame="billing-invoices" data-doan-title="Billing › Invoice list">
+<h2>Invoices</h2><ul><li>Nov 2026 — $96 — paid</li><li>Oct 2026 — $96 — paid</li></ul>
+</section>
+</div>
+</main>
+</body>
+</html>

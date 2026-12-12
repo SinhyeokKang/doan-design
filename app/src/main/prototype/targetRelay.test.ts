@@ -13,7 +13,7 @@ const proto: CanvasRow = { path: ".doan/canvases/proto.html", url: `${base}k1/.d
 const other: CanvasRow = { path: ".doan/canvases/other.html", url: `${base}k1/.doan/canvases/other.html`, id: "other" };
 const entries: FolderEntry[] = [{ path: "/r", kind: "list", canvases: [proto, other], servedRev: 0 }];
 const playA = { root: "/r", path: proto.path, frame: "phone", mark: "390x844" };
-const frames = [{ id: "phone", title: "Phone", size: "390x844", number: 1 }];
+const frames = [{ id: "phone", title: "Phone", size: "390x844", index: 0 }];
 const BOX: Rect = { x: 0, y: 0, width: 390, height: 844 };
 
 function wired() {
@@ -42,17 +42,17 @@ describe("the target relay", () => {
   // frame, also between frames of one canvas.
   test("tells the main window of the playing frame on start, a link move, Back and close, once per change", async () => {
     const t = wired();
-    const tablet = { id: "tablet", size: "820x1180", number: 2 };
+    const tablet = { id: "tablet", size: "820x1180", index: 1 };
     const two = [...frames, tablet];
     t.controller.play("main", playA);
-    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "390x844", frames: two, gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "390x844", frames: two, parents: [null, null], gotos: [] });
     await flush();
     const at = (frame: string) => ({ root: "/r", canvas: { id: "proto", path: proto.path }, frame });
     expect(t.playings).toEqual([at("phone")]);
     expect(t.relay.playingTarget()).toEqual(at("phone"));
     t.controller.request(PROTOTYPE_CHANNELS.goto, "prototype", { gen: 1, goto: "tablet" });
     await flush();
-    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 2, state: "ready", size: "820x1180", frames: two, gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 2, state: "ready", size: "820x1180", frames: two, parents: [null, null], gotos: [] });
     await flush();
     t.controller.request(PROTOTYPE_CHANNELS.back, "prototype", undefined);
     await flush();

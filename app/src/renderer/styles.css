@@ -1726,6 +1726,16 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-frame-list { width: 320px; }
 .doan-frame-row { gap: var(--space-2); }
 .doan-frame-num { flex: none; min-width: var(--space-6); color: var(--text-metadata); font-variant-numeric: tabular-nums; }
+/* The board drawer indents a level by the sidebar tree's step, capped at three steps; the whole row moves, number
+   included. Prototype drawers set no depth. */
+:root { --frame-depth: 0; }
+.doan-frame-row { padding-inline-start: calc(var(--space-3) + min(var(--frame-depth), 3) * (var(--size-icon) + var(--space-2))); }
+/* A column per depth sized to a single-digit number there (Geist tabular "2.1" 19.52, "2.1.1" 30.66, "2.1.1.1" 41.81),
+   right-aligned before the name; a wider number widens its own row's column only. */
+.doan-frame-num:is(.seg-2, .seg-3, .seg-4) { text-align: end; }
+.doan-frame-num.seg-2 { min-width: var(--space-5); }
+.doan-frame-num.seg-3 { min-width: 31px; }
+.doan-frame-num.seg-4 { min-width: 42px; }
 .doan-frame-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* Row marks are not actions; each keeps its word for assistive technology. */
 .doan-frame-current { flex: none; display: inline-flex; align-items: center; color: var(--text-metadata); }

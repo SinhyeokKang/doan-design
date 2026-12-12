@@ -4,9 +4,12 @@ export const MAX_STATIC_FRAMES = 1000;
 // UTF-16 code units, as `String.length` counts them (canvasMessage MAX_STRING).
 export const MAX_STATIC_STRING = 200;
 
+// `parent`: the nearest enclosing frame's index in the same list; `number`: the CLI's hierarchical number.
 export interface StaticFrame {
   id: string;
   title?: string;
+  parent?: number;
+  number?: string;
 }
 
 function clip(text: string): string {
@@ -22,6 +25,9 @@ export function capFrames(frames: readonly StaticFrame[]): { frames: StaticFrame
   const kept = frames.slice(0, MAX_STATIC_FRAMES).map((frame): StaticFrame => ({
     id: clip(frame.id),
     ...(frame.title === undefined ? {} : { title: clip(frame.title) }),
+    // An ancestor comes earlier in document order, so the cut never leaves a parent out.
+    ...(frame.parent === undefined ? {} : { parent: frame.parent }),
+    ...(frame.number === undefined ? {} : { number: clip(frame.number) }),
   }));
   return { frames: kept, truncated: frames.length > MAX_STATIC_FRAMES };
 }

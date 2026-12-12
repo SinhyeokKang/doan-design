@@ -25,6 +25,7 @@ import type { McpService, McpSnapshot } from "./mcpConnectors/service";
 import type { ModelCatalog } from "./conversation/models";
 import type { SkillCatalog } from "./conversation/skills";
 import type { FolderEntry } from "./view";
+import type { StaticFrame } from "./frameCap";
 import type { ProjectImage } from "./projectImage";
 import { sidebarSortPath, sortShown } from "./sidebarSortPath";
 import type { HtmlFingerprint } from "./seenFingerprint";
@@ -190,7 +191,7 @@ function chunks(key: string, value: unknown, seq?: number): RecordChunk[] {
 export class AppControl {
   private conversations = new ControlPages<Row>();
   private records = new ControlPages<RecordChunk>();
-  private canvases = new ControlPages<{ root: string; path: string; id?: string; width?: number; frames?: { id: string; title?: string }[]; unseen?: string; fingerprint: string | null }>();
+  private canvases = new ControlPages<{ root: string; path: string; id?: string; width?: number; frames?: StaticFrame[]; unseen?: string; fingerprint: string | null }>();
   readonly reads = new ControlReads();
   constructor(readonly host: ControlHost) {}
 
@@ -584,7 +585,7 @@ export class AppControl {
     tool("doan_get_skills", "Read actual project skills and supported built-in commands for a provider. Defaults to this conversation's provider and project; name another provider to read its skills.", { root: root.optional(), provider: provider.optional() }, z.object({ data: z.unknown() }), true, async (args, caller) => {
       const at = args.root ?? caller.root; this.project(at); return { data: await this.host.skills.skills(at, args.provider ?? caller.provider) };
     });
-    tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state and inspected read proofs within an explicit project or folder (relative to the project or absolute).",
+    tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state and inspected read proofs within an explicit project or folder (relative to the project or absolute). A frame's number is its hierarchical number (\"2.1\"); parent is its enclosing frame's index in the same frames list, absent at top level.",
       { root, folder: z.string().max(4096).optional(), query: z.string().max(500).optional(), unread: z.boolean().optional(), ...page }, pageOutput, true, async (args, caller) => {
         const entry = this.project(args.root); if (entry.kind !== "list") throw new Error("project_not_open");
         const { cursor, ...query } = args;
@@ -637,7 +638,7 @@ export class AppControl {
       const view = this.host.prototype.snapshot(); if (!view) return null;
       const { run, ...facts } = view; return { ...facts, run: run ? { markWidth: run.markWidth, markHeight: run.markHeight } : null };
     };
-    tool("doan_get_prototype", "Read the visible prototype's current run, frames, links, mode, panel and readiness independently of any CLI play session.",
+    tool("doan_get_prototype", "Read the visible prototype's current run, frames, links, mode, panel and readiness independently of any CLI play session. A frame's number is the board's hierarchical number (\"2.1\"); parent is its nearest listed enclosing frame's index in frames, absent otherwise.",
       {}, z.object({ data: z.unknown() }), true, () => ({ data: prototypeFacts() }));
     tool("doan_change_prototype", "Only when the person asks. Apply visible Back, Forward, frame choice, reload, Close, Fit/Responsive or panel state only to the inspected canvas/run; path is relative to the project or absolute.",
       { root, path: z.string().min(1).max(4096), gen: z.number().int().min(0), change: prototypeChange }, z.object({ status: z.enum(["completed", "blocked"]), data: z.unknown() }), false, args => {

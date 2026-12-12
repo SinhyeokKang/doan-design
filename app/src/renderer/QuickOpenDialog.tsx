@@ -5,7 +5,7 @@ import { canvasDir } from "../formats/canvasPath";
 import type { FolderEntry } from "../main/view";
 import { tabKey } from "./ComposerParts";
 import { cardRow, groupProjects, projectKey } from "./homeCards";
-import { conversationEntries, countMatches, emptyText, groupResults, readingCount, readingText, markRuns, matchPositions, outsideDialog, resultKey, resultParts, searchIndex, searchMatch, type ConversationLists, type RenderedSearchFrames, type ResultGroup, type SearchEntry, type SearchFolder, type SearchKind, type SearchResult } from "./quickOpen";
+import { conversationEntries, countMatches, detailRuns, emptyText, groupResults, readingCount, readingText, markRuns, matchPositions, outsideDialog, resultKey, resultParts, searchIndex, searchMatch, type ConversationLists, type RenderedSearchFrames, type ResultGroup, type SearchEntry, type SearchFolder, type SearchKind, type SearchResult } from "./quickOpen";
 import { ProjectImageThumb } from "./ProjectImageThumb";
 import { NameTip } from "./NameTip";
 
@@ -229,7 +229,7 @@ export function QuickOpenList({ emptyText = "No canvases, frames or conversation
               <span className="qo-text">
                 <NameTip text={parts.name}><span className="qo-name">{markRuns(parts.name, matchPositions(parts.name, query)).map((run, i) => run.match ? <mark className="qo-match" key={i}>{run.text}</mark> : run.text)}</span></NameTip>
                 {/* The detail line is the box that ellipsizes, so it is the trigger that can measure as cut. */}
-                <NameTip text={parts.detail}><span className="qo-detail"><span className="qo-context">{parts.detail}</span></span></NameTip>
+                <NameTip text={parts.detail}><span className="qo-detail"><span className="qo-context">{detailRuns(result, parts.detail, query).map((run, i) => run.match ? <mark className="qo-match" key={i}>{run.text}</mark> : run.text)}</span></span></NameTip>
               </span>
             </div>;
           })}

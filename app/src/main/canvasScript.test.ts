@@ -1721,6 +1721,16 @@ describe("canvasScript frame hover", () => {
     expect(ofType(canvas, "hover")).toHaveLength(1);
   });
 
+  test("hover-frame on a nested frame's label posts that frame, not the frame a click would enter first", () => {
+    const { canvas, button } = nestedCanvas();
+    canvas.fromParent({ type: "hover-frame", index: 1, id: "b", seq: 1 });
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ seq: 1, rect: { x: 20, y: 20, width: 100, height: 60 }, frame: { index: 1, id: "b" } });
+    // The pointer back on the canvas hovers what the next click selects again.
+    canvas.fireWindow("pointermove", input({ target: button }));
+    canvas.runFrame();
+    expect(ofType(canvas, "hover").at(-1)).toMatchObject({ frame: { index: 0, id: "a" } });
+  });
+
   test("hover-frame on the selected frame posts no box, as a hover there would", () => {
     const { canvas } = heroCanvas();
     canvas.fromParent({ type: "select-anchor", seq: 1, frame: "hero" });
@@ -3935,6 +3945,7 @@ interface LinkPlacement {
 }
 
 const links = JSON.parse(readFileSync(new URL("../../../schema/fixtures/prototype-links/cases.json", import.meta.url), "utf8")) as { placements: LinkPlacement[] };
+const frameTree = JSON.parse(readFileSync(new URL("../../../schema/fixtures/frame-tree/html-cases.json", import.meta.url), "utf8")) as { cases: { name: string; html: string; frames: { id: string; parent: number | null }[] }[] };
 
 type BoardFrame = { id: string; prototype?: string; cut?: true; parent?: number };
 type BoardLayout = { type: "layout"; frames: BoardFrame[]; gotos: { value: string; frame?: number }[]; truncated: boolean };
@@ -3975,10 +3986,23 @@ describe("layout frames and links in a real DOM", { timeout: 60_000 }, () => {
     });
   });
 
+  describe("frame parents of the shared fixture", () => {
+    test.each(frameTree.cases)("$name", async ({ html, frames }) => {
+      const layout = await layoutOf(html);
+      expect(layout.frames.map(({ id, parent }) => ({ id, parent: parent ?? null }))).toEqual(frames);
+    });
+  });
+
   test("parent is the nearest enclosing frame's index", async () => {
     const f = (id: string, inner = "") => `<div data-doan-frame="${id}">${inner}</div>`;
     const layout = await layoutOf(`${f("a", `<section>${f("b")}</section>${f("c", f("d"))}`)}${f("e")}`);
     expect(layout.frames).toEqual([{ id: "a" }, { id: "b", parent: 0 }, { id: "c", parent: 0 }, { id: "d", parent: 2 }, { id: "e" }]);
+  });
+
+  // The board numbers every frame, so empty and shared IDs hold their place and parent; <template> content is no frame.
+  test("parent counts frames with empty or shared IDs and skips <template> content", async () => {
+    const layout = await layoutOf(`<div data-doan-frame="a"><div data-doan-frame=""><div data-doan-frame="d"></div></div><template><div data-doan-frame="t"></div></template><div data-doan-frame="d"><p><div data-doan-frame="e"></div></div></div>`);
+    expect(layout.frames).toEqual([{ id: "a" }, { id: "", parent: 0 }, { id: "d", parent: 1 }, { id: "d", parent: 0 }, { id: "e", parent: 3 }]);
   });
 
   test("a cut ID's frame keeps its place, number and mark, marked cut", async () => {

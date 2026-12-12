@@ -1,5 +1,5 @@
 import type { SidebarSlot } from "./canvasNotice";
-import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactElement } from "react";
+import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactElement } from "react";
 import { DropdownMenu, Popover } from "radix-ui";
 import { ChevronDown, Minus, MessageSquare, PanelsTopLeft, Plus, RotateCw, SlidersHorizontal } from "lucide-react";
 import type { ViewCommand } from "../main/index";
@@ -9,7 +9,7 @@ import { ProjectImageThumb } from "./ProjectImageThumb";
 import { canvasCrumbs } from "./worktreeSwitchModel";
 import { WorktreeSwitch } from "./WorktreeSwitch";
 import { frameDrawerView, type FrameDrawerRow, type FrameDrawerView } from "./frameDrawer";
-import { drawerKey, focusedRowAfter } from "./frameDrawerList";
+import { drawerKey, focusedRowAfter, numberColumn } from "./frameDrawerList";
 import { FrameName, FrameRowMarks } from "./FrameListBody";
 import { isCut, NameTip } from "./NameTip";
 import { useMenuFocus } from "./useMenuFocus";
@@ -150,11 +150,12 @@ function FrameDrawer({ view, label, canvasKey, fallbackFocus, select }: { view: 
       <div role="listbox" aria-label={label} onKeyDown={keydown}>
         {view.rows.map(row => <div key={row.key} role="option" aria-current={row.current ? "location" : undefined}
           tabIndex={row.key === active ? 0 : -1} className="doan-menu-item doan-frame-row"
+          style={row.depth === 0 ? undefined : { "--frame-depth": row.depth } as CSSProperties}
           ref={node => { if (node) nodes.current.set(row.key, node); else nodes.current.delete(row.key); }}
           onFocus={() => setFocused(row.key)}
           onPointerMove={event => { if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true }); }}
           onClick={() => pick(row)}>
-          <span className="doan-frame-num">{row.number}</span><FrameName name={row.name} /><FrameRowMarks current={row.current ? "Viewing" : null} prototype={row.prototype} />
+          <span className={numberColumn(row.number)}>{row.number}</span>{" "}<FrameName name={row.name} /><FrameRowMarks current={row.current ? "Viewing" : null} prototype={row.prototype} />
         </div>)}
       </div>
       {view.truncatedNote && <p className="doan-menu-head doan-frame-note">{view.truncatedNote}</p>}

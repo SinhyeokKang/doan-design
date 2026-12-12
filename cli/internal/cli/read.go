@@ -120,6 +120,10 @@ func List(ctx Context, f Flags, args []string) (Outcome, *Error) {
 				if frame.Implements != nil {
 					v["implements"] = *frame.Implements
 				}
+				if frame.Parent != nil {
+					v["parent"] = *frame.Parent
+				}
+				v["number"] = frame.Number
 				frames = append(frames, v)
 			}
 			item["frames"] = frames

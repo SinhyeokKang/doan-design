@@ -230,7 +230,7 @@ func TestSkillReportsUnservedCSSInFinalAnswer(t *testing.T) {
 }
 
 func TestSkillGuideListErrors(t *testing.T) {
-	if !strings.Contains(skillBody, "- `doan ls --json`: list canvases and frames. A row has `error` for an unreadable canvas or folder (`unreadable_folder`, not a canvas).") {
+	if !strings.Contains(skillBody, "by `number`. A row has `error` for an unreadable canvas or folder (`unreadable_folder`, not a canvas).") {
 		t.Error("missing ls guidance")
 	}
 }
@@ -813,8 +813,8 @@ func TestSkillGuideShortenedLinesKeepConditions(t *testing.T) {
 		{"For `.doan/canvases/home.html`", []string{"`../../styles/tokens.css` for that repository file", "Recalculate relative links for nested or moved canvases."}},
 		{"1. ", []string{"in `.doan/assets/` and link them relatively", "Create it only when needed; it is served without config."}},
 		{"2. ", []string{"The id must match `^[a-z0-9]+(-[a-z0-9]+)*$`."}},
-		// The app draws a label just above each top-level frame at one screen size at any zoom; notes drawn there collide.
-		{"4. ", []string{"Leave 32 px above top-level frames for app labels; notes go beside or below."}},
+		// The app draws a label just above each frame, nested ones included, at one screen size at any zoom; notes drawn there collide.
+		{"4. ", []string{"Leave 32 px above each frame, nested too, for app labels; notes go beside or below."}},
 		{"11. ", []string{"If a linked stylesheet uses them on something shown, override that property in px in the canvas."}},
 		{"12. ", []string{"For an icon only in a sprite file, copy the needed `<symbol>` elements into the canvas"}},
 		{"13. ", []string{"or register it with `@property` giving `syntax: \"<url>\"`, `inherits` and an `initial-value`."}},
@@ -833,6 +833,19 @@ func TestSkillGuideShortenedLinesKeepConditions(t *testing.T) {
 			if !strings.Contains(l, r) {
 				t.Errorf("%q line misses %q: %q", c.prefix, r, l)
 			}
+		}
+	}
+}
+
+// Hierarchy comes from DOM nesting only (no title grammar), so the guide steers a path-like title into a group frame,
+// and a person's hierarchical frame number maps to `doan ls` frame `number`.
+func TestSkillGuideFrameHierarchy(t *testing.T) {
+	for _, required := range []string{
+		"Optional `data-doan-title`: visible name; never a path (`A › B`): group related frames in a titled frame instead (mark the wrapper laying them out), one level deep.",
+		"- `doan ls --json`: list canvases and frames, with `parent` and `number`; find a frame called “2.1.3” by `number`.",
+	} {
+		if !strings.Contains(skillBody, required) {
+			t.Errorf("guide misses %q", required)
 		}
 	}
 }

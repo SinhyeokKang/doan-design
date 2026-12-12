@@ -219,7 +219,7 @@ test("the text edit menu opens for a field in the frame content, and nothing ope
 
 // A minimum above the current width does not widen the window, so the bounds go first when it rises; bounds below the
 // current minimum keep the minimum's width, so the minimum goes first when it falls.
-const ready = (size: string) => ({ gen: 1, state: "ready", size, frames: [{ id: "phone", size, number: 1 }, { id: "tablet", size: "820x1180", number: 2 }], gotos: [] });
+const ready = (size: string) => ({ gen: 1, state: "ready", size, frames: [{ id: "phone", size, index: 0 }, { id: "tablet", size: "820x1180", index: 1 }], parents: [null, null], gotos: [] });
 
 // The opening run's ready size differs from its mark: the one refit left.
 test("a refit into a work area narrower than 640 lowers the minimum before it narrows the window", async () => {

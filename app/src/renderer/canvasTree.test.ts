@@ -1,6 +1,7 @@
-import { expect, test } from "vitest";
+import { readFileSync } from "node:fs";
+import { describe, expect, test } from "vitest";
 import type { CanvasRow } from "../main/view";
-import { canvasLabel, frameLabel, frameName, frameTitle, moveExpanded, rowProblem, typeaheadNext } from "./canvasTree";
+import { canvasLabel, frameAncestors, frameDepths, frameName, frameNumbers, frameShownName, frameTitle, moveExpanded, rowProblem, typeaheadNext } from "./canvasTree";
 
 const row = (path: string, extra: Partial<CanvasRow> = {}): CanvasRow => ({ path, url: `http://127.0.0.1/${path}`, ...extra });
 
@@ -12,11 +13,11 @@ test("canvasLabel is the file name without .html, whatever the page's <title> sa
   expect(canvasLabel(row(".doan/canvases/.html"))).toBe(".html");
 });
 
-test("frameLabel numbers from 1 and prefers a trimmed title over the id", () => {
-  expect(frameLabel({ id: "card-declined", title: "Card declined" }, 3)).toEqual({ number: 4, name: "Card declined" });
-  expect(frameLabel({ id: "card-declined", title: "  Card declined  " }, 0)).toEqual({ number: 1, name: "Card declined" });
-  expect(frameLabel({ id: "card-declined" }, 0).name).toBe("card-declined");
-  expect(frameLabel({ id: "card-declined", title: "   " }, 0).name).toBe("card-declined");
+test("frameShownName prefers a trimmed title over the id", () => {
+  expect(frameShownName({ id: "card-declined", title: "Card declined" })).toBe("Card declined");
+  expect(frameShownName({ id: "card-declined", title: "  Card declined  " })).toBe("Card declined");
+  expect(frameShownName({ id: "card-declined" })).toBe("card-declined");
+  expect(frameShownName({ id: "card-declined", title: "   " })).toBe("card-declined");
 });
 
 // PRODUCT §5 item 2 'Prototype window': a frame is named by its title, else its id; every screen uses this rule.
@@ -29,13 +30,13 @@ test("frameName is the trimmed title, else the id; frameTitle is the trimmed tit
   expect(frameTitle("\tPay\n")).toBe("Pay");
 });
 
-test("frameLabel names a frame with neither id nor title", () => {
-  expect(frameLabel({ id: "" }, 1)).toEqual({ number: 2, name: "(no id)" });
+test("frameShownName names a frame with neither id nor title", () => {
+  expect(frameShownName({ id: "" })).toBe("(no id)");
 });
 
-test("frameLabel does not shorten a long id or title; the cap is applied where frames enter", () => {
+test("frameShownName does not shorten a long id or title; the cap is applied where frames enter", () => {
   const long = "x".repeat(250);
-  expect(frameLabel({ id: long }, 0).name).toBe(long);
+  expect(frameShownName({ id: long })).toBe(long);
 });
 
 test("typeaheadNext finds the first matching row after the current one", () => {
@@ -111,4 +112,62 @@ test("rowProblem names an unreadable canvas and says to run doan check", () => {
   const error = { code: "canvas_unreadable", message: "EACCES" };
   expect(rowProblem(row(".doan/canvases/a.html"))).toBeNull();
   expect(rowProblem(row(".doan/canvases/a.html", { error }))).toEqual({ sentence: "Can’t read this canvas. Run doan check in a terminal." });
+});
+
+// Parents as canvasScript reports them: the nearest enclosing frame's index, absent at the top.
+const tree = (...parents: (number | undefined)[]) => parents.map(parent => (parent === undefined ? {} : { parent }));
+
+test("frameNumbers counts siblings from 1 in order, under their parent's number", () => {
+  // a, a>b, a>c, a>c>d, e
+  const frames = tree(undefined, 0, 0, 2, undefined);
+  expect(frameNumbers(frames)).toEqual(["1", "1.1", "1.2", "1.2.1", "2"]);
+  expect(frameDepths(frames)).toEqual([0, 1, 1, 2, 0]);
+  expect(frameNumbers([])).toEqual([]);
+});
+
+test("frameNumbers of top-level frames only is each frame's position", () => {
+  expect(frameNumbers(tree(undefined, undefined, undefined))).toEqual(["1", "2", "3"]);
+  expect(frameDepths(tree(undefined, undefined))).toEqual([0, 0]);
+});
+
+test("a parent that is not an earlier frame makes the frame top-level", () => {
+  // Itself, a later frame, out of range, negative or not an integer: no frame of the list encloses it.
+  const frames = [{}, { parent: 1 }, { parent: 5 }, { parent: 9 }, { parent: -1 }, { parent: 0.5 }, { parent: 0 }];
+  expect(frameNumbers(frames)).toEqual(["1", "2", "3", "4", "5", "6", "1.1"]);
+  expect(frameDepths(frames)).toEqual([0, 0, 0, 0, 0, 0, 1]);
+  expect(frameAncestors(frames, 2)).toEqual([]);
+});
+
+test("deep nesting numbers every level", () => {
+  const frames = tree(undefined, ...Array.from({ length: 19 }, (_, i) => i));
+  const numbers = frameNumbers(frames);
+  expect(numbers[19]).toBe(Array(20).fill("1").join("."));
+  expect(frameDepths(frames)[19]).toBe(19);
+  expect(frameAncestors(frames, 19)).toEqual(Array.from({ length: 19 }, (_, i) => i));
+});
+
+test("frameAncestors lists enclosing frames outermost first", () => {
+  const frames = tree(undefined, 0, 0, 2, undefined);
+  expect(frameAncestors(frames, 3)).toEqual([0, 2]);
+  expect(frameAncestors(frames, 1)).toEqual([0]);
+  expect(frameAncestors(frames, 0)).toEqual([]);
+  expect(frameAncestors(frames, 4)).toEqual([]);
+  expect(frameAncestors(frames, 9)).toEqual([]);
+});
+
+type NumberCase = { name: string; parents: (number | null)[]; cap?: number; numbers: string[]; depths: number[]; ancestors: number[][] };
+const numberCases = (JSON.parse(readFileSync(new URL("../../../schema/fixtures/frame-tree/number-cases.json", import.meta.url), "utf8")) as { cases: NumberCase[] }).cases;
+
+describe("frame numbers of the shared fixture", () => {
+  const asFrames = (parents: readonly (number | null)[]) => parents.map(parent => (parent === null ? {} : { parent }));
+  test.each(numberCases)("$name", ({ parents, cap, numbers, depths, ancestors }) => {
+    const frames = asFrames(parents.slice(0, cap));
+    expect(frameNumbers(frames)).toEqual(numbers);
+    expect(frameDepths(frames)).toEqual(depths);
+    expect(frames.map((_, index) => frameAncestors(frames, index))).toEqual(ancestors);
+    // Numbers depend only on earlier frames, so the uncut list agrees with the capped one.
+    const whole = asFrames(parents);
+    expect(frameNumbers(whole).slice(0, cap)).toEqual(numbers);
+    expect(frameDepths(whole).slice(0, cap)).toEqual(depths);
+  });
 });

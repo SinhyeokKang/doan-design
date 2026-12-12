@@ -85,7 +85,7 @@ describe("withPlayingFrame", () => {
   });
 });
 
-const frames = [{ id: "checkout", title: "Checkout", size: "390x844", number: 1 }, { id: "account", size: "390x844", number: 3 }];
+const frames = [{ id: "checkout", title: "Checkout", size: "390x844", number: "1" }, { id: "account", size: "390x844", number: "3" }];
 const view = (over: Partial<PrototypeView> = {}): PrototypeView => ({
   gen: 2, root: ROOT, path: CHECKOUT.path, frame: "checkout", title: "Checkout", canvas: "checkout", phase: "ready", mode: "fit",
   run: { url: "http://127.0.0.1/a.html", markWidth: 390, markHeight: 844 }, frames, gotos: [], canGoBack: false, canGoForward: false, previousStopped: false,
@@ -98,7 +98,7 @@ describe("playingFrameChip", () => {
   });
 
   test("a blank title names the frame by its id", () => {
-    const frames = [{ id: "checkout", title: "  ", size: "390x844", number: 1 }];
+    const frames = [{ id: "checkout", title: "  ", size: "390x844", number: "1" }];
     expect(playingFrameChip(view({ frames }), null)).toMatchObject({ name: "checkout", description: "Frame checkout is sent with each message." });
   });
 
@@ -128,7 +128,7 @@ describe("playingFrameChip", () => {
   // chip or the next anchor. The last title stands in only for a frame the run no longer lists.
   test("a frame whose title was removed is named by its id, though the last chip had a title", () => {
     const last = playingFrameChip(view(), null);
-    const untitled = [{ id: "checkout", size: "390x844", number: 1 }];
+    const untitled = [{ id: "checkout", size: "390x844", number: "1" }];
     expect(playingFrameChip(view({ frames: untitled }), last)).toEqual({ frame: { id: "checkout" }, name: "checkout", description: "Frame checkout is sent with each message." });
   });
 

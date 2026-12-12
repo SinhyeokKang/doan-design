@@ -13,7 +13,7 @@ const A_WT: PrototypeTarget = { root: "/r-wt", canvas: { id: "proto" }, frame: "
 const phone = { width: 390, height: 844 };
 const tablet = { width: 820, height: 1180 };
 const card = { width: 300, height: 200 };
-const listed: PrototypeFrame[] = [{ id: "phone", title: "Phone", size: "390x844", number: 1 }, { id: "tablet", title: "Tablet", size: "820x1180", number: 2 }];
+const listed: PrototypeFrame[] = [{ id: "phone", title: "Phone", size: "390x844", number: "1" }, { id: "tablet", title: "Tablet", size: "820x1180", number: "2" }];
 
 function world() {
   const rows = new Map<string, Resolution>();
@@ -79,7 +79,7 @@ describe("first play", () => {
     const w = world();
     const loading = ok(play(CLOSED, { target: A, size: phone }, w.resolve)).state;
     const moved = ok(play(loading, { target: C, size: card }, w.resolve)).state;
-    expect(ready(moved, "500x500", [{ id: "card", size: "500x500", number: 1 }]).effects).toEqual([]);
+    expect(ready(moved, "500x500", [{ id: "card", size: "500x500", number: "1" }]).effects).toEqual([]);
   });
 });
 
@@ -297,7 +297,7 @@ describe("the frame's title", () => {
     w.set(A, w.present("http://h/t/tok/k1/proto.html", "s2", [{ id: "phone" }]));
     const reloading = listChanged(shown, w.resolve).state;
     expect(prototypeView(reloading, w.resolve)?.title).toBe("phone");
-    const untitled = [{ id: "phone", size: "390x844", number: 1 }];
+    const untitled = [{ id: "phone", size: "390x844", number: "1" }];
     const plain = report(reloading, { gen: reloading.gen, state: "ready", size: phone, frames: untitled, gotos: [] }).state;
     expect(prototypeView(plain, w.resolve)?.title).toBe("phone");
     // Then the frame goes: no older title comes back.
@@ -312,7 +312,7 @@ describe("the frame's title", () => {
       w.set(A, w.present("http://h/t/tok/k1/proto.html", "s2", [{ id: "phone", title }]));
       const reloading = listChanged(shown, w.resolve).state;
       expect(prototypeView(reloading, w.resolve)?.title).toBe("phone");
-      const plain = report(reloading, { gen: reloading.gen, state: "ready", size: phone, frames: [{ id: "phone", title, size: "390x844", number: 1 }], gotos: [] }).state;
+      const plain = report(reloading, { gen: reloading.gen, state: "ready", size: phone, frames: [{ id: "phone", title, size: "390x844", number: "1" }], gotos: [] }).state;
       expect(prototypeView(plain, w.resolve)?.title).toBe("phone");
     }
   });
@@ -321,7 +321,7 @@ describe("the frame's title", () => {
     const w = world();
     const shown = ready(ok(play(CLOSED, { target: A, size: phone }, w.resolve)).state).state;
     w.set(A, w.present("http://h/t/tok/k1/proto.html", "s1", [{ id: "phone" }]));
-    const step = framesReported(shown, shown.gen, [{ id: "phone", size: "390x844", number: 1 }], []);
+    const step = framesReported(shown, shown.gen, [{ id: "phone", size: "390x844", number: "1" }], []);
     expect(prototypeView(step.state, w.resolve)?.title).toBe("phone");
   });
 });
@@ -398,7 +398,7 @@ describe("Back and Forward", () => {
     const w = world();
     let s = ready(ok(play(CLOSED, { target: A, size: phone }, w.resolve)).state).state;
     s = ready(ok(choose(s, "tablet", w.resolve)).state, "820x1180").state;
-    s = ready(ok(play(s, { target: C, size: card }, w.resolve)).state, "300x200", [{ id: "card", size: "300x200", number: 1 }]).state;
+    s = ready(ok(play(s, { target: C, size: card }, w.resolve)).state, "300x200", [{ id: "card", size: "300x200", number: "1" }]).state;
     return { w, state: s };
   }
 
@@ -538,7 +538,7 @@ describe("link moves", () => {
 });
 
 describe("judgeGoto", () => {
-  const frames: PrototypeFrame[] = [...listed, { id: "broken", size: "0x844", number: 3 }];
+  const frames: PrototypeFrame[] = [...listed, { id: "broken", size: "0x844", number: "3" }];
   const run = (over: Partial<GotoRun> = {}): GotoRun => ({ ready: true, gen: 4, target: A, frames, ...over });
 
   test("a run that is not ready, or a message of another generation, is stale", () => {

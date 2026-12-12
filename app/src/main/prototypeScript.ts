@@ -35,21 +35,31 @@ export function prototypeScript(target: string, gen: number, url: string): void 
     return text.slice(0, last >= 0xd800 && last <= 0xdbff ? MAX_STRING - 1 : MAX_STRING);
   };
 
-  // Frames with a unique, non-empty ID and a valid mark, numbered as the board's frame drawer numbers them. Only the
-  // first 1,000 frames can be listed, the board's limit; an ID is still judged shared over all frames.
+  // Frames with a unique, non-empty ID and a valid mark, with `index`, their place among the first 1,000 frames (the
+  // board's limit), and `parents`, each of those frames' nearest enclosing frame there: main numbers the listed frames
+  // from the whole tree as the board's frame drawer does. An ID is still judged shared over all frames.
   const list = () => {
     const all = frames();
     const counts = new Map<string, number>();
     for (const el of all) counts.set(frameId(el), (counts.get(frameId(el)) ?? 0) + 1);
-    const listed: { id: string; title?: string; size: string; number: number }[] = [];
-    all.forEach((el, index) => {
+    const first = all.slice(0, MAX_FRAMES);
+    const places = new Map(first.map((el, index) => [el, index]));
+    const parents = first.map(el => {
+      for (let node = el.parentElement; node !== null; node = node.parentElement) {
+        const place = places.get(node);
+        if (place !== undefined) return place;
+      }
+      return null;
+    });
+    const listed: { id: string; title?: string; size: string; index: number }[] = [];
+    first.forEach((el, index) => {
       const id = frameId(el);
       const size = el.getAttribute(MARK_ATTRIBUTE) ?? "";
-      if (index >= MAX_FRAMES || id === "" || id.length > MAX_STRING || counts.get(id) !== 1 || !MARK.test(size)) return;
+      if (id === "" || id.length > MAX_STRING || counts.get(id) !== 1 || !MARK.test(size)) return;
       const title = el.getAttribute("data-doan-title");
-      listed.push({ id, ...(title === null ? {} : { title: clip(title) }), size, number: index + 1 });
+      listed.push({ id, ...(title === null ? {} : { title: clip(title) }), size, index });
     });
-    return listed;
+    return { frames: listed, parents };
   };
 
   // The links the drawer groups frames by, in document order. Over a cap a value or id is left out, never cut, so the
@@ -165,8 +175,8 @@ export function prototypeScript(target: string, gen: number, url: string): void 
     if (found.state === "ready") {
       isolate(found.el);
       playing = found.el;
-      post({ gen, state: "ready", size: found.size, frames: list(), gotos: gotos() });
-    } else post({ gen, state: found.state, frames: list(), gotos: gotos() });
+      post({ gen, state: "ready", size: found.size, ...list(), gotos: gotos() });
+    } else post({ gen, state: found.state, ...list(), gotos: gotos() });
   };
   // A frame that cannot play once the `load` handlers have run gets LATE_FRAME_MS to become playable. The observer
   // hands over each task's changes at once, so a burst of changes is judged once; it and the timer end with the report.
@@ -193,7 +203,7 @@ export function prototypeScript(target: string, gen: number, url: string): void 
     const found = find();
     if (found.state === "missing") return afterLoad(settle);
     report(found);
-    afterLoad(() => post({ gen, frames: list(), gotos: gotos() }));
+    afterLoad(() => post({ gen, ...list(), gotos: gotos() }));
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", atContentLoaded, { once: true });
   else if (document.readyState === "interactive") atContentLoaded();
