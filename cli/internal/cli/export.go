@@ -92,7 +92,7 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			return Outcome{}, failure
 		}
 		if docs.TooLarge {
-			return Outcome{}, tooLarge(append(append(assets, docs.Largest...), self))
+			return Outcome{}, tooLarge(append(assets, docs.Largest...))
 		}
 		assets = append(assets, docs.Assets...)
 		if len(model.Docs) > 0 {

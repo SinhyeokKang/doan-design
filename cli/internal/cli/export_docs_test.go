@@ -57,6 +57,27 @@ func TestExportTooLargeNamesADocumentImage(t *testing.T) {
 	noOutputFiles(t, dir)
 }
 
+// The canvas is one of the files the limit counts: the message names it once, not once per list it joined.
+func TestExportTooLargeNamesTheCanvasOnce(t *testing.T) {
+	root := exporttest.Seed(t)
+	exporttest.Put(t, root, ".doan/canvases/docs.html", docsCanvasHTML)
+	exporttest.Put(t, root, ".doan/canvases/spec.md", "![big](../assets/big.png)\n")
+	sparse(t, root, ".doan/assets/big.png", 60<<20)
+	dir := exportOutput(t)
+	e := exportFailure(t, root, "export_too_large", ".doan/canvases/docs.html", "-o", filepath.Join(dir, "x.html"))
+	seen := map[string]bool{}
+	for _, item := range tooLargeItems(e.Message) {
+		path := strings.SplitN(strings.TrimPrefix(item, "- "), ":", 2)[0]
+		if seen[path] {
+			t.Errorf("%s is named twice: %q", path, e.Message)
+		}
+		seen[path] = true
+	}
+	if !seen[".doan/canvases/docs.html"] {
+		t.Errorf("the canvas is not named: %q", e.Message)
+	}
+}
+
 func TestExportTextNamesSkippedDocumentImages(t *testing.T) {
 	root := exporttest.Seed(t)
 	exporttest.Put(t, root, ".doan/canvases/docs.html", docsCanvasHTML)
