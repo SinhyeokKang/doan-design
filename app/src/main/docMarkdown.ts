@@ -78,7 +78,7 @@ function create(): MarkdownIt {
   const linkOpen = (tokens: Token[], idx: number, options: MarkdownIt["options"], _env: unknown, self: MarkdownIt["renderer"]) => {
     const token = tokens[idx]!;
     const href = token.attrGet("href");
-    if (href !== null && !valid(href)) {
+    if (typeof href === "string" && !valid(href)) {
       token.attrs = (token.attrs ?? []).filter(([name]) => name !== "href");
       token.attrSet("data-doan-refused", "");
     }
