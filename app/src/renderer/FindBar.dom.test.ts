@@ -38,6 +38,8 @@ beforeAll(async () => {
         };
         const match = frame => ({ rects: [{ x: 0, y: 0, width: 10, height: 10 }], anchor: { selector: "#a" }, frame });
         window.answer = (query, total, current, frame = "checkout") => listener?.({ query, matches: Array.from({ length: total }, () => match(frame)), current });
+        // The document's host while another page loads: no answer yet.
+        window.pending = query => listener?.({ query, matches: [], current: -1, pending: true });
         // The controller ending the find itself: a link to another document in the canvas iframe.
         window.endFind = () => listener?.({ query: null, matches: [], current: -1 });
         // What the canvas controller's window listener would see: an Esc that reached it, a tool key it would take.
@@ -450,4 +452,19 @@ test("a bar for the document is named Find in document, and its status names no 
   await answer(frame, "card", 4, 1, null);
   await expect.poll(() => status(frame)).toBe("2 of 4");
   expect(await label(frame).textContent()).toBe("2/4");
+});
+
+test("a pending answer (another document loading) drops the count, keeps the bar, and steps send nothing", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await frame.evaluate(() => (window as unknown as { openBar(initial: string, step: number, target: string): void }).openBar("card", 0, "document"));
+  await answer(frame, "card", 3, 0, null);
+  await expect.poll(() => label(frame).count()).toBe(1);
+  await frame.evaluate(() => (window as unknown as { pending(query: string): void }).pending("card"));
+  await expect.poll(() => label(frame).count()).toBe(0);
+  expect(await status(frame)).toBe("");
+  const before = (await kinds(frame, "step")).length;
+  await frame.page().keyboard.press("Enter");
+  expect(await kinds(frame, "step")).toHaveLength(before);
+  expect(await kinds(frame, "close")).toEqual([]);
+  expect(await frame.getByRole("search", { name: "Find in document" }).count()).toBe(1);
 });

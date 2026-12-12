@@ -60,6 +60,7 @@ vi.mock("./CanvasController", async original => ({
       self.currentView = vi.fn(() => ({ scale: 1, x: 0, y: 0 }));
       self.memory = vi.fn(() => ({}));
       self.canvasPress = vi.fn(() => () => {});
+      self.canvasTouch = vi.fn(() => () => {});
       self.controlFacts = vi.fn(() => null);
       self.openCanvas = vi.fn((_root: string, _row: unknown, _at: unknown, options?: { opened?: () => void }) => options?.opened?.());
       harness.controller = self;
@@ -311,8 +312,8 @@ test("⌘F finds on the board until the documents panel is touched, then in the 
   expect(boardBar()).toBeNull();
   expect(docBar()?.props.target).toBe("document");
   expect(panel()!.findOpen).toBe(true);
-  // A press on the board (the canvas's press message) makes it the board again.
-  const press = harness.controller!.canvasPress!.mock.calls.at(-1)![0] as () => void;
+  // A press or a wheel on the board (the canvas's own messages) makes it the board again.
+  const press = harness.controller!.canvasTouch!.mock.calls.at(-1)![0] as () => void;
   press(); render();
   menu("find");
   expect(boardBar()?.props.target).toBe("canvas");
@@ -367,4 +368,21 @@ test("Show documents without a changed document keeps the remembered one", async
   pane().documents!.show(); render();
   expect(panel()!.shown.path).toBe(SPEC.path);
   expect(pane().documents).toEqual({ open: true, show: expect.any(Function) });
+});
+
+// The window's own keydown sees the menu's ⌘F before the accelerator runs: a shortcut is no touch of the board.
+const windowListener = (name: string) => (window.addEventListener as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(call => call[0] === name).at(-1)![1] as (event: object) => void;
+
+test("the ⌘F keypress outside the documents column leaves the document as the area touched last", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  panel()!.onTouch(); render();
+  windowListener("keydown")({ target: {}, key: "f", metaKey: true, ctrlKey: false });
+  windowListener("keydown")({ target: {}, key: "f", metaKey: false, ctrlKey: true });
+  menu("find");
+  expect(docBar()?.props.target).toBe("document");
+  // A plain key outside the column is a touch of the board.
+  windowListener("keydown")({ target: {}, key: "a", metaKey: false, ctrlKey: false });
+  menu("find");
+  expect(boardBar()?.props.target).toBe("canvas");
 });

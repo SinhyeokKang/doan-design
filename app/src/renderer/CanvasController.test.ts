@@ -5175,6 +5175,24 @@ describe("canvas press", () => {
     } finally { h.controller.dispose(); }
   });
 
+  // Find's area touched last: a press or a wheel in the canvas iframe is the board's; hover activity is not.
+  it("canvasTouch hears the canvas's presses and wheels, only from its own window, and not its hover activity", () => {
+    const h = harness();
+    try {
+      const listener = vi.fn();
+      const stop = h.controller.canvasTouch(listener);
+      h.receive({ type: "press" });
+      h.receive({ type: "wheel", dx: 0, dy: 10, ctrl: false, meta: false, deltaMode: 0, x: 5, y: 5 });
+      h.receive({ type: "activity" });
+      expect(listener).toHaveBeenCalledTimes(2);
+      h.host.dispatchEvent(Object.assign(new Event("message"), { data: { type: "wheel", dx: 0, dy: 10, ctrl: false, meta: false, deltaMode: 0, x: 5, y: 5 }, origin: "null", source: {} }));
+      expect(listener).toHaveBeenCalledTimes(2);
+      stop();
+      h.receive({ type: "press" });
+      expect(listener).toHaveBeenCalledTimes(2);
+    } finally { h.controller.dispose(); }
+  });
+
   it("selection messages and command replies are not presses", () => {
     const h = harness();
     try {
