@@ -22,6 +22,7 @@
 | `mainEmpty` 비활성 문구 | 경로 없는 "Doan can't find the main checkout, so you can't add a project image." design.md·PRODUCT 승격에 적는다 — lead 결정 |
 | 실행 때 빈 타일(R-C 🟡2) | (a) 받아들이고 design.md 한계에 적는다. T가 냉시동·프로젝트 5개로 빈 칸 시간을 재고, 200 ms 넘으면 이 PR에서 (b)(main이 마지막 이미지 유무를 userData에 기억)로 바꾼다. 아니면 PR 본문에 수치 — lead 결정 |
 | guide 용량 | guide 전체를 한 번 압축해 약 200 토큰을 비운다(별도 커밋, 같은 뜻·조건 유지, 글자 고정 테스트 함께 수정). 한도는 올리지 않는다. 바뀐 부분을 읽는 `/agent-eval` 시나리오를 돌리고 PR 본문에 적는다. 이 PR을 먼저 merge할 수 있게 빨리 연다 — lead 결정 |
+| 앱 대화에서 CLI 경로(U-082) | (a) ARCHITECTURE의 CLI 우선 순서대로 맞다. C16은 두 경로 모두 통과. PRODUCT에 경로 범위는 제어 도구에만 있다고 적는다(CLI는 다른 `doan config` 경로 플래그처럼 주어진 경로를 받는다). Codex 판정 거절은 읽기만으로 조사하고, 코드 원인이면 `fix(eval):`로 고쳐 판정만 다시 돌림, 계정 문제면 손대지 않고 lead에 — lead 결정 |
 | task 14의 "디렉터리 삭제 확인" | `test ! -d docs/features/project-thumbnail` — conductor 판단 |
 
 ## Batch
@@ -81,3 +82,11 @@
 - E/G 통합: `7856dd852`(압축)·`fccad57a3`(fix)·`681132ee2`(썸네일 줄)·`63e3b531d`(export)·`00b994b00`(fix). guide 최악 5650/5760. 통합 HEAD에서 Go test·vet·Windows vet·viewerInspect PASS. eval 시나리오: O1·O2·O4·O5·O6·R8e·R13b·W6b·W7·W8·W9·W12·W13·W25
 - `pt-e` 정리(작업자 release, worktree·branch 삭제). V1(agent-eval) 시작: worktree `pt-v1`, Opus medium
 - R-D: 🔴0 🟡0 ⚪4(`.scratch/review-D.md`). ⚪3·⚪4 고침(fix round 1), ⚪1 TOCTOU·⚪2는 design.md 한계(TOCTOU는 문서 승격 때 BACKLOG), `controlOperations.ts` admit 훅 받아들임 — conductor 판단
+- D 통합: `aba350f5b`·`1f7f439ac`·`a43f6fa82`·`10678870e`(fix 1회). `pt-d` 정리. 모든 코드 batch 통합 끝. 통합 HEAD에서 `/verify --eval` 실행 중
+- `/verify --eval` 1차: platform-guard 실패(`controlImagePath.ts`가 posix를 직접 씀) → D2 fix(Sonnet medium, `pt-d2`). 나머지 단계는 platform-guard 앞까지 PASS
+- T(runtime-test, `pt-t`)·V2(control-eval, `pt-v2`) 시작, Opus medium
+- 통합 HEAD(`c1b0ad881`) 검증: verify는 app-test까지 PASS(실패 1건 `playSession.pixels` 부하 flake, 따로 32/32), 그 뒤 단계 따로: 두 self-test PASS(55·20 시나리오), build PASS, eval 테스트 822 중 8 실패 — `--thumbnail` 플래그 표 2건(V1이 고침), `socket-pipe.json` 1건(develop에도 있음, lead에 알림), 나머지 5건은 real-state 10 s·120 s 시간 초과로 동시 작업자 부하(재확인 필요)
+- socket-pipe: 이 PR에서 별도 `fix(eval):` 커밋으로 고친다 — lead 결정. V1에 맡김
+- V2 완료: C16·C17 추가, round `control-eval-project-image-261212{,b,c}` 기록, U-082. lead에 질문: 앱 대화 에이전트가 `doan config --thumbnail`을 쓰는 것(추천: ARCHITECTURE CLI 우선 규칙대로 받아들임), Codex 판정 모델 거절로 Claude run 판정 불가
+- V2 후속: C16 두 경로 통과, U-082 닫음(`be53c0569`·`2a4b41bfb`·`fea0a596d`). 판정 거절은 계정 문제(개인 ChatGPT 구독 2026-12-10 종료, free plan에서 `gpt-6.2-sol` 거절) — 바꾼 것 없음, lead에 알림(사용자 판단)
+- Z(문서 승격) 시작: worktree `pt-z`, Opus medium. 판단(정해진 문서 규칙대로 결론을 정확히 옮기기)이 필요해 Opus
