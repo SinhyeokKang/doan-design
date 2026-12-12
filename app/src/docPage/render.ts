@@ -26,7 +26,8 @@ const THEME = {
 function loadMermaid(): Promise<Mermaid> {
   mermaid ??= import("mermaid").then(module => {
     // strict: labels are text and click lines bind nothing; errors are drawn here, not by mermaid into the page.
-    module.default.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: "base", themeVariables: THEME });
+    // dagre by default: mermaid's default ELK layout is a stub here (elkStub.ts), so only `layout: elk` reaches it.
+    module.default.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: "base", themeVariables: THEME, layout: "dagre", state: { layout: "dagre" } });
     return module.default;
   }, (error: unknown) => {
     // A failed chunk load is tried again on the next render (a Retry).

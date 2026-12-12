@@ -1,8 +1,5 @@
-// The exported viewer's document page: the last script of the document srcdoc, after docRender.js (doanDoc) and, when a
-// document has a diagram, docMermaid.js. It draws the document the viewer names with the app's renderer and never
-// navigates: a srcdoc document resolves fragments against the outer file (POSTMORTEM 2026-11-18), so every link click is
-// decided here. Headings scroll in place, another attached document and an external page listed in the file are the
-// viewer's to show, and every other link does nothing.
+// Never navigates: a srcdoc document resolves fragments against the outer file (POSTMORTEM 2026-11-18), so every link
+// click is decided here and headings scroll in place.
 var MESSAGE = "doan-export-doc";
 var data = JSON.parse(document.getElementById("doan-doc-data").textContent);
 var root = document.getElementById("doc");

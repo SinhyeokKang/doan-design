@@ -29,7 +29,20 @@ type Docs struct {
 	// TooLarge reports that the documents and images would take the export over its limit; Largest names the biggest.
 	TooLarge bool
 	Largest  []Asset
+	// Skipped names each document image the file leaves out, in document order; the viewer shows it broken.
+	Skipped []SkippedImage
 }
+
+// SkippedImage is a document image the export leaves out: Image as the renderer asks for it, Reason one of the
+// refusal reasons or ReasonNotImage / ReasonEncodedSeparator.
+type SkippedImage struct {
+	Doc, Image, Reason string
+}
+
+const (
+	ReasonNotImage         = "not an image"
+	ReasonEncodedSeparator = "an encoded / or \\ in its path"
+)
 
 type exportDoc struct {
 	Title   string            `json:"title"`
@@ -38,16 +51,14 @@ type exportDoc struct {
 	Text    string            `json:"markdown,omitempty"`
 	Images  map[string]string `json:"images,omitempty"`
 	Links   []string          `json:"links,omitempty"`
+	skipped []SkippedImage
 }
 
 // docMaxBytes is cli's: the largest document Doan reads.
 const docMaxBytes = 1 << 20
 
-// InlineDocs reads the documents a canvas attaches and the relative images they show, through the same resolver, scope
-// and reads as Inline. used is what the canvas already takes of MaxBytes. An image is embedded only when it resolves
-// inside the serving scope to a regular image file, by the rule export and check use for every reference (canvas.LocalPath,
-// POSTMORTEM 2026-12-07); any other image stays out and shows as broken, as in the app. A document that cannot show
-// keeps its title, path and problem.
+// InlineDocs reads documents and their in-scope images by Inline's rules (POSTMORTEM 2026-12-07); used is what the canvas
+// already takes of MaxBytes. Any other image is left out and named in Skipped.
 func InlineDocs(root string, config repo.Config, sources []*repo.SourceInfo, docs []Doc, used int64) (Docs, error) {
 	if len(docs) == 0 {
 		return Docs{}, nil
@@ -59,7 +70,7 @@ func InlineDocs(root string, config repo.Config, sources []*repo.SourceInfo, doc
 	}
 	scope = append(scope, resolver.SourceScope()...)
 	in := &inliner{resolver: resolver, root: root, scope: scope, limit: MaxBytes - used, files: map[string]string{}, sizes: map[string]int64{}}
-	out := Docs{list: []exportDoc{}, Assets: []Asset{}, Largest: []Asset{}}
+	out := Docs{list: []exportDoc{}, Assets: []Asset{}, Largest: []Asset{}, Skipped: []SkippedImage{}}
 	for _, d := range docs {
 		doc := exportDoc{Title: d.Title, Path: d.Path, Problem: d.Problem}
 		if doc.Problem == "" {
@@ -72,6 +83,7 @@ func InlineDocs(root string, config repo.Config, sources []*repo.SourceInfo, doc
 			out.mermaid = out.mermaid || docHasMermaid(doc.Text)
 		}
 		out.list = append(out.list, doc)
+		out.Skipped = append(out.Skipped, doc.skipped...)
 	}
 	for p, b := range in.files {
 		out.Assets = append(out.Assets, Asset{p, int64(len(b))})
@@ -101,8 +113,10 @@ func (in *inliner) inlineDoc(doc *exportDoc) error {
 		return nil
 	}
 	doc.Text, doc.Links = text, docExternalRefs(text)
+	skip := func(src, reason string) { doc.skipped = append(doc.skipped, SkippedImage{doc.Path, src, reason}) }
 	for _, src := range docImageRefs(text) {
 		if encodedSeparator.MatchString(src) {
+			skip(src, ReasonEncodedSeparator)
 			continue
 		}
 		r, err := resolveAsset(in.resolver, in.root, in.scope, path.Dir(doc.Path), src)
@@ -110,7 +124,15 @@ func (in *inliner) inlineDoc(doc *exportDoc) error {
 			return err
 		}
 		mime := mimeType(r.Real)
-		if r.State != assetInside || !strings.HasPrefix(mime, "image/") {
+		switch {
+		case r.State == assetRefused:
+			skip(src, r.Reason)
+			continue
+		case r.State == assetMissing:
+			skip(src, ReasonMissing)
+			continue
+		case !strings.HasPrefix(mime, "image/"):
+			skip(src, ReasonNotImage)
 			continue
 		}
 		b, err := in.read(r.Real)
@@ -156,9 +178,8 @@ func docsValue(name string, docs Docs) (string, error) {
 		return "", err
 	}
 
-	// The document page: only these scripts run, each allowed by its hash alone, so markdown that reaches the page as
-	// markup could still never run (the renderer escapes raw HTML as well). The meta is in this srcdoc only: the shell
-	// keeps none (ARCHITECTURE §3 'Page').
+	// Only these scripts run, each allowed by its hash. The CSP meta is in this srcdoc only: a shell CSP would reach the
+	// canvas srcdoc (ARCHITECTURE §3 'Page').
 	scripts := []string{files["docRender.js"]}
 	if docs.mermaid {
 		scripts = append(scripts, files["docMermaid.js"])

@@ -1,7 +1,5 @@
-// The documents panel of an exported canvas, only in a file whose canvas has documents: the app's panel without
-// document marks (the file keeps no read state), Find in document (find is the browser's) or a shortcut (⇧⌘D is the
-// browser's). It runs before shell.js, after docsPanel.js (the app's panel sizes), and never in a player window.
-// assemble.go calls startDocs with {canvas, docs: [{title, path, problem?}], style: docs.css, frame: the document srcdoc}.
+// Runs before shell.js and never in a player window. docs.go calls startDocs with {canvas, docs: [{title, path,
+// problem?}], style: docs.css, frame: the document srcdoc}.
 var DOCS_MESSAGE = "doan-export-doc";
 var DOCS_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
 var DOCS_ICONS = {
@@ -13,12 +11,12 @@ var DOCS_ICONS = {
   alert: '<svg class="doan-alert-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>',
 };
 
-// Why a document could not go into the file, as the viewer says it: the title and the menu row's reason.
+// Why a document is not in the file: the status title (also the menu row's reason), the line around its path, the next step.
 var DOCS_PROBLEMS = {
-  missing: "Couldn’t find this document",
-  not_served: "This document is outside the folders Doan shares with canvases",
-  not_markdown: "Not a Markdown file",
-  unreadable: "Can’t read this document",
+  missing: ["Couldn’t find this document", "Nothing was at ", " when this file was exported.", "Ask for a new export once the document is back."],
+  not_served: ["This document is outside the folders Doan shares with canvases", "", " was left out of this file.", "Ask for a new export once the document is in a shared folder."],
+  not_markdown: ["Not a Markdown file", "", " isn’t a .md file.", "Ask for a new export once its doan:doc tag names a .md file."],
+  unreadable: ["Couldn’t read this document", "", " was too large, not a text file, or not UTF-8 text when this file was exported.", "Ask for a new export once the document is fixed."],
 };
 
 function startDocs(data) {
@@ -141,14 +139,12 @@ function startDocs(data) {
   }
 
   function drawBody() {
-    if (current.problem === "missing") {
+    if (current.problem) {
+      var problem = problemText(current);
       frame.setAttribute("data-pending", "");
-      statusBlock(problemText(current), current.path, ["Nothing was at ", " when this file was exported."], "Ask for a new export once the document is back.");
-    } else if (current.problem) {
-      frame.setAttribute("data-pending", "");
-      statusBlock(problemText(current), current.path, ["", " couldn’t go into this file."], "Ask for a new export once the document is fixed.");
+      statusBlock(problem[0], current.path, [problem[1], problem[2]], problem[3]);
     } else if (frameState === "failed") {
-      statusBlock("Doan couldn’t draw this document", null, null, "");
+      statusBlock("Couldn’t draw this document", null, null, "Reload the page to try again.");
     } else {
       status.hidden = true;
       if (frameState === "shown") frame.removeAttribute("data-pending");
@@ -202,7 +198,7 @@ function startDocs(data) {
       name.textContent = doc.title;
       line.append(name);
       var preview = el("span", { class: doc.problem ? "conv-preview warn" : "conv-preview" });
-      preview.textContent = doc.problem ? problemText(doc) + "." : doc.path;
+      preview.textContent = doc.problem ? problemText(doc)[0] + "." : doc.path;
       item.append(line, preview);
       item.addEventListener("click", function () { closeMenu(true); if (doc !== current) select(doc, ""); });
       row.append(item);

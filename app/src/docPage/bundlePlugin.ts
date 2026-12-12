@@ -9,6 +9,8 @@ const RESOLVED = `\0${DOC_BUNDLE_ID}`;
 const ENTRY = fileURLToPath(new URL("./index.ts", import.meta.url));
 const STYLE = fileURLToPath(new URL("./doc.css", import.meta.url));
 const FONT = fileURLToPath(new URL("../renderer/public/fonts/geist/Geist.woff2", import.meta.url));
+// Mermaid's ELK layout imports elkjs (EPL-2.0 or GPL-3.0); the page ships a stub that refuses it (elkStub.ts).
+export const ELK_STUB = { find: /^elkjs(\/.*)?$/, replacement: fileURLToPath(new URL("./elkStub.ts", import.meta.url)) };
 
 // A module entry `doc.js` and its chunks (mermaid and its diagrams, imported only for a document with a diagram), each
 // named by one plain path segment for the table.
@@ -17,6 +19,7 @@ export async function buildDocBundle(): Promise<{ scripts: Record<string, string
     configFile: false,
     logLevel: "warn",
     publicDir: false,
+    resolve: { alias: [ELK_STUB] },
     build: {
       write: false,
       minify: true,

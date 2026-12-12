@@ -1,8 +1,6 @@
 /* ── Documents panel ─────────────────────────────────────────────────────────── */
-/* Only in a file whose canvas has documents (docs.js). The app's panel values; the viewer has no sidebar or conversation,
-   so the panel and the board share the window's one white panel: the column takes its start corners and the canvas
-   panel's corner cover keeps only the end ones. The panel clips with start radii only, never four equal ones, so the
-   document iframe stays out of the 8192 px clip (POSTMORTEM 2026-11-11). */
+/* The panel clips with start radii only, never four equal ones, so the document iframe escapes Chromium's 8192 px
+   clip (POSTMORTEM 2026-11-11); the canvas panel's cover keeps only its end corners. */
 :root { --doan-docs-warn: #4f3422; --doan-docs-mono: ui-monospace, "SF Mono", Menlo, monospace; }
 html[data-docs] body { flex-direction: row; }
 .doan-docs-column { position: relative; display: flex; flex: none; min-width: 0; min-height: 0; margin: var(--space-2) 0 var(--space-2) var(--space-2); }
