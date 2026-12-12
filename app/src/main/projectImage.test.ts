@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
-import { checkProjectImage, hasDoanConfig, isProjectImageName, listingFacts, projectImage, projectImageRequest, readProjectImage, resolveRoot, thumbnailCandidate, PROJECT_IMAGE_MAX_BYTES, type RootFacts, type ThumbnailRoot } from "./projectImage";
+import { checkProjectImage, diskFacts, hasDoanConfig, isProjectImageName, listingFacts, projectImage, projectImageRequest, readProjectImage, resolveRoot, thumbnailCandidate, PROJECT_IMAGE_MAX_BYTES, type RootFacts, type ThumbnailRoot } from "./projectImage";
 import type { GitInfo } from "./view";
 import { pngHeader } from "./projectImage.fixture";
 import { PROMPT_MS, withFifo } from "./fifo.fixture";
@@ -70,6 +70,43 @@ describe("listingFacts", () => {
     const bare = join(tmp, `bare${n++}.git`);
     expect(listingFacts(join(tmp, "x"), info(bare), undefined)).toEqual({ root: join(tmp, "x"), git: true, mainExists: false });
     expect(listingFacts(join(tmp, "nothing-here"), undefined, undefined)).toEqual({ root: join(tmp, "nothing-here"), git: true, mainExists: false });
+  });
+
+  // A problem row has no listing (`doan ls` gave no git info), so the facts come from the Git metadata on disk.
+  describe("diskFacts", () => {
+    const home = "/nonexistent-home";
+
+    test("a linked worktree and a Doan subfolder in it: the main checkout at the same place", () => {
+      const { main, linked } = worktrees();
+      expect(diskFacts(linked, home)).toEqual({ root: linked, git: true, main, mainExists: true, checkout: main });
+      mkdirSync(join(linked, "apps/doan"), { recursive: true });
+      expect(diskFacts(join(linked, "apps/doan"), home)).toEqual({ root: join(linked, "apps/doan"), git: true, main: join(main, "apps/doan"), mainExists: true, checkout: main });
+    });
+
+    test("the main checkout itself", () => {
+      const { main } = worktrees();
+      expect(diskFacts(main, home)).toEqual({ root: main, git: true, main, mainExists: true, checkout: main });
+    });
+
+    test("a linked worktree whose main checkout was deleted names where it was", () => {
+      const { main, linked } = worktrees();
+      rmSync(main, { recursive: true });
+      expect(diskFacts(linked, home)).toEqual({ root: linked, git: true, main, mainExists: false });
+    });
+
+    test("no Git: the folder itself; a repository at or above home does not count", () => {
+      const plain = join(tmp, `plain${n++}`);
+      mkdirSync(plain);
+      expect(diskFacts(plain, home)).toEqual({ root: plain, git: false, mainExists: false });
+      const user = join(tmp, `home${n++}`);
+      git("init", "-q", user);
+      mkdirSync(join(user, "notes"));
+      expect(diskFacts(join(user, "notes"), user)).toEqual({ root: join(user, "notes"), git: false, mainExists: false });
+    });
+
+    test("a folder that is gone has no facts", () => {
+      expect(diskFacts(join(tmp, "gone"), home)).toBeNull();
+    });
   });
 });
 

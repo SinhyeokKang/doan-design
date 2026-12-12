@@ -1513,4 +1513,87 @@ describe("project image", () => {
     shell.projectImageWritten(worktree);
     expect(imageOf(shell.entries(), worktree)).toMatchObject({ hash: sha(bytes) });
   });
+
+  // A problem row has no git info from `doan ls`: its thumbnail root comes from the Git metadata on disk.
+  test("a Config error worktree of a project with an image shows the image", async () => {
+    const { main, worktree } = project();
+    const bytes = image(256);
+    writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+    writeFileSync(join(worktree, ".doan/config.json"), "{");
+    const { shell } = await start();
+    await shell.store([worktree]);
+    await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "error", projectImage: { kind: "available", root: main, hash: sha(bytes) } }), until);
+    expect(Buffer.from(shell.projectImage(main)!.bytes).equals(Buffer.from(bytes))).toBe(true);
+  });
+
+  test("a worktree not set up shows the project's image", async () => {
+    const { main, worktree } = project();
+    const bytes = image(256);
+    writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+    rmSync(join(worktree, ".doan"), { recursive: true, force: true });
+    const { shell } = await start();
+    await shell.store([worktree]);
+    await vi.waitFor(() => expect(shell.entries()[0]).toMatchObject({ kind: "uninitialized", projectImage: { kind: "available", root: main, hash: sha(bytes) } }), until);
+  });
+
+  // The launch's first paint: <userData>/project-images.json says what each folder showed last time.
+  describe("remembered at launch", () => {
+    function launch(folders: string[], remembered: Record<string, unknown>): Promise<Shell> & { foldersFile: string } {
+      const foldersFile = join(dir(), "folders.json");
+      writeFileSync(foldersFile, JSON.stringify(folders));
+      writeFileSync(join(foldersFile, "..", "project-images.json"), JSON.stringify({ v: 1, folders: remembered }));
+      const started = startShell(foldersFile, cli, () => {}).then(shell => { shells.push(shell); return shell; });
+      return Object.assign(started, { foldersFile });
+    }
+    const memoryOf = (foldersFile: string) => JSON.parse(readFileSync(join(foldersFile, "..", "project-images.json"), "utf8")) as { folders: Record<string, unknown> };
+
+    test("a loading entry carries the remembered state, with the image read now", async () => {
+      const { main, worktree } = project();
+      const bytes = image(256);
+      writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+      const noImage = dir();
+      const missingMain = dir();
+      const path = join(main, ".doan", "thumbnail.png");
+      const started = launch([worktree, noImage, missingMain], {
+        // A stale hash: the file is what the disk holds now.
+        [worktree]: { kind: "available", root: main, path, hash: "b".repeat(64) },
+        [noImage]: { kind: "available", root: noImage, path: join(noImage, ".doan", "thumbnail.png") },
+        [missingMain]: { kind: "unavailable", reason: "mainMissing", main: "/gone/main" },
+        "/not/stored": { kind: "available", root: "/not/stored", path: "/not/stored/.doan/thumbnail.png" },
+      });
+      const shell = await started;
+      expect(shell.entries()).toEqual([
+        { path: worktree, kind: "loading", projectImage: { kind: "available", root: main, path, hash: sha(bytes) } },
+        { path: noImage, kind: "loading", projectImage: { kind: "available", root: noImage, path: join(noImage, ".doan", "thumbnail.png") } },
+        { path: missingMain, kind: "loading", projectImage: { kind: "unavailable", reason: "mainMissing", main: "/gone/main" } },
+      ]);
+      // The bytes are served before the first listing, so the tile goes from empty to the photo.
+      expect(Buffer.from(shell.projectImage(main)!.bytes).equals(Buffer.from(bytes))).toBe(true);
+      // The first listing replaces the remembered state, and the file follows what went out.
+      await vi.waitFor(() => expect(shell.entries().map(entry => entry.kind)).toEqual(["list", "uninitialized", "uninitialized"]), until);
+      await vi.waitFor(() => expect(memoryOf(started.foldersFile).folders).toEqual({
+        [worktree]: { kind: "available", root: main, path, hash: sha(bytes) },
+        [noImage]: { kind: "available", root: noImage, path: join(noImage, ".doan", "thumbnail.png") },
+        [missingMain]: { kind: "available", root: missingMain, path: join(missingMain, ".doan", "thumbnail.png") },
+      }), until);
+    });
+
+    test("a missing worktree keeps the remembered image", async () => {
+      const { main, worktree } = project();
+      const bytes = image(256);
+      writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+      const path = join(main, ".doan", "thumbnail.png");
+      rmSync(worktree, { recursive: true, force: true });
+      const shell = await launch([worktree], { [worktree]: { kind: "available", root: main, path, hash: sha(bytes) } });
+      await vi.waitFor(() => expect(shell.entries()).toEqual([{ path: worktree, kind: "notFound", projectImage: { kind: "available", root: main, path, hash: sha(bytes) } }]), until);
+    });
+
+    test("with nothing remembered, a loading worktree reads its project's image from disk", async () => {
+      const { main, worktree } = project();
+      const bytes = image(256);
+      writeFileSync(join(main, ".doan/thumbnail.png"), bytes);
+      const shell = await launch([worktree], {});
+      expect(shell.entries()).toEqual([{ path: worktree, kind: "loading", projectImage: { kind: "available", root: main, path: join(main, ".doan", "thumbnail.png"), hash: sha(bytes) } }]);
+    });
+  });
 });
