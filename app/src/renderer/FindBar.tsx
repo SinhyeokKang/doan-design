@@ -4,39 +4,44 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "./components/ui/tooltip
 import type { CanvasFrameRect, CanvasRect } from "./canvasMessage";
 import type { FindView } from "./CanvasController";
 import { findCount, findFrameName, findQuery, findStatus } from "./canvasFind";
-import { findKey, findSafeArea, findStepReason, type FindAsk } from "./findRules";
+import { findKey, findSafeArea, findStepReason, type FindAsk, type FindTarget } from "./findRules";
 import { ariaKeys, keyLabel } from "./windowPlatform";
 
-// The controller's find API (CanvasController).
+// What the bar reads of an answer: the board's FindView, or the document page's (no frame).
+export interface FindResult { query: FindView["query"]; matches: readonly { frame: string | null }[]; current: number }
+
+// The controller's find API (CanvasController), or the document page's (docFind.ts).
 export interface FindHost {
   find(query: string, safe: CanvasRect): void;
   findStep(direction: 1 | -1, safe: CanvasRect): void;
   selectFindMatch(): boolean;
   clearFind(): void;
-  onFind(listener: (view: FindView) => void): () => void;
+  onFind(listener: (view: FindResult) => void): () => void;
 }
+
+const FIND_NAME: Record<FindTarget, string> = { canvas: "Find in canvas", document: "Find in document" };
 
 const TYPING_MS = 150;
 // `searched`: the text last sent; `pendingStep`: the opening ⌘G's step, taken at the first answer.
 // `clearing`: the bar's own clearFind is telling the listener, which is not the controller ending the find.
 // `echo`: the Return or Esc that ended a composition, until that key comes again as an ordinary key (macOS sends it twice,
 // as the composer's chip field handles); `dropped`: that echo, once a tooltip's Esc handler has taken it.
-interface BarState { value: string; result: FindView | null; searched: string | null; composing: boolean; clearing: boolean; echo: "Enter" | "Escape" | null; dropped: Event | null; pendingStep: 0 | 1 | -1; closed: boolean; openedAsk: number; timer: ReturnType<typeof setTimeout> | undefined }
+interface BarState { value: string; result: FindResult | null; searched: string | null; composing: boolean; clearing: boolean; echo: "Enter" | "Escape" | null; dropped: Event | null; pendingStep: 0 | 1 | -1; closed: boolean; openedAsk: number; timer: ReturnType<typeof setTimeout> | undefined }
 // A press keeps focus where it is, so the field keeps typing and Space still pans from the board.
 const keepFocus = (event: MouseEvent) => event.preventDefault();
 
 // Mounted while open; unmounting ends the controller's find. `ask` changes for ⌘F and ⌘G while open; its value at mount
 // is the opening one, whose step waits for the first answer. `ended`: the controller ended the find itself (a link to
-// another document in the canvas iframe), so the bar closes as for another canvas.
-export function FindBar({ host, initial, ask, frames, remember, close, ended, boardEscape }: {
-  host: FindHost; initial: string; ask: FindAsk; frames: readonly Pick<CanvasFrameRect, "id" | "title">[];
+// another document in the canvas iframe), so the bar closes as for another canvas. `target` names the area it searches.
+export function FindBar({ target = "canvas", host, initial, ask, frames, remember, close, ended, boardEscape }: {
+  target?: FindTarget; host: FindHost; initial: string; ask: FindAsk; frames: readonly Pick<CanvasFrameRect, "id" | "title">[];
   remember(query: string): void; close(): void; ended(): void; boardEscape(event: KeyboardEvent): void;
 }) {
   const bar = useRef<HTMLDivElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState(initial);
   // The last settled answer; null before one and after the find ends.
-  const [result, setResult] = useState<FindView | null>(null);
+  const [result, setResult] = useState<FindResult | null>(null);
   const reasonId = useId();
   const state = useRef<BarState>({ value: initial, result: null, searched: null, composing: false, clearing: false, echo: null, dropped: null, pendingStep: 0, closed: false, openedAsk: ask.seq, timer: undefined });
   state.current.value = value;
@@ -158,9 +163,10 @@ export function FindBar({ host, initial, ask, frames, remember, close, ended, bo
     ? <TooltipContent onEscapeKeyDown={tooltipEscape}>{reason}</TooltipContent>
     : <TooltipContent className="has-key" onEscapeKeyDown={tooltipEscape}>{label}<span className="doan-kbd" data-ui-variant="on-prominent" data-ui-size="sm">{key}</span></TooltipContent>}</Tooltip>;
 
-  return <div ref={bar} className="doan-floating doan-find" role="search" aria-label="Find in canvas" onKeyDown={onKeyDown}>
+  const name = FIND_NAME[target];
+  return <div ref={bar} className="doan-floating doan-find" role="search" aria-label={name} onKeyDown={onKeyDown}>
     <span className="doan-find-field"><Search aria-hidden="true" /><span className="doan-input" data-ui-trailing="">
-      <input ref={field} type="search" className="doan-input-control" aria-label="Find in canvas" placeholder="Find in canvas" spellCheck={false} value={value}
+      <input ref={field} type="search" className="doan-input-control" aria-label={name} placeholder={name} spellCheck={false} value={value}
         onChange={event => { setValue(event.target.value); if (!state.current.composing) later(event.target.value); }}
         onCompositionStart={() => { state.current.composing = true; clearTimeout(state.current.timer); }}
         onCompositionEnd={event => {

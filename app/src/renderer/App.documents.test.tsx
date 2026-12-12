@@ -314,7 +314,7 @@ test("⌘F finds on the board until the documents panel is touched, then in the 
   // A press on the board (the canvas's press message) makes it the board again.
   const press = harness.controller!.canvasPress!.mock.calls.at(-1)![0] as () => void;
   press(); render();
-  menu("findNext");
+  menu("find");
   expect(boardBar()?.props.target).toBe("canvas");
   expect(docBar()).toBeNull();
 });

@@ -10,19 +10,30 @@ export type DocPageState = "shown" | "missing" | "too_large" | "not_text" | "fai
 
 // Page → window. `ready`: the page listens (send `render` and `anchor` again after it, POSTMORTEM 2026-12-07 srcdoc);
 // `state` answers the render of `rev`; `link` is a click on a link, as the page rendered its href; `escape` is Esc
-// outside an IME composition; `touch` is a click, scroll or key in the page, for find to tell which area the person last used.
+// outside an IME composition; `touch` is a click, scroll or key in the page, for find to tell which area the person last used;
+// `found` answers a find, a step or a redraw while a find is on: `current` is -1 with no match.
 export type DocPageMessage =
   | { type: typeof DOC_MESSAGE; kind: "ready" }
   | { type: typeof DOC_MESSAGE; kind: "state"; state: DocPageState; rev: number }
   | { type: typeof DOC_MESSAGE; kind: "link"; href: string }
   | { type: typeof DOC_MESSAGE; kind: "escape" }
-  | { type: typeof DOC_MESSAGE; kind: "touch" };
+  | { type: typeof DOC_MESSAGE; kind: "touch" }
+  | { type: typeof DOC_MESSAGE; kind: "found"; query: string; total: number; current: number };
 
 // Window → page. `render`: fetch the document again and draw it in place, keeping the scroll (its file changed, or Retry);
-// `anchor`: scroll to a heading of this document ("" is the top).
+// `anchor`: scroll to a heading of this document ("" is the top); `find`: find `query` and paint the matches in the window's
+// accent (`#rrggbb`, or "" for the page's own); `find-step`: the next (1) or previous (-1) match; `find-clear`: end the find.
 export type DocPageCommand =
   | { type: typeof DOC_MESSAGE; kind: "render"; rev: number }
-  | { type: typeof DOC_MESSAGE; kind: "anchor"; fragment: string };
+  | { type: typeof DOC_MESSAGE; kind: "anchor"; fragment: string }
+  | { type: typeof DOC_MESSAGE; kind: "find"; query: string; accent: string }
+  | { type: typeof DOC_MESSAGE; kind: "find-step"; direction: 1 | -1 }
+  | { type: typeof DOC_MESSAGE; kind: "find-clear" };
+
+// As the board's find (renderer/canvasMessage.ts MAX_FIND_QUERY, MAX_FIND_MATCHES).
+export const DOC_FIND_QUERY_MAX = 1000;
+export const DOC_FIND_MAX = 1000;
+const ACCENT = /^(#[0-9a-f]{6})?$/i;
 
 // UTF-16 code units: the longest href the link channel takes (docLinks.ts DOC_HREF_MAX).
 const HREF_MAX = 4_096;
@@ -33,6 +44,7 @@ function record(value: unknown): Record<string, unknown> | null {
 }
 
 const keys = (value: Record<string, unknown>) => Object.keys(value).sort().join(",");
+const findQueryValue = (value: unknown): value is string => typeof value === "string" && value.trim() !== "" && value.length <= DOC_FIND_QUERY_MAX;
 const revision = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
 export function docPageMessage(value: unknown): DocPageMessage | null {
@@ -44,6 +56,10 @@ export function docPageMessage(value: unknown): DocPageMessage | null {
     return { type: DOC_MESSAGE, kind, state: message.state as DocPageState, rev: message.rev };
   }
   if (kind === "link" && keys(message) === "href,kind,type" && typeof message.href === "string" && message.href.length <= HREF_MAX) return { type: DOC_MESSAGE, kind, href: message.href };
+  if (kind === "found" && keys(message) === "current,kind,query,total,type" && findQueryValue(message.query) && revision(message.total) && message.total <= DOC_FIND_MAX
+    && typeof message.current === "number" && Number.isSafeInteger(message.current) && (message.total === 0 ? message.current === -1 : message.current >= 0 && message.current < message.total)) {
+    return { type: DOC_MESSAGE, kind, query: message.query, total: message.total, current: message.current };
+  }
   return null;
 }
 
@@ -54,6 +70,11 @@ export function docPageCommand(value: unknown): DocPageCommand | null {
   if (command.kind === "anchor" && keys(command) === "fragment,kind,type" && typeof command.fragment === "string" && command.fragment.length <= HREF_MAX) {
     return { type: DOC_MESSAGE, kind: "anchor", fragment: command.fragment };
   }
+  if (command.kind === "find" && keys(command) === "accent,kind,query,type" && findQueryValue(command.query) && typeof command.accent === "string" && ACCENT.test(command.accent)) {
+    return { type: DOC_MESSAGE, kind: "find", query: command.query, accent: command.accent };
+  }
+  if (command.kind === "find-step" && keys(command) === "direction,kind,type" && (command.direction === 1 || command.direction === -1)) return { type: DOC_MESSAGE, kind: "find-step", direction: command.direction };
+  if (command.kind === "find-clear" && keys(command) === "kind,type") return { type: DOC_MESSAGE, kind: "find-clear" };
   return null;
 }
 

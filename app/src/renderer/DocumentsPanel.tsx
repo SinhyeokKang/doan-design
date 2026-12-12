@@ -1,10 +1,11 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 import { DropdownMenu } from "radix-ui";
-import { ChevronDown, FileText, FileWarning, PanelLeftClose } from "lucide-react";
+import { ChevronDown, FileText, FileWarning, PanelLeftClose, Search } from "lucide-react";
 import { DOC_MESSAGE, docPageMessage, type DocPageCommand, type DocPageState } from "../docPage/protocol";
 import type { DocRow } from "../main/view";
 import { AlertIcon } from "./AlertIcon";
 import { ResizeHandle } from "./ConversationPanel";
+import type { DocFindHost } from "./docFind";
 import { docBody, docReason, docStatus } from "./docPanel";
 import { LOADING_DELAY_MS } from "./ConversationThread";
 import { retryButton } from "./ListRetryButton";
@@ -29,12 +30,16 @@ export interface DocumentsPanelProps {
   onEscape(): void;
   // Under the problem overlay, which spans this column too: out of the Tab order and the pointer's reach.
   covered?: boolean;
+  // Find in the document page: the host the page answers, whether the document's find bar is open, the bar itself
+  // (placed in the document area), Find in document's press, and a click, scroll or key anywhere in the column or the
+  // page (⌘F then finds in the document).
+  findHost: DocFindHost; findOpen: boolean; findBar: ReactNode; onFind(): void; onTouch(): void;
 }
 
 // The documents panel: a column between the sidebar and the board. While folded it stays in the DOM, out of the Tab
 // order, so Show documents' aria-controls resolves.
 export function DocumentsPanel(props: DocumentsPanelProps) {
-  const { open, width, bounds, onHide, onResize, preview, docs, shown, canvasName, onChoose, covered = false } = props;
+  const { open, width, bounds, onHide, onResize, preview, docs, shown, canvasName, onChoose, covered = false, findOpen, onFind, onTouch } = props;
   const reasonId = useId();
   const reason = shown.problem ? docReason(shown.problem) : null;
   const keyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -43,11 +48,14 @@ export function DocumentsPanel(props: DocumentsPanelProps) {
     event.preventDefault();
     props.onEscape();
   };
-  return <div className="doan-docs-column" data-collapsed={open ? undefined : ""} inert={!open || covered}>
+  return <div className="doan-docs-column" data-collapsed={open ? undefined : ""} inert={!open || covered} onPointerDownCapture={onTouch} onWheelCapture={onTouch} onKeyDownCapture={onTouch}>
     <aside className="right ov-right doan-docs-panel" id={DOCUMENTS_PANEL_ID} role="region" aria-label="Documents" onKeyDown={keyDown}>
       <div className="doan-conv-head doan-docs-head">
         <DocumentsTitle panelOpen={open} docs={docs} shown={shown} canvasName={canvasName} onChoose={onChoose} {...(reason ? { describedBy: reasonId } : {})} />
         {reason && <span className="sr-only" id={reasonId}>{reason}</span>}
+        {/* Always the document's find, so no ⌘F chip: ⌘F follows the area touched last. */}
+        <Tooltip><TooltipTrigger asChild><button type="button" className="doan-icon-button doan-docs-find" aria-label="Find in document" aria-expanded={findOpen} onClick={onFind}>
+          <Search aria-hidden="true" /></button></TooltipTrigger><TooltipContent>Find in document</TooltipContent></Tooltip>
         <IconTip label="Hide documents" shortcut={keyLabel("⇧⌘D")}><button type="button" className="doan-icon-button doan-panel-hide" aria-label="Hide documents" aria-expanded={open} aria-controls={DOCUMENTS_PANEL_ID}
           aria-keyshortcuts={ariaKeys(DOCUMENTS_KEYS)} onClick={onHide}><PanelLeftClose aria-hidden="true" /></button></IconTip>
       </div>
@@ -88,7 +96,7 @@ function DocumentsTitle({ panelOpen, docs, shown, canvasName, onChoose, describe
 
 // The document page in a sandboxed iframe (no allow-same-origin), whose src is only the url main made; its messages
 // count only from that iframe's window.
-function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasLink, onEscape }: DocumentsPanelProps) {
+function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasLink, onEscape, findHost, findBar, onTouch }: DocumentsPanelProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const url = shown.url ?? null;
   // The last state the page reported for `url`; null until its first render answers.
@@ -110,8 +118,8 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
   };
   const focusAfter = useRef(false);
 
-  const latest = useRef({ root, canvas, url, docs, onChoose, onCanvasLink, onEscape });
-  latest.current = { root, canvas, url, docs, onChoose, onCanvasLink, onEscape };
+  const latest = useRef({ root, canvas, url, docs, onChoose, onCanvasLink, onEscape, findHost, onTouch });
+  latest.current = { root, canvas, url, docs, onChoose, onCanvasLink, onEscape, findHost, onTouch };
   useEffect(() => {
     const receive = (event: MessageEvent) => {
       if (frame.current === null || event.source !== frame.current.contentWindow) return;
@@ -120,6 +128,8 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
       if (message === null || current.url === null) return;
       if (message.kind === "ready") {
         ready.current = current.url;
+        // A find that is on goes to every page that starts listening (another document, or this one loaded again).
+        current.findHost.connect(post);
         if (renderMissed.current) { renderMissed.current = false; post({ type: DOC_MESSAGE, kind: "render", rev: ++revs.current }); }
         if (anchor.current?.url === current.url) { post({ type: DOC_MESSAGE, kind: "anchor", fragment: anchor.current.fragment }); anchor.current = null; }
       } else if (message.kind === "state") {
@@ -128,7 +138,9 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
         if (focusAfter.current && message.state === "shown") frame.current.focus();
         focusAfter.current = false;
       } else if (message.kind === "escape") current.onEscape();
-      else if (message.kind === "link") {
+      else if (message.kind === "touch") current.onTouch();
+      else if (message.kind === "found") current.findHost.receive(message);
+      else {
         const pageUrl = current.url;
         void window.doan.docLink({ root: current.root, canvas: current.canvas, url: pageUrl, href: message.href }).then(answer => {
           if (latest.current.url !== pageUrl) return;
@@ -144,7 +156,8 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
       }
     };
     window.addEventListener("message", receive);
-    return () => window.removeEventListener("message", receive);
+    const findHost = latest.current.findHost;
+    return () => { window.removeEventListener("message", receive); findHost.disconnect(post); };
   }, []);
   // Another document's page starts fresh; a fragment meant for a document the person did not go to is dropped.
   useEffect(() => {
@@ -170,6 +183,7 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
         {status.next && <p>{status.next}</p>}
         {status.retry && retryButton({ running: retrying, variant: "subtle", onRetry: retry })}</div></div>
       : pageState === null && <div className="canvas-status" role="status"><DocumentLoading /></div>}
+    {findBar}
   </div>;
 }
 

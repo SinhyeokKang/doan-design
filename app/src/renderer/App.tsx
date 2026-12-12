@@ -85,7 +85,8 @@ import { captureAvailability } from "./canvasCapture";
 import { canvasUnlistedText, DUPLICATE_CANVAS_TEXT, sidebarRowRequest } from "./canvasConversation";
 import { overlayOpen } from "./canvasTool";
 import { FindBar } from "./FindBar";
-import { findAllowed, findHostKey, findMenuAction, type FindAsk } from "./findRules";
+import { DocFindHost } from "./docFind";
+import { findAllowed, findHostKey, findMenuAction, findTarget, type FindAsk, type FindTarget } from "./findRules";
 import { keptColumns, toggleUi, uiHidden, type UiColumns } from "./hideUi";
 import { roomReason } from "./headerShowButtons";
 import { docSelection } from "./docSelection";
@@ -302,6 +303,8 @@ export function validHistoryVisit(entries: readonly FolderEntry[], visit: Visit)
 // One identity, so the inspector's selection memo holds while nothing is applied.
 const NO_SELECTIONS: CanvasState["selections"] = [];
 const NO_DOCS: readonly DocRow[] = [];
+// A document has no frames: the document's find status names none.
+const NO_FRAMES: readonly { id: string; title?: string }[] = [];
 const HEADER_SHOW_DOCUMENTS = '.doan-canvas-head .doan-panel-show[data-panel-target="documents"]';
 const HEADER_SHOW_INSPECTOR = '.doan-canvas-head .doan-panel-show[data-panel-target="inspector"]';
 // The Overview's Conversations list and its open header menu, asked by role and name: the canvas page's panel shares
@@ -686,8 +689,13 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Problem overlay (ARCHITECTURE §7): set by the render below, read by effects and listeners declared before it.
   // Whether a problem or reading overlay shows, whether it is a problem scene, and the body under it.
   const overlaidRef = useRef(false), sceneRef = useRef<{ key: string } | null>(null);
-  const [find, setFind] = useState<{ key: string; initial: string; ask: FindAsk } | null>(null);
+  // `target`: the area the bar searches; `opener`: Find in document's press, which takes focus back when the bar closes.
+  const [find, setFind] = useState<{ key: string; initial: string; ask: FindAsk; target: FindTarget; opener: "menu" | "button" } | null>(null);
   const lastFind = useRef("");
+  // The area the person last clicked, scrolled or typed in: ⌘F finds there (findTarget). Not focus: a scroll counts.
+  const findTouched = useRef<FindTarget>("canvas");
+  const docFindHost = useRef<DocFindHost | null>(null);
+  docFindHost.current ??= new DocFindHost(() => getComputedStyle(document.documentElement).getPropertyValue("--affordance-accent"));
   const bodyRef = useRef<"overview" | "canvas" | null>(null);
   // Whether an overlay showed at the last commit, so its going can hand focus on.
   const overlayCommitted = useRef(false);
@@ -823,6 +831,21 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     // The overlay covers the canvas, so its view commands do nothing meanwhile (ARCHITECTURE §7 'Problem overlay').
     const stopCommands = window.doan.onViewCommand(name => { if (currentScreen.current === "workspace" && !overlaidRef.current) instance.command(name); });
     return () => { navigationIntent.current++; stopFolders(); stopCommands(); instance.dispose(); controller.current = null; };
+  }, []);
+  // Anything outside the documents column (and its portalled menu) is the board's for find; the column and the
+  // document page say so themselves (DocumentsPanel onTouch).
+  // A press in the canvas iframe reaches the app only as the canvas's press message.
+  const canvasPressed = controller.current?.canvasPress;
+  useEffect(() => canvasPressed?.(() => { findTouched.current = "canvas"; }), [canvasPressed]);
+  useEffect(() => {
+    const touched = (event: Event) => {
+      const target = event.target;
+      if (typeof Element !== "undefined" && target instanceof Element && target.closest(".doan-docs-column, .doan-docs-menu") !== null) return;
+      findTouched.current = "canvas";
+    };
+    const options = { capture: true, passive: true };
+    for (const name of ["pointerdown", "wheel", "keydown"]) window.addEventListener(name, touched, options);
+    return () => { for (const name of ["pointerdown", "wheel", "keydown"]) window.removeEventListener(name, touched, options); };
   }, []);
   // After the effect above, which makes the controller: the inspector's element menu subscribes before it exists.
   useEffect(() => controller.current?.onElementTree(message => treeListener.current?.(message)), []);
@@ -3000,19 +3023,30 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const menuPicker = canvasPageShown && pickerReady;
   // The find bar belongs to one canvas on the shown page (following its canvas ID): another canvas, leaving the page, a
   // pick or capture mode closes it. The query is remembered for this run only.
+  // The document's bar also closes with the documents panel. One bar at a time; the query is shared.
   const findHost = canvasPageShown && !overlaid && !state.picking && !state.capturing ? findHostKey(state.open) : null;
-  if (find !== null && find.key !== findHost) setFind(null);
+  if (find !== null && (find.key !== findHost || (find.target === "document" && !documentsShown))) setFind(null);
   function findCommand(name: FindCommand) {
     const allowed = findAllowed({ canvasPage: canvasPageShown, covered: overlaidRef.current, modal: live.current.modal, overlay: overlayOpen(document), picking: state.picking, capturing: state.capturing });
-    const action = findMenuAction(name, { allowed, open: find !== null, remembered: lastFind.current });
+    const target = findTarget(findTouched.current, documentsShown);
+    const action = findMenuAction(name, { allowed, open: find?.target === target, remembered: lastFind.current });
     if (action === null || findHost === null) return;
-    setFind(current => current === null || action.kind === "open"
-      ? { key: findHost, initial: lastFind.current, ask: { seq: (current?.ask.seq ?? 0) + 1, step: action.step } }
+    setFind(current => current === null || current.target !== target || action.kind === "open"
+      ? { key: findHost, initial: lastFind.current, ask: { seq: (current?.ask.seq ?? 0) + 1, step: action.step }, target, opener: "menu" }
       : { ...current, ask: { seq: current.ask.seq + 1, step: action.step } });
   }
+  // Find in document: opens the document's bar whatever was touched last, or closes it.
+  function toggleDocumentFind() {
+    if (find?.target === "document") { closeFind(); return; }
+    if (findHost === null || !documentsShown || live.current.modal) return;
+    setFind(current => ({ key: findHost, initial: lastFind.current, ask: { seq: (current?.ask.seq ?? 0) + 1, step: 0 }, target: "document", opener: "button" }));
+  }
+  // Closed with Esc or Close find: focus to the area it searched (the document iframe), or back to Find in document.
   function closeFind() {
+    const closed = find;
     setFind(null);
-    viewport.current?.focus();
+    if (closed?.target !== "document") { viewport.current?.focus(); return; }
+    document.querySelector<HTMLElement>(closed.opener === "button" ? ".doan-docs-find" : ".doan-docs-body > .doc-frame")?.focus();
   }
   // View > Hide UI reads Show UI while the canvas page's three columns are all folded.
   const shownColumns: UiColumns = { sidebar: !sidebarHidden, conversation: rightPanel.open, inspector: inspectorPanel.open, ...(documentsAvailable ? { documents: documentsShown } : {}) };
@@ -3843,7 +3877,10 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       root={state.open.folder} canvas={state.open.canvas} canvasName={canvasLabel(state.open.row)} docs={canvasDocs} shown={shownDoc}
       revision={`${shownDoc.rev ?? 0}:${entry?.kind === "list" ? entry.servedRev : 0}`} onChoose={chooseDoc}
       onCanvasLink={(path, frame) => { if (state.open) openLink({ kind: "navigate", root: state.open.folder, canvas: path, ...(frame === undefined ? {} : { frame }) }); }}
-      onEscape={() => viewport.current?.focus()} covered={overlaid} />}
+      onEscape={() => { if (find?.target === "document") setFind(null); else viewport.current?.focus(); }} covered={overlaid}
+      findHost={docFindHost.current} findOpen={find?.target === "document"} onFind={toggleDocumentFind} onTouch={() => { findTouched.current = "document"; }}
+      findBar={find?.target === "document" ? <FindBar key={find.key} target="document" host={docFindHost.current} initial={find.initial} ask={find.ask} frames={NO_FRAMES}
+        remember={query => { lastFind.current = query; }} close={closeFind} ended={() => setFind(null)} boardEscape={() => {}} /> : null} />}
     {strip}
     <CanvasPane navigation={card && loadedRoot ? { card, root: loadedRoot, homeDirectory, slots: shellSlots, worktree: switchCanvasWorktree } : null}
       viewport={viewport} board={board} overlay={overlay} dragLayer={dragLayer} state={state} view={canvasView.current} command={command} covered={overview !== null || overlaid} overlaid={overlaid}
@@ -3853,7 +3890,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       agent={{ list: state.open ? run.listState(state.open.folder) : undefined, shown: canvasRun.current!.showing()?.conversationId ?? null, canvas: workingCanvas(state.open, state.unlisted, entry), buddy: buddySelection.shown, running: screen === "workspace" && overview === null, work, entries,
         conversationWork, frames: state.layout?.frames ?? null, onWork: target => controller.current?.setWork(target),
         onOpen: openRequest, onOpenSibling }}
-      findBar={find !== null && controller.current !== null ? <FindBar key={find.key} host={controller.current} initial={find.initial} ask={find.ask} frames={state.layout?.frames ?? []}
+      findBar={find?.target === "canvas" && controller.current !== null ? <FindBar key={find.key} target="canvas" host={controller.current} initial={find.initial} ask={find.ask} frames={state.layout?.frames ?? []}
         remember={query => { lastFind.current = query; }} close={closeFind} ended={() => setFind(null)} boardEscape={event => controller.current?.toolbarEscape(event)} /> : null}
       shield={screen === "workspace" && canvasDragging()} picking={picking} capturing={state.capturing} tool={state.tool} onTool={chooseTool} picker={{ enabled: pickerReady, reason: pickerView.reason, ...(pickerView.description ? { description: pickerView.description } : {}), onToggle: pickFromCanvas, button: pickerButton }} capture={capture} player={player} exporter={exporter} />
     {bubbleHost && <BubbleAdd host={bubbleHost} enabled={bubbleAddView.enabled} reason={bubbleAddView.reason} {...(bubbleAddView.description ? { description: bubbleAddView.description } : {})} button={bubbleAddButton}

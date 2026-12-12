@@ -42,3 +42,6 @@ th[data-align="right"], td[data-align="right"] { text-align: right; }
 .doan-notice { display: flex; align-items: flex-start; gap: 6px; padding: 12px 16px; border-radius: 16px; background: #f5f5f6; color: #0f0f0f; overflow-wrap: anywhere; }
 .doan-notice.error { color: #641723; }
 .doan-notice > svg { flex: none; width: 16px; height: 16px; margin-block: 2px; }
+/* Find's matches (find.ts), until the window sends its accent: the board's fills, accent 20 % and 55 %. */
+::highlight(doan-find) { background-color: rgba(151, 59, 225, 0.2); }
+::highlight(doan-find-current) { background-color: rgba(151, 59, 225, 0.55); }

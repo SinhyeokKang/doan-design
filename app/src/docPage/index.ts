@@ -1,4 +1,5 @@
 import { docAnchorId } from "../main/docMarkdown";
+import { docFind, docFindAgain, docFindClear, docFindStep, type DocFindAnswer } from "./find";
 import { renderDocument } from "./render";
 import { DOC_MESSAGE, docFetchState, docImageUrl, docPageCommand, docPagePaths, type DocPageMessage, type DocPageState } from "./protocol";
 
@@ -40,6 +41,11 @@ async function render(rev: number): Promise<void> {
     window.scrollTo(scroll.x, scroll.y);
   }
   post({ type: DOC_MESSAGE, kind: "state", state, rev });
+  found(docFindAgain(state === "shown" ? root : null));
+}
+
+function found(answer: DocFindAnswer | null): void {
+  if (answer !== null) post({ type: DOC_MESSAGE, kind: "found", ...answer });
 }
 
 function scrollToAnchor(fragment: string): void {
@@ -82,7 +88,10 @@ window.addEventListener("message", event => {
   const command = docPageCommand(event.data);
   if (command === null) return;
   if (command.kind === "render") void render(command.rev);
-  else scrollToAnchor(command.fragment);
+  else if (command.kind === "anchor") scrollToAnchor(command.fragment);
+  else if (command.kind === "find") found(root === null ? { query: command.query, total: 0, current: -1 } : docFind(root, command.query, command.accent));
+  else if (command.kind === "find-step") found(docFindStep(command.direction));
+  else docFindClear();
 });
 
 post({ type: DOC_MESSAGE, kind: "ready" });

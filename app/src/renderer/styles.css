@@ -1779,6 +1779,8 @@ button.wt-chip.doan-chip[aria-expanded="true"] { background: var(--affordance-ba
 .doan-docs-body > :is(.doc-frame, .canvas-status) { right: auto; width: max(100%, 279px); }
 .doan-docs-body > .doc-frame { position: absolute; inset: 0 auto 0 0; height: 100%; border: 0; background: var(--surface-panel); }
 .doan-docs-body > .doc-frame[data-pending] { visibility: hidden; }
+/* Find in document is pressed while the document's find bar is open. */
+.doan-docs-find[aria-expanded="true"] { background: var(--affordance-backdrop-pressed); }
 /* The shared handle, on the panel's end edge instead of its start. */
 .doan-panel-handle.doan-docs-handle { left: auto; right: calc(-1 * var(--space-1)); }
 .doan-canvas-head .doan-panel-show[data-panel-target="documents"] { flex: none; }

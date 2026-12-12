@@ -217,7 +217,8 @@ test("find counts text, code and table cells but not a diagram's labels, and pai
   await send(outer, { kind: "find", query: "card", accent: "" });
   await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "found"));
   expect(await founds(outer)).toEqual([{ type: "doan-doc", kind: "found", query: "card", total: 4, current: 0 }]);
-  expect(await highlights(page)).toEqual({ all: 4, current: ["Card"] });
+  // The current match is painted on its own layer, the other three on the other.
+  expect(await highlights(page)).toEqual({ all: 3, current: ["Card"] });
   expect(await page.locator("#doc").innerHTML()).toBe(before);
   // Whitespace and a no-break space fold to one space, as on the board.
   await send(outer, { kind: "find", query: "card fields", accent: "" });
@@ -237,7 +238,7 @@ test("find steps wrap both ways, a missing query finds nothing, and clear remove
   await send(outer, { kind: "find", query: "three", accent: "" }); await next(5);
   expect((await founds(outer)).at(-1)).toMatchObject({ query: "three", total: 0, current: -1 });
   await send(outer, { kind: "find", query: "one", accent: "" }); await next(6);
-  expect((await highlights(page)).all).toBe(3);
+  expect((await highlights(page)).all).toBe(2);
   await send(outer, { kind: "find-clear" });
   await expect.poll(() => highlights(page)).toEqual({ all: 0, current: [] });
 });

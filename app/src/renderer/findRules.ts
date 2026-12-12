@@ -48,6 +48,13 @@ export function selectionHistoryAllowed(state: SelectionHistoryAllowedInput): bo
     && !state.pageLocked;
 }
 
+// ⌘F, ⌘G and ⇧⌘G search the area the person touched last (a click, scroll or key): the document only while the
+// documents panel shows one, else the board.
+export type FindTarget = "canvas" | "document";
+export function findTarget(touched: FindTarget, documentShown: boolean): FindTarget {
+  return touched === "document" && documentShown ? "document" : "canvas";
+}
+
 // A closed bar reopens for ⌘G only with a remembered query.
 export function findMenuAction(name: "find" | "findNext" | "findPrevious", context: { allowed: boolean; open: boolean; remembered: string }): FindMenuAction {
   if (!context.allowed) return null;
