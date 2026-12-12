@@ -19,6 +19,11 @@
 | 문서 fingerprint 출처(task 19) | 2단계 `/tdd` 전에 S2-APP가 제안하고 conductor가 정한다. 제품 동작이 바뀌면 사용자에게 묻는다 |
 | `active`의 `doc`에 문제 있는 문서 | conductor 판단 — spec은 오류 상태 문서도 에이전트에게 알린다. v15 `docPath`는 `.md`를 요구하지 않는 깨끗한 레포 기준 경로로 넓히고, 그 모양이 아닌 경로(절대, URL, 빈 값)를 보일 때만 앱이 `doc: null`을 보낸다 |
 | 결정을 묻는 곳 | lead 지시: 제품·범위·구현 질문은 선택지와 권장안을 붙여 lead에게 Orca 메일로 보낸다(`term_270ab13c-ad2b-4436-94cb-2459f636322b`). 사용자에게 직접 묻는 것은 PRODUCT·ARCHITECTURE에 적힌 것을 바꿀 때, 확정 draft와 보이게 다를 때, 실제 계정·sign-in·실제 기기 상태에 닿을 때뿐이다. 그것도 답이 정말 열려 있을 때만 묻는다. PRODUCT·ARCHITECTURE·draft·feature 문서·AGENTS.md로 답이 분명하면 정하고 보고에 적는다. 분명한지 애매하면 lead에게 묻는다 |
+| 읽을 수 없는 문서 문구 | 사용자: 두 문구로 한다. 원문 경로가 413이면 draft의 '너무 큼' 문구, 415면 '텍스트 아님·UTF-8 아님'을 한 문구로. 로드 전 메뉴 행은 합친 문구. CLI 계약은 그대로 |
+| 저장된 열림과 캔버스 이동 | conductor 판단 — spec 4: 열림은 모든 캔버스 공통이다. 문서가 있는 다른 캔버스로 가면 열린 채 보인다. 보고 있는 캔버스가 문서 없음 → 있음으로 바뀔 때만 이번 실행 동안 접힌 채 Show documents만 보인다(저장값은 그대로) |
+| 문서 없는 캔버스에 `panels`의 `documents`·`documentsWidth` | conductor 판단 — `documents: true`처럼 `doc_not_attached`로 막는다 |
+| 대화 패널 옆 docked buddy | conductor 판단 — Viewing 줄이 있으면 buddy가 큐 메시지 때처럼 비켜선다(출시된 패턴) |
+| develop 병합 | lead: #617이 `styles.css` 등을 바꿨다. S1-UI 통합 뒤 `origin/develop`을 병합한다. guide는 develop에서 예산이 꽉 찼으므로 project-thumbnail PR이 들어온 뒤 맞춘다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
 
 ## Batch
