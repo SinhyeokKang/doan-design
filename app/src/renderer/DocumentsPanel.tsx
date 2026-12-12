@@ -164,7 +164,7 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
     window.addEventListener("message", receive);
     const findHost = latest.current.findHost;
     return () => { window.removeEventListener("message", receive); findHost.disconnect(post); };
-  }, []);
+  }, [post]);
   // Another document's page starts fresh; a fragment meant for a document the person did not go to is dropped. The find
   // waits for the new page's answer (DocFindHost.disconnect), which comes after its ready.
   const firstUrl = useRef(url);
@@ -172,7 +172,7 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
     if (firstUrl.current !== url) { firstUrl.current = url; latest.current.findHost.disconnect(post); }
     renderMissed.current = false;
     if (anchor.current?.url !== url) anchor.current = null;
-  }, [url]);
+  }, [url, post]);
   // A changed file draws again in place, keeping the scroll: no Loading line.
   const firstRevision = useRef(revision);
   useEffect(() => {
