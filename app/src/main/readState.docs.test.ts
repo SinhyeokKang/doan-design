@@ -4,7 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { afterAll, expect, test } from "vitest";
 import { createLocalSeen } from "./canvasSeen";
 import { GRACE_MS, readGitSignal } from "./gitSignal";
-import { createReadState } from "./readState";
+import { createReadState, parseMarkRead } from "./readState";
 import { createFingerprints, docFingerprintOf, fingerprintOf } from "./seenFingerprint";
 import { DOC_MAX_BYTES } from "./serve/docPage";
 import type { CanvasRow, DocProblem, FolderEntry } from "./view";
@@ -214,6 +214,9 @@ test("Mark all as read and an explicit mark-read clear a problem or over-limit d
   // Bound before its file exists: new, as a problem document.
   await list(root, { [CANVAS]: [SPEC, { path: NOTES, problem: "missing" }] });
   await advance(GRACE_MS);
+  // Changed, then grown past the limit: unreadable content keeps the changed dot.
+  write(root, SPEC, "# Spec 2\n");
+  await list(root, { [CANVAS]: [SPEC, { path: NOTES, problem: "missing" }] });
   write(root, SPEC, "x".repeat(DOC_MAX_BYTES + 1));
   await list(root, { [CANVAS]: [SPEC, { path: NOTES, problem: "missing" }] });
   expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed", [`${CANVAS} ${NOTES}`]: "new" });
@@ -228,9 +231,10 @@ test("Mark all as read and an explicit mark-read clear a problem or over-limit d
   expect(marks(root)).toEqual({});
   expect(local.root(root)?.docs?.checkout).toEqual({ "checkout.spec.md": { md: sha("# Spec 3\n") }, "checkout.notes.md": { md: sha("# Notes\n") } });
   // An explicit mark-read clears a problem document's dot too.
-  rmSync(join(root, NOTES));
+  write(root, SPEC, "# Spec 4\n");
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
   write(root, SPEC, "x".repeat(DOC_MAX_BYTES + 1));
-  await list(root, { [CANVAS]: [SPEC, { path: NOTES, problem: "missing" }] });
+  await list(root, { [CANVAS]: [SPEC, NOTES] });
   expect(marks(root)).toEqual({ [`${CANVAS} ${SPEC}`]: "changed" });
   const html = fingerprintOf(readFileSync(join(root, CANVAS)), CANVAS);
   expect(await state.markInspected(root, CANVAS, html, [])).toBe("marked");
@@ -303,4 +307,12 @@ test("10,000 canvases with documents are judged and marked read in linear time",
   expect(listed.kind === "list" && listed.canvases.filter(row => row.docs?.some(doc => doc.unseen)).length).toBeGreaterThan(0);
   expect(await state.markRead("/big", canvases.map(row => ({ path: row.path })))).toEqual([]);
   expect(performance.now() - started).toBeLessThan(8_000);
+});
+
+test("a Mark all as read Retry's document versions are parsed strictly", () => {
+  const docs = [{ path: SPEC, hash: "h" }, { path: NOTES }];
+  expect(parseMarkRead({ root: "/r", canvases: [{ path: CANVAS, docs }, { path: "b", hash: "x", docs: [] }], conversations: [] }))
+    .toEqual({ root: "/r", canvases: [{ path: CANVAS, docs }, { path: "b", hash: "x", docs: [] }], conversations: [] });
+  for (const bad of [{ path: CANVAS, docs: {} }, { path: CANVAS, docs: [{ path: 1 }] }, { path: CANVAS, docs: [{ path: SPEC, hash: 1 }] }, { path: CANVAS, docs: [{ path: SPEC, x: 1 }] },
+    { path: CANVAS, docs: Array.from({ length: 33 }, (_, i) => ({ path: `${i}.md` })) }]) expect(parseMarkRead({ root: "/r", canvases: [bad], conversations: [] }), JSON.stringify(bad).slice(0, 60)).toBeNull();
 });
