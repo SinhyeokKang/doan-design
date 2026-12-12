@@ -494,6 +494,17 @@ describe("frame drawer view", () => {
     expect(rows.map(row => row.name)).toEqual(["(no id)"]);
   });
 
+  test("the drawer's indent and per-depth number columns are the app's", () => {
+    for (const selector of [".doan-frame-num:is(.seg-2, .seg-3, .seg-4)", ".doan-frame-num.seg-2", ".doan-frame-num.seg-3", ".doan-frame-num.seg-4"]) {
+      expect(declarations(shellCss, selector), selector).toEqual(declarations(stylesCss, selector));
+      expect(declarations(shellCss, selector).length, selector).toBeGreaterThan(0);
+    }
+    // The viewer defaults the depth in the rule itself: its :root holds only the app's tokens.
+    const indent = (css: string) => [...css.matchAll(/^\.doan-frame-row \{ (padding-inline-start: [^;]+);/gm)].map(match => match[1]!);
+    expect(indent(shellCss).map(part => part.replace("var(--frame-depth, 0)", "var(--frame-depth)"))).toEqual(indent(stylesCss));
+    expect(indent(shellCss)).toHaveLength(1);
+  });
+
   test("with no frame in view the button says Frames", () => {
     expect(v.drawerView(frames, frames.length, null, ...tree(frames))).toMatchObject({ enabled: true, buttonLabel: "Frames", ariaLabel: "Frames" });
   });
