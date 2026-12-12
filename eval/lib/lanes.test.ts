@@ -32,13 +32,13 @@ test("an agent's limit stops both lanes; the rest are not_run", async () => {
 test("a judge's limit is the judge's provider: the other lane sees it before its judge and both stop", async () => {
   const seen: string[] = [];
   const runs = await runLanes(scenarios.slice(0, 2), ["claude", "codex"], 1, async (scenario, agent, n, limited) => {
-    // The Codex lane's first run is still going when the Claude lane's Codex judge hits the limit.
+    // The Codex lane's first run is still going when the Claude lane's Claude judge hits the limit.
     if (agent === "codex") await new Promise(resolve => setImmediate(resolve));
     seen.push(`${scenario.id}/${agent}:${[...limited].join(",")}`);
     if (agent === "claude" && scenario.id === "A") return record("A", "claude", n, "usage_limit", "usage_limit");
     return record(scenario.id, agent, n, limited.size ? "not_run" : "pass", limited.size ? "not_run" : "skipped");
   });
-  assert.deepEqual(seen, ["A/claude:", "A/codex:codex"]);
+  assert.deepEqual(seen, ["A/claude:", "A/codex:claude"]);
   assert.deepEqual(outcome(runs), ["A/claude/1:usage_limit", "A/codex/1:not_run", "B/claude/1:not_run", "B/codex/1:not_run"]);
 });
 

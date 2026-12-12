@@ -65,8 +65,8 @@ test("long text is cut and says so", () => {
   assert.ok(!prompt.includes("d".repeat(11)));
 });
 
-test("the other family judges, at low effort, with MCP isolation", () => {
-  assert.equal(judgeFor("claude"), "codex");
+test("Claude judges, at low effort, with MCP isolation", () => {
+  assert.equal(judgeFor("claude"), "claude");
   assert.equal(judgeFor("codex"), "claude");
   assert.deepEqual(judgeCommand("claude", "P", "/o"), { cmd: "claude", args: ["-p", "--model", "claude-sonnet-5-5", "--effort", "low", "--tools", "", "--strict-mcp-config", "--", "P"] });
   assert.deepEqual(judgeCommand("codex", "P", "/o"), { cmd: "codex", args: ["exec", "-m", "gpt-6.2-sol", "-c", 'model_reasoning_effort="low"', "--sandbox", "read-only", "--skip-git-repo-check", "--output-last-message", "/o", "P"] });
@@ -414,7 +414,7 @@ test("every turn's prompt, calls and answer stay paired and in order", () => {
   assert.match(prompt, /"turn":2,"calls":\[\{"n":1,"tool":"doan_locate"/);
 });
 
-test("the control judge runs on the /agent-eval models, crossing families", () => {
-  assert.equal(judgeFor("claude"), "codex");
+test("the control judge runs on the /agent-eval models, Claude for every run", () => {
+  assert.equal(judgeFor("claude"), "claude");
   assert.equal(judgeFor("codex"), "claude");
 });
