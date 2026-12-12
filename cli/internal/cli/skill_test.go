@@ -818,6 +818,10 @@ func TestSkillGuideShortenedLinesKeepConditions(t *testing.T) {
 		{"13. ", []string{"or register it with `@property` giving `syntax: \"<url>\"`, `inherits` and an `initial-value`."}},
 		{"14. ", []string{"add `data-doan-prototype=\"390x844\"` (px, 1-99999, lowercase x)", "W×H is the target screen's viewport"}},
 		{"  - A frame id may be missing from `doan ls`", []string{"the app also lists frames a canvas script draws at runtime."}},
+		// Async select and clone report inspection_stale as status data, without nextSteps; O1 and O2 fail on any request_conflict.
+		{"`--request` (`requestId`)", []string{"Lost reply: replay identical id/args; other args need a new id.", "`inspection_stale`: re-inspect (same storage and any `--doan-folder`, fresh id), get consent to the new plan, retry select/clone with the new `inspectionId` and another fresh id."}},
+		// The check does not catch a fragment URL in `<img src>` or CSS `mask`.
+		{"12. ", []string{"`sprite.svg#id` won't draw."}},
 		{"`doan onboarding cancel ", []string{"It does not sign out.", "A cancelling operation stays `running` with `cancelling: true` until cleanup ends.", "Exiting the CLI does not cancel anything."}},
 	} {
 		l := first(c.prefix)
