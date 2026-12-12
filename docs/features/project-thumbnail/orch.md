@@ -77,3 +77,5 @@
   - E/G(미통합): `pt-e`를 `feat/project-thumbnail` 위로 rebase함. export·guide 줄·guide 압축·`f661c7bbe` fix(export, `.doan` 링크 거절). 전체 Go gate·viewerInspect·exportViewer 566 PASS(작업자 보고).
   - R-G: 🔴0 🟡2(`.scratch/review-G.md`): `inspection_stale` 회복 문장과 `(changed args: request_conflict)` 제거를 되돌려야 함 → G에 fix 보내기. 권장 eval: O1·O2·O4·O5·O6·R8e·R13b·W6b·W7·W8·W9·W12·W13·W25.
   - 남은 것: G fix → D 리뷰 → D·E/G cherry-pick 통합 → `/verify --eval` → T(runtime-test, 빈 칸 200 ms 측정 포함) → V(agent-eval·control-eval) → Z(문서 승격·draft 이동) → push·PR·lead mail.
+- 재개: G fix round(review-G 🟡2) dispatch `ctx_cb1d8bdf08ff`, R-D dispatch `ctx_aef508922682`
+- E/G 통합: `7856dd852`(압축)·`fccad57a3`(fix)·`681132ee2`(썸네일 줄)·`63e3b531d`(export)·`00b994b00`(fix). guide 최악 5650/5760. 통합 HEAD에서 Go test·vet·Windows vet·viewerInspect PASS. eval 시나리오: O1·O2·O4·O5·O6·R8e·R13b·W6b·W7·W8·W9·W12·W13·W25
