@@ -33,11 +33,6 @@ export function labelTargets(frames: readonly CanvasFrameRect[]): FrameLabel[] {
   return frames.map((frame, index) => ({ index, frame, number: numbers[index]!, playable: playable[index]! }));
 }
 
-// The exported viewer's labels, top-level frames only, with the board's numbers.
-export function topFrames(frames: readonly CanvasFrameRect[]): FrameLabel[] {
-  return labelTargets(frames).filter(label => label.frame.parent === undefined);
-}
-
 // The drawer row's words in two parts: an ellipsis cuts only the name, so the number always shows.
 export function labelParts(label: Pick<FrameLabel, "frame" | "number">): { number: string; name: string } {
   return { number: `${label.number}.`, name: frameShownName(label.frame) };

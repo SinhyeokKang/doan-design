@@ -416,11 +416,12 @@ function groupDigits(count) {
 }
 
 // What the frame drawer shows: its button, its rows and the note after a capped list. Without a
-// layout it says "Frames" and is off; with no frames it says "No frames" and is off.
-function drawerView(frames, total, current) {
+// layout it says "Frames" and is off; with no frames it says "No frames" and is off. `numbers` and
+// `depths` are each frame's hierarchical number and nesting depth (canvasTree.ts), from the caller.
+function drawerView(frames, total, current, numbers, depths) {
   if (frames === null) return { enabled: false, buttonLabel: "Frames", ariaLabel: "Frames", rows: [], note: null };
   if (frames.length === 0) return { enabled: false, buttonLabel: "No frames", ariaLabel: "No frames", rows: [], note: null };
-  const rows = frames.map((frame, index) => ({ index, number: index + 1, name: frameName(frame), current: index === current }));
+  const rows = frames.map((frame, index) => ({ index, number: numbers[index], depth: depths[index], name: frameName(frame), current: index === current }));
   const viewing = current !== null && rows[current] !== undefined ? rows[current] : null;
   const unlisted = total - frames.length;
   return {

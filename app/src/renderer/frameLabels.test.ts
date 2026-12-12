@@ -4,7 +4,7 @@ import { ANCHOR_LIMIT_TEXT } from "./canvasPicker";
 import { CANVAS_CHIP_COMPOSING, CANVAS_CHIP_PICKING, CANVAS_CHIP_SENDING, chipFieldTakes, type CanvasChipScreen, type ChipFieldState } from "./canvasChip";
 import { MAX_FRAMES, MAX_STRING, type CanvasFrameRect } from "./canvasMessage";
 import { frameDrawerView } from "./frameDrawer";
-import { frameDrop, labelDragging, labelPlacement, labelPress, labelsMeasured, labelParts, labelPlacements, labelState, labelTargets, labelText, LABEL_GAP, LABEL_HEIGHT, LABEL_MIN_WIDTH, topFrames, visibleLabelPlacement, type FrameChipComposer } from "./frameLabels";
+import { frameDrop, labelDragging, labelPlacement, labelPress, labelsMeasured, labelParts, labelPlacements, labelState, labelTargets, labelText, LABEL_GAP, LABEL_HEIGHT, LABEL_MIN_WIDTH, visibleLabelPlacement, type FrameChipComposer } from "./frameLabels";
 import type { SelectionView } from "./selection";
 
 const frame = (id: string, extra: Partial<CanvasFrameRect> = {}): CanvasFrameRect => ({ id, x: 0, y: 0, width: 390, height: 844, ...extra });
@@ -50,14 +50,6 @@ describe("labelTargets", () => {
     ];
     expect(labelTargets(frames).map(label => label.playable)).toEqual(drawerRows(frames).map(row => row.prototype));
     expect(labelTargets(frames).map(label => label.playable)).toEqual([true, false, false, false, false, false, false, true]);
-  });
-});
-
-// The exported viewer draws top-level labels only, with the board's numbers.
-describe("topFrames", () => {
-  it("keeps only frames without a parent, numbered as the drawer numbers them", () => {
-    const frames = [frame("cart"), frame("list", { parent: 0 }), frame("promo", { parent: 1 }), frame("empty"), frame("sum", { parent: 3 }), frame("desk")];
-    expect(topFrames(frames).map(label => [label.index, label.frame.id, label.number])).toEqual([[0, "cart", "1"], [3, "empty", "2"], [5, "desk", "3"]]);
   });
 });
 
