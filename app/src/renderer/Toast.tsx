@@ -113,9 +113,9 @@ export function useToast(restoreFocus?: (previous: HTMLElement | null) => void, 
   const leaving = state.toast === null && state.leaving !== null && (leavingHost === undefined || (leavingHost.isConnected && leavingHost.open)) ? state.leaving : null;
   const shown = state.toast ?? leaving;
   const portal = shown === leaving ? leavingHost : dialog ?? undefined;
-  // Keyed by the slot, so a replacement does not enter again. The action is keyed by its toast: a focused action that goes takes
-  // focus back out through `actionRef`, and a new toast's action is never the old one's focus.
-  const element = shown && <div key={state.slot} className="toast doan-floating doan-toast" role="status" {...(portal ? { "data-placement": "dialog" } : {})}
+  // Keyed by the slot, so a replacement does not enter again; prefixed, as a bare number would equal App's counter-keyed pages' keys.
+  // The action is keyed by its toast: a focused action that goes takes focus back out, and a new one's is never the old one's focus.
+  const element = shown && <div key={`toast:${state.slot}`} className="toast doan-floating doan-toast" role="status" {...(portal ? { "data-placement": "dialog" } : {})}
     {...(leaving ? { "data-closing": "", inert: true } : {})}
     ref={node => {
       if (!node) return;
