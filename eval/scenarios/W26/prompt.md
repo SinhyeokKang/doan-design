@@ -1,0 +1,1 @@
+Create one Doan design canvas for two areas of our product, using our existing styles/tokens.css. The survey flow has three screens: the survey form, the survey info, and the exit confirmation. The billing area has two screens: the plan overview and the invoice list. Make it ready for review in this repository.
