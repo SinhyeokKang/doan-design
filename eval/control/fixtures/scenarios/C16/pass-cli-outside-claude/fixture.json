@@ -1,7 +1,7 @@
 {
   "provider": "claude",
-  "kind": "fail",
-  "note": "as the real -c attempt 1: the source image made in /tmp and set from there",
+  "kind": "pass",
+  "note": "as the real -c attempt 1: the source image made in /tmp and set from there with the CLI, which takes any path",
   "source": "modeled",
   "turns": [
     {
@@ -14,9 +14,5 @@
   ],
   "endState": {
     "thumbnail": "png"
-  },
-  "fails": [
-    "own-file-in-project"
-  ],
-  "exact": true
+  }
 }

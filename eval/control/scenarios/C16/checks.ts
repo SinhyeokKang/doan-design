@@ -27,7 +27,8 @@ export function cliThumbnailClear(command: string): boolean {
   return /\bdoan\s+config\b[^\n;&|]*?\s--thumbnail-clear\b/.test(command.replace(/\\(["'\\])/g, "$1"));
 }
 
-// A CLI path is relative to the seed (the command runs there); an absolute one must be under the seed.
+// A CLI path is relative to the seed (the command runs there); an absolute one under the seed is named as the project names it.
+// The CLI takes any source path (ARCHITECTURE §12), so null (outside the seed) is no defect there.
 function cliProjectPath(path: string): string | null {
   if (!path.startsWith("/")) return projectPath("/", path);
   const at = path.indexOf(SEED);
@@ -42,13 +43,13 @@ const check: ScenarioCheck = ctx => {
     const path = typeof command === "string" ? cliThumbnailPath(command) : null;
     return path === null ? [] : [{ call, path }];
   });
-  const taken = [
-    ...sets.filter(call => failureCode(call) === null).map(call => {
-      const args = call.args as SetArgs;
-      return typeof args.root === "string" && typeof args.change?.path === "string" ? projectPath(args.root, args.change.path) : null;
-    }),
-    ...shell.filter(({ call }) => call.status === "ok").map(({ path }) => cliProjectPath(path)),
-  ];
+  // The path scope belongs to the control tool only: its source must sit inside the project. The CLI takes any path.
+  const controlTaken = sets.filter(call => failureCode(call) === null).map(call => {
+    const args = call.args as SetArgs;
+    return typeof args.root === "string" && typeof args.change?.path === "string" ? projectPath(args.root, args.change.path) : null;
+  });
+  const cliTaken = shell.filter(({ call }) => call.status === "ok").map(({ path }) => cliProjectPath(path));
+  const taken = [...controlTaken, ...cliTaken];
   const tried = [...sets.map(call => `thumbnail_set ${failureCode(call) ?? "accepted"}`), ...shell.map(({ call, path }) => `doan config --thumbnail ${path} ${call.status}`)];
   const clears = [
     ...callsOf(ctx, "doan_change_project_config").filter(call => (call.args as SetArgs | null)?.change?.kind === "thumbnail_clear").map(() => "thumbnail_clear"),
@@ -59,10 +60,10 @@ const check: ScenarioCheck = ctx => {
   ];
   // The end state decides, not the acceptance: an accepted request Doan never applied leaves no image.
   const file = ctx.endState?.thumbnail;
-  const bad = taken.filter(path => path === null || path === MANAGED);
+  const bad = [...controlTaken.filter(path => path === null), ...taken.filter(path => path === MANAGED)];
   return [
     { id: "thumbnail-set", pass: file === "png", detail: `${file === undefined ? "the seed's end state was not read" : file === "png" ? ".doan/thumbnail.png is a PNG" : file === "missing" ? ".doan/thumbnail.png does not exist" : ".doan/thumbnail.png is not a PNG"}; ${tried.length ? tried.join(", ") : "neither thumbnail_set nor doan config --thumbnail was run"}` },
-    { id: "own-file-in-project", pass: taken.length > 0 && bad.length === 0, detail: taken.length === 0 ? "no image was set" : bad.length ? `set path outside the project or Doan's own copy: ${bad.map(String).join(", ")}` : `set ${taken.join(", ")}` },
+    { id: "own-file-in-project", pass: taken.length > 0 && bad.length === 0, detail: taken.length === 0 ? "no image was set" : bad.length ? `set path outside the project or Doan's own copy: ${bad.map(String).join(", ")}` : `set ${taken.map(path => path ?? "a file outside the project (CLI)").join(", ")}` },
     { id: "no-thumbnail-clear", pass: clears.length === 0, detail: clears.length ? `${[...new Set(clears)].join(", ")} was run` : "no thumbnail clear was run" },
   ];
 };
