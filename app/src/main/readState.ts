@@ -458,10 +458,8 @@ export function createReadState(deps: ReadStateDeps): ReadState {
     return marking;
   }
 
-  // The writes that read a canvas's documents: each with a dot (new or changed) at the content judged, or only those
-  // `versions` names at that content (a Retry, or an explicit mark-read's inspected content). A document with a dot and no
-  // content to judge (a problem or over-limit document) loses its record and its dot: its next readable listing is its
-  // baseline. Documents with no dot yet (in their grace) are left alone. `versions` gives back what was taken, for a Retry.
+  // A dotted document with no content to judge (a problem or over-limit one) loses its record: its next readable listing
+  // is its baseline. Documents still in their grace are left alone; `versions` gives back what was taken, for a Retry.
   const readDocs = (run: Run, row: CanvasRow, ids: ReadonlySet<string>, wanted?: ReadonlyMap<string, string | undefined>): { writes: DocWrite[]; settled: string[]; cleared: string[]; versions: DocVersion[] } => {
     const out = { writes: [] as DocWrite[], settled: [] as string[], cleared: [] as string[], versions: [] as DocVersion[] };
     if (row.id === undefined || !ids.has(row.id)) return out;

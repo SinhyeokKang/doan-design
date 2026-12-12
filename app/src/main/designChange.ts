@@ -35,12 +35,8 @@ export function classifyDesignChange(names: readonly string[] | null): DesignCha
   return { bumpServed, revPaths: canvases };
 }
 
-// Of the changed names, the documents some listed canvas binds get a new revision (the page fetches them again): a name
-// that is the document, or a folder above it (a wiped and recreated directory whose files' own events can be lost).
-// `doan ls` runs again when such a document came or went, when a folder above it changed, or when it has a problem other
-// than missing (it may be readable now); a content change alone needs no listing, since titles never come from the
-// content. `names` null: a change whose names are unknown (a served folder replaced), read as every folder changing.
-// `exists` answers for a listed path.
+// A folder above a bound document counts as changing it: a recreated directory can lose its files' own events. A content
+// change alone needs no `doan ls`, since titles never come from the content; `names` null reads as every folder changing.
 export function docChanges(names: readonly string[] | null, listed: readonly { path: string; problem?: string }[], exists: (path: string) => boolean): { revs: string[]; reread: boolean } {
   const problems = new Map<string, string | undefined>();
   for (const doc of listed) if (!problems.has(doc.path) || doc.problem !== undefined) problems.set(doc.path, doc.problem);

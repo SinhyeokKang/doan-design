@@ -31,9 +31,7 @@ export interface DocumentsPanelProps {
   onEscape(): void;
   // Under the problem overlay, which spans this column too: out of the Tab order and the pointer's reach.
   covered?: boolean;
-  // Find in the document page: the host the page answers, whether the document's find bar is open, the bar itself
-  // (placed in the document area), Find in document's press, and a click, scroll or key anywhere in the column or the
-  // page (⌘F then finds in the document).
+  // Find in the document page. onTouch: a press, scroll or key in the column or the page, after which ⌘F finds there.
   findHost: DocFindHost; findOpen: boolean; findBar: ReactNode; onFind(): void; onTouch(): void;
 }
 

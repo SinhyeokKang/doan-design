@@ -2,9 +2,8 @@ import markdownIt, { type MarkdownIt, type StateCore, type Token } from "markdow
 import footnote from "markdown-it-footnote";
 import { externalUrl, isRelativeRef } from "./docLinks";
 
-// Runs inside the sandboxed document page, never in the app UI's origin, and must stay bundleable into one IIFE for
-// export: pure, DOM-free, no Node imports. Parsing crafted input is not linear (markdown-it takes seconds on 240k
-// repeated "["), so main never runs it; main reads links with docLinks.ts docExternalLinks instead.
+// Runs only in the sandboxed document page and stays one pure, DOM-free IIFE for export. Crafted input parses in
+// seconds (240k "["), so main never runs it: main reads links with docLinks.ts docExternalLinks.
 
 export interface DocMarkdownOptions {
   // A relative image reference (percent-encoded, as written) to the URL the page loads, or null to refuse it. A refused

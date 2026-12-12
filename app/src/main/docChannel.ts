@@ -1,9 +1,8 @@
 import { docExternalLinks, docLinkTarget } from "./docLinks";
 import type { FolderEntry } from "./view";
 
-// The document panel's link channel (preload `docLink`): the renderer passes on a link the document iframe posted, and
-// main decides it. A canvas can post the same message, so main acts only for a document page main made for a listed
-// document of that canvas, which exactly one iframe of the window committed (POSTMORTEM 2026-12-07 layout message).
+// A canvas can post the document page's link message too, so main acts only for its own page of a listed document that
+// exactly one of the window's iframes committed (POSTMORTEM 2026-12-07 layout message).
 
 export interface DocLinkRequest { root: string; canvas: string; url: string; href: string }
 

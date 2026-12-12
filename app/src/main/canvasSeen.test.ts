@@ -110,7 +110,7 @@ describe("canvas-seen.json", () => {
   });
 });
 
-// Documents (task: canvas-docs unseen): by canvas ID, then the document's path from the canvas's folder.
+// Documents: by canvas ID, then the document's path from the canvas's folder.
 describe("document records", () => {
   const DOCS: RootRecord = { migrated: true, canvases: { a: { html: H("a") } }, docs: { a: { "a.spec.md": { md: H("1") }, "../assets/n.md": { unseen: "new" } } } };
 

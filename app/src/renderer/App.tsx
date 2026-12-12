@@ -834,9 +834,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const stopCommands = window.doan.onViewCommand(name => { if (currentScreen.current === "workspace" && !overlaidRef.current) instance.command(name); });
     return () => { navigationIntent.current++; stopFolders(); stopCommands(); instance.dispose(); controller.current = null; };
   }, []);
-  // Anything outside the documents column (and its portalled menu) is the board's for find; the column and the
-  // document page say so themselves (DocumentsPanel onTouch).
-  // A press or wheel in the canvas iframe reaches the app only as the canvas's own messages.
+  // Outside the documents column and its menu is the board's for find; the canvas iframe's presses arrive as its messages.
   const canvasTouched = controller.current?.canvasTouch;
   useEffect(() => canvasTouched?.(() => { findTouched.current = "canvas"; }), [canvasTouched]);
   useEffect(() => {
@@ -2984,9 +2982,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   // Folded, Show documents carries a document's change and shows the first changed one in doan:doc order: only one whose
   // dot showing clears (a problem document's only Mark all as read clears).
   const changedDoc = documentsShown ? undefined : canvasDocs.find(doc => doc.unseen !== undefined && doc.problem === undefined);
-  // A document that left the shown canvas's tags: the next one shows and, while the panel is open, the toast names it;
-  // focus in the panel goes to its title, or to the board when none is left.
-  // Only a change seen on this canvas is told: a document that left while another canvas showed hands over quietly.
+  // Only a document that left while its canvas showed is told; one that left while another canvas showed hands over quietly.
   const docsKeyBefore = useRef(docsKey);
   const docsShownBefore = useRef(false);
   // The documents column or its title menu had focus, even after a removed document iframe dropped it to the body:
