@@ -1199,7 +1199,8 @@ export function canvasScript(lib: CanvasLib, platform: "darwin" | "win32" = "dar
       lastHover = "";
       postHover();
     } else if (type === "hover-frame") {
-      // A frame label is under the app's pointer: the frame is hovered as the pointer over its own background would be.
+      // A frame label is under the app's pointer: the frame itself is hovered, as a ⌘ hover names it, not the frame a click
+      // on its background would enter first.
       const el = document.querySelectorAll("[data-doan-frame]")[index as number];
       if (el === undefined || lib.clipText(el.getAttribute("data-doan-frame") ?? "", MAX_STRING) !== id) return;
       hoverEl = el;
