@@ -19,8 +19,7 @@ type Doc struct {
 	Path, Title, Problem string
 }
 
-// Docs is what an export carries of a canvas's documents. Its zero value is a canvas without documents, which exports
-// exactly as before.
+// Docs is what an export carries of a canvas's documents; the zero value adds nothing to the page.
 type Docs struct {
 	list    []exportDoc
 	mermaid bool
@@ -147,8 +146,8 @@ func (in *inliner) inlineDoc(doc *exportDoc) error {
 	return nil
 }
 
-// docsValue goes before the shell's script (SCRIPT, so shell.html and a canvas without documents stay as they were):
-// nothing for a canvas without documents, else the panel script called with its style, its list and the document srcdoc.
+// docsValue goes before the shell's SCRIPT and is empty without documents, so shell.html and a page without documents
+// keep their bytes; otherwise it calls the panel script with its style, its list and the document srcdoc.
 func docsValue(name string, docs Docs) (string, error) {
 	if len(docs.list) == 0 {
 		return "", nil
