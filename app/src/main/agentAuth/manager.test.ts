@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { createServer } from "node:http";
 import { FIFO_RESCUE_MS, PROMPT_MS, withFifo } from "../fifo.fixture";
 import { AGY_OPEN, AUTH_LINK_MARKER, BROWSER_HOOK } from "./antigravity";
-import { acpPath, AuthManager, authTempDir, describeStatusRun, hookLinks, prepareTempDir, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
+import { acpEnv, AuthManager, authTempDir, describeStatusRun, hookLinks, prepareTempDir, spawnAuthProcess, type AuthProcess, type McpLogoutRequest, type Spawn } from "./manager";
 import { PROVIDER_AUTH, type ProviderAuth } from "./providers";
 import { createPreferencesStore } from "../preferences";
 import { ANTIGRAVITY_APP_TOKENS_REL, ANTIGRAVITY_PROFILE_CONFIG_REL, ANTIGRAVITY_PROFILE_TOKENS_REL, ANTIGRAVITY_USER_CONFIG_REL } from "../mcpConnectors/antigravityConfig";
@@ -526,8 +526,8 @@ describe("sign-in", () => {
       expect(await out.done).toMatchObject({ phase: "disconnected", connection: null });
     });
   });
-  // agy opens its sign-in link with `open` on macOS (the hook) but `rundll32 url.dll,FileProtocolHandler` on Windows,
-  // which no hook catches: a check finds no login only when that launch fails, which agy answers at once.
+  // agy opens its sign-in link with `open` on macOS (the hook) but launches rundll32 without a PATH lookup on Windows,
+  // which no hook or PATH catches. A remote (SSH) session is the one case where agy opens nothing and refuses at once.
   describe("an ACP status check after sign-out on Windows", () => {
     let errors: ReturnType<typeof vi.spyOn>;
     beforeEach(() => { errors = vi.spyOn(console, "error").mockImplementation(() => {}); });
@@ -537,22 +537,41 @@ describe("sign-in", () => {
       const request = p.requests().filter(r => r.method === "authenticate").at(-1)!;
       p.print(JSON.stringify({ jsonrpc: "2.0", id: request.id, error: { code, message } }) + "\n");
     };
-    const NO_BROWSER = 'Couldn\'t sign in: couldn\'t open a web browser: exec: "rundll32": executable file not found in %PATH%. Sign in once with the Antigravity CLI on this machine (agy), or configure GEMINI_API_KEY or Application Default Credentials, then try again.';
+    // agy 1.5.28's answer on Windows with SSH_CONNECTION set and no login (the paired PC's probe).
+    const NO_BROWSER = "No browser is available here (this is a remote (SSH) session, so the browser's sign-in redirect can't reach this machine). Run `agy acp --login` in a terminal on this machine, then retry; or use a Gemini API key.";
     const signOutTo = async (m: AuthManager) => {
       await signedInAntigravity(m);
       const out = started(await m.signOut("antigravity"));
       const logout = await acpRequest("initialize"); logout.reply("initialize", INIT); await acpRequest("logout"); logout.reply("logout", {});
       const after = await acpRequest("initialize"); after.reply("initialize", INIT); await acpRequest("authenticate");
-      return { out, after };
+      return { out, logout, after };
     };
 
-    it("reaches only the hook directory from a timed run on Windows, so agy cannot launch a browser", () => {
-      expect(acpPath("win32", "C:\\d\\agy-bin", "C:\\Windows\\System32;C:\\bin", true)).toBe("C:\\d\\agy-bin");
+    it("tells agy a timed run on Windows is a remote session, so a missing login cannot open a browser", () => {
+      expect(acpEnv("win32", "C:\\d\\agy-bin", "C:\\Windows\\System32;C:\\bin", true)).toEqual({ PATH: "C:\\d\\agy-bin;C:\\Windows\\System32;C:\\bin", SSH_CONNECTION: expect.stringMatching(/\S/) });
     });
-    it("keeps the full PATH for a sign-in on Windows and for every run on macOS", () => {
-      expect(acpPath("win32", "C:\\d\\agy-bin", "C:\\Windows\\System32;C:\\bin", false)).toBe("C:\\d\\agy-bin;C:\\Windows\\System32;C:\\bin");
-      expect(acpPath("darwin", "/d/agy-bin", "/usr/bin:/bin", true)).toBe("/d/agy-bin:/usr/bin:/bin");
-      expect(acpPath("darwin", "/d/agy-bin", "/usr/bin:/bin", false)).toBe("/d/agy-bin:/usr/bin:/bin");
+    it("leaves a sign-in on Windows and every run on macOS a local session with the hook first on PATH", () => {
+      expect(acpEnv("win32", "C:\\d\\agy-bin", "C:\\Windows\\System32;C:\\bin", false)).toEqual({ PATH: "C:\\d\\agy-bin;C:\\Windows\\System32;C:\\bin" });
+      expect(acpEnv("darwin", "/d/agy-bin", "/usr/bin:/bin", true)).toEqual({ PATH: "/d/agy-bin:/usr/bin:/bin" });
+      expect(acpEnv("darwin", "/d/agy-bin", "/usr/bin:/bin", false)).toEqual({ PATH: "/d/agy-bin:/usr/bin:/bin" });
+    });
+    it("marks the logout and the status check as remote on Windows, but not the sign-in", async () => {
+      const m = manager({ adapters: withAcp(), platform: "win32" }); await m.load();
+      const run = started(await m.signIn("antigravity", 7));
+      const login = await acpRequest("initialize"); login.reply("initialize", INIT); await acpRequest("authenticate");
+      expect(login.env.SSH_CONNECTION).toBeUndefined();
+      writeToken(login, { id: "g1" }); login.reply("authenticate", {});
+      const verify = await acpRequest("initialize"); verify.reply("initialize", INIT); await acpRequest("authenticate"); verify.reply("authenticate", {});
+      await run.done;
+      expect(verify.env.SSH_CONNECTION).toMatch(/\S/);
+      const out = started(await m.signOut("antigravity"));
+      const logout = await acpRequest("initialize"); logout.reply("initialize", INIT); await acpRequest("logout"); logout.reply("logout", {});
+      const after = await acpRequest("initialize"); after.reply("initialize", INIT); await acpRequest("authenticate");
+      refuse(after, -32603, NO_BROWSER);
+      expect(await out.done).toMatchObject({ phase: "disconnected", connection: null, error: null });
+      expect(logout.env.SSH_CONNECTION).toMatch(/\S/);
+      expect(after.env.SSH_CONNECTION).toMatch(/\S/);
+      expect(after.env.PATH).toBe(`${join(root, "agy-bin")};/verified/bin`);
     });
     it("signs out when the check's authenticate is refused because the server could not open a browser", async () => {
       const m = manager({ adapters: withAcp() }); await m.load();
@@ -563,7 +582,7 @@ describe("sign-in", () => {
       expect(storage.readMetadata().signOutFailed).toBeUndefined();
       const text = logged();
       expect(text).toContain("doan: antigravity status check found no usable login: the server could not open a browser for a new sign-in");
-      expect(text).not.toContain("rundll32");
+      expect(text).not.toContain("agy acp --login");
     });
     it("keeps the sign-out failed when the check's authenticate is refused for another reason", async () => {
       const m = manager({ adapters: withAcp() }); await m.load();

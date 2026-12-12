@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { agentLaunch, browserHookValue, isolatedHome, locateProviderCli, shortPathAnswer } from "./windowsAuth";
+import { agentLaunch, browserHookValue, isolatedHome, locateProviderCli, pathWithoutGh, shortPathAnswer } from "./windowsAuth";
 import { PROVIDER_AUTH, providerAuthFor } from "./providers";
 import { agyOpen, AGY_SIGN_IN_PREFIX, AUTH_LINK_FILE, AUTH_LINK_MARKER, browserHook } from "./antigravity";
 import { readiness } from "./state";
@@ -39,6 +39,20 @@ describe("credentials on Windows", () => {
     }
     expect(isolatedHome("claude", env, DIR, "win32")).toBe(env);
     expect(isolatedHome("copilot", env, DIR, "darwin")).toBe(env);
+  });
+});
+
+// gh's own login lives in Windows Credential Manager, which neither USERPROFILE nor GH_CONFIG_DIR hides, and Copilot
+// runs `gh auth token` from PATH when it has no login of its own: a status check must not reach gh at all.
+describe("keeping gh from Copilot's status check on Windows", () => {
+  const holding = (...dirs: string[]) => (path: string) => dirs.some(dir => path.toLowerCase() === `${dir}\\gh.exe`.toLowerCase());
+  it("drops every PATH directory that holds gh.exe, quoted or not, and keeps the rest in order", () => {
+    const path = 'C:\\Windows\\System32;"C:\\Program Files\\GitHub CLI";C:\\bin;C:\\scoop\\shims\\';
+    expect(pathWithoutGh(path, holding("C:\\Program Files\\GitHub CLI", "C:\\scoop\\shims"))).toBe("C:\\Windows\\System32;C:\\bin");
+  });
+  it("keeps a PATH with no gh as it is", () => {
+    const path = "C:\\Windows\\System32;;C:\\bin";
+    expect(pathWithoutGh(path, holding())).toBe(path);
   });
 });
 
