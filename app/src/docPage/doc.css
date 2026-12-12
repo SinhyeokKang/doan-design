@@ -2,12 +2,12 @@
 :root { color-scheme: light; }
 * { box-sizing: border-box; margin: 0; }
 html, body { background: #ffffff; }
-body { padding: 16px 20px 24px; color: #0f0f0f; font-family: "Geist", ui-sans-serif, -apple-system, "Apple SD Gothic Neo", sans-serif; font-size: 14px; line-height: 20px; overflow-wrap: anywhere; }
+body { padding: 16px 20px 48px; color: #0f0f0f; font-family: "Geist", ui-sans-serif, -apple-system, "Apple SD Gothic Neo", sans-serif; font-size: 14px; line-height: 20px; letter-spacing: -0.0025em; overflow-wrap: anywhere; }
 #doc { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 #doc[hidden] { display: none; }
-h1 { font-size: 20px; line-height: 28px; font-weight: 500; }
-h2 { margin-top: 8px; font-size: 16px; line-height: 24px; font-weight: 500; }
-h3, h4, h5, h6 { margin-top: 4px; font-size: 14px; line-height: 20px; font-weight: 500; }
+h1 { font-size: 20px; line-height: 28px; letter-spacing: -0.01em; font-weight: 500; }
+h2 { margin-top: 8px; font-size: 16px; line-height: 24px; letter-spacing: 0; font-weight: 500; }
+h3, h4, h5, h6 { margin-top: 4px; font-size: 14px; line-height: 20px; letter-spacing: 0.0025em; font-weight: 500; }
 a { color: #0f0f0f; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 ul, ol { display: flex; flex-direction: column; gap: 4px; padding-left: 24px; }
 ul { list-style: disc; }
