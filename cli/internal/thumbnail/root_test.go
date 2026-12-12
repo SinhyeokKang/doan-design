@@ -116,6 +116,38 @@ func TestFindRootRealWorktrees(t *testing.T) {
 			}
 		})
 	}
+	t.Run("main empty: a pruned link whose main checkout still exists", func(t *testing.T) {
+		home, main, linked := realWorktrees(t, ".")
+		setUp(t, main)
+		if err := os.RemoveAll(filepath.Join(main, ".git", "worktrees", filepath.Base(linked))); err != nil {
+			t.Fatal(err)
+		}
+		if root, why, _ := FindRoot(linked, home); root != "" || why != MainEmpty {
+			t.Fatal(root, why)
+		}
+	})
+	t.Run("a submodule is its own main checkout", func(t *testing.T) {
+		home, base, git := isolatedGit(t)
+		sub, super := filepath.Join(base, "sub"), filepath.Join(base, "super")
+		git("init", "-b", "main", sub)
+		git("-C", sub, "commit", "--allow-empty", "-m", "fixture")
+		git("init", "-b", "main", super)
+		git("-C", super, "-c", "protocol.file.allow=always", "submodule", "add", sub, "x")
+		root := filepath.Join(super, "x")
+		setUp(t, root)
+		if got, why, _ := FindRoot(root, home); got != root || why != "" {
+			t.Fatal(got, why)
+		}
+	})
+	t.Run("a separate Git directory checkout is its own main checkout", func(t *testing.T) {
+		home, base, git := isolatedGit(t)
+		work := filepath.Join(base, "work")
+		git("init", "-b", "main", "--separate-git-dir", filepath.Join(base, "store"), work)
+		setUp(t, work)
+		if got, why, _ := FindRoot(work, home); got != work || why != "" {
+			t.Fatal(got, why)
+		}
+	})
 	t.Run("main empty: a bare repository has no main checkout", func(t *testing.T) {
 		git, err := exec.LookPath("git")
 		if err != nil {
@@ -143,4 +175,29 @@ func TestFindRootRealWorktrees(t *testing.T) {
 			t.Fatal(root, why)
 		}
 	})
+}
+
+// isolatedGit gives a temporary folder and a git runner that reads no user or system configuration.
+func isolatedGit(t *testing.T) (home, base string, run func(args ...string)) {
+	t.Helper()
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is unavailable")
+	}
+	base, err = filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	home = filepath.Join(base, "home")
+	if err := os.Mkdir(home, 0755); err != nil {
+		t.Fatal(err)
+	}
+	return home, base, func(args ...string) {
+		t.Helper()
+		cmd := exec.Command(git, append([]string{"-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Env = []string{"HOME=" + home, "PATH=" + os.Getenv("PATH"), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + filepath.Join(home, ".gitconfig")}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
 }

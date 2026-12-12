@@ -52,7 +52,9 @@ func FindRoot(root, home string) (shared, reason, main string) {
 	if facts.Git {
 		if git := repo.ReadGit(root, home); git != nil {
 			// git.Main is set only when the path exists, so a main checkout without this folder is found here.
-			if checkout := filepath.Dir(git.Common); sameDirectory(filepath.Join(checkout, ".git"), git.Common) {
+			if tree, own := repo.OwnCheckout(root, home); own {
+				facts.Main, facts.MainExists = filepath.Join(tree, filepath.FromSlash(git.Rel)), true
+			} else if checkout := filepath.Dir(git.Common); sameDirectory(filepath.Join(checkout, ".git"), git.Common) {
 				facts.Main, facts.MainExists = filepath.Join(checkout, filepath.FromSlash(git.Rel)), true
 			}
 		} else {
@@ -77,8 +79,8 @@ func sameDirectory(a, b string) bool {
 }
 
 // brokenWorktreeMain names where a linked worktree's main checkout was, when the worktree's .git file links to a Git
-// directory that no longer exists; otherwise "". Git keeps a linked worktree's metadata at
-// <main>/.git/worktrees/<name>.
+// directory that no longer exists and the main checkout is gone too; otherwise "". Git keeps a linked worktree's
+// metadata at <main>/.git/worktrees/<name>.
 func brokenWorktreeMain(root string) string {
 	for tree := root; ; tree = filepath.Dir(tree) {
 		marker := filepath.Join(tree, ".git")
@@ -102,6 +104,10 @@ func brokenWorktreeMain(root string) string {
 			worktrees := filepath.Dir(filepath.Clean(target))
 			common := filepath.Dir(worktrees)
 			if filepath.Base(worktrees) != "worktrees" || filepath.Base(common) != ".git" {
+				return ""
+			}
+			// A pruned link whose main checkout still exists is unreadable metadata, not a missing main checkout.
+			if _, err := os.Lstat(filepath.Dir(common)); !os.IsNotExist(err) {
 				return ""
 			}
 			rel, err := filepath.Rel(tree, root)
