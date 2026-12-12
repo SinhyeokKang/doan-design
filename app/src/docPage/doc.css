@@ -1,4 +1,6 @@
-/* The sandboxed document page cannot read the app's tokens.css, so these values are copied from the app's tokens. */
+/* The sandboxed document page cannot read the app's tokens.css, so these values are copied from the app's tokens.
+   The face is the app's Geist, served beside this file. */
+@font-face { font-family: "Geist"; src: url("Geist.woff2") format("woff2"); font-style: normal; font-weight: 100 900; font-display: swap; }
 :root { color-scheme: light; }
 * { box-sizing: border-box; margin: 0; }
 html, body { background: #ffffff; }

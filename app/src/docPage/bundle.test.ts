@@ -3,7 +3,7 @@ import { DOC_BUNDLE } from "../main/docBundle";
 
 // The page runs under `script-src` of the bundle path only and `style-src` without 'unsafe-inline' (serve/docPage.ts).
 describe("document page bundle", () => {
-  const script = DOC_BUNDLE.get("doc.js")!.body;
+  const script = DOC_BUNDLE.get("doc.js")!.body as string;
 
   test("is one classic script with the markdown renderer and no module loads", () => {
     expect(script.length).toBeGreaterThan(1000);
@@ -17,6 +17,15 @@ describe("document page bundle", () => {
 
   test("ships its stylesheet", () => {
     expect(DOC_BUNDLE.get("doc.css")!.body).toContain("#doc");
+  });
+
+  // The app's own Geist file, byte for byte, which doc.css names relative to itself.
+  test("ships the app's Geist face and its stylesheet loads it from the bundle", async () => {
+    const { readFileSync } = await import("node:fs");
+    const font = DOC_BUNDLE.get("Geist.woff2")!;
+    expect(font.type).toBe("font/woff2");
+    expect(Buffer.from(font.body as Uint8Array).equals(readFileSync(new URL("../renderer/public/fonts/geist/Geist.woff2", import.meta.url)))).toBe(true);
+    expect(DOC_BUNDLE.get("doc.css")!.body).toMatch(/@font-face \{[^}]*font-family: "Geist";[^}]*src: url\("Geist\.woff2"\) format\("woff2"\)/);
   });
 });
 

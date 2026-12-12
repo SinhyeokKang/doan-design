@@ -95,6 +95,8 @@ describe("docPageCsp", () => {
     expect(directives.get("default-src")).toBe("'none'");
     expect(directives.get("script-src")).toBe(`http://127.0.0.1:4100/t/${token}/_doan/bundle/`);
     expect(directives.get("style-src")).toBe(`http://127.0.0.1:4100/t/${token}/_doan/bundle/`);
+    // The app's face, from the same fixed table: the page draws in Geist as the app does.
+    expect(directives.get("font-src")).toBe(`http://127.0.0.1:4100/t/${token}/_doan/bundle/`);
     expect(directives.get("img-src")).toBe(`http://127.0.0.1:4100/t/${token}/${key}/ data:`);
     expect(directives.get("connect-src")).toBe(`http://127.0.0.1:4100/t/${token}/_doan/raw/${key}/`);
     expect(directives.get("sandbox")).toBe("allow-scripts");

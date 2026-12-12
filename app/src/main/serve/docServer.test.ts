@@ -11,6 +11,18 @@ import { PROMPT_MS, withFifo } from "../fifo.fixture";
 interface Response { status: number; headers: IncomingHttpHeaders; body: string }
 
 // Raw `http.request` keeps the path as written (server.test.ts).
+function sendBytes(port: number, path: string): Promise<{ status: number; type: string | undefined; bytes: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ host: "127.0.0.1", port, path, headers: { Host: `127.0.0.1:${port}` }, agent: false }, res => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, type: res.headers["content-type"], bytes: Buffer.concat(chunks) }));
+      res.on("error", reject);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
 function send(port: number, path: string, method = "GET"): Promise<Response> {
   return new Promise((resolve, reject) => {
     const req = httpRequest({ host: "127.0.0.1", port, path, method, headers: { Host: `127.0.0.1:${port}` }, agent: false }, res => {
@@ -56,6 +68,7 @@ beforeAll(async () => {
   server = await startServer(record => records.push(record), new Map([
     ["doc.js", { type: "text/javascript; charset=utf-8", body: "/* page */" }],
     ["doc.css", { type: "text/css; charset=utf-8", body: "main{}" }],
+    ["Geist.woff2", { type: "font/woff2", body: new Uint8Array([0x77, 0x4f, 0x46, 0x32, 0x00, 0xff]) }],
   ]));
   key = server.addFolder({ root: repo, scope: [".doan/canvases", "docs/served"] });
   page = rel => `/t/${server.token}/_doan/doc/${key}/${encode(rel)}`;
@@ -140,6 +153,11 @@ describe("bundle", () => {
     expect(script.body).toBe("/* page */");
     expect(script.headers["content-type"]).toBe("text/javascript; charset=utf-8");
     expect(script.headers["cache-control"]).toBe("no-store");
+    // A binary entry goes out byte for byte.
+    const font = await sendBytes(server.port, `/t/${server.token}/_doan/bundle/Geist.woff2`);
+    expect(font.status).toBe(200);
+    expect(font.type).toBe("font/woff2");
+    expect([...font.bytes]).toEqual([0x77, 0x4f, 0x46, 0x32, 0x00, 0xff]);
     for (const name of ["other.js", "..%2Fdoc.js", "%64oc.js", "doc.js%00", "constructor", "__proto__"]) {
       expect((await send(server.port, `/t/${server.token}/_doan/bundle/${name}`)).status, name).toBe(404);
     }

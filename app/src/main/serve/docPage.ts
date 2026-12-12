@@ -2,7 +2,7 @@ import { parseServePath } from "./path";
 
 // The document page and its bundle live under one reserved segment beside the folder keys (32 hex characters), so no
 // folder key can name them: `/t/<token>/_doan/doc/<key>/<path>` (the page), `/_doan/raw/<key>/<path>` (the markdown,
-// size-limited) and `/_doan/bundle/<name>` (the page's script and style, from a fixed name table).
+// size-limited) and `/_doan/bundle/<name>` (the page's script, style and font, from a fixed name table).
 export const DOC_SEGMENT = "_doan";
 
 // The largest document Doan reads, as `doan check` reports doc_unreadable above it (schema/fixtures/doc-ref maxBytes).
@@ -11,9 +11,11 @@ export const DOC_MAX_BYTES = 1_048_576;
 export type DocRoute = { kind: "page" | "raw"; folderKey: string; rel: string } | { kind: "bundle"; name: string };
 
 // The bundle the page loads, by fixed name: a request never joins a path, so it reads the same from an asar or on Windows.
-export type DocBundle = ReadonlyMap<string, { type: string; body: string }>;
+export type DocBundle = ReadonlyMap<string, { type: string; body: string | Uint8Array }>;
 export const DOC_SCRIPT = "doc.js";
 export const DOC_STYLE = "doc.css";
+// The app's face, which doc.css loads relative to itself; the sandbox cannot reach the renderer's copy.
+export const DOC_FONT = "Geist.woff2";
 
 const KINDS = new Set(["doc", "raw"]);
 
@@ -70,6 +72,7 @@ export function docPageCsp(origin: string, token: string, folderKey: string): st
     "default-src 'none'",
     `script-src ${bundle}`,
     `style-src ${bundle}`,
+    `font-src ${bundle}`,
     `img-src ${origin}/t/${token}/${folderKey}/ data:`,
     `connect-src ${origin}/t/${token}/${DOC_SEGMENT}/raw/${folderKey}/`,
     "base-uri 'none'",

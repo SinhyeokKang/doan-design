@@ -200,7 +200,7 @@ export async function startServer(onResponse: (record: ResponseRecord) => void =
     if (route.kind === "bundle") {
       const file = bundle.get(route.name);
       if (file === undefined) return notFound(res);
-      return sendText(req, res, 200, file.type, Buffer.from(file.body, "utf8"));
+      return sendText(req, res, 200, file.type, typeof file.body === "string" ? Buffer.from(file.body, "utf8") : Buffer.from(file.body));
     }
     const read = await readDoc(route.folderKey, route.rel, route.kind === "raw");
     if (route.kind === "page") {

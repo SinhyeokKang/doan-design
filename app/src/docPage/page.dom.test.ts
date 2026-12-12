@@ -125,3 +125,16 @@ test("Esc goes to the window; a render command draws the changed file in place",
   await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "state" && message.rev === 2));
   expect((await got(outer)).find(message => message.rev === 2)?.state).toBe("missing");
 });
+
+// The page draws in the app's face: Geist from the bundle, allowed by the CSP's font-src, not a fallback.
+test("the page loads the bundled Geist face and its text uses it", async () => {
+  const { page } = await show(".doan/canvases/app/home.spec.md");
+  await page.waitForFunction(() => document.fonts.status === "loaded");
+  const face = await page.evaluate(async () => {
+    await document.fonts.load('14px "Geist"');
+    return { loaded: [...document.fonts].filter(font => font.family.replace(/"/g, "") === "Geist").map(font => font.status), family: getComputedStyle(document.querySelector("h1")!).fontFamily, check: document.fonts.check('14px "Geist"') };
+  });
+  expect(face.loaded).toEqual(["loaded"]);
+  expect(face.check).toBe(true);
+  expect(face.family.startsWith('Geist') || face.family.startsWith('"Geist"')).toBe(true);
+});
