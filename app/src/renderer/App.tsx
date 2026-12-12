@@ -834,18 +834,26 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }, []);
   // Anything outside the documents column (and its portalled menu) is the board's for find; the column and the
   // document page say so themselves (DocumentsPanel onTouch).
-  // A press in the canvas iframe reaches the app only as the canvas's press message.
-  const canvasPressed = controller.current?.canvasPress;
-  useEffect(() => canvasPressed?.(() => { findTouched.current = "canvas"; }), [canvasPressed]);
+  // A press or wheel in the canvas iframe reaches the app only as the canvas's own messages.
+  const canvasTouched = controller.current?.canvasTouch;
+  useEffect(() => canvasTouched?.(() => { findTouched.current = "canvas"; }), [canvasTouched]);
   useEffect(() => {
     const touched = (event: Event) => {
       const target = event.target;
       if (typeof Element !== "undefined" && target instanceof Element && target.closest(".doan-docs-column, .doan-docs-menu") !== null) return;
       findTouched.current = "canvas";
     };
+    // The window sees a menu shortcut's keydown before the accelerator runs: ⌘F itself touches nothing.
+    const keyed = (event: KeyboardEvent) => { if (!event.metaKey && !event.ctrlKey) touched(event); };
     const options = { capture: true, passive: true };
-    for (const name of ["pointerdown", "wheel", "keydown"]) window.addEventListener(name, touched, options);
-    return () => { for (const name of ["pointerdown", "wheel", "keydown"]) window.removeEventListener(name, touched, options); };
+    window.addEventListener("pointerdown", touched, options);
+    window.addEventListener("wheel", touched, options);
+    window.addEventListener("keydown", keyed, options);
+    return () => {
+      window.removeEventListener("pointerdown", touched, options);
+      window.removeEventListener("wheel", touched, options);
+      window.removeEventListener("keydown", keyed, options);
+    };
   }, []);
   // After the effect above, which makes the controller: the inspector's element menu subscribes before it exists.
   useEffect(() => controller.current?.onElementTree(message => treeListener.current?.(message)), []);

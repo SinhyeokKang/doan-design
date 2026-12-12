@@ -328,6 +328,7 @@ export class CanvasController {
   private clickTag = 0;
   // The composer's preset lists: they close on a canvas press, which the app's document never sees.
   private pressListeners = new Set<() => void>();
+  private touchListeners = new Set<() => void>();
   // `textEpoch` is the last clear-text sent to the current document; a range posted before that clear carries a
   // smaller one.
   private textRects: CanvasRect[] = [];
@@ -553,6 +554,12 @@ export class CanvasController {
     return () => { this.pressListeners.delete(listener); };
   };
 
+  // A press or a wheel in the canvas iframe, which the app's window never sees: find's area touched last (App).
+  canvasTouch = (listener: () => void): (() => void) => {
+    this.touchListeners.add(listener);
+    return () => { this.touchListeners.delete(listener); };
+  };
+
   dispose(): void {
     this.stopCanvasFrames();
     this.finishControlSelection("cancelled"); this.finishControlTree("cancelled");
@@ -565,6 +572,7 @@ export class CanvasController {
     this.findListener = null;
     this.pickListener = null;
     this.pressListeners.clear();
+    this.touchListeners.clear();
     this.endLocate();
     this.viewResize?.disconnect();
     window.removeEventListener("message", this.receive);
@@ -1283,12 +1291,12 @@ export class CanvasController {
     if (this.frame === null) return;
     const message = acceptCanvasMessage(event, this.frame.contentWindow);
     if (message === null) return;
-    if (message.type === "wheel") { this.wheelAt(message, boardToScreen(this.view, message), "text-point"); return; }
+    if (message.type === "wheel") { this.touched(); this.wheelAt(message, boardToScreen(this.view, message), "text-point"); return; }
     if (message.type === "layout") { this.onLayout(message); return; }
     if (message.type === "anchors") { this.onAnchors(message); return; }
     if (message.type === "picked") { this.receivePicked(message); return; }
     if (message.type === "pick-started") { this.receivePickStarted(message); return; }
-    if (message.type === "press") { this.pressed(); return; }
+    if (message.type === "press") { this.touched(); this.pressed(); return; }
     if (message.type === "activity") { this.personActive(false); return; }
     if (message.type === "context") { this.onContext(message); return; }
     if (message.type === "text-range") { this.onTextRange(message); return; }
@@ -2392,6 +2400,10 @@ export class CanvasController {
 
   // A focused search box closing with its list would drop focus to the body, so it goes to the canvas area instead. The
   // isConnected check holds only while the Presets popover has no close animation.
+  private touched(): void {
+    for (const listener of [...this.touchListeners]) listener();
+  }
+
   private pressed(): void {
     const focused = document.activeElement;
     for (const listener of [...this.pressListeners]) listener();

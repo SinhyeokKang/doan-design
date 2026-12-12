@@ -371,7 +371,9 @@ test("Show documents without a changed document keeps the remembered one", async
 });
 
 // The window's own keydown sees the menu's ⌘F before the accelerator runs: a shortcut is no touch of the board.
-const windowListener = (name: string) => (window.addEventListener as unknown as ReturnType<typeof vi.fn>).mock.calls.filter(call => call[0] === name).at(-1)![1] as (event: object) => void;
+// The find area's listeners are the window's passive capture ones.
+const windowListener = (name: string) => (window.addEventListener as unknown as ReturnType<typeof vi.fn>).mock.calls
+  .filter(call => call[0] === name && (call[2] as { capture?: boolean; passive?: boolean } | undefined)?.passive === true && (call[2] as { capture?: boolean }).capture === true).at(-1)![1] as (event: object) => void;
 
 test("the ⌘F keypress outside the documents column leaves the document as the area touched last", async () => {
   await canvasPage();
