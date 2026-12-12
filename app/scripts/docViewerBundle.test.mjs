@@ -53,6 +53,28 @@ test("a package bundled with no notice stops the generator", async () => {
   }
 });
 
+// A pnpm directory is `<name>@<version>`, then `_<peer>@<version>` suffixes; `_` is also legal inside a package name.
+test("a bundled package whose name has an underscore, or that carries peer suffixes, is still named", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-notices-"));
+  try {
+    const host = join(dir, "node_modules", "host");
+    mkdirSync(join(host, "dist"), { recursive: true });
+    writeFileSync(join(host, "package.json"), JSON.stringify({ name: "host", version: "1.0.0", license: "MIT" }));
+    writeFileSync(join(host, "LICENSE"), "MIT");
+    writeFileSync(join(host, "dist", "a.mjs"), "export {};");
+    for (const [segment, key] of [["string_decoder@1.3.0", "string_decoder@1.3.0"], ["unlisted@2.0.0_peer@1.0.0_other_name@3.0.0", "unlisted@2.0.0"], ["@scope+pkg_x@4.0.0_peer@1.0.0", "@scope/pkg_x@4.0.0"]]) {
+      writeFileSync(join(host, "dist", "a.mjs.map"), JSON.stringify({ sources: [`../node_modules/.pnpm/${segment}/node_modules/x/a.js`] }));
+      await expect(noticePackages([join(host, "dist", "a.mjs")]), segment).rejects.toThrow(new RegExp(`host bundles ${key.replace(/[.\/]/g, "\\$&")}, which`));
+    }
+    writeFileSync(join(host, "dist", "a.mjs.map"), JSON.stringify({ sources: ["../node_modules/.pnpm/not-a-package/node_modules/x/a.js"] }));
+    await expect(noticePackages([join(host, "dist", "a.mjs")])).rejects.toThrow(/not-a-package/);
+    writeFileSync(join(host, "dist", "a.mjs.map"), JSON.stringify({ sources: ["../node_modules/.pnpm/node_modules/x/a.js"] }));
+    await expect(noticePackages([join(host, "dist", "a.mjs")])).resolves.toBeInstanceOf(Map);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // The app ships these two notices files for its document page and main's markdown converter (package.json extraResources).
 test("the app's document page holds only packages the shipped notices name", async () => {
   const shipped = new Set([...named("docRender.notices.txt"), ...named("docMermaid.notices.txt")]);

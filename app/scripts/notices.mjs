@@ -22,12 +22,14 @@ function packageRoot(id) {
   return id.slice(0, at + 14) + parts.slice(0, parts[0].startsWith("@") ? 2 : 1).join(sep);
 }
 
-// A pnpm path segment: `<name>@<version>` with `/` in a scope written `+`, and peers after `_`.
+// A pnpm path segment: `<name>@<version>` with `/` in a scope written `+`, then peers as `_<name>@<version>` suffixes.
+// `_` is legal inside a name, so only the text after the version's own `@` is cut at it. `.pnpm/node_modules` (the
+// hoisted links) is no package; any other segment without a version throws rather than drop a package from the notices.
 function pnpmPackage(segment) {
-  const own = segment.split("_")[0];
-  const at = own.lastIndexOf("@");
-  if (at <= 0) return null;
-  return { name: own.slice(0, at).replace("+", "/"), version: own.slice(at + 1) };
+  if (segment === "node_modules") return null;
+  const at = segment.indexOf("@", 1);
+  if (at < 0) throw new Error(`Cannot read the package in pnpm path segment "${segment}". Teach pnpmPackage in app/scripts/notices.mjs.`);
+  return { name: segment.slice(0, at).replace("+", "/"), version: segment.slice(at + 1).split("_")[0] };
 }
 
 // Packages a dist file holds already bundled: its source map's `sources` (or, without a map, its text) name their paths.
