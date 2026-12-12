@@ -46,19 +46,44 @@ export function mermaidReason(error: unknown): string {
 
 const SVG = "http://www.w3.org/2000/svg";
 
-function alertIcon(): SVGSVGElement {
-  const icon = document.createElementNS(SVG, "svg");
+type IconNode = [string, Record<string, string>];
+
+// A lucide icon's nodes, drawn with lucide's stroke attributes.
+function icon(nodes: IconNode[]): SVGSVGElement {
+  const svg = document.createElementNS(SVG, "svg");
   const attributes: [string, string][] = [["viewBox", "0 0 24 24"], ["fill", "none"], ["stroke", "currentColor"], ["stroke-width", "2"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"], ["aria-hidden", "true"]];
-  for (const [name, value] of attributes) icon.setAttribute(name, value);
-  const circle = document.createElementNS(SVG, "circle");
-  circle.setAttribute("cx", "12"); circle.setAttribute("cy", "12"); circle.setAttribute("r", "10");
-  icon.append(circle);
-  for (const [y1, y2] of [["8", "12"], ["16", "16"]]) {
-    const line = document.createElementNS(SVG, "line");
-    line.setAttribute("x1", "12"); line.setAttribute("x2", y1 === "16" ? "12.01" : "12"); line.setAttribute("y1", y1!); line.setAttribute("y2", y2!);
-    icon.append(line);
+  for (const [name, value] of attributes) svg.setAttribute(name, value);
+  for (const [tag, attrs] of nodes) {
+    const node = document.createElementNS(SVG, tag);
+    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+    svg.append(node);
   }
-  return icon;
+  return svg;
+}
+
+const alertIcon = (): SVGSVGElement => icon([
+  ["circle", { cx: "12", cy: "12", r: "10" }],
+  ["line", { x1: "12", x2: "12", y1: "8", y2: "12" }],
+  ["line", { x1: "12", x2: "12.01", y1: "16", y2: "16" }],
+]);
+
+const imageOffIcon = (): SVGSVGElement => icon([
+  ["line", { x1: "2", x2: "22", y1: "2", y2: "22" }],
+  ["path", { d: "M10.41 10.41a2 2 0 1 1-2.83-2.83" }],
+  ["line", { x1: "13.5", x2: "6", y1: "13.5", y2: "21" }],
+  ["line", { x1: "18", x2: "21", y1: "12", y2: "15" }],
+  ["path", { d: "M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59" }],
+  ["path", { d: "M21 15V5a2 2 0 0 0-2-2H9" }],
+]);
+
+// A refused image, or one that did not load, keeps its alt text beside the image-off icon.
+function brokenImage(img: HTMLImageElement): void {
+  const holder = document.createElement("span");
+  holder.className = "doan-broken";
+  const text = document.createElement("span");
+  text.textContent = img.alt;
+  holder.append(imageOffIcon(), text);
+  img.replaceWith(holder);
 }
 
 // The block's place keeps the reason and the source, as text.
@@ -112,6 +137,10 @@ async function drawMermaid(holder: HTMLElement, load: () => Promise<Mermaid>): P
 export async function renderDocument(markdown: string, options: DocMarkdownOptions, load: () => Promise<Mermaid> = loadMermaid): Promise<HTMLElement> {
   const holder = document.createElement("div");
   holder.innerHTML = docMarkdownHtml(markdown, options);
+  for (const img of holder.querySelectorAll("img")) {
+    if (img.dataset["doanImage"] === "refused") brokenImage(img);
+    else img.addEventListener("error", () => { brokenImage(img); }, { once: true });
+  }
   await drawMermaid(holder, load);
   return holder;
 }

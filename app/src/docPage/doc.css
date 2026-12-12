@@ -29,7 +29,8 @@ th { background: #f5f5f6; font-weight: 500; white-space: nowrap; }
 hr { height: 1px; border: 0; background: #e8e8e8; }
 sup { font-size: 12px; line-height: 0; }
 img { max-width: 100%; height: auto; }
-img[data-doan-image="refused"], img.doan-broken { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px; border-radius: 4px; background: #f5f5f6; color: #525252; }
+.doan-broken { display: inline-flex; align-items: center; gap: 4px; color: #525252; }
+.doan-broken > svg { flex: none; width: 16px; height: 16px; color: #5f5f5f; }
 .footnotes { display: flex; flex-direction: column; gap: 8px; color: #525252; }
 .footnotes-sep { display: none; }
 th[data-align="center"], td[data-align="center"] { text-align: center; }
