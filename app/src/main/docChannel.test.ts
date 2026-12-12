@@ -46,22 +46,31 @@ describe("docLinkDecision", () => {
   const doc = docOfLink(entries, { root: "/repo", canvas: ".doan/canvases/app/home.html", url })!;
   const markdown = "See [site](https://example.com/a) and <https://example.com/b>.";
 
-  test("a heading, a bound document, a listed canvas and frame", () => {
-    expect(docLinkDecision("#states", doc, () => null)).toEqual({ kind: "anchor", fragment: "states" });
-    expect(docLinkDecision("other%20spec.md#a", doc, () => null)).toEqual({ kind: "doc", path: ".doan/canvases/app/other spec.md", fragment: "a" });
-    expect(docLinkDecision("page.html#hero", doc, () => null)).toEqual({ kind: "canvas", path: ".doan/canvases/app/page.html", frame: "hero" });
+  test("a heading, a bound document, a listed canvas and frame", async () => {
+    expect(await docLinkDecision("#states", doc, async () => null)).toEqual({ kind: "anchor", fragment: "states" });
+    expect(await docLinkDecision("other%20spec.md#a", doc, async () => null)).toEqual({ kind: "doc", path: ".doan/canvases/app/other spec.md", fragment: "a" });
+    expect(await docLinkDecision("page.html#hero", doc, async () => null)).toEqual({ kind: "canvas", path: ".doan/canvases/app/page.html", frame: "hero" });
   });
 
-  test("an external link opens only when main's own read of the file lists it", () => {
-    expect(docLinkDecision("https://example.com/a", doc, () => markdown)).toEqual({ kind: "external", url: "https://example.com/a" });
-    expect(docLinkDecision("https://example.com/b", doc, () => markdown)).toEqual({ kind: "external", url: "https://example.com/b" });
-    expect(docLinkDecision("https://evil.example/", doc, () => markdown)).toEqual({ kind: "refused" });
-    expect(docLinkDecision("https://example.com/a", doc, () => null)).toEqual({ kind: "refused" });
+  test("an external link opens only when main's own read of the file lists it", async () => {
+    expect(await docLinkDecision("https://example.com/a", doc, async () => markdown)).toEqual({ kind: "external", url: "https://example.com/a" });
+    expect(await docLinkDecision("https://example.com/b", doc, async () => markdown)).toEqual({ kind: "external", url: "https://example.com/b" });
+    expect(await docLinkDecision("https://evil.example/", doc, async () => markdown)).toEqual({ kind: "refused" });
+    expect(await docLinkDecision("https://example.com/a", doc, async () => null)).toEqual({ kind: "refused" });
   });
 
-  test("an unlisted canvas, an unbound document and other schemes are refused", () => {
+  test("main reads the document only for an external link", async () => {
+    let reads = 0;
+    const read = async () => { reads += 1; return markdown; };
+    for (const href of ["#states", "other%20spec.md#a", "page.html#hero", "missing.html", "javascript:alert(1)"]) await docLinkDecision(href, doc, read);
+    expect(reads).toBe(0);
+    expect(await docLinkDecision("https://example.com/a", doc, read)).toEqual({ kind: "external", url: "https://example.com/a" });
+    expect(reads).toBe(1);
+  });
+
+  test("an unlisted canvas, an unbound document and other schemes are refused", async () => {
     for (const href of ["missing.html", "../shared.md", "javascript:alert(1)", "%6Aavascript:alert(1)", "file:///etc/passwd", "data:text/html,x", "//example.com", "/etc/passwd"]) {
-      expect(docLinkDecision(href, doc, () => markdown), href).toEqual({ kind: "refused" });
+      expect(await docLinkDecision(href, doc, async () => markdown), href).toEqual({ kind: "refused" });
     }
   });
 });
