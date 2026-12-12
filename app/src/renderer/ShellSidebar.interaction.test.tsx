@@ -172,21 +172,21 @@ it.each([
   expect(props.action).not.toHaveBeenCalled();
 });
 
-function keyboardFixture() {
+function keyboardFixture(names = ["Alpha", "Alpine", "Beta"], extra: { toolKeys?: boolean } = {}) {
   const { props } = fixture();
-  const cards = ["Alpha", "Alpine", "Beta"].map(name => ({ key: name, name, rows: [{ path: `/${name}`, kind: "list" as const, servedRev: 0, canvases: [] }] }));
-  const rendered = elements(ShellSidebar({ ...props, cards, projects: {}, loaded: null }));
+  const cards = names.map(name => ({ key: name, name, rows: [{ path: `/${name}`, kind: "list" as const, servedRev: 0, canvases: [] }] }));
+  const rendered = elements(ShellSidebar({ ...props, ...extra, cards, projects: {}, loaded: null }));
   const rows = rendered.filter(item => item.role === "treeitem");
-  let active = "Beta";
+  let active = names.at(-1)!;
   const nodes = rows.map(row => ({ dataset: { key: row["data-key"] }, focus: () => { active = row["aria-label"] as string; }, scrollIntoView: () => {} }));
   const host = rendered.find(item => item["aria-label"] === "Projects")!.ref as { current: unknown };
   host.current = { querySelectorAll: () => nodes };
   return {
     props,
     active: () => active,
-    press(value: string, modifiers: { metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean } = {}) {
+    press(value: string, modifiers: { metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; code?: string } = {}) {
       const row = rows.find(item => item["aria-label"] === active)!;
-      const target = {}, event = { key: value, target, currentTarget: target, preventDefault: vi.fn(), metaKey: false, ctrlKey: false, altKey: false, ...modifiers };
+      const target = {}, event = { type: "keydown", key: value, code: /^[a-z]$/.test(value) ? `Key${value.toUpperCase()}` : "", target, currentTarget: target, preventDefault: vi.fn(), defaultPrevented: false, repeat: false, isComposing: false, keyCode: 0, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...modifiers };
       (row.onKeyDown as (event: unknown) => void)(event);
       return event;
     },
@@ -230,6 +230,35 @@ it("preserves modifier shortcuts and ordinary navigation around typeahead", () =
   tree.press("ArrowUp"); expect(tree.active()).toBe("Alpine");
   expect(tree.props.toggle).not.toHaveBeenCalled();
   tree.press("Enter"); expect(tree.props.toggle).toHaveBeenCalledWith("Alpine");
+});
+
+// PRODUCT §5 item 2 'Toolbar': a sidebar row that only has focus keeps the tool keys on the canvas page, so a row whose
+// name starts with V, H or Z never takes them as typeahead (holding Z did nothing on a row named "zoomtest").
+it("leaves V, H and Z to the canvas tools on the canvas page instead of matching them as typeahead", () => {
+  const tree = keyboardFixture(["Hello", "Vista", "Zoomtest", "Alpha"], { toolKeys: true });
+  for (const letter of ["z", "v", "h"]) {
+    expect(tree.press(letter).preventDefault, letter).not.toHaveBeenCalled();
+    expect(tree.active()).toBe("Alpha");
+  }
+  // ⇧2 is a tool key too; other letters still search.
+  expect(tree.press("@", { shiftKey: true, code: "Digit2" }).preventDefault).not.toHaveBeenCalled();
+  expect(tree.press("a").preventDefault).toHaveBeenCalledOnce();
+  // ⌥Z (zoom out) and Space keep the row's own handling.
+  tree.press("z", { altKey: true });
+  expect(tree.active()).toBe("Alpha");
+  expect(tree.press(" ").preventDefault).toHaveBeenCalledOnce();
+});
+
+it("keeps V, H and Z as typeahead where the tool keys do not apply", () => {
+  const now = vi.spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    const tree = keyboardFixture(["Hello", "Vista", "Zoomtest", "Alpha"]);
+    for (const [letter, row] of [["z", "Zoomtest"], ["v", "Vista"], ["h", "Hello"]] as const) {
+      now.mockReturnValue(now() as number + 1000);
+      expect(tree.press(letter).preventDefault, letter).toHaveBeenCalledOnce();
+      expect(tree.active()).toBe(row);
+    }
+  } finally { now.mockRestore(); }
 });
 
 it("uses natural filename order as the tie-break for rows without an mtime, for both rows and keyboard navigation", () => {
