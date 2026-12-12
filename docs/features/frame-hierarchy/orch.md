@@ -65,3 +65,4 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 - F5-RT export 부분: probe exit 0, 11/11 PASS, 회귀 없음(중첩 없는 export는 develop과 행 textContent의 공백 하나만 다르다). viewer drawer typeahead는 develop에도 없는 기존 공백이다. 남은 것: 실제 VoiceOver, viewer 라벨 Shift·오른쪽 클릭·hit 띠.
 - F3 viewer design-sync(`c57c4f317`·`e3484953a`, cherry-pick): 모든 측정 행이 draft·메인 창 값과 같아 구현 수정 없음. 통합 HEAD `/verify`는 아직 돌리지 않았다. 남은 것: viewer design-sync 독립 리뷰, F3-GUIDE(#619 merge 대기), 새 `/agent-eval` 시나리오, task 14 문서 승격, PR.
 - viewer design-sync 독립 리뷰(Sonnet high) 🔴 0 · 🟡 2(310 px는 headless 값, 테스트가 일부 규칙만 고정) → 수정 라운드(`483cc382c`·`4d297291d`)에서 고쳤다.
+- F6-AEVAL: 새 시나리오 W26(`8d57383f7`, 그룹 frame 사용을 `doan ls --json`의 `parent`로 채점). 이 checkout에서 `node eval/run.ts --self-test` → self-test PASS (56 scenarios). 실제 round는 F3-GUIDE 뒤.
