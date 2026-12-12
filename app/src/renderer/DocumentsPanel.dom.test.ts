@@ -37,11 +37,11 @@ beforeAll(async () => {
         window.doan = { docLink: async request => { log.push(["docLink", request]); return { kind: "canvas", path: "other.html", frame: "cart" }; } };
         function Probe() {
           const [setup, set] = useState(null);
-          window.setup = set;
+          window.setup = value => { window.last = value; set(value); };
           if (!setup) return null;
           const shown = setup.docs.find(doc => doc.path === setup.shown);
           return <TooltipProvider><div style={{ display: "grid", gridTemplateColumns: setup.width + "px", gridTemplateRows: "420px", width: setup.width + "px" }}>
-            <DocumentsPanel open={true} width={setup.width} bounds={{ min: Math.min(280, setup.width), max: setup.width }} onHide={() => log.push(["hide"])} onResize={() => {}} preview={() => {}}
+            <DocumentsPanel open={setup.open ?? true} width={setup.width} bounds={{ min: Math.min(280, setup.width), max: setup.width }} onHide={() => log.push(["hide"])} onResize={() => {}} preview={() => {}}
               root="/repo" canvas=".doan/canvases/checkout.html" canvasName="checkout" docs={setup.docs} shown={shown} revision={setup.revision ?? "0"}
               onChoose={path => log.push(["choose", path])} onCanvasLink={(path, frame) => log.push(["canvas", path, frame])} onEscape={() => log.push(["escape"])} />
           </div></TooltipProvider>;
@@ -56,7 +56,7 @@ beforeAll(async () => {
 afterAll(async () => { await dom?.close(); }, 30_000);
 
 type Doc = { path: string; title: string; problem?: string; url?: string };
-async function probe(setup: { docs: Doc[]; shown: string; width?: number }): Promise<Frame> {
+async function probe(setup: { docs: Doc[]; shown: string; width?: number; open?: boolean }): Promise<Frame> {
   const frame = await dom.load(`<!doctype html><meta charset="utf-8"><style>${css} body { margin: 0; }</style><main></main>`);
   frame.page().setDefaultTimeout(4_000);
   await (await frame.frameElement()).evaluate(node => { (node as HTMLElement).style.cssText = "width: 780px; height: 560px; border: 0"; });
@@ -145,6 +145,23 @@ test("Esc in the panel sends focus to the board, but Esc in the title menu only 
   await expect.poll(() => frame.evaluate(() => document.activeElement?.classList.contains("doan-docs-title"))).toBe(true);
   await frame.page().keyboard.press("Escape");
   await expect.poll(() => log(frame)).toContainEqual(["escape"]);
+});
+
+// Folding the panel by any path (⇧⌘D, Hide documents, Hide UI, a control action) only flips `open`: the title menu must go
+// with it, or it floats over the board and Radix keeps the page modal until Esc.
+test("folding the panel closes its open title menu, and unfolding does not bring it back", { timeout: 60_000 }, async () => {
+  const frame = await probe({ docs: [SPEC, NOTES], shown: SPEC.path });
+  const menu = frame.locator('[role="menu"]');
+  await frame.locator(".doan-docs-title").press("Enter");
+  await menu.waitFor();
+  expect(await frame.evaluate(() => document.documentElement.style.pointerEvents || document.body.style.pointerEvents)).toBe("none");
+  const setOpen = (open: boolean) => frame.evaluate(value => { const top = window as unknown as { setup(value: unknown): void; last: object }; top.setup({ ...top.last, open: value }); }, open);
+  await setOpen(false);
+  await menu.waitFor({ state: "hidden" });
+  expect(await frame.evaluate(() => document.querySelector(".doan-docs-menu") === null && (document.body.style.pointerEvents || document.documentElement.style.pointerEvents) !== "none")).toBe(true);
+  await setOpen(true);
+  await frame.locator(".doan-docs-title").waitFor();
+  expect(await menu.count()).toBe(0);
 });
 
 // A page whose listener starts late (it posts ready after a while): a render asked before ready is sent again after it.

@@ -46,7 +46,7 @@ export function DocumentsPanel(props: DocumentsPanelProps) {
   return <div className="doan-docs-column" data-collapsed={open ? undefined : ""} inert={!open || covered}>
     <aside className="right ov-right doan-docs-panel" id={DOCUMENTS_PANEL_ID} role="region" aria-label="Documents" onKeyDown={keyDown}>
       <div className="doan-conv-head doan-docs-head">
-        <DocumentsTitle docs={docs} shown={shown} canvasName={canvasName} onChoose={onChoose} {...(reason ? { describedBy: reasonId } : {})} />
+        <DocumentsTitle panelOpen={open} docs={docs} shown={shown} canvasName={canvasName} onChoose={onChoose} {...(reason ? { describedBy: reasonId } : {})} />
         {reason && <span className="sr-only" id={reasonId}>{reason}</span>}
         <IconTip label="Hide documents" shortcut={keyLabel("⇧⌘D")}><button type="button" className="doan-icon-button doan-panel-hide" aria-label="Hide documents" aria-expanded={open} aria-controls={DOCUMENTS_PANEL_ID}
           aria-keyshortcuts={ariaKeys(DOCUMENTS_KEYS)} onClick={onHide}><PanelLeftClose aria-hidden="true" /></button></IconTip>
@@ -58,8 +58,11 @@ export function DocumentsPanel(props: DocumentsPanelProps) {
 }
 
 // The conversation panel's title menu, aligned to the trigger's start (the panel is on the left), in doan:doc order.
-function DocumentsTitle({ docs, shown, canvasName, onChoose, describedBy }: { docs: readonly DocRow[]; shown: DocRow; canvasName: string; onChoose(path: string): void; describedBy?: string }) {
+function DocumentsTitle({ panelOpen, docs, shown, canvasName, onChoose, describedBy }: { panelOpen: boolean; docs: readonly DocRow[]; shown: DocRow; canvasName: string; onChoose(path: string): void; describedBy?: string }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  // The folded panel stays mounted, so whatever folds it (every path only flips `open`) closes the menu here; left open
+  // it floats over the board and Radix keeps the page modal.
+  if (!panelOpen && menuOpen) setMenuOpen(false);
   const Lead = shown.problem ? FileWarning : FileText;
   return <span className="ov-title-wrap doan-conv-title">
     <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
