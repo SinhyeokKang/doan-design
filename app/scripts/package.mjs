@@ -1,8 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import asar from "@electron/asar";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { asarModuleProblems, asarPackageRoots } from "./releaseChecks.mjs";
 
 const appDir = fileURLToPath(new URL("../", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -36,3 +38,17 @@ if (windows) {
   }
   run("electron-builder", ["--win", "nsis", "--x64", "--publish", "never", "-c.npmRebuild=false", ...config], appDir);
 } else run("electron-builder", ["--mac", "dir", "--arm64"], appDir, { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: "false" });
+
+// Checks what the package carries: no devDependency (elkjs above all) in app.asar, and the bundles' notices.
+const resources = join(appDir, "dist", windows ? "win-unpacked/resources" : "mac-arm64/Doan.app/Contents/Resources");
+const lock = JSON.parse(readFileSync(join(appDir, "package-lock.json"), "utf8")).packages;
+const archive = join(resources, "app.asar");
+const shipped = asarPackageRoots(asar.listPackage(archive, { isPack: false })).map(root => {
+  const { name, version } = JSON.parse(asar.extractFile(archive, `${root}/package.json`).toString("utf8"));
+  return { root, name, version };
+});
+const problems = asarModuleProblems(shipped, lock);
+for (const name of ["docRender.notices.txt", "docMermaid.notices.txt"]) if (!existsSync(join(resources, "notices", name))) problems.push(`notices/${name} is missing`);
+for (const problem of problems) console.error(`package check: ${problem}`);
+if (problems.length > 0) process.exit(1);
+console.log(`package check: app.asar holds ${shipped.length} production packages and no elkjs, and the document notices ship`);
