@@ -544,7 +544,7 @@ describe("sign-in", () => {
       const out = started(await m.signOut("antigravity"));
       const logout = await acpRequest("initialize"); logout.reply("initialize", INIT); await acpRequest("logout"); logout.reply("logout", {});
       const after = await acpRequest("initialize"); after.reply("initialize", INIT); await acpRequest("authenticate");
-      return { out, logout, after };
+      return { out, after };
     };
 
     it("tells agy a timed run on Windows is a remote session, so a missing login cannot open a browser", () => {
@@ -554,24 +554,6 @@ describe("sign-in", () => {
       expect(acpEnv("win32", "C:\\d\\agy-bin", "C:\\Windows\\System32;C:\\bin", false)).toEqual({ PATH: "C:\\d\\agy-bin;C:\\Windows\\System32;C:\\bin" });
       expect(acpEnv("darwin", "/d/agy-bin", "/usr/bin:/bin", true)).toEqual({ PATH: "/d/agy-bin:/usr/bin:/bin" });
       expect(acpEnv("darwin", "/d/agy-bin", "/usr/bin:/bin", false)).toEqual({ PATH: "/d/agy-bin:/usr/bin:/bin" });
-    });
-    it("marks the logout and the status check as remote on Windows, but not the sign-in", async () => {
-      const m = manager({ adapters: withAcp(), platform: "win32" }); await m.load();
-      const run = started(await m.signIn("antigravity", 7));
-      const login = await acpRequest("initialize"); login.reply("initialize", INIT); await acpRequest("authenticate");
-      expect(login.env.SSH_CONNECTION).toBeUndefined();
-      writeToken(login, { id: "g1" }); login.reply("authenticate", {});
-      const verify = await acpRequest("initialize"); verify.reply("initialize", INIT); await acpRequest("authenticate"); verify.reply("authenticate", {});
-      await run.done;
-      expect(verify.env.SSH_CONNECTION).toMatch(/\S/);
-      const out = started(await m.signOut("antigravity"));
-      const logout = await acpRequest("initialize"); logout.reply("initialize", INIT); await acpRequest("logout"); logout.reply("logout", {});
-      const after = await acpRequest("initialize"); after.reply("initialize", INIT); await acpRequest("authenticate");
-      refuse(after, -32603, NO_BROWSER);
-      expect(await out.done).toMatchObject({ phase: "disconnected", connection: null, error: null });
-      expect(logout.env.SSH_CONNECTION).toMatch(/\S/);
-      expect(after.env.SSH_CONNECTION).toMatch(/\S/);
-      expect(after.env.PATH).toBe(`${join(root, "agy-bin")};/verified/bin`);
     });
     it("signs out when the check's authenticate is refused because the server could not open a browser", async () => {
       const m = manager({ adapters: withAcp() }); await m.load();

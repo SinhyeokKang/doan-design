@@ -19,7 +19,7 @@ import type { AuthStorage, CleanupRecord } from "./storage";
 import { PROVIDERS, type AccountConnection, type AuthEvent, type AuthMetadata, type AuthRejection, type AuthState, type AuthStatusDto, type AuthTransition, type CheckResult, type Provider, type SignInResult, type ToolFacts } from "./types";
 import { pathFor, PLATFORM, spawnOptions, type Platform } from "../platform";
 import { fenceMissing } from "./fenceGate";
-import { agentLaunch, browserHookValue, isolatedHome, locateProviderCli } from "./windowsAuth";
+import { agentLaunch, browserHookValue, isolatedHome, locateProviderCli, pathWithoutGh } from "./windowsAuth";
 
 // exit is the leader alone. gone also waits for the group and its bounded output drain.
 export interface AuthProcess { onOutput(listener: (text: string, stream?: "stderr") => void): void; exit: Promise<number | null>; gone: Promise<void>; stop(): void; write?(text: string): void }
@@ -563,9 +563,9 @@ export class AuthManager {
       return { code: 0, stdout: "", stderr: "" };
     } catch (error) {
       if (error instanceof Cancelled || error instanceof Failure) throw error;
-      // Windows status runs cannot launch a browser (acpPath), so a missing login comes back as this refusal instead.
+      // Windows timed runs look remote to agy (acpEnv), so a missing login comes back as this refusal instead of a browser.
       // oxlint-disable-next-line typescript/no-unnecessary-condition -- the status callback sets this during the exchange
-      if (!asked && error instanceof ServerError && /couldn't open a web browser/i.test(error.message)) {
+      if (!asked && error instanceof ServerError && /No browser is available here/i.test(error.message)) {
         console.error(`doan: ${provider} status check found no usable login: the server could not open a browser for a new sign-in`);
         return { code: 2, stdout: "", stderr: "" };
       }
@@ -609,7 +609,7 @@ export class AuthManager {
       : fenceMissing(this.options.fence, this.options.fenceRule) ? null : { command, args: acpArgs };
     if (!launch) { hooked.close(); throw new Error("the fence could not be built"); }
     let child: AuthProcess;
-    try { child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env: { ...env, ...hooked.env, PATH: acpPath(this.platform, dirname(shim), env.PATH ?? "", timeoutMs !== null) }, input: true }); }
+    try { child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env: { ...env, ...hooked.env, ...acpEnv(this.platform, dirname(shim), env.PATH ?? "", timeoutMs !== null) }, input: true }); }
     catch (error) { hooked.close(); throw error; }
     const owned = this.processes.get(attemptId) ?? new Set();
     owned.add(child); this.processes.set(attemptId, owned);
@@ -791,7 +791,8 @@ export class AuthManager {
     if (outer && fenceMissing(this.options.fence, this.options.fenceRule)) throw new Error("the fence could not be built");
     const launch = outer && this.options.fence ? profileFencedCommand(provider, this.options.fence, profileDir, command, full) : { command, args: full };
     if (!launch) throw new Error("the fence could not be built");
-    const child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env });
+    const ghFree = this.platform === "win32" && provider === "copilot" && timeoutMs !== null;
+    const child = this.options.spawn(launch.command, launch.args, { cwd: profileDir, env: ghFree ? { ...env, PATH: pathWithoutGh(env.PATH ?? "", isFile) } : env });
     const owned = this.processes.get(attemptId) ?? new Set();
     owned.add(child); this.processes.set(attemptId, owned);
     if (this.stopRequests.has(attemptId)) child.stop();
@@ -901,11 +902,14 @@ export class AuthManager {
   }
 }
 
-// agy opens a sign-in link with `open` on macOS (the hook) but with rundll32 on Windows, which no hook catches safely, so
-// a timed (status or logout) run there gets only the hook directory: a missing login then fails fast instead of opening a browser.
-export function acpPath(platform: Platform, hookDir: string, path: string, timed: boolean): string {
-  return platform === "win32" && timed ? hookDir : `${hookDir}${pathFor(platform).delimiter}${path}`;
+// agy opens a sign-in link with `open` on macOS (the hook) but launches rundll32 without a PATH lookup on Windows, so a
+// timed (status or logout) run there is marked remote: agy then refuses a missing login at once instead of opening a browser.
+export function acpEnv(platform: Platform, hookDir: string, path: string, timed: boolean): Record<string, string> {
+  const env = { PATH: `${hookDir}${pathFor(platform).delimiter}${path}` };
+  return platform === "win32" && timed ? { ...env, SSH_CONNECTION: "127.0.0.1 0 127.0.0.1 0" } : env;
 }
+
+const isFile = (path: string) => { try { return statSync(path).isFile(); } catch { return false; } };
 
 // Doan's own temporary directory: under agent-auth, which the fence closes, so a fenced agent can neither write a sign-in's
 // link file nor plant files in a temporary CODEX_HOME or a tree Doan is removing there.

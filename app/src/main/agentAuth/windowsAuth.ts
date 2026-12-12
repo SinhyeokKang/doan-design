@@ -21,6 +21,15 @@ export function isolatedHome(provider: Provider, env: Record<string, string>, pr
   return out;
 }
 
+// gh keeps its login in Credential Manager, which no profile variable hides, and Copilot without a login of its own runs
+// `gh auth token` from PATH: a status check gets a PATH without any directory that holds gh.exe.
+export function pathWithoutGh(path: string, exists: (path: string) => boolean): string {
+  return path.split(";").filter(entry => {
+    const dir = entry.trim().replace(/^"(.*)"$/, "$1");
+    return !/^[A-Za-z]:[\\/]/.test(dir) || !exists(win32.join(dir, "gh.exe"));
+  }).join(";");
+}
+
 // The Agent SDK launches Claude Code from one executable path, so on Windows only the native claude.exe works: on PATH,
 // else where the native installer puts it, which it leaves off PATH. An npm claude.cmd alone is reported as npmOnly.
 export function locateProviderCli(provider: Provider, path: string, exists: (path: string) => boolean, env: Record<string, string | undefined>, platform: Platform = PLATFORM): { command: string | null; npmOnly?: true } {
