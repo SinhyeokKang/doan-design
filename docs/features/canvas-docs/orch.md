@@ -63,6 +63,7 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 - S1-UI 통합: `6465e391b`..`e498cc039`(7커밋). 리뷰 1회(🔴 0, 🟡 3 → 수정 라운드 1; 🟡3은 재현되지 않아 실측 테스트로 고정). 라운드 2에서 문서 페이지를 Geist로(CSP `font-src` 번들 경로만). cherry-pick 때 `doc.css` 머리 주석 충돌을 합쳐 풀었다. `origin/develop`(#617) 병합 `ddc2b7579`. 통합 HEAD `/verify` PASS(app-test 22418/22418, guide 용량 테스트 포함).
 - S1-RT(`d66a76fb2`): 133 PASS, 1 FAIL(제목 메뉴가 열린 채 ⇧⌘D로 접으면 메뉴가 남는다), BLOCKED 3: 앱이 꺼진 상태의 `open --doc` bootstrap(실제 앱을 띄워야 한다), 보낸 메시지의 Viewing과 재개 뒤 표시(로그인된 대화가 필요하다), `doan_change_panels`·`doan_get_view` 실제 앱(같은 이유, `/control-eval`이 덮는다). FAIL과 거절 링크 모양은 S1-FIX가 고친다.
 - S1-FIX 통합 `287084628`..`96c4f07b6`. S1-RT 재실행(`96c4f07b6`): 139 PASS, 0 FAIL, BLOCKED 3(위와 같다). 증거는 `.scratch/orch/rt-s1/`.
+- S1-EVAL 통합 `04f380d73`..`ca095a632`. 리뷰 1회(🔴 0, 🟡 4 → W26·H10 check 강화). develop의 Claude judge 변경 병합 `b0f6d3bf5` 뒤 judge 받은 round: W26·H10·R9c·H9·W14와 control C1·C3c·C4b·C5·C6·C7·C11 통과. R8e는 부하 중 checker 시간 초과 1회 뒤 반복 2회 통과, R13b는 reader 결함(process substitution 안의 읽기를 놓침) 1회와 알려진 한 줄 답 패턴으로 partial(문서와 무관). 남은 것: control 도구로 문서 패널(문서가 묶인 seed 없음), `doan_set_hidden_ui` 시나리오 없음, runner의 process substitution 결함(BACKLOG 후보).
 - 거절한 scheme 링크 모양: conductor 판단 — spec 4 "모든 링크는 같은 모양"에 따라 `href` 없는 링크 모양으로 그린다(지금은 markdown 원문 글자로 남는다).
 - 패널이 열려도 보드 카메라는 다시 맞추지 않는다: 출시된 사이드바 토글과 같다(S1-RT 관찰, 받아들인다).
 - 리뷰가 남긴 한계(BACKLOG 후보): 960 창에서 문서 패널 0–36px, NFC/NFD 이름이 다른 `.md` 링크는 거절, 문서 경로의 폴더를 읽을 수 없으면 `doan check` 전체 실패, macOS 이름에 `:`가 든 문서는 `active`에서 `doc: null`.
