@@ -1,9 +1,8 @@
 import { findMatches, findText, type FindPiece } from "../main/canvasScript";
 import { DOC_FIND_MAX } from "./protocol";
 
-// Find inside the document page: the board's folding (canvasScript findText: case, NFC, whitespace runs, no-break
-// spaces), matched per block, painted with CSS Custom Highlights so the drawn document is never changed. A diagram's
-// labels are not counted: they are mermaid's drawing, not the document's text.
+// The board's folding (canvasScript findText), painted with CSS Custom Highlights so the drawn document never changes.
+// A diagram's labels are mermaid's drawing, not the document's text, so they are not counted.
 
 const ALL = "doan-find";
 const CURRENT = "doan-find-current";

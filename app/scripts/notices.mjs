@@ -11,9 +11,8 @@ const CHOSEN_LICENSE = { dompurify: "Apache-2.0" };
 // License texts of packages bundled inside another package's dist and not installed at that version: <name>@<version>/
 // holds a trimmed package.json and the package's license file as published.
 const VENDORED = fileURLToPath(new URL("./notices/", import.meta.url));
-// vscode-uri's ESM build is a webpack bundle named LIB, so langium's source maps name its sources only as webpack://LIB/.
-// Versions from langium 4.4.0's `vscode-uri: ~3.1.0` and vscode-uri 3.1.0's `path-browserify: ^1.0.1`; a newer langium
-// fails until this is checked again.
+// langium's maps name vscode-uri's webpack build only as webpack://LIB/; versions from langium 4.4.0's and vscode-uri
+// 3.1.0's ranges, so a newer langium fails until checked again.
 const WEBPACK_LIB = { host: "langium@4.4.0", packages: { "vscode-uri": "3.1.0", "path-browserify": "1.0.1" } };
 
 function packageRoot(id) {

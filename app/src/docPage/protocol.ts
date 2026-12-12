@@ -1,6 +1,5 @@
-// The messages between the document page (sandboxed iframe) and the app window. The page script is the app's own, but
-// a page message reaches the renderer only from the document iframe's window (event.source) and a link reaches main only
-// with main's proof that the iframe committed that page (docChannel.ts). Pure, so both sides and the bundle share it.
+// Page messages are trusted only from the document iframe's window (event.source), and a link reaches main only with
+// main's proof that the iframe committed that page (docChannel.ts). Pure, so both sides and the bundle share it.
 
 export const DOC_MESSAGE = "doan-doc";
 
@@ -8,10 +7,8 @@ export const DOC_MESSAGE = "doan-doc";
 // UTF-8, anything else), so the panel can say which.
 export type DocPageState = "shown" | "missing" | "too_large" | "not_text" | "failed";
 
-// Page → window. `ready`: the page listens (send `render` and `anchor` again after it, POSTMORTEM 2026-12-07 srcdoc);
-// `state` answers the render of `rev`; `link` is a click on a link, as the page rendered its href; `escape` is Esc
-// outside an IME composition; `touch` is a click, scroll or key in the page, for find to tell which area the person last used;
-// `found` answers a find, a step or a redraw while a find is on: `current` is -1 with no match.
+// Page → window. After `ready`, send `render` and `anchor` again (POSTMORTEM 2026-12-07 srcdoc); `link` carries the href
+// as rendered; `found` with `current` -1 means no match.
 export type DocPageMessage =
   | { type: typeof DOC_MESSAGE; kind: "ready" }
   | { type: typeof DOC_MESSAGE; kind: "state"; state: DocPageState; rev: number }
@@ -20,9 +17,8 @@ export type DocPageMessage =
   | { type: typeof DOC_MESSAGE; kind: "touch" }
   | { type: typeof DOC_MESSAGE; kind: "found"; query: string; total: number; current: number };
 
-// Window → page. `render`: fetch the document again and draw it in place, keeping the scroll (its file changed, or Retry);
-// `anchor`: scroll to a heading of this document ("" is the top); `find`: find `query` and paint the matches in the window's
-// accent (`#rrggbb`, or "" for the page's own); `find-step`: the next (1) or previous (-1) match; `find-clear`: end the find.
+// Window → page. `render` redraws in place, keeping the scroll; `anchor` "" is the top; `find`'s accent is `#rrggbb`, or ""
+// for the page's own.
 export type DocPageCommand =
   | { type: typeof DOC_MESSAGE; kind: "render"; rev: number }
   | { type: typeof DOC_MESSAGE; kind: "anchor"; fragment: string }
@@ -78,9 +74,8 @@ export function docPageCommand(value: unknown): DocPageCommand | null {
   return null;
 }
 
-// The raw route and the image base for a page at `pathname` (`/t/<token>/_doan/doc/<key>/<path>`), or null for any other
-// path. The raw route is the same document under `/_doan/raw/`; images resolve against the document's own folder on
-// the ordinary route, and must stay under that folder key.
+// The raw route (`/_doan/raw/`) and image base for a page at `/t/<token>/_doan/doc/<key>/<path>`, or null; images resolve
+// on the ordinary route and must stay under that folder key.
 export function docPagePaths(pathname: string): { raw: string; folder: string; document: string } | null {
   const match = /^(\/t\/[^/]+\/)_doan\/doc\/([0-9a-f]{32})\/(.+)$/.exec(pathname);
   if (match === null) return null;
@@ -88,9 +83,8 @@ export function docPagePaths(pathname: string): { raw: string; folder: string; d
   return { raw: `${base}_doan/raw/${key}/${rest}`, folder: `${base}${key}/`, document: `${base}${key}/${rest}` };
 }
 
-// An image reference as markdown-it encoded it, resolved against the document on the ordinary route. URL resolution
-// decodes `%2e%2e` and turns `\` into `/` as the browser would; a result outside the folder key is refused, and the
-// server checks the scope again (404 outside it).
+// URL resolution decodes `%2e%2e` and turns `\` into `/` as the browser would, so the result is checked against the folder
+// key after it; the server checks the scope again (404 outside it).
 export function docImageUrl(src: string, origin: string, paths: { folder: string; document: string }): string | null {
   let url: URL;
   try { url = new URL(src, origin + paths.document); } catch { return null; }

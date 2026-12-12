@@ -1,9 +1,8 @@
 import type { Mermaid } from "mermaid";
 import { docMarkdownHtml, type DocMarkdownOptions } from "../main/docMarkdown";
 
-// The document renderer: markdown, then each mermaid block. It is the app page's (index.ts) and must stay bundleable into
-// one IIFE for export: DOM only, no app channel. Mermaid is a dynamic import, so the app's module build loads its chunks
-// only for a document with a diagram.
+// Shared with the export, so it must stay bundleable into one IIFE: DOM only, no app channel. Mermaid stays a dynamic
+// import, so the app loads its chunks only for a document with a diagram.
 
 let mermaid: Promise<Mermaid> | undefined;
 let sequence = 0;

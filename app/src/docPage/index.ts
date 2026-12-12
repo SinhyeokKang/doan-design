@@ -3,9 +3,8 @@ import { docFind, docFindAgain, docFindClear, docFindStep, type DocFindAnswer } 
 import { renderDocument } from "./render";
 import { DOC_MESSAGE, docFetchState, docImageUrl, docPageCommand, docPagePaths, type DocPageMessage, type DocPageState } from "./protocol";
 
-// The document page's script: served from the bundle table (serve/docPage.ts) into a sandboxed iframe with an opaque
-// origin. It renders the markdown itself (main never runs the converter) and never navigates: every link click is sent
-// to the window as the rendered href.
+// Runs in a sandboxed iframe with an opaque origin and renders the markdown itself (main never runs the converter). It
+// never navigates: every link click goes to the window as the rendered href.
 
 const root = document.getElementById("doc");
 const paths = docPagePaths(location.pathname);
