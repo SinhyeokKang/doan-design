@@ -105,6 +105,7 @@ export function canvasRows(canvases: readonly unknown[], baseUrl: string): Canva
 // An entry without a string id is dropped rather than failing the canvas; the
 // CLI always writes one (possibly empty), so this only guards a foreign shape. A dropped entry shifts the rest, so
 // `parent` is mapped to the kept list (canvasMessage.ts `keptIndex`), and a frame whose parent was dropped is top-level.
+// The CLI's `number`s then no longer match the kept tree, so they go and consumers number from `parent`.
 function staticFrames(frames: unknown): StaticFrame[] | undefined {
   if (!Array.isArray(frames)) return undefined;
   const kept: StaticFrame[] = [];
@@ -122,7 +123,7 @@ function staticFrames(frames: unknown): StaticFrame[] | undefined {
     keptAt.push(kept.length);
     kept.push({ id, ...(typeof title === "string" ? { title } : {}), ...(at === undefined ? {} : { parent: at }), ...(typeof number === "string" ? { number } : {}) });
   }
-  return kept;
+  return kept.length === frames.length ? kept : kept.map(({ number: _number, ...frame }) => frame);
 }
 
 function isRowError(value: unknown): value is RowError {
