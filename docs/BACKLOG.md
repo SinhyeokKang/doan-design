@@ -291,6 +291,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 - Project image on Windows (PRODUCT §5 item 0 'Project image', ARCHITECTURE §12 'Project image'): only CI's `windows` job ran its unit tests (the rename retry on a sharing refusal, the control tool's Windows path forms and withheld aliases). Picking, dropping, writing from another worktree, the watcher holding handles on an unstored main checkout and its parent, and `doan_change_project_config` with Windows paths were not checked in the real app.
 - Frame hierarchy (PRODUCT §5 item 3 'Frame drawer', ARCHITECTURE §12 `doan ls`): checked in an isolated built app (drawer, labels, Quick Open, Play drawer) and in an exported viewer, not with VoiceOver reading the numbered rows, and no real agent turn has called `doan_list_canvases` or `doan_get_prototype` and used their `parent` and `number`.
+- `doan open --doc` with the app not running (PRODUCT §5 item 2 'Documents panel', ARCHITECTURE §12 `open`): checked on macOS only through a stand-in bundle (the CLI's real start path, an isolated user data dir), where the document opened but the board stayed blank in OS captures although the accessibility tree held it; not checked with an installed Doan on macOS or Windows (an isolated run cannot launch the installed app). Check once on the installed release.
 
 ## Known defects
 
