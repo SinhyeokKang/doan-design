@@ -98,10 +98,10 @@ describe("listingFacts", () => {
     expect(listingFacts(linked, info(sepGit), undefined)).toEqual({ root: linked, git: true, mainExists: false });
   });
 
-  test("a pruned worktree link whose main checkout still exists is not main missing", () => {
+  test("a pruned worktree link whose main checkout still exists is main empty, not main missing", () => {
     const { main, linked } = worktrees();
     rmSync(join(main, ".git/worktrees"), { recursive: true });
-    expect(listingFacts(linked, undefined, "git_unreadable")).toEqual({ root: linked, git: true, main, mainExists: true, checkout: main });
+    expect(listingFacts(linked, undefined, "git_unreadable")).toEqual({ root: linked, git: true, mainExists: false });
   });
 
   // A problem row has no listing (`doan ls` gave no git info), so the facts come from the Git metadata on disk.
@@ -132,10 +132,10 @@ describe("listingFacts", () => {
       expect(diskFacts(join(separate, "apps/doan"), home)).toEqual({ root: join(separate, "apps/doan"), git: true, main: join(separate, "apps/doan"), mainExists: true, checkout: separate });
     });
 
-    test("a pruned worktree link read from disk names its main checkout, which still exists", () => {
+    test("a pruned worktree link read from disk, its main checkout still there, is main empty", () => {
       const { main, linked } = worktrees();
       rmSync(join(main, ".git/worktrees"), { recursive: true });
-      expect(diskFacts(linked, home)).toEqual({ root: linked, git: true, main, mainExists: true, checkout: main });
+      expect(diskFacts(linked, home)).toEqual({ root: linked, git: true, mainExists: false });
     });
 
     test("no Git: the folder itself; a repository at or above home does not count", () => {
