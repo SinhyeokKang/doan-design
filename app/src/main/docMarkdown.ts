@@ -71,6 +71,20 @@ function create(): MarkdownIt {
   const md = markdownIt({ html: false, linkify: true, typographer: false }).use(footnote);
   const normalize = md.normalizeLink.bind(md);
   md.normalizeLink = url => externalUrl(url) ?? normalize(url);
+  // A link markdown-it refuses (`javascript:`, `file:`, `vbscript:`, non-image `data:`) is drawn as an anchor with no href,
+  // so every link has one shape and a click on a refused one has nowhere to go. The URL itself never reaches the output.
+  const valid = md.validateLink.bind(md);
+  md.validateLink = () => true;
+  const linkOpen = (tokens: Token[], idx: number, options: MarkdownIt["options"], _env: unknown, self: MarkdownIt["renderer"]) => {
+    const token = tokens[idx]!;
+    const href = token.attrGet("href");
+    if (href !== null && !valid(href)) {
+      token.attrs = (token.attrs ?? []).filter(([name]) => name !== "href");
+      token.attrSet("data-doan-refused", "");
+    }
+    return self.renderToken(tokens, idx, options);
+  };
+  md.renderer.rules.link_open = linkOpen;
   md.core.ruler.after("inline", "doan_task", taskLists);
   md.core.ruler.push("doan_align", tableAlign);
   md.renderer.rules.doan_task = (tokens, idx) => `<input type="checkbox" disabled${(tokens[idx]!.meta as { checked: boolean }).checked ? " checked" : ""}> `;

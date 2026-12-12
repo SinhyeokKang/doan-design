@@ -28,6 +28,7 @@ beforeAll(async () => {
   writeFileSync(join(repo, "docs/outside.png"), PNG);
   writeFileSync(join(repo, ".doan/canvases/app/home.spec.md"), [
     "# Home spec", "", "[Other](other%20spec.md) and [Site](https://example.com/a) and [Bad](%6Aavascript:alert(1))", "",
+    "[Refused](javascript:alert(1)) and [File](file:///etc/passwd) and [Final](other%20spec.md)", "",
     "<script>window.ran = true</script><img src=x onerror=\"window.ran = true\">", "",
     "![shot](shot.png) ![unserved](../../../docs/outside.png) ![away](../../../../../../x.png)", "", "- [x] done", "", "| L | C | R |", "|:--|:-:|--:|", "| 1 | 2 | 3 |", "", "## States", "",
   ].join("\n"));
@@ -106,6 +107,24 @@ test("a link click goes to the window as the rendered href, and the page never n
   for (const name of ["Other", "Site", "Bad"]) await page.getByText(name, { exact: true }).click();
   await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.filter(message => message.kind === "link").length === 3);
   expect((await got(outer)).filter(message => message.kind === "link").map(message => message.href)).toEqual(["other%20spec.md", "https://example.com/a", "%6Aavascript:alert(1)"]);
+  expect(page.url()).toBe(url);
+});
+
+// A refused scheme is drawn as a link but has no href: a click posts nothing and the page stays where it is.
+test("a link with a refused scheme looks like a link, has no href, and does nothing when clicked", async () => {
+  const { outer, page, url } = await show(".doan/canvases/app/home.spec.md");
+  const look = (name: string) => page.getByText(name, { exact: true }).evaluate(node => { const style = getComputedStyle(node); return [node.tagName, style.color, style.textDecorationLine, style.cursor]; });
+  const normal = await look("Other");
+  for (const name of ["Refused", "File"]) {
+    const link = page.getByText(name, { exact: true });
+    expect(await link.getAttribute("href")).toBeNull();
+    expect(await look(name)).toEqual(normal);
+    await link.click();
+  }
+  // Final's message arrives after anything the refused clicks would have posted.
+  await page.getByText("Final", { exact: true }).click();
+  await outer.waitForFunction(() => (window as unknown as { got: Message[] }).got.some(message => message.kind === "link"));
+  expect((await got(outer)).filter(message => message.kind === "link").map(message => message.href)).toEqual(["other%20spec.md"]);
   expect(page.url()).toBe(url);
 });
 

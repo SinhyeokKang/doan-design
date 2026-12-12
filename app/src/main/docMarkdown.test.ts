@@ -24,10 +24,18 @@ test("raw HTML shows as text, block and inline", () => {
   }
 });
 
-test("dangerous link schemes never become links", () => {
+// A refused link keeps the link's shape (an anchor) but has no href, so a click has nowhere to go; the URL is never written.
+test("links with a refused scheme are anchors without an href", () => {
   for (const href of ["javascript:alert(1)", "JAVASCRIPT:alert(1)", "vbscript:x", "file:///etc/passwd", "data:text/html,<script>alert(1)</script>"]) {
-    expect(html(`[x](${href})`)).not.toContain("<a ");
+    const out = html(`[x](${href})`);
+    expect(out).toBe('<p><a data-doan-refused="">x</a></p>\n');
+    expect(out).not.toMatch(/href|script|file:|vbscript/i);
   }
+  expect(html('[x](javascript:a "t")')).toBe('<p><a title="t" data-doan-refused="">x</a></p>\n');
+  expect(html("[x][ref]\n\n[ref]: javascript:alert(1)")).toBe('<p><a data-doan-refused="">x</a></p>\n');
+  expect(html("[![pic](pic.png)](javascript:alert(1))")).toContain('<a data-doan-refused=""><img');
+  // The ordinary kinds keep their href.
+  expect(html("[x](https://example.com/a) [y](other.md#h) [z](#top)")).toBe('<p><a href="https://example.com/a">x</a> <a href="other.md#h">y</a> <a href="#top">z</a></p>\n');
 });
 
 test("task items are read-only checkboxes", () => {
@@ -50,7 +58,7 @@ test("relative images go through the page's resolver; anything else keeps its al
     expect(html(`![Alt](${src})`)).toBe('<p><img alt="Alt" data-doan-image="refused"></p>\n');
   }
   // A scheme markdown-it refuses is no image at all.
-  for (const src of ["javascript:alert(1)", "file:///x.png"]) expect(html(`![Alt](${src})`)).not.toContain("<img");
+  for (const src of ["javascript:alert(1)", "file:///x.png"]) expect(html(`![Alt](${src})`)).toBe('<p><img alt="Alt" data-doan-image="refused"></p>\n');
   expect(docMarkdownHtml("![Out](../../../x.png)", { image: () => null })).toBe('<p><img alt="Out" data-doan-image="refused"></p>\n');
   const seen: string[] = [];
   docMarkdownHtml("![a](a.png) ![b](https://b/b.png)", { image: src => { seen.push(src); return src; } });
