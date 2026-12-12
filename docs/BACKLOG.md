@@ -295,6 +295,7 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 ## Known defects
 
+- The documents panel's page (`app/src/docPage/doc.css`, a separate sandboxed document) has no scrollbar rule, so it draws the browser's default scrollbars (thick and always shown on Windows) instead of DESIGN 'Scrollbars' (thin, `--scrollbar-thumb-quiet`, shown on hover or focus); the same file styles the exported viewer's documents. Planned for the first release after the private-source split.
 - Project image through app control (ARCHITECTURE §4 'Built-in in-app control'): `thumbnail_set` checks the path at the request and when the page begins the operation, but the CLI opens it afterwards, so swapping the path for a link in those milliseconds writes a 256 px copy of an image outside the scope. Only image formats are taken, so no other content leaks, and it needs a process racing the turn's end. To close it, main would copy the image from a checked `O_NOFOLLOW` descriptor into a temporary file and pass that to the CLI.
 - Project image in the real app, macOS (PRODUCT §5 item 0 'Project image'): a Finder drag of PNG and JPEG, Finder's refusal of SVG and plain text during the drag, the native picker (title, Choose, filters, cancel) and Remove Image were checked in the built app; not checked are a Finder drag of WebP and GIF (Finder's MIME types for them) and the too-large, too-many-pixels and animated refusals reached by a real drag.
 

@@ -80,6 +80,7 @@
 ## 7. 전환 후 첫 릴리스 (소유자 승인 후, stable, 작은 변경)
 
 - [ ] 오픈소스 문구를 고친다: 앱 Star 카드(`app/src/renderer/StarPrompt.tsx`, PRODUCT §5)와 `web/index.html`. 웹은 `/publish`로 낸다.
+- [ ] 같은 릴리스에 싣는 수정: 문서 패널 스크롤바(BACKLOG 'Known defects'), 그리고 기준 릴리스 설치본에서 앱이 꺼진 상태의 `doan open --doc`을 확인해 결함이면 그 수정(BACKLOG 'Not verified in the real app').
 - [ ] `/release`로 비공개 레포에서 다음 stable 버전을 낸다. 초안이 공개 레포에 생기는지, 태그가 `public` HEAD를 가리키는지, 에셋이 모두 있는지, 노트에 `#숫자`가 없는지 확인한 뒤 게시한다.
   - 확인: `gh api repos/SinhyeokKang/doan-design/releases/latest --jq .tag_name`이 `v<새 버전>`.
 - [ ] 기준 copy의 자동 업데이트를 확인한다: macOS(소유자 설치본)와 Windows(사용자 PC 체크리스트)에서 기준 stable → 새 stable. 기준 rc copy가 있다면 rc → 새 stable도 따로 확인한다.
