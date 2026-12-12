@@ -160,3 +160,18 @@ test("the Esc echoed after an IME composition leaves a child dialog open; the ne
   escape(false, 27);
   expect(close).toHaveBeenCalledOnce();
 });
+
+// Windows (Microsoft Korean IME): the composing keydown is "Process" with the physical key in code.
+test("Windows: the Esc echoed after a composition leaves a child dialog open; the next Esc closes it", () => {
+  const close = vi.fn(), keys = dialogKeys(close);
+  const escape = (name: string, isComposing: boolean, keyCode: number) => {
+    const event = { key: name, nativeEvent: { key: name, code: "Escape", isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+    keys(event);
+    return event;
+  };
+  escape("Process", true, 229);
+  escape("Escape", false, 27);
+  expect(close).not.toHaveBeenCalled();
+  escape("Escape", false, 27);
+  expect(close).toHaveBeenCalledOnce();
+});

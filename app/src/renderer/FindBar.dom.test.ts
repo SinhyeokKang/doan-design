@@ -369,20 +369,21 @@ test("the controller ending the find while focus is in the bar closes it the way
 // ordinary keydown right after compositionend.
 // One input event: the browser runs microtasks (React's render) between the events but no timer, and the echo comes
 // right after compositionend.
-const endComposition = (frame: Frame, text: string, key: "Enter" | "Escape") => frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate(async (node, [value, name]) => {
+// Windows (Microsoft Korean IME) names the composing keydown "Process"; only its code says which key it was.
+const endComposition = (frame: Frame, text: string, key: "Enter" | "Escape", windows = false) => frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate(async (node, [value, name, process]) => {
   const tick = async () => { for (let i = 0; i < 3; i++) await Promise.resolve(); };
   const input = node as HTMLInputElement;
   input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
   input.value = value!;
   input.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: value }));
   await tick();
-  input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, isComposing: true, keyCode: 229 }));
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: process ? "Process" : name, code: name, bubbles: true, cancelable: true, isComposing: true, keyCode: 229 }));
   input.dispatchEvent(new CompositionEvent("compositionupdate", { bubbles: true, data: value }));
   await tick();
   input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: value }));
   await tick();
-  input.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, keyCode: name === "Enter" ? 13 : 27 }));
-}, [text, key] as const);
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: name, code: name, bubbles: true, cancelable: true, keyCode: name === "Enter" ? 13 : 27 }));
+}, [text, key, windows] as const);
 const press = (frame: Frame, key: "Enter" | "Escape") => frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate((node, name) => {
   node.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, keyCode: name === "Enter" ? 13 : 27 }));
 }, key);
@@ -426,6 +427,35 @@ test("with a step's tooltip open, the echoed Escape leaves the bar open; a later
   await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
 });
 
+
+test("Windows: the Enter and Escape that ended a composition (keydown \"Process\") come back once and are dropped", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame);
+  await endComposition(frame, "가나", "Enter", true);
+  expect(await kinds(frame, "find")).toEqual([]);
+  await expect.poll(() => kinds(frame, "find")).toEqual([["find", "가나"]]);
+  await answer(frame, "가나", 2, 0);
+  await frame.waitForTimeout(200);
+  expect(await kinds(frame, "step")).toEqual([]);
+  await endComposition(frame, "가나다", "Escape", true);
+  await frame.waitForTimeout(200);
+  expect(await kinds(frame, "close")).toEqual([]);
+  expect(await kinds(frame, "window-escape")).toEqual([]);
+  await press(frame, "Escape");
+  await expect.poll(() => kinds(frame, "close")).toEqual([["close"]]);
+});
+
+test("Windows: an Esc while composing (keydown \"Process\") keeps the field's text", { timeout: 60_000 }, async () => {
+  const frame = await probe();
+  await open(frame, "order");
+  const prevented = await frame.getByRole("searchbox", { name: "Find in canvas" }).evaluate(node => {
+    node.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true, data: "" }));
+    const event = new KeyboardEvent("keydown", { key: "Process", code: "Escape", bubbles: true, cancelable: true, isComposing: true, keyCode: 229 });
+    node.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(prevented).toBe(true);
+});
 
 // A search field's Esc clears it by default, and the IME's own Esc reaches the page as that keydown (keyCode 229): with
 // its default left, Esc while composing wiped the query in the app.

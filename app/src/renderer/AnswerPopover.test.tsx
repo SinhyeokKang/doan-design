@@ -134,6 +134,15 @@ describe("keys", () => {
     expect(onEscape).toHaveBeenCalledOnce();
   });
 
+  test("Windows: the Esc echoed after a composition (keydown \"Process\") does not collapse; the next Esc does", () => {
+    const onEscape = vi.fn(), region = root({ onEscape }).props;
+    (region.onKeyDown as (e: unknown) => void)(key({ key: "Process", nativeEvent: { key: "Process", code: "Escape", isComposing: true, keyCode: 229 } }));
+    (region.onKeyDown as (e: unknown) => void)(key({ key: "Escape", nativeEvent: { key: "Escape", code: "Escape", isComposing: false, keyCode: 27 } }));
+    expect(onEscape).not.toHaveBeenCalled();
+    (region.onKeyDown as (e: unknown) => void)(key({ key: "Escape", nativeEvent: { key: "Escape", code: "Escape", isComposing: false, keyCode: 27 } }));
+    expect(onEscape).toHaveBeenCalledOnce();
+  });
+
   test("Esc on the bar does nothing, and does not reach the canvas tools either", () => {
     const onEscape = vi.fn(), event = key({ key: "Escape" });
     (root({ collapsed: true, onEscape }).props.onKeyDown as (e: unknown) => void)(event);
@@ -367,6 +376,20 @@ describe("several questions", () => {
     press({ isComposing: false, keyCode: 13 });
     expect(onNext).not.toHaveBeenCalled();
     press({ isComposing: false, keyCode: 13 });
+    expect(onNext).toHaveBeenCalledOnce();
+  });
+
+  test("Windows: the Return echoed after an IME commit (keydown \"Process\") does not press Next; the next Return does", () => {
+    const onNext = vi.fn();
+    const press = (name: string, nativeEvent: Record<string, unknown>) => {
+      const typed = draftOf({ type: "other", question: layout }, { type: "text", questionId: "0", text: "가나" });
+      const field = inputs(tree({ item: asked(three), draft: typed, onNext })).find(el => el.props.type === "text")!;
+      (field.props.onKeyDown as (e: unknown) => void)({ key: name, nativeEvent: { key: name, code: "Enter", ...nativeEvent }, preventDefault: noop });
+    };
+    press("Process", { isComposing: true, keyCode: 229 });
+    press("Enter", { isComposing: false, keyCode: 13 });
+    expect(onNext).not.toHaveBeenCalled();
+    press("Enter", { isComposing: false, keyCode: 13 });
     expect(onNext).toHaveBeenCalledOnce();
   });
 

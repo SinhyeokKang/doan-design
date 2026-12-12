@@ -66,3 +66,22 @@ test("the Esc or Return echoed after an IME composition neither closes nor picks
     expect(close.mock.calls.length + pick.mock.calls.length, key).toBe(1);
   }
 });
+
+// Windows (Microsoft Korean IME): the composing keydown is "Process" with the physical key in code.
+test("Windows: the Esc or Return echoed after a composition neither closes nor picks; the next press does", () => {
+  for (const key of ["Escape", "Enter"]) {
+    const close = vi.fn(), pick = vi.fn(() => true);
+    const tree = QuickOpen({ entries, currentRoot: "/repo", pick, close }) as ReactElement;
+    const input = find(tree, element => element.props.role === "combobox")!;
+    const keydown = (name: string, isComposing: boolean, keyCode: number) => {
+      const event = { key: name, shiftKey: false, nativeEvent: { key: name, code: key, isComposing, keyCode }, preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      (input.props.onKeyDown as (event: unknown) => void)(event);
+      return event;
+    };
+    keydown("Process", true, 229);
+    keydown(key, false, key === "Enter" ? 13 : 27);
+    expect([close.mock.calls.length, pick.mock.calls.length], key).toEqual([0, 0]);
+    keydown(key, false, key === "Enter" ? 13 : 27);
+    expect(close.mock.calls.length + pick.mock.calls.length, key).toBe(1);
+  }
+});

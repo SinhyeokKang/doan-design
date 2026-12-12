@@ -3,9 +3,11 @@ import { imeEcho, imeEnded, imeKey } from "./imeEcho";
 
 // macOS Chromium's sequence for a key that ends a composition: a composing keydown (229), compositionend, then the same
 // key as an ordinary keydown (POSTMORTEM 2026-12-06).
-const composing = (key: string) => ({ key, native: { isComposing: true, keyCode: 229 } });
-const plain = (key: string) => ({ key, native: { isComposing: false, keyCode: key === "Enter" ? 13 : 27 } });
-const press = (own: ReturnType<typeof imeEcho>, event: { key: string; native: { isComposing: boolean; keyCode: number } }) => imeKey(own, event.key, event.native);
+const composing = (key: string) => ({ key, native: { code: key, isComposing: true, keyCode: 229 } });
+const plain = (key: string) => ({ key, native: { code: key, isComposing: false, keyCode: key === "Enter" ? 13 : 27 } });
+// Windows (Microsoft Korean IME) names the composing keydown "Process"; its code still names the physical key.
+const windowsComposing = (code: string) => ({ key: "Process", native: { code, isComposing: true, keyCode: 229 } });
+const press = (own: ReturnType<typeof imeEcho>, event: { key: string; native: { code: string; isComposing: boolean; keyCode: number } }) => imeKey(own, event.key, event.native);
 afterEach(() => vi.useRealTimers());
 
 test("the key that ended a composition is dropped once as it comes back; the next press of it is genuine", () => {
@@ -19,7 +21,7 @@ test("the key that ended a composition is dropped once as it comes back; the nex
 
 test("a 229 keydown without isComposing is a composing one too", () => {
   const own = imeEcho();
-  expect(imeKey(own, "Escape", { isComposing: false, keyCode: 229 })).toBe("composing");
+  expect(imeKey(own, "Escape", { code: "Escape", isComposing: false, keyCode: 229 })).toBe("composing");
   expect(press(own, plain("Escape"))).toBe("echo");
 });
 
@@ -54,4 +56,21 @@ test("the echo arriving right after compositionend, before its timer, is still d
   press(own, composing("Escape"));
   imeEnded(own);
   expect(press(own, plain("Escape"))).toBe("echo");
+});
+
+test("Windows: the Escape or Enter that ended a composition (keydown \"Process\") is dropped once as it comes back", () => {
+  for (const [code, key] of [["Escape", "Escape"], ["Enter", "Enter"], ["NumpadEnter", "Enter"]]) {
+    const own = imeEcho();
+    expect(press(own, windowsComposing(code)), code).toBe("composing");
+    expect(press(own, plain(key)), code).toBe("echo");
+    expect(press(own, plain(key)), code).toBeNull();
+  }
+});
+
+test("Windows: a composing letter arms no echo, so the next Escape or Enter is genuine", () => {
+  for (const key of ["Escape", "Enter"]) {
+    const own = imeEcho();
+    press(own, windowsComposing("KeyR"));
+    expect(press(own, plain(key)), key).toBeNull();
+  }
 });
