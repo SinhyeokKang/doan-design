@@ -186,7 +186,8 @@ function keyboardFixture(names = ["Alpha", "Alpine", "Beta"], extra: { toolKeys?
     active: () => active,
     press(value: string, modifiers: { metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean; shiftKey?: boolean; code?: string } = {}) {
       const row = rows.find(item => item["aria-label"] === active)!;
-      const target = {}, event = { type: "keydown", key: value, code: /^[a-z]$/.test(value) ? `Key${value.toUpperCase()}` : "", target, currentTarget: target, preventDefault: vi.fn(), defaultPrevented: false, repeat: false, isComposing: false, keyCode: 0, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...modifiers };
+      const target = {}, event = { type: "keydown", key: value, code: /^[a-z]$/.test(value) ? `Key${value.toUpperCase()}` : "", target, currentTarget: target, preventDefault: vi.fn(), defaultPrevented: false, repeat: false, isComposing: false, keyCode: 0, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...modifiers, nativeEvent: {} };
+      event.nativeEvent = event;
       (row.onKeyDown as (event: unknown) => void)(event);
       return event;
     },
