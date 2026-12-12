@@ -338,6 +338,14 @@ describe("recorded viewing", () => {
 });
 
 describe("recorded viewing is idempotent", () => {
+  it("a Cf-only title falls back to a file name normalized like a title", () => {
+    const recorded = recordedViewing({ path: "docs/ notes.md", title: "\u200b" })!;
+    expect(recorded).toEqual({ path: "docs/ notes.md", title: "notes.md" });
+    expect(validViewing(recorded)).toBe(true);
+    const long = recordedViewing({ path: `docs/${"n".repeat(LIMITS.label + 5)}.md`, title: "\u200b" })!;
+    expect(long.title).toHaveLength(LIMITS.label);
+    expect(validViewing(long)).toBe(true);
+  });
   it("a title cut right after a space reads back as itself", () => {
     const recorded = recordedViewing({ path: "a.md", title: `${"a".repeat(LIMITS.label - 1)} bcd` })!;
     expect(recorded.title).toBe("a".repeat(LIMITS.label - 1));
