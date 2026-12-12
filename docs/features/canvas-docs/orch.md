@@ -25,6 +25,9 @@
 | 대화 패널 옆 docked buddy | conductor 판단 — Viewing 줄이 있으면 buddy가 큐 메시지 때처럼 비켜선다(출시된 패턴) |
 | develop 병합 | lead: #617이 `styles.css` 등을 바꿨다. S1-UI 통합 뒤 `origin/develop`을 병합한다. guide는 develop에서 예산이 꽉 찼으므로 project-thumbnail PR이 들어온 뒤 맞춘다 |
 | eval의 Codex | lead(사용자 지시): 모든 eval은 Claude만 돌리고 Claude가 judge한다(`--agents claude`). runner 기본값을 바꾸는 develop 변경이 들어오면 병합하고, 1단계 round의 judge를 다시 받는다. 이전 결정: 사용자가 Codex 없이 진행하라고 했다. Orca 세션의 Codex 프로필이 eval 모델을 못 쓰는 plan이라 Codex 실행과 Codex judge는 돌리지 않은 것으로 기록한다. `~/.codex`는 쓰지 않는다. Claude 실행은 judge 없이 check 결과로 기록한다 |
+| 문제 문서의 unseen 점 | conductor 판단 — 오류 상태 문서를 패널에 보이는 것은 seen이 아니다(S2-APP 결정 유지). Mark all as read와 `doan_mark_read`는 그 점을 지운다(기록 없이 `{unseen}` 삭제, 다음 읽을 수 있는 목록이 기준선). Show documents 배지와 이동은 보이면 지워지는 문서만 본다. 공유 문서는 캔버스마다 따로 읽힌다(한계) |
+| mermaid의 elkjs(EPL-2.0 OR GPL-3.0) | lead: elkjs를 앱 번들과 export 번들 양쪽에서 stub으로 뺀다. `layout: elk` 다이어그램은 그 자리에 오류를 보인다(clarify preset 문구). PRODUCT·ARCHITECTURE에 ELK layout 미지원과 이유(라이선스)를 한 줄 적는다. 두 번들에 elkjs가 없음을 테스트로 고정한다. dompurify는 Apache-2.0 쪽으로 쓰고 notice는 번들 안에 둔다 |
+| export 범위 밖 문서 이미지 | conductor 판단 — export를 실패시키지 않고 깨진 이미지로 둔다(앱 패널의 거절 이미지와 같다). CLI 결과에 빠진 이미지(경로와 이유)를 적는다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
 
 ## Batch
@@ -67,6 +70,7 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 - S1-DOCS 통합 `e001b9b9f`..`9f710c30b`(ARCHITECTURE eval 절 충돌은 develop의 judge 변경과 합치고 W26·H10 설명을 강화된 check에 맞췄다), BACKLOG eval 줄 `7eb154dd7`. 1단계 HEAD `/verify --eval`: eval-tests에서 R8e pass fixture가 부하(load 46–62) 중 121 s 시간 초과로 실패했고, 부하가 내린 뒤 따로 1.9 s에 통과했다. eval self-test 57·control self-test 20 PASS, build 통과, 그 앞 단계(app-test 포함) 모두 통과. 1단계 완료.
 - 중단 시점(사용량 한도): S2-APP이 task 17(`979705d00`, mermaid; 진입 파일 114,011 B → 18 뒤 117,820 B, flowchart 캐시 없는 첫 렌더 254–295 ms로 PoC 기준 통과)과 task 18(`5462736d5`, 문서 안 찾기)을 끝냈고, task 19(unseen)는 시작하지 않았다. 마지막 수정 뒤 전체 app 테스트와 build는 돌리지 않았다. export용 renderer 진입은 `app/src/docPage/render.ts`. 다음: S2-APP에 task 19를 보낸다(안 A) → 17·18 독립 리뷰 → 통합 → S2-EXPORT.
 - task 17·18 통합 `d7712d997`..`eec129ad4`. 리뷰(🔴 0, 🟡 3: ⌘F 키 자체가 보드 touch로 세어짐, 캔버스 안 wheel·키가 보드 touch가 안 됨, NOTICE(규약대로 변경 없음)). 수정은 task 19 뒤 S2-APP에 보낸다. S2-EXPORT 시작. `eec129ad4` `/verify`: app-test 실패(dom 파일 다수의 Electron 종료 시간 초과, prototypeScript·bubbleAdd·quickOpen 타이밍) — 기기 load 100–128에서 돌았다. 따로 다시 돌려도 같은 부하라 판단을 미룬다. build는 통과. 부하가 내린 뒤 최종 통합 HEAD에서 다시 돌린다.
+- task 19 통합 `10739fd93`, `7574737db`. 정적 리뷰(🔴 0, 🟡 4: overlay 아래 seen, 문제 문서 점이 안 지워짐, Mark all Retry가 클릭 뒤 내용을 기록, 선형이 아님). 수정 라운드 2로 보낸다.
 - 거절한 scheme 링크 모양: conductor 판단 — spec 4 "모든 링크는 같은 모양"에 따라 `href` 없는 링크 모양으로 그린다(지금은 markdown 원문 글자로 남는다).
 - 패널이 열려도 보드 카메라는 다시 맞추지 않는다: 출시된 사이드바 토글과 같다(S1-RT 관찰, 받아들인다).
 - 리뷰가 남긴 한계(BACKLOG 후보): 960 창에서 문서 패널 0–36px, NFC/NFD 이름이 다른 `.md` 링크는 거절, 문서 경로의 폴더를 읽을 수 없으면 `doan check` 전체 실패, macOS 이름에 `:`가 든 문서는 `active`에서 `doc: null`.
