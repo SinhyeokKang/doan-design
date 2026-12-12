@@ -19,6 +19,8 @@
 | 라벨 겹침 판정 기준 | conductor 판단 — frame 폭 띠로 두고 design.md 한계에 적는다. draft가 보이는 라벨은 모두 그려지고, 글자 폭 측정은 순수 함수 경계와 reload 재측정 비용을 만든다 |
 | F3 전 develop merge·tester build | 하지 않는다 — viewer drawer(`lib.js`)는 F3 전까지 위치 번호라 라벨과 어긋난다. PR은 F3 뒤 하나만 연다 |
 | guide 용량 | lead 지시 — develop의 `skill.md`가 출력 한도(5760/5760)에 찼다. guide 줄은 짧게 쓴다. guide 커밋이 들어가지 않으면 그 커밋만 feat/project-thumbnail PR(약 200 token 확보)이 merge될 때까지 보류하고, `origin/develop`을 merge한 뒤 비워진 자리에 맞춘다. 그 PR이 다시 쓰는 줄을 따로 압축하지 않는다. PR이 막히면 lead에 mail |
+| F3 시작 시점 | lead 결정 — canvas-docs를 기다리지 않고 지금 develop 위에서 시작한다. guide 커밋만 project-thumbnail의 압축을 기다린다. 겹침은 나중에 들어오는 canvas-docs가 푼다. F3가 들어가기 전에는 develop에 넣지 않는다 |
+| eval 에이전트 | 사용자 지시(lead 전달) — `/agent-eval`·`/control-eval`은 Claude만(`--agents claude`, Claude가 Claude를 채점). runner 기본값 변경이 develop에 들어오기 전에는 직접 `--agents claude`를 넘긴다 |
 | task 14 문서 승격 | conductor가 문서 커밋으로 한다(orchestrate §5) |
 | 결정 경로 | lead 지시: 제품·범위·구현 질문은 선택지와 추천을 붙여 lead에 mail로 묻는다. 사용자에게 직접 묻는 것은 PRODUCT·ARCHITECTURE에 적힌 것을 바꿀 때, 확정 draft와 사용자에게 보이게 다를 때, 실제 계정·로그인·사용자 기기 상태에 닿을 때뿐이다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
@@ -30,7 +32,8 @@
 | F1-GO | 2, 3, 7(`ls --json`과 통합 테스트만, guide 제외) | `schema/fixtures/frame-tree/`, `cli/internal/canvas/`, `cli/internal/cli/`의 `ls` 코드와 테스트(`skill.md`·`skill_test.go` 제외) | 없음 | Opus medium(두 언어가 읽는 fixture 모양을 정한다) | `go test ./...` · `go vet ./...` · windows vet | 통합 `a7099c571..5b3504cfb`, 리뷰 1회·수정 1회 |
 | F1-TS | 4(`canvasTree.ts` 함수), 5 | `app/src/renderer/**/canvasTree*`, `prototypeScript*`, `canvasScript*`, `prototype/reports*`, `prototype/ipc.ts` | fixture 읽는 테스트는 F1-GO 뒤(deferred) | Opus medium(주입 스크립트의 걸러지기 전 조상 판단) | `npm --prefix app test` · typecheck · lint | 통합(5커밋, 마지막 perf), 라운드 2·리뷰 1 |
 | F2-APP | 4(Quick Open 항목, 라벨 판정, `staticFrames`), 6, 8, 9(`doan_list_canvases` 출력·설명 제외) | renderer drawer·라벨·Quick Open·Play drawer, `main/view.ts`, `frameCap.ts`, `playSession/` | F1-TS 통합 | Opus medium(`CanvasController` 라벨 hit·reload 재사용) | `npm --prefix app test` · typecheck · lint | 통합(2커밋), 리뷰 1 |
-| F3-LATE | 7(guide), 9(`doan_list_canvases`·`doan_get_prototype`), 10 | `cli/internal/cli/skill.md`·`skill_test.go`, `app/src/main/controlTools.ts`, `cli/internal/export/viewer/`, `app/scripts/viewerInspect.mjs`, export digest | F2-APP 통합 + canvas-docs merge 뒤 `origin/develop` merge | Opus medium(guide 용량 맞추기, digest) | `go test ./...` · vet ×2 · `npm --prefix app test` · `node app/scripts/viewerInspect.mjs --check` | 대기 |
+| F3-LATE | 9(`doan_list_canvases`·`doan_get_prototype`), 10(guide는 F3-GUIDE로 분리) | `cli/internal/cli/skill.md`·`skill_test.go`, `app/src/main/controlTools.ts`, `cli/internal/export/viewer/`, `app/scripts/viewerInspect.mjs`, export digest | F2-APP 통합 + canvas-docs merge 뒤 `origin/develop` merge | Opus medium(guide 용량 맞추기, digest) | `go test ./...` · vet ×2 · `npm --prefix app test` · `node app/scripts/viewerInspect.mjs --check` | 대기 |
+| F3-GUIDE | 7(guide) | `cli/internal/cli/skill.md`·`skill_test.go` | project-thumbnail PR merge 뒤 `origin/develop` merge | Sonnet high(짧은 문장을 용량에 맞추기) | `go test ./...` · vet ×2 | 대기 |
 | F4-SYNC | 11 | `/design-sync`가 고치는 renderer CSS, `docs/design/` | F2-APP(viewer 부분은 F3) | Opus medium(측정 비교) | `/design-sync` 보고서 | 통합(7커밋), 리뷰 1·수정 1 |
 | F5-RT | 12 | `.scratch/` probe만 | F3·F4 | Sonnet high(단계가 많고 판단은 적다) | probe exit 0, 스크린샷, 수치 | 대기 |
 | F6-EVAL | 13 | `eval/` 시나리오·fixture, `docs/usability-eval/` | F3 | Sonnet high(round 실행과 기록) | self-test PASS ×2, round 기록 | 대기 |
