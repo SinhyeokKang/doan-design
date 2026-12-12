@@ -14,7 +14,7 @@ const PICKER = { enabled: true, reason: null, onToggle: () => {} };
 const CAPTURE = { enabled: true, reason: null, onToggle: () => {} };
 type Props = Parameters<typeof CanvasTools>[0];
 const PLAYER: PlayTool = { kind: "play", tooltip: "Play “Checkout”", onPlay: () => {}, open: false, onOpenChange: () => {}, drawer: null };
-const GROUPS = [{ label: "Cart and 1 more", rows: [{ key: "cart", id: "cart", number: 2, name: "Cart", current: false, group: 0 }, { key: "checkout", id: "checkout", number: 3, name: "Checkout", current: true, group: 0 }] }];
+const GROUPS = [{ label: "Cart and 1 more", rows: [{ key: "cart", id: "cart", number: "2", name: "Cart", current: false, group: 0 }, { key: "checkout", id: "checkout", number: "3", name: "Checkout", current: true, group: 0 }] }];
 const DRAWER: PlayTool = { kind: "drawer", tooltip: "Choose a prototype to play", onPlay: () => {}, open: false, onOpenChange: () => {}, drawer: { label: "Prototype frames in Shop", groups: GROUPS, onPick: () => {} } };
 const DISABLED: PlayTool = { kind: "disabled", tooltip: "Finish the capture first.", onPlay: () => {}, open: false, onOpenChange: () => {}, drawer: null };
 const props = (over: Partial<Props> = {}): Props => ({ tool: "select", picking: false, capturing: false, onTool: () => {}, picker: PICKER, capture: CAPTURE, player: PLAYER, exporter: { reason: null, onExport: () => {} }, onEscape: () => {}, ...over });

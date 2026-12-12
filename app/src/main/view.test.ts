@@ -81,6 +81,24 @@ describe("canvasRows", () => {
     expect(canvasRows([{ path: ".doan/canvases/a.html", frames: [{ id: long, title: long }] }], base)[0]?.frames).toEqual([{ id: "x".repeat(200), title: "x".repeat(200) }]);
   });
 
+  test("passes doan ls's parent and hierarchical number", () => {
+    const frames = [{ id: "guide", number: "1" }, { id: "reply", title: "응답", parent: 0, number: "1.1" }, { id: "form", parent: 1, number: "1.1.1" }, { id: "end", number: "2" }];
+    expect(canvasRows([{ path: ".doan/canvases/a.html", frames }], base)[0]?.frames).toEqual(frames);
+  });
+
+  // A dropped entry shifts the frames after it, as canvasMessage.ts keptIndex maps the rendered list.
+  test("maps parents to the kept list when an entry is dropped, and makes a frame whose parent was dropped top-level", () => {
+    const frames = [{ id: 7 }, { id: "group", number: "2" }, { id: "screen", parent: 1, number: "2.1" }, { id: "inner", parent: 0, number: "1.1" }, { id: "bad", parent: 9 }, { id: "self", parent: 5 }, { id: "neg", parent: -1 }, { id: "frac", parent: 1.5 }];
+    expect(canvasRows([{ path: ".doan/canvases/a.html", frames }], base)[0]?.frames).toEqual([
+      { id: "group" }, { id: "screen", parent: 0 }, { id: "inner" }, { id: "bad" }, { id: "self" }, { id: "neg" }, { id: "frac" },
+    ]);
+  });
+
+  test("leaves out a parent or number of the wrong type", () => {
+    const frames = [{ id: "a" }, { id: "b", parent: "0", number: 2 }];
+    expect(canvasRows([{ path: ".doan/canvases/a.html", frames }], base)[0]?.frames).toEqual([{ id: "a" }, { id: "b" }]);
+  });
+
   test("drops malformed frame entries and a frames value that is not a list", () => {
     const rows = canvasRows([
       { path: ".doan/canvases/a.html", frames: [null, 3, {}, { id: 4 }, { id: "ok", title: 5 }] },
@@ -90,6 +108,15 @@ describe("canvasRows", () => {
     expect(rows[0]?.frames).toEqual([{ id: "ok" }]);
     expect(rows[1]).not.toHaveProperty("frames");
     expect(rows[2]).not.toHaveProperty("frames");
+  });
+
+  test("drops the CLI numbers of a canvas whose frames lost an entry, keeping them otherwise", () => {
+    const rows = canvasRows([
+      { path: ".doan/canvases/a.html", frames: [{ number: "1" }, { id: "b", number: "2" }, { id: "c", parent: 1, number: "2.1" }] },
+      { path: ".doan/canvases/b.html", frames: [{ id: "a", number: "1" }, { id: "b", parent: 0, number: "1.1" }] },
+    ], base);
+    expect(rows[0]?.frames).toEqual([{ id: "b" }, { id: "c", parent: 0 }]);
+    expect(rows[1]?.frames).toEqual([{ id: "a", number: "1" }, { id: "b", parent: 0, number: "1.1" }]);
   });
 
   test("keeps the CLI order", () => {

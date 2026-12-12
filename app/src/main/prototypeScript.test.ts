@@ -4,6 +4,8 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { launchElectronDom, type ElectronDom } from "../../runtime/electronDom";
 import { MAX_REPORT_FRAMES, MAX_REPORT_GOTOS, MAX_REPORT_STRING, parseRunReport, parseFramesReport } from "./prototype/requests";
 import { parsePrototypeMark } from "./prototype/mark";
+import { runMessage } from "./prototype/reports";
+import { frameNumbers } from "../renderer/canvasTree";
 import { prototypeScriptSource } from "./prototypeScript";
 
 const fixture = JSON.parse(readFileSync(new URL("../../../schema/fixtures/prototype-mark/cases.json", import.meta.url), "utf8")) as {
@@ -230,7 +232,7 @@ describe("placements in the live document", () => {
     const counts = new Map<string, number>();
     for (const frame of frames) counts.set(frame.id, (counts.get(frame.id) ?? 0) + 1);
     const drawer = frames.flatMap((frame, index) => frame.id !== "" && counts.get(frame.id) === 1 && parsePrototypeMark(frame.prototype) !== null
-      ? [{ id: frame.id, size: frame.prototype, number: index + 1 }] : []);
+      ? [{ id: frame.id, size: frame.prototype, index }] : []);
     const expected = (id: string): string => {
       const own = frames.filter(frame => frame.id === id);
       if (own.length === 0) return "missing";
@@ -265,7 +267,7 @@ describe("resolving and isolating the frame", () => {
     page.run("phone");
     expect(page.posted).toEqual([]);
     page.contentLoaded();
-    expect(page.posted).toEqual([{ gen: 7, state: "ready", size: "390x844", frames: [{ id: "phone", title: "Phone", size: "390x844", number: 1 }], gotos: [] }]);
+    expect(page.posted).toEqual([{ gen: 7, state: "ready", size: "390x844", frames: [{ id: "phone", title: "Phone", size: "390x844", index: 0 }], parents: [null], gotos: [] }]);
     expect(phone.hasAttribute("data-doan-proto-frame")).toBe(true);
     expect(wrap.hasAttribute("data-doan-proto-path")).toBe(true);
     expect(page.body.hasAttribute("data-doan-proto-path")).toBe(true);
@@ -290,7 +292,7 @@ describe("resolving and isolating the frame", () => {
     page.loaded();
     page.timers();
     expect(modal.hasAttribute("data-doan-proto-hidden")).toBe(false);
-    expect(page.posted[1]).toEqual({ gen: 7, frames: [{ id: "phone", title: "Phone", size: "390x844", number: 1 }, { id: "tablet", size: "820x1180", number: 2 }], gotos: [] });
+    expect(page.posted[1]).toEqual({ gen: 7, frames: [{ id: "phone", title: "Phone", size: "390x844", index: 0 }, { id: "tablet", size: "820x1180", index: 1 }], parents: [null, null], gotos: [] });
     expect(parseFramesReport("prototype", page.posted[1])).not.toBeNull();
     expect(page.posted).toHaveLength(2);
   });
@@ -383,7 +385,7 @@ describe("resolving and isolating the frame", () => {
     page.loaded();
     expect(page.posted).toEqual([]);
     page.timers();
-    expect(page.posted).toEqual([{ gen: 7, state: "ready", size: "320x568", frames: [{ id: "late", size: "320x568", number: 1 }], gotos: [] }]);
+    expect(page.posted).toEqual([{ gen: 7, state: "ready", size: "320x568", frames: [{ id: "late", size: "320x568", index: 0 }], parents: [null], gotos: [] }]);
   });
 
   test("a frame that never appears is missing at the end of the wait after the load handlers", () => {
@@ -391,7 +393,7 @@ describe("resolving and isolating the frame", () => {
     append(page.body, frameEl("other", "1x1"));
     page.run("phone");
     page.finish();
-    expect(page.posted).toEqual([{ gen: 7, state: "missing", frames: [{ id: "other", size: "1x1", number: 1 }], gotos: [] }]);
+    expect(page.posted).toEqual([{ gen: 7, state: "missing", frames: [{ id: "other", size: "1x1", index: 0 }], parents: [null], gotos: [] }]);
   });
 
   test("a duplicated or unmarked frame is reported at DOMContentLoaded and nothing is isolated", () => {
@@ -400,12 +402,12 @@ describe("resolving and isolating the frame", () => {
       for (const el of els) append(page.body, el);
       page.run("phone");
       page.contentLoaded();
-      expect(page.posted).toEqual([{ gen: 7, state, frames: [], gotos: [] }]);
+      expect(page.posted).toEqual([{ gen: 7, state, frames: [], parents: els.map(() => null), gotos: [] }]);
       expect(page.document.adoptedStyleSheets).toHaveLength(0);
     }
   });
 
-  test("numbers count every frame, and the list leaves out what the report caps refuse", () => {
+  test("places count every frame, and the list leaves out what the report caps refuse", () => {
     const page = fakeDocument();
     append(page.body, frameEl("plain"));
     append(page.body, frameEl("x".repeat(201), "1x1"));
@@ -413,13 +415,41 @@ describe("resolving and isolating the frame", () => {
     for (let i = 0; i < 1001; i += 1) append(page.body, frameEl(`f${i}`, "1x1"));
     page.run("long");
     page.finish();
-    const message = page.posted[0] as { frames: { id: string; title?: string; number: number }[] };
+    const message = page.posted[0] as { frames: { id: string; title?: string; index: number }[]; parents: (number | null)[] };
     // The first 1,000 frames of the document, as the board lists them: `plain`, the long ID, `long` and f0–f996.
     expect(message.frames).toHaveLength(998);
-    expect(message.frames[0]).toEqual({ id: "long", title: "t".repeat(199), size: "1x1", number: 3 });
-    expect(message.frames[1]!.number).toBe(4);
-    expect(message.frames.at(-1)).toEqual({ id: "f996", size: "1x1", number: 1000 });
-    expect(parseRunReport("prototype", message)).not.toBeNull();
+    expect(message.frames[0]).toEqual({ id: "long", title: "t".repeat(199), size: "1x1", index: 2 });
+    expect(message.frames[1]!.index).toBe(3);
+    expect(message.frames.at(-1)).toEqual({ id: "f996", size: "1x1", index: 999 });
+    expect(message.parents).toEqual(Array.from({ length: 1000 }, () => null));
+    const report = parseRunReport("prototype", message);
+    expect(report?.state === "timeout" ? null : report?.frames.map(frame => frame.number).slice(0, 2)).toEqual(["3", "4"]);
+  });
+
+  // The board numbers frames over the whole document; a frame the list leaves out still holds its place in the tree.
+  test("parents and places run over every frame, so a frame left out between two keeps the board's number", () => {
+    const page = fakeDocument();
+    const home = frameEl("home", "1x1");
+    const shared = frameEl("dup");
+    const unnamed = frameEl("", "1x1");
+    const cart = frameEl("cart", "1x1");
+    append(unnamed, cart);
+    append(shared, unnamed);
+    append(home, element("section", [], [shared]));
+    append(page.body, home);
+    append(page.body, frameEl("dup"));
+    append(page.body, frameEl("about", "1x1"));
+    page.run("cart");
+    page.contentLoaded();
+    const message = page.posted[0] as { frames: unknown[]; parents: unknown[] };
+    expect(message.frames).toEqual([{ id: "home", size: "1x1", index: 0 }, { id: "cart", size: "1x1", index: 3 }, { id: "about", size: "1x1", index: 5 }]);
+    expect(message.parents).toEqual([null, 0, 1, 2, null, null]);
+    const report = parseRunReport("prototype", message);
+    expect(report?.state === "timeout" ? null : report?.frames).toEqual([
+      { id: "home", size: "1x1", number: "1" },
+      { id: "cart", size: "1x1", parent: 0, number: "1.1.1.1" },
+      { id: "about", size: "1x1", number: "3" },
+    ]);
   });
 
   test("a frame past the 1,000th of the document is neither listed nor an enclosing frame of a link, whatever is marked", () => {
@@ -434,7 +464,7 @@ describe("resolving and isolating the frame", () => {
     page.run("f0");
     page.finish();
     const message = page.posted[0] as { frames: { id: string; number: number }[]; gotos: { value: string; frames: string[] }[] };
-    expect(message.frames).toEqual([{ id: "f0", size: "1x1", number: 1 }]);
+    expect(message.frames).toEqual([{ id: "f0", size: "1x1", index: 0 }]);
     expect(message.gotos).toEqual([{ value: "f1000", frames: ["f0"] }, { value: "f0", frames: [] }]);
   });
 
@@ -461,8 +491,8 @@ describe("resolving and isolating the frame", () => {
     page.run("phone");
     page.run("phone", 8);
     page.finish();
-    const frames = [{ id: "phone", size: "1x1", number: 1 }];
-    expect(page.posted).toEqual([{ gen: 7, state: "ready", size: "1x1", frames, gotos: [] }, { gen: 7, frames, gotos: [] }]);
+    const frames = [{ id: "phone", size: "1x1", index: 0 }];
+    expect(page.posted).toEqual([{ gen: 7, state: "ready", size: "1x1", frames, parents: [null], gotos: [] }, { gen: 7, frames, parents: [null], gotos: [] }]);
   });
 });
 
@@ -486,7 +516,7 @@ describe("a target frame that becomes playable after the load handlers", () => {
     const late = frameEl("late", "320x568");
     page.mutate(() => append(page.body, late));
     page.deliver();
-    expect(page.posted).toEqual([{ gen: 7, state: "ready", size: "320x568", frames: [{ id: "late", size: "320x568", number: 1 }], gotos: [] }]);
+    expect(page.posted).toEqual([{ gen: 7, state: "ready", size: "320x568", frames: [{ id: "late", size: "320x568", index: 0 }], parents: [null], gotos: [] }]);
     expect(late.hasAttribute("data-doan-proto-frame")).toBe(true);
     expect(page.document.adoptedStyleSheets).toHaveLength(1);
     expect(page.watching()).toEqual({ observers: 0, timers: 0 });
@@ -502,7 +532,7 @@ describe("a target frame that becomes playable after the load handlers", () => {
     expect(marked.posted).toEqual([]);
     marked.mutate(() => unmarked.setAttribute("data-doan-prototype", "320x568"), "data-doan-prototype");
     marked.deliver();
-    expect(marked.posted).toEqual([{ gen: 7, state: "ready", size: "320x568", frames: [{ id: "late", size: "320x568", number: 1 }], gotos: [] }]);
+    expect(marked.posted).toEqual([{ gen: 7, state: "ready", size: "320x568", frames: [{ id: "late", size: "320x568", index: 0 }], parents: [null], gotos: [] }]);
 
     const named = afterLoad();
     const other = frameEl("draft", "1x1");
@@ -511,7 +541,7 @@ describe("a target frame that becomes playable after the load handlers", () => {
     expect(named.posted).toEqual([]);
     named.mutate(() => other.setAttribute("data-doan-frame", "late"), "data-doan-frame");
     named.deliver();
-    expect(named.posted).toEqual([{ gen: 7, state: "ready", size: "1x1", frames: [{ id: "late", size: "1x1", number: 1 }], gotos: [] }]);
+    expect(named.posted).toEqual([{ gen: 7, state: "ready", size: "1x1", frames: [{ id: "late", size: "1x1", index: 0 }], parents: [null], gotos: [] }]);
   });
 
   test("a shared ID made in the load handlers and made unique within the wait plays", () => {
@@ -520,7 +550,7 @@ describe("a target frame that becomes playable after the load handlers", () => {
     const page = afterLoad("late", p => { append(p.body, first); append(p.body, second); });
     page.mutate(() => remove(second));
     page.deliver();
-    expect(page.posted).toEqual([{ gen: 7, state: "ready", size: "1x1", frames: [{ id: "late", size: "1x1", number: 1 }], gotos: [] }]);
+    expect(page.posted).toEqual([{ gen: 7, state: "ready", size: "1x1", frames: [{ id: "late", size: "1x1", index: 0 }], parents: [null], gotos: [] }]);
   });
 
   test.each([
@@ -546,7 +576,7 @@ describe("a target frame that becomes playable after the load handlers", () => {
   test("a frame made after the report gets nothing", () => {
     const page = afterLoad();
     page.advance(LATE_FRAME_WAIT);
-    expect(page.posted).toEqual([{ gen: 7, state: "missing", frames: [], gotos: [] }]);
+    expect(page.posted).toEqual([{ gen: 7, state: "missing", frames: [], parents: [], gotos: [] }]);
     page.mutate(() => append(page.body, frameEl("late", "1x1")));
     page.deliver();
     page.advance(LATE_FRAME_WAIT);
@@ -562,7 +592,7 @@ describe("a target frame that becomes playable after the load handlers", () => {
     ready.advance(1500);
     ready.mutate(() => append(ready.body, frameEl("late", "1x1")));
     ready.deliver();
-    expect(ready.posted).toEqual([{ gen: 7, state: "ready", size: "1x1", frames: [{ id: "late", size: "1x1", number: 1 }], gotos: [] }]);
+    expect(ready.posted).toEqual([{ gen: 7, state: "ready", size: "1x1", frames: [{ id: "late", size: "1x1", index: 0 }], parents: [null], gotos: [] }]);
 
     const missing = fakeDocument({ readyState: "complete" });
     missing.run("late");
@@ -570,7 +600,7 @@ describe("a target frame that becomes playable after the load handlers", () => {
     missing.advance(LATE_FRAME_WAIT - 1);
     expect(missing.posted).toEqual([]);
     missing.advance(1);
-    expect(missing.posted).toEqual([{ gen: 7, state: "missing", frames: [], gotos: [] }]);
+    expect(missing.posted).toEqual([{ gen: 7, state: "missing", frames: [], parents: [], gotos: [] }]);
   });
 
   test("a frame found at DOMContentLoaded or right after the load handlers starts no watch", () => {
@@ -586,7 +616,7 @@ describe("a target frame that becomes playable after the load handlers", () => {
     append(unmarked.body, frameEl("phone"));
     unmarked.run("phone");
     unmarked.contentLoaded();
-    expect(unmarked.posted).toEqual([{ gen: 7, state: "unmarked", frames: [], gotos: [] }]);
+    expect(unmarked.posted).toEqual([{ gen: 7, state: "unmarked", frames: [], parents: [null], gotos: [] }]);
     unmarked.loaded();
     unmarked.timers();
     expect(unmarked.watching()).toEqual({ observers: 0, timers: 0 });
@@ -624,6 +654,7 @@ interface ClickCase {
 }
 
 const links = JSON.parse(readFileSync(new URL("../../../schema/fixtures/prototype-links/cases.json", import.meta.url), "utf8")) as { placements: LinkPlacement[] };
+const frameTree = JSON.parse(readFileSync(new URL("../../../schema/fixtures/frame-tree/html-cases.json", import.meta.url), "utf8")) as { cases: { name: string; html: string; frames: { id: string; parent: number | null }[] }[] };
 const clicks = JSON.parse(readFileSync(new URL("../../../schema/fixtures/prototype-links/clicks.json", import.meta.url), "utf8")) as { cases: ClickCase[] };
 
 // The injected script runs first in the document, as the prototype window's CDP injection puts it.
@@ -640,7 +671,7 @@ const noWaitSource = (target: string, gen: number) => {
   return source.replace(literal[0], "const LATE_FRAME_MS = 0;");
 };
 
-type Report = { gen: number; state?: string; frames: unknown[]; gotos: { value: string; frames: string[] }[]; goto?: string | null };
+type Report = { gen: number; state?: string; frames: unknown[]; parents: unknown[]; gotos: { value: string; frames: string[] }[]; goto?: string | null };
 
 // Each helper step is bounded at 15 s, so a step that hangs fails by its own name before the 60 s test limit.
 describe("in a real DOM", { timeout: 60_000 }, () => {
@@ -659,15 +690,49 @@ describe("in a real DOM", { timeout: 60_000 }, () => {
       const counts = new Map<string, number>();
       for (const frame of frames) counts.set(frame.id, (counts.get(frame.id) ?? 0) + 1);
       const drawer = frames.flatMap((frame, index) => frame.id !== "" && frame.id.length <= 200 && counts.get(frame.id) === 1 && parsePrototypeMark(frame.prototype) !== null
-        ? [{ id: frame.id, size: frame.prototype, number: index + 1 }] : []);
+        ? [{ id: frame.id, size: frame.prototype, index }] : []);
       // Over the report's 200 units, a value is left out and so is an enclosing frame's id; neither is cut.
       const reported = gotos.filter(goto => goto.value.length <= 200).map(goto => ({ value: goto.value, frames: goto.frames.filter(id => id.length <= 200) }));
       const message = await report(html);
       expect(message.state).toBe("missing");
       expect(message.frames).toEqual(drawer);
       expect(message.gotos).toEqual(reported);
-      // What main accepts from the host, unchanged.
-      expect(parseRunReport("prototype", message)).toEqual(message);
+      // What the host forwards to main, unchanged.
+      expect(runMessage(message)).toEqual(message);
+    });
+  });
+
+  // The parser's nesting, with frames the list leaves out between a listed frame and its listed ancestor.
+  test("a listed frame's number and parent skip the frames left out between it and its listed ancestor", async () => {
+    const message = await report(`<div data-doan-frame="home" data-doan-prototype="1x1"><section><div data-doan-frame="dup"><div data-doan-frame=""><div data-doan-frame="cart" data-doan-prototype="1x1"></div></div></div></section></div><div data-doan-frame="dup"></div><template><div data-doan-frame="t" data-doan-prototype="1x1"></div></template><div data-doan-frame="about" data-doan-prototype="1x1"></div>`);
+    expect(message.parents).toEqual([null, 0, 1, 2, null, null]);
+    const checked = parseRunReport("prototype", message);
+    expect(checked?.state === "timeout" ? null : checked?.frames).toEqual([
+      { id: "home", size: "1x1", number: "1" },
+      { id: "cart", size: "1x1", parent: 0, number: "1.1.1.1" },
+      { id: "about", size: "1x1", number: "3" },
+    ]);
+  });
+
+  // Every frame marked playable, as the fixture says: the list leaves out only empty and shared IDs.
+  describe("frame parents of the shared fixture", () => {
+    test.each(frameTree.cases)("$name", async ({ html, frames }) => {
+      const message = await report(html.replaceAll("data-doan-frame=", 'data-doan-prototype="1x1" data-doan-frame='));
+      expect(message.parents).toEqual(frames.map(frame => frame.parent));
+      const counts = new Map<string, number>();
+      for (const frame of frames) counts.set(frame.id, (counts.get(frame.id) ?? 0) + 1);
+      const kept = frames.flatMap((frame, index) => (frame.id !== "" && counts.get(frame.id) === 1 ? [index] : []));
+      const numbers = frameNumbers(frames.map(frame => (frame.parent === null ? {} : { parent: frame.parent })));
+      const listedParent = (index: number) => {
+        for (let at = frames[index]!.parent; at !== null; at = frames[at]!.parent) if (kept.includes(at)) return kept.indexOf(at);
+        return undefined;
+      };
+      expect(message.frames).toEqual(kept.map(index => ({ id: frames[index]!.id, size: "1x1", index })));
+      const checked = parseRunReport("prototype", message);
+      expect(checked?.state === "timeout" ? null : checked?.frames).toEqual(kept.map(index => {
+        const parent = listedParent(index);
+        return { id: frames[index]!.id, size: "1x1", ...(parent === undefined ? {} : { parent }), number: numbers[index] };
+      }));
     });
   });
 

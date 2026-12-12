@@ -11,7 +11,10 @@ const other: CanvasRow = { path: ".doan/canvases/other.html", url: `${base}k1/.d
 const play = { root: "/r", path: proto.path, frame: "phone", mark: "390x844" };
 const phone = { width: 390, height: 844 };
 const BOX: Rect = { x: 0, y: 28, width: 344, height: 744 };
-const frames = [{ id: "phone", title: "Phone", size: "390x844", number: 1 }, { id: "tablet", size: "820x1180", number: 2 }];
+// The run's report, and its frames as main numbers them.
+const reported = [{ id: "phone", title: "Phone", size: "390x844", index: 0 }, { id: "tablet", size: "820x1180", index: 1 }];
+const parents = [null, null];
+const frames = [{ id: "phone", title: "Phone", size: "390x844", number: "1" }, { id: "tablet", size: "820x1180", number: "2" }];
 
 function setup() {
   let entries: FolderEntry[] = [{ path: "/r", kind: "list", canvases: [proto], servedRev: 0 }];
@@ -52,7 +55,7 @@ function setup() {
 function opened() {
   const t = setup();
   t.controller.play("main", play);
-  t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "390x844", frames, gotos: [] });
+  t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "390x844", frames: reported, parents, gotos: [] });
   t.calls.length = 0;
   return t;
 }
@@ -75,7 +78,7 @@ describe("prototype controller", () => {
     expect(t.controller.control({ root: "/r", path: proto.path, gen: 1 }, { kind: "choose", frame: "tablet" })).toBe(true);
     expect(t.calls).not.toContainEqual(["activate"]);
     expect(t.calls).toContainEqual(["load", { gen: 2, url: proto.url, frame: "tablet" }]);
-    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 2, state: "ready", size: "820x1180", frames, gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 2, state: "ready", size: "820x1180", frames: reported, parents, gotos: [] });
     t.calls.length = 0;
 
     // Choosing the already-playing frame through control also does not activate the window.
@@ -86,7 +89,7 @@ describe("prototype controller", () => {
     expect(t.controller.control({ root: "/r", path: proto.path, gen: 2 }, { kind: "back" })).toBe(true);
     expect(t.calls).not.toContainEqual(["activate"]);
     expect(t.calls).toContainEqual(["load", { gen: 3, url: proto.url, frame: "phone" }]);
-    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 3, state: "ready", size: "390x844", frames, gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 3, state: "ready", size: "390x844", frames: reported, parents, gotos: [] });
     t.calls.length = 0;
 
     expect(t.controller.control({ root: "/r", path: proto.path, gen: 3 }, { kind: "forward" })).toBe(true);
@@ -121,7 +124,7 @@ describe("prototype controller", () => {
   test("an unchanged view is not sent again", () => {
     const t = opened();
     t.controller.listChanged();
-    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "390x844", frames, gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "390x844", frames: reported, parents, gotos: [] });
     expect(t.calls).toEqual([]);
   });
 
@@ -148,7 +151,7 @@ describe("prototype controller", () => {
   test("staying ready or closing takes no still", async () => {
     const t = opened();
     t.controller.play("main", play);
-    t.controller.request(PROTOTYPE_CHANNELS.frames, "prototype", { gen: 1, frames: frames.slice(0, 1), gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.frames, "prototype", { gen: 1, frames: reported.slice(0, 1), parents, gotos: [] });
     t.controller.listChanged();
     t.controller.request(PROTOTYPE_CHANNELS.close, "prototype", undefined);
     await Promise.resolve();
@@ -310,7 +313,7 @@ describe("prototype controller", () => {
     const t = opened();
     t.controller.request(PROTOTYPE_CHANNELS.choose, "prototype", { frame: "tablet" });
     await vi.waitFor(() => expect(t.calls.at(-1)).toEqual(["view", 2, "loading"]));
-    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 2, state: "ready", size: "820x1180", frames, gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 2, state: "ready", size: "820x1180", frames: reported, parents, gotos: [] });
     t.setCapture(async () => null);
     t.controller.request(PROTOTYPE_CHANNELS.choose, "prototype", { frame: "phone" });
     await vi.waitFor(() => expect(t.calls.at(-1)).toEqual(["view", 3, "loading"]));
@@ -339,7 +342,7 @@ describe("prototype controller", () => {
     t.calls.length = 0;
     t.controller.request(PROTOTYPE_CHANNELS.mode, "prototype", { mode: "responsive" });
     expect(t.calls).toEqual([["view", 1, "loading"]]);
-    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "390x844", frames, gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "390x844", frames: reported, parents, gotos: [] });
     expect(t.calls.at(-1)).toEqual(["view", 1, "ready"]);
     expect(t.views.at(-1)?.mode).toBe("responsive");
   });
@@ -347,7 +350,7 @@ describe("prototype controller", () => {
   test("the still is taken with the leaving run's mark and the mode it was shown in", async () => {
     const t = setup();
     t.controller.play("main", play);
-    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "400x700", frames, gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "400x700", frames: reported, parents, gotos: [] });
     t.controller.request(PROTOTYPE_CHANNELS.mode, "prototype", { mode: "responsive" });
     t.calls.length = 0;
     t.controller.request(PROTOTYPE_CHANNELS.reload, "prototype", { gen: 1 });
@@ -484,7 +487,7 @@ describe("the conversation panel", () => {
     t.calls.length = 0;
     t.setFittedPanel(280);
     t.controller.request(PROTOTYPE_CHANNELS.choose, "prototype", { frame: "tablet" });
-    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 2, state: "ready", size: "900x1200", frames, gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 2, state: "ready", size: "900x1200", frames: reported, parents, gotos: [] });
     expect(t.calls.some(call => Array.isArray(call) && (call[0] === "fit" || call[0] === "create"))).toBe(false);
     await vi.waitFor(() => expect(t.views.at(-1)).toMatchObject({ gen: 2, phase: "ready", panel: { open: true, width: 300 } }));
   });
@@ -524,9 +527,9 @@ describe("the conversation panel", () => {
     const t = setup();
     t.controller.play("main", play);
     const gotos = [{ value: "tablet", frames: ["phone"] }];
-    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "390x844", frames, gotos });
+    t.controller.request(PROTOTYPE_CHANNELS.result, "prototype", { gen: 1, state: "ready", size: "390x844", frames: reported, parents, gotos });
     expect(t.views.at(-1)?.gotos).toEqual(gotos);
-    t.controller.request(PROTOTYPE_CHANNELS.frames, "prototype", { gen: 1, frames, gotos: [] });
+    t.controller.request(PROTOTYPE_CHANNELS.frames, "prototype", { gen: 1, frames: reported, parents, gotos: [] });
     expect(t.views.at(-1)?.gotos).toEqual([]);
   });
 

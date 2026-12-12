@@ -75,6 +75,18 @@ let labels = [];
 let labelHovered = null;
 let labelPressed = null;
 let labelClickSpent = false;
+// Each listed frame's hierarchical number and depth (canvasTree.ts), for the layout they were read from.
+let treeFrom = null;
+let tree = { numbers: [], depths: [] };
+
+// The frame drawer's view (lib.js drawerView) with the board's numbers and depths.
+function boardDrawerView() {
+  if (viewer.frames !== null && viewer.frames !== treeFrom) {
+    treeFrom = viewer.frames;
+    tree = { numbers: viewerApp.frameNumbers(viewer.frames), depths: viewerApp.frameDepths(viewer.frames) };
+  }
+  return drawerView(viewer.frames, viewer.total, current, tree.numbers, tree.depths);
+}
 
 canvas.style.width = meta.width + "px";
 canvas.style.height = viewer.height + "px";
@@ -215,7 +227,7 @@ const drawerPopup = createPopup({
   panel: drawer,
   items: () => Array.from(drawerList.children),
   onOpen: () => {
-    const shown = drawerView(viewer.frames, viewer.total, current);
+    const shown = boardDrawerView();
     const playable = viewer.frames === null ? [] : viewerApp.playableFrames(viewer.frames);
     drawerList.textContent = "";
     for (const row of shown.rows) {
@@ -224,14 +236,16 @@ const drawerPopup = createPopup({
       node.setAttribute("role", "option");
       node.tabIndex = -1;
       node.title = row.name;
+      if (row.depth > 0) node.style.setProperty("--frame-depth", String(row.depth));
       if (row.current) node.setAttribute("aria-current", "location");
       const number = document.createElement("span");
-      number.className = "doan-frame-num";
-      number.textContent = String(row.number);
+      number.className = viewerApp.numberColumn(row.number);
+      number.textContent = row.number;
       const name = document.createElement("span");
       name.className = "doan-frame-name";
       name.textContent = row.name;
-      node.append(number, name);
+      // The space keeps the number and the name apart for assistive technology; the flex row collapses it.
+      node.append(number, " ", name);
       if (row.current) {
         const mark = document.createElement("span");
         mark.className = "doan-frame-current";
@@ -328,7 +342,7 @@ zoomIn.addEventListener("click", () => {
 function refresh() {
   const ready = viewer.phase === "ready";
   current = ready && viewer.frames !== null ? currentFrame(viewer.frames, readView(), viewport()) : null;
-  const shown = drawerView(viewer.frames, viewer.total, current);
+  const shown = boardDrawerView();
   drawerButton.disabled = !shown.enabled;
   drawerButton.setAttribute("aria-label", shown.ariaLabel);
   drawerButton.title = shown.buttonLabel;
@@ -1320,7 +1334,7 @@ function drawMeasure(left, top) {
 }
 
 // ── Frame labels ──────────────────────────────────────────────────────────────
-// The app's frame labels (frameLabels.ts) over the top-level frames, in the board's scrolled content beside the size
+// The app's frame labels (frameLabels.ts) over every frame, nested ones included, in the board's scrolled content beside the size
 // bubble: native scrolling moves them, and a zoom or a layout places them again. A press (on release) selects its frame
 // through the canvas by place, id and request, as a press inside the frame would; Option, Ctrl and right presses select
 // nothing.
@@ -1328,7 +1342,7 @@ function drawMeasure(left, top) {
 
 function buildLabels() {
   labelsFrom = viewer.frames;
-  const next = viewerApp.topFrames(viewer.frames);
+  const next = viewerApp.labelTargets(viewer.frames);
   next.forEach((label, index) => {
     let shown = labels[index];
     if (shown === undefined) {
@@ -1436,8 +1450,9 @@ function drawLabels(left, top) {
   const scroll = { x: board.scrollLeft, y: board.scrollTop };
   const view = { x: left - scroll.x, y: top - scroll.y, scale }, area = viewport();
   const inputs = labelInputs();
-  for (const shown of labels) {
-    const screen = viewerApp.visibleLabelPlacement(shown.label.frame, view, area);
+  const places = viewerApp.labelPlacements(labels.map((shown) => shown.label), view, area);
+  for (const [index, shown] of labels.entries()) {
+    const screen = places[index];
     // Labels live in the scrolled spacer, while visibility is judged in viewport coordinates.
     const place = screen === null ? null : { ...screen, x: screen.x + scroll.x, y: screen.y + scroll.y };
     const state = viewerApp.labelState(shown.label, inputs);

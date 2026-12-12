@@ -63,7 +63,7 @@ func TestListUnreadableCanvas(t *testing.T) {
 	got := result(t, root, 0, "ls")
 	expectJSON(t, "canvases", got["canvases"], `[
 		{"path":".doan/canvases/a.html","frames":[],"docs":[],"error":{"code":"unreadable_canvas","message":"Cannot read .doan/canvases/a.html: permission denied"}},
-		{"path":".doan/canvases/b.html","id":"bee","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]}]`)
+		{"path":".doan/canvases/b.html","id":"bee","width":800,"title":"Example","frames":[{"id":"main","title":"Main","number":"1"}],"docs":[]}]`)
 	expectWholeFailures(t, root, checkCommand)
 }
 
@@ -78,9 +78,9 @@ func TestListUnreadableFolder(t *testing.T) {
 	unreadable(t, root, ".doan/canvases/sub")
 	got := result(t, root, 0, "ls")
 	expectJSON(t, "canvases", got["canvases"], `[
-		{"path":".doan/canvases/a.html","id":"foo","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]},
+		{"path":".doan/canvases/a.html","id":"foo","width":800,"title":"Example","frames":[{"id":"main","title":"Main","number":"1"}],"docs":[]},
 		{"path":".doan/canvases/sub","frames":[],"error":{"code":"unreadable_folder","message":"Cannot read .doan/canvases/sub: permission denied"}},
-		{"path":".doan/canvases/z.html","id":"bee","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]}]`)
+		{"path":".doan/canvases/z.html","id":"bee","width":800,"title":"Example","frames":[{"id":"main","title":"Main","number":"1"}],"docs":[]}]`)
 	expectWholeFailures(t, root, checkCommand)
 	expectNoConfig(t, runJSON(t, root, 1, "check"))
 }
@@ -94,7 +94,7 @@ func TestListOmitsInvalidCanvasIDs(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			root := initialized(t)
 			putFile(t, root, ".doan/canvases/a.html", tt.html)
-			expectJSON(t, "canvases", result(t, root, 0, "ls")["canvases"], `[{"path":".doan/canvases/a.html","width":800,"title":"Example","frames":[{"id":"main","title":"Main"}],"docs":[]}]`)
+			expectJSON(t, "canvases", result(t, root, 0, "ls")["canvases"], `[{"path":".doan/canvases/a.html","width":800,"title":"Example","frames":[{"id":"main","title":"Main","number":"1"}],"docs":[]}]`)
 		})
 	}
 }
@@ -214,4 +214,15 @@ func TestRepoCommandFailuresOutsideTheConfigNameNone(t *testing.T) {
 	if _, ok := got["config"]; got["code"] != "internal_error" || ok {
 		t.Fatal(got)
 	}
+}
+
+// A nested frame names its parent by index in the same list; a top-level frame has no parent key.
+func TestListNestedFrames(t *testing.T) {
+	root := initialized(t)
+	putFile(t, root, ".doan/canvases/a.html", `<head><meta name="doan:canvas" content="foo"></head><body>`+
+		`<div data-doan-frame="flow" data-doan-title="Flow"><div data-doan-frame="step-1"><div data-doan-frame="dialog" data-doan-implements="src/Dialog.tsx"></div></div>`+
+		`<template><div data-doan-frame="hidden"></div></template><div data-doan-frame="step-2"></div></div><div data-doan-frame="other"></div></body>`)
+	expectJSON(t, "canvases", result(t, root, 0, "ls")["canvases"], `[{"path":".doan/canvases/a.html","id":"foo","frames":[`+
+		`{"id":"flow","title":"Flow","number":"1"},{"id":"step-1","parent":0,"number":"1.1"},`+
+		`{"id":"dialog","implements":"src/Dialog.tsx","parent":1,"number":"1.1.1"},{"id":"step-2","parent":0,"number":"1.2"},{"id":"other","number":"2"}],"docs":[]}]`)
 }

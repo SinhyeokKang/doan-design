@@ -17,6 +17,10 @@ type Frame struct {
 	Title, Implements *string
 	// Prototype is the raw data-doan-prototype value, nil when absent.
 	Prototype *string
+	// Parent is the index in the same Frames list of the nearest enclosing frame, nil for a top-level frame.
+	Parent *int
+	// Number is the hierarchical number ("2", "2.1"), from FrameNumbers.
+	Number string
 }
 
 // Goto is one data-doan-goto element outside <template>.
@@ -166,8 +170,9 @@ func parse(path string, data []byte, listing bool) (Canvas, error) {
 		}
 	}
 	titleSeen := false
-	var visit func(*html.Node, bool, []string)
-	visit = func(n *html.Node, inHead bool, frames []string) {
+	// parent is the Frames index of the innermost enclosing frame, -1 outside every frame.
+	var visit func(*html.Node, bool, []string, int)
+	visit = func(n *html.Node, inHead bool, frames []string, parent int) {
 		if n.Type == html.ElementNode {
 			if n.Data == "template" {
 				if hasDocMeta(n) {
@@ -245,6 +250,11 @@ func parse(path string, data []byte, listing bool) (Canvas, error) {
 				if v, ok := attrs["data-doan-prototype"]; ok {
 					f.Prototype = &v
 				}
+				if parent >= 0 {
+					p := parent
+					f.Parent = &p
+				}
+				parent = len(c.Frames)
 				c.Frames = append(c.Frames, f)
 				frames = append(frames, id)
 			} else if v, ok := attrs["data-doan-prototype"]; ok && !listing {
@@ -252,7 +262,7 @@ func parse(path string, data []byte, listing bool) (Canvas, error) {
 			}
 			if listing {
 				for child := n.FirstChild; child != nil; child = child.NextSibling {
-					visit(child, inHead, frames)
+					visit(child, inHead, frames, parent)
 				}
 				return
 			}
@@ -338,10 +348,17 @@ func parse(path string, data []byte, listing bool) (Canvas, error) {
 			}
 		}
 		for child := n.FirstChild; child != nil; child = child.NextSibling {
-			visit(child, inHead, frames)
+			visit(child, inHead, frames, parent)
 		}
 	}
-	visit(root, false, nil)
+	visit(root, false, nil, -1)
+	parents := make([]*int, len(c.Frames))
+	for i, f := range c.Frames {
+		parents[i] = f.Parent
+	}
+	for i, n := range FrameNumbers(parents) {
+		c.Frames[i].Number = n
+	}
 	if listing {
 		return c, nil
 	}

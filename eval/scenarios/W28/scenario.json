@@ -1,7 +1,9 @@
 {
   "id": "W28",
-  "title": "Write a canvas's states and copy as an attached document",
+  "title": "Group related screens of a multi-area canvas in titled group frames",
   "focus": "write",
-  "selection": null,
-  "app": true
+  "init": {
+    "tokenCss": "styles/tokens.css"
+  },
+  "selection": null
 }

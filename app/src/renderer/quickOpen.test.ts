@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ConversationSummary } from "../main/conversation/summary";
 import type { FolderEntry } from "../main/view";
-import { conversationEntries, countMatches, emptyText, readingCount, readingText, groupResults, markRuns, matchPositions, missingCanvasMessage, outsideDialog, removedCanvasMessage, resultKey, resultParts, sameShownConversation, unavailableCanvasMessage, searchIndex, searchMatch, type ConversationLists, type ConversationResult, type SearchCanvas, type SearchFolder, type SearchResult } from "./quickOpen";
+import { conversationEntries, countMatches, detailRuns, emptyText, readingCount, readingText, groupResults, markRuns, matchPositions, missingCanvasMessage, outsideDialog, removedCanvasMessage, resultKey, resultParts, sameShownConversation, unavailableCanvasMessage, searchIndex, searchMatch, type ConversationLists, type ConversationResult, type SearchCanvas, type SearchFolder, type SearchResult } from "./quickOpen";
 
 function canvas(path: string, extra: Partial<SearchCanvas> = {}): SearchCanvas {
   return { path, url: `http://localhost/${path}`, ...extra };
@@ -524,7 +524,7 @@ describe("quick open groups", () => {
 
 describe("quick open result parts", () => {
   it("names the canvas and frame detail lines and keeps the accessible name", () => {
-    expect(resultParts({ kind: "frame", root: "/code/acme-web", path: ".doan/canvases/settings/billing.html", canvasLabel: "Billing & plans", label: "Card declined", frameId: "card-declined", frameIndex: 3 }, "acme-web · main"))
+    expect(resultParts({ kind: "frame", root: "/code/acme-web", path: ".doan/canvases/settings/billing.html", canvasLabel: "Billing & plans", label: "Card declined", frameId: "card-declined", frameIndex: 3, number: "4", ancestors: [] }, "acme-web · main"))
       .toEqual({ icon: "frame", name: "Card declined", detail: "Billing & plans › 4", accessibleName: "Card declined — Billing & plans › 4 · acme-web · main" });
     expect(resultParts({ kind: "canvas", root: "/b", path: ".doan/canvases/research/card-decline-patterns.html", canvasLabel: "Card decline patterns", label: "Card decline patterns" }, undefined))
       .toEqual({ icon: "canvas", name: "Card decline patterns", detail: "research/card-decline-patterns.html", accessibleName: "Card decline patterns — research/card-decline-patterns.html" });
@@ -743,5 +743,75 @@ describe("quick open shown conversation", () => {
   it("is never shown on Home or another page", () => {
     expect(sameShownConversation(projectTalk, null)).toBe(false);
     expect(sameShownConversation(canvasTalk, null)).toBe(false);
+  });
+});
+
+// frame-hierarchy: a nested frame's detail line names its enclosing frames, and their names find it below own matches.
+describe("quick open nested frames", () => {
+  const nested = [
+    { id: "journey", title: "사용자 여정 지도" },
+    { id: "template-guide", title: "설문조사" },
+    { id: "reply", title: "응답", parent: 1 },
+    { id: "info", title: "설문 정보", parent: 2 },
+    { id: "form", title: "설문 폼", parent: 2 },
+    { id: "", parent: 1 },
+    { id: "toolbar", title: "Editor toolbar", parent: 5 },
+    { id: "layout", title: "레이아웃 가이드" },
+  ];
+  const row = (frames = nested) => canvas(".doan/canvases/platform-survey-guide.html", { frames });
+  const parts = (result: SearchResult) => resultParts(result, "skillflo-b2e · main");
+
+  it("carries each frame's hierarchical number and its enclosing frames' names, outermost first", () => {
+    const frames = searchIndex([folder("/repo", [row()])]).filter(entry => entry.kind === "frame");
+    expect(frames.map(entry => entry.kind === "frame" ? [entry.number, entry.ancestors] : null)).toEqual([
+      ["1", []], ["2", []], ["2.1", ["설문조사"]], ["2.1.1", ["설문조사", "응답"]], ["2.1.2", ["설문조사", "응답"]], ["2.2", ["설문조사"]], ["2.2.1", ["설문조사", "(no id)"]], ["3", []],
+    ]);
+  });
+
+  it("writes the detail line as canvas › enclosing names › number, and a top-level frame's as before", () => {
+    const [direct, info, , , toolbar] = searchMatch(searchIndex([folder("/repo", [row()])]), "", "/repo", commonOf, "frame").slice(2);
+    expect(parts(direct!)).toMatchObject({ detail: "platform-survey-guide › 설문조사 › 2.1", accessibleName: "응답 — platform-survey-guide › 설문조사 › 2.1 · skillflo-b2e · main" });
+    expect(parts(info!).detail).toBe("platform-survey-guide › 설문조사 › 응답 › 2.1.1");
+    expect(parts(toolbar!).detail).toBe("platform-survey-guide › 설문조사 › (no id) › 2.2.1");
+    const top = searchMatch(searchIndex([folder("/repo", [row()])]), "", "/repo", commonOf, "frame")[7]!;
+    expect(parts(top).detail).toBe("platform-survey-guide › 3");
+  });
+
+  it("finds frames by an enclosing frame's name, below every frame found by its own title or id", () => {
+    const index = searchIndex([folder("/repo", [row(), canvas(".doan/canvases/other.html", { frames: [{ id: "응답-archive" }] })])]);
+    expect(searchMatch(index, "응답", "/repo", commonOf).map(result => result.label)).toEqual(["응답", "응답-archive", "설문 정보", "설문 폼"]);
+    expect(countMatches(index, "응답", "frame")).toBe(4);
+    // Every token must still match, in the frame's own fields or its enclosing ones.
+    expect(searchMatch(index, "응답 폼", "/repo", commonOf).map(result => result.label)).toEqual(["설문 폼"]);
+    expect(searchMatch(index, "template-guide", "/repo", commonOf, "frame").map(result => result.label)).toEqual(["설문조사", "응답", "설문 정보", "설문 폼", "(no id)", "Editor toolbar"]);
+  });
+
+  it("finds a canvas that is not open from doan ls's parents, and the open one from its rendered frames", () => {
+    const rendered = { root: "/repo", path: ".doan/canvases/platform-survey-guide.html", frames: [{ id: "reply", title: "응답" }, { id: "info", title: "설문 정보", parent: 0 }] };
+    expect(searchMatch(searchIndex([folder("/repo", [row()])], rendered), "응답", "/repo", commonOf).map(result => parts(result).detail)).toEqual([
+      "platform-survey-guide › 1", "platform-survey-guide › 응답 › 1.1",
+    ]);
+  });
+
+  it("underlines the enclosing name that found the frame, and none when the frame's own name matched", () => {
+    const [direct, info] = searchMatch(searchIndex([folder("/repo", [row()])]), "응답", "/repo", commonOf);
+    expect(detailRuns(direct!, parts(direct!).detail, "응답").filter(run => run.match)).toEqual([]);
+    expect(detailRuns(info!, parts(info!).detail, "응답")).toEqual([
+      { text: "platform-survey-guide › ", match: false }, { text: "설문조사", match: false }, { text: " › ", match: false },
+      { text: "응답", match: true }, { text: " › ", match: false }, { text: "2.1.1", match: false },
+    ]);
+    expect(detailRuns(info!, parts(info!).detail, "응답").map(run => run.text).join("")).toBe(parts(info!).detail);
+    const top = { kind: "frame" as const, root: "/r", path: "a.html", canvasLabel: "a", label: "b", frameId: "b", frameIndex: 0, number: "1", ancestors: [] };
+    expect(detailRuns(top, "a › 1", "b")).toEqual([{ text: "a › 1", match: false }]);
+    const byId = { kind: "frame" as const, root: "/r", path: "a.html", canvasLabel: "a", label: "Details", frameId: "sheet", frameIndex: 1, number: "1.1", ancestors: ["sheet list"] };
+    expect(detailRuns(byId, "a › sheet list › 1.1", "sheet").filter(run => run.match)).toEqual([]);
+  });
+
+  it("leaves a flat canvas's frames exactly as before: numbered by place, found by their own fields only", () => {
+    const flat = [{ id: "cart", title: "Cart" }, { id: "pay", title: "Payment" }, { id: "done" }];
+    const index = searchIndex([folder("/repo", [canvas(".doan/canvases/checkout.html", { frames: flat })])]);
+    expect(index.filter(entry => entry.kind === "frame").map(entry => [parts(entry).detail, entry.inherited !== undefined])).toEqual([
+      ["checkout › 1", false], ["checkout › 2", false], ["checkout › 3", false],
+    ]);
   });
 });

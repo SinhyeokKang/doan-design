@@ -600,7 +600,16 @@ test("links move, restart, or answer why not, keeping the viewport", { timeout: 
   await closeAll(id);
 });
 
-test("a link the canvas follows a second after the action shows in the next result", { timeout: 60_000 }, async () => {
+test("a frame a load handler adds is a link's target", { timeout: 60_000 }, async () => {
+  const late = await list(`<!doctype html><meta charset="utf-8"><style>html, body { margin: 0; } section { width: 390px; height: 844px; }</style>
+<section data-doan-frame="a" data-doan-prototype="390x844"><button id="go" data-doan-goto="late">Go</button></section>
+<script>addEventListener("load", () => { const added = document.createElement("section"); added.setAttribute("data-doan-frame", "late"); added.setAttribute("data-doan-prototype", "390x844"); document.body.append(added); });</script>`);
+  const id = session(await open(late, "a"));
+  expect(await act(id, { kind: "click", selector: "#go" })).toMatchObject({ ok: true, frame: "late", link: { goto: "late", outcome: "moved" } });
+  await closeAll(id);
+});
+
+test("a link the canvas follows a second after the action shows in the next result",{ timeout: 60_000 }, async () => {
   const id = session(await open(await list(APP), "a"));
   expect(await act(id, { kind: "click", selector: "#later" })).toMatchObject({ ok: true, frame: "a", link: null });
   await new Promise(resolve => setTimeout(resolve, 2500));

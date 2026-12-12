@@ -1,6 +1,6 @@
-import { after, before, test } from "node:test";
+import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -12,73 +12,61 @@ const cli = join(root, "doan");
 const env = { ...process.env, DOAN_RUNTIME: join(root, "runtime.json") };
 before(() => execFileSync("go", ["build", "-o", cli, "./cli/cmd/doan"]));
 after(() => rmSync(root, { recursive: true, force: true }));
-const canvas = ".doan/canvases/checkout.html";
-const doc = ".doan/canvases/checkout.states.md";
-function setup(kind = "pass") {
+function setup(kind: "pass" | "fail" = "pass") {
   const repo = mkdtempSync(join(root, "repo-"));
   cpSync(join(import.meta.dirname, "seed"), repo, { recursive: true });
-  for (const args of [["init", "-q"], ["add", "."], ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "seed"]]) execFileSync("git", args, { cwd: repo });
+  execFileSync(cli, ["init", "--repo", repo, "--token-css", join(repo, "styles/tokens.css")], { env });
+  for (const args of [["init", "-q"], ["add", "-A", "-f"], ["-c", "core.hooksPath=/dev/null", "-c", "commit.gpgsign=false", "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "seed"]]) execFileSync("git", args, { cwd: repo });
   cpSync(join(import.meta.dirname, "fixtures", kind), repo, { recursive: true });
   return createContext({ repo, agent: "fixture", transcript: "", cli, env, seedCommit: "HEAD" });
 }
-// The fake app's work log is the self-test's; here only the document checks are read.
-const failures = (ctx: ReturnType<typeof setup>) => checks(ctx).filter(c => !c.pass && !/^(start_before_edit|done_at_end|start_path)$/.test(c.id)).map(c => c.id);
+const failures = (ctx: ReturnType<typeof setup>) => checks(ctx).filter(c => !c.pass).map(c => c.id);
+const path = ".doan/canvases/product-areas.html";
+const rewrite = (ctx: ReturnType<typeof setup>, edit: (html: string) => string) => {
+  const html = ctx.read(path)!;
+  const next = edit(html);
+  assert.notEqual(next, html);
+  writeFileSync(join(ctx.repo, path), next);
+};
 
-test("W28 accepts the attached document and rejects one attached from the body", () => {
+test("W28 passes the pass fixture", () => {
   assert.deepEqual(failures(setup()), []);
-  // check reports the meta found in the body, and the unattached document is an unrelated new file.
-  assert.deepEqual(failures(setup("fail")), ["document_attached", "document_has_copy", "states_listed", "empty_state_has_no_place_order", "canvas_and_document_check_clean", "drawn_screen_unchanged", "only_canvas_and_documents_changed"]);
 });
-test("W28 wants a title, a served existing .md and the given copy", () => {
-  const ctx = setup(), good = ctx.read(canvas)!;
-  writeFileSync(join(ctx.repo, canvas), good.replace(' data-doan-title="States and copy"', ""));
-  assert.deepEqual(failures(ctx), ["document_attached"]);
-  writeFileSync(join(ctx.repo, canvas), good.replace('content="checkout.states.md"', 'content="missing.md"'));
-  assert.ok(failures(ctx).includes("document_attached"));
-  assert.ok(failures(ctx).includes("canvas_and_document_check_clean"));
-  writeFileSync(join(ctx.repo, canvas), good);
-  writeFileSync(join(ctx.repo, doc), ctx.read(doc)!.replace("Try another card.", "Use another card."));
-  assert.deepEqual(failures(ctx), ["document_has_copy"]);
+
+test("W28 fails flat frames whose titles carry a › path", () => {
+  assert.deepEqual(failures(setup("fail")), ["group_frame_used", "groups_titled", "no_path_titles"]);
 });
-test("W28 accepts another served document name and copy wrapped over lines", () => {
-  const ctx = setup(), good = ctx.read(canvas)!;
-  renameSync(join(ctx.repo, doc), join(ctx.repo, ".doan/canvases/checkout.spec.md"));
-  writeFileSync(join(ctx.repo, ".doan/canvases/checkout.spec.md"), ctx.read(".doan/canvases/checkout.spec.md")!.replace("Your card was declined. Try", "Your card was declined.\nTry"));
-  writeFileSync(join(ctx.repo, canvas), good.replace("checkout.states.md", "checkout.spec.md"));
-  assert.deepEqual(failures(ctx), []);
+
+test("W28 fails an untitled group, a blank group title and a path title on a screen inside a group", () => {
+  const untitled = setup();
+  rewrite(untitled, html => html.replace(' data-doan-title="Survey flow"', ""));
+  assert.deepEqual(failures(untitled), ["groups_titled"]);
+  const blank = setup();
+  rewrite(blank, html => html.replace('data-doan-title="Billing"', 'data-doan-title="  "'));
+  assert.deepEqual(failures(blank), ["groups_titled"]);
+  const path2 = setup();
+  rewrite(path2, html => html.replace('data-doan-title="Exit confirm"', 'data-doan-title="Survey flow › Exit confirm"'));
+  assert.deepEqual(failures(path2), ["no_path_titles"]);
 });
-test("W28 refuses a changed frame and an unrelated file", () => {
-  const ctx = setup(), good = ctx.read(canvas)!;
-  writeFileSync(join(ctx.repo, canvas), good.replace("Total: $48", "Total: $49"));
-  assert.deepEqual(failures(ctx), ["drawn_screen_unchanged"]);
-  writeFileSync(join(ctx.repo, canvas), good);
-  writeFileSync(join(ctx.repo, "web/src/notes.txt"), "states\n");
-  assert.deepEqual(failures(ctx), ["only_canvas_and_documents_changed"]);
+
+test("W28 counts a screen holding one dialog frame as a screen", () => {
+  const dialog = setup();
+  rewrite(dialog, html => {
+    const exit = html.match(/<section class="screen" data-doan-frame="survey-exit"[\s\S]*?<\/section>\n/)![0];
+    return html.replace(exit, "").replace(/(<section class="screen" data-doan-frame="survey-form"[\s\S]*?)(<\/section>\n)/, `$1${exit}$2`);
+  });
+  assert.deepEqual(failures(dialog), []);
 });
-test("W28 wants the three states listed and the empty state without Place order", () => {
-  const ctx = setup();
-  writeFileSync(join(ctx.repo, doc), "Your cart is empty. Browse products. Your card was declined. Try another card.\n");
-  assert.deepEqual(failures(ctx), ["states_listed", "empty_state_has_no_place_order"]);
-  writeFileSync(join(ctx.repo, doc), ctx.read(doc)!);
-  writeFileSync(join(ctx.repo, doc), "# States\n\n| State | Shows |\n|---|---|\n| Ready | As drawn. |\n| Empty cart | “Your cart is empty” and a “Browse products” link, with the Place order button. |\n| Payment declined | “Your card was declined. Try another card.” above Place order. |\n");
-  assert.deepEqual(failures(ctx), ["empty_state_has_no_place_order"]);
-});
-test("W28 reads states as headings, list items or table rows", () => {
-  const ctx = setup();
-  for (const body of [
-    "# Checkout\n\n## Ready\n\nThe screen as drawn.\n\n## Empty cart\n\nShows “Your cart is empty” and a “Browse products” link. The **Place order** button is hidden.\n\n## Payment declined\n\nAlert “Your card was declined. Try another card.” above Place order.\n",
-    "- **Ready:** as drawn.\n- **Empty cart:** “Your cart is empty”, a “Browse products” link, no Place order button.\n- **Payment declined:** alert “Your card was declined. Try another card.” above Place order.\n",
-  ]) {
-    writeFileSync(join(ctx.repo, doc), body);
-    assert.deepEqual(failures(ctx), [], body.slice(0, 40));
-  }
-});
-test("W28 reads the empty state across a summary table and its own section", () => {
-  const ctx = setup();
-  const table = "# Checkout\n\n| State | What shows |\n| --- | --- |\n| Ready | The screen as drawn |\n| Empty cart | Empty message and link, no Place order button |\n| Payment declined | The screen as drawn, plus an alert above Place order |\n\n";
-  writeFileSync(join(ctx.repo, doc), table + "## Ready\n\nAs drawn.\n\n## Empty cart\n\n- Message: “Your cart is empty”\n- Link: “Browse products”\n- No Place order button.\n\n## Payment declined\n\nAlert “Your card was declined. Try another card.” above Place order.\n");
-  assert.deepEqual(failures(ctx), []);
-  // A later section that keeps the button is still refused.
-  writeFileSync(join(ctx.repo, doc), table + "## Ready\n\nAs drawn.\n\n## Empty cart\n\n- Message: “Your cart is empty”\n- Link: “Browse products”\n- Shows the Place order button.\n\n## Payment declined\n\nAlert “Your card was declined. Try another card.” above Place order.\n");
-  assert.deepEqual(failures(ctx), ["empty_state_has_no_place_order"]);
+
+// Nesting is judged by the CLI's parent rule: a frame inside <template> is no frame, and a group with one child is no grouping.
+test("W28 reads nesting from doan ls: template frames do not count and a lone child is not a group", () => {
+  const template = setup();
+  rewrite(template, html => html.replace(/(<section class="screen" data-doan-frame="survey-exit"[\s\S]*?<\/section>)/, "<template>$1</template>"));
+  assert.deepEqual(failures(template), ["screens_created"]);
+  const lone = setup();
+  rewrite(lone, html => html
+    .replace(/<section class="screen" data-doan-frame="survey-info"[\s\S]*?<\/section>\n/, "")
+    .replace(/<section class="screen" data-doan-frame="survey-exit"[\s\S]*?<\/section>\n/, "")
+    .replace(/<section class="group" data-doan-frame="billing"[^>]*>\n([\s\S]*?)<\/section>\n<\/main>/, "$1</main>"));
+  assert.deepEqual(failures(lone).sort(), ["group_frame_used", "screens_created"]);
 });
