@@ -277,8 +277,6 @@ What Doan has not settled or not shown yet: product questions without a decision
 
 - Project image through app control (ARCHITECTURE §4 'Built-in in-app control'): `thumbnail_set` checks the path at the request and when the page begins the operation, but the CLI opens it afterwards, so swapping the path for a link in those milliseconds writes a 256 px copy of an image outside the scope. Only image formats are taken, so no other content leaks, and it needs a process racing the turn's end. To close it, main would copy the image from a checked `O_NOFOLLOW` descriptor into a temporary file and pass that to the CLI.
 
-- Project image at launch (PRODUCT §5 item 1 'Project thumbnail'): until a folder's first `doan ls` answers, its thumbnail is an empty tile, then the image or the colour and initial, which keeps the initial from flashing into the image. TODO(conductor): replace with the `/runtime-test` cold-start measurement (five registered projects) or delete this line if the fix that remembers each folder's last image state in userData lands.
-
 - Worktree Pull limits: between the press's check and git's start an agent can begin work; a refusal only main sees (an unaccepted start) shows as the result toast after the menu closed; toasts name the project, never the worktree; a branch tracking a remote given by URL or `.`, or one whose upstream sits only in the global config, fails as `pull_failed` or `no_upstream`; a checkout made outside Doan updates the menu's detached state only when the listing is read again; `gc --auto` that git detaches after a fetch is not waited for; a reftable repository reads as detached.
 
 - Windows limits (accepted for the first Windows build):
