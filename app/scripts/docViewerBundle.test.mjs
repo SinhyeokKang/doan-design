@@ -1,0 +1,74 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { docMarkdownHtml } from "../src/main/docMarkdown.ts";
+import { docExternalLinks, externalUrl } from "../src/main/docLinks.ts";
+import { launchElectronDom } from "../runtime/electronDom.ts";
+
+const viewer = name => readFileSync(new URL(`../../cli/internal/export/viewer/${name}`, import.meta.url), "utf8");
+const fixture = JSON.parse(readFileSync(new URL("../../schema/fixtures/doc-export/cases.json", import.meta.url), "utf8"));
+
+test("the exported document scripts match their TypeScript sources", () => {
+  execFileSync(process.execPath, [fileURLToPath(new URL("./docViewerBundle.mjs", import.meta.url)), "--check"]);
+});
+
+// Go's side of the same file is cli/internal/export/docmd_test.go.
+test("the renderer reads the shared document fixture as Go does", () => {
+  for (const c of fixture.cases) {
+    if (c.images) {
+      const asked = [];
+      docMarkdownHtml(c.markdown, { image: src => { if (!asked.includes(src)) asked.push(src); return null; } });
+      expect(asked, c.name).toEqual(c.images);
+    }
+    if (c.mermaid !== undefined) expect(docMarkdownHtml(c.markdown, { image: () => null }).includes('class="doan-mermaid"'), c.name).toBe(c.mermaid);
+    if (c.external) expect(docExternalLinks(c.markdown), c.name).toEqual(c.external);
+    if (c.externalRaw) expect([...new Set(c.externalRaw.map(externalUrl).filter(url => url !== null))], c.name).toEqual(c.external);
+  }
+});
+
+// The document srcdoc as cli/internal/export/docs.go builds it: only hash-allowed scripts run.
+function docPage(docs) {
+  const scripts = [viewer("docRender.js"), viewer("docFrame.js")];
+  const hashes = scripts.map(s => `'sha256-${createHash("sha256").update(s).digest("base64")}'`).join(" ");
+  const data = JSON.stringify({ docs }).replace(/</g, "\\u003c");
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src ${hashes}; style-src 'unsafe-inline'; img-src data:; font-src data:">`
+    + `<style>${viewer("doc.css")}</style><script type="application/json" id="doan-doc-data">${data}</script></head><body><main id="doc" hidden></main>`
+    + scripts.map(s => `<script>${s}</script>`).join("") + "</body></html>";
+}
+
+let dom = null;
+beforeAll(async () => { dom = await launchElectronDom(); }, 60_000);
+afterAll(async () => { await dom?.close(); }, 30_000);
+
+const DOCS = [
+  { title: "Spec", path: ".doan/canvases/spec.md", links: ["https://example.com/listed"],
+    images: { "a.png": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" },
+    markdown: "# Spec\n\n<script>window.ran = 1</script> <img src=x onerror=\"window.ran = 2\">\n\n![a](a.png) ![b](b.png)\n\n"
+      + "[listed](https://example.com/listed) [unlisted](https://example.com/other) [js](javascript:window.ran=3) [doc](notes.md#part) [canvas](other.html) [top](#end)\n\n"
+      + "x\n\n".repeat(80) + "## End\n" },
+  { title: "Notes", path: ".doan/canvases/notes.md", markdown: "# Notes\n" },
+];
+
+test("an exported document runs none of its markup and handles each kind of link", async () => {
+  const frame = await dom.load(docPage(DOCS));
+  const top = frame.parentFrame();
+  expect(await dom.flush(frame)).toEqual([{ type: "doan-export-doc", kind: "ready" }]);
+  await top.evaluate(() => document.querySelector("iframe").contentWindow.postMessage({ type: "doan-export-doc", kind: "show", path: ".doan/canvases/spec.md", fragment: "" }, "*"));
+  await frame.waitForSelector("#doc h1");
+  expect(await dom.flush(frame)).toContainEqual({ type: "doan-export-doc", kind: "shown", path: ".doan/canvases/spec.md" });
+  expect(await frame.evaluate(() => ({
+    ran: window.ran, scripts: document.querySelectorAll("#doc script, #doc [onerror]").length,
+    images: [...document.querySelectorAll("#doc img")].map(img => img.getAttribute("src")?.slice(0, 14) ?? null),
+  }))).toEqual({ ran: undefined, scripts: 0, images: ["data:image/png", null] });
+
+  for (const text of ["listed", "unlisted", "js", "doc", "canvas"]) await frame.click(`text="${text}"`);
+  await frame.click('text="top"');
+  expect(await frame.evaluate(() => [window.ran, window.scrollY > 0, location.href])).toEqual([undefined, true, "about:srcdoc"]);
+  expect((await dom.flush(frame)).filter(m => m.kind !== "shown" && m.kind !== "ready")).toEqual([
+    { type: "doan-export-doc", kind: "external", url: "https://example.com/listed" },
+    { type: "doan-export-doc", kind: "doc", path: ".doan/canvases/notes.md", fragment: "part" },
+  ]);
+}, 60_000);
+

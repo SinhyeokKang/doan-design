@@ -76,6 +76,10 @@ func TestExportOutputIsPinned(t *testing.T) {
 			t.Errorf("%s: page sha256 = %s, want %s", c.name, got, c.want)
 		}
 	}
+	// A canvas with documents: the viewer's panel, the document srcdoc and mermaid (docs_test.go docsRepo).
+	if got := pageDigest(exportDocsPage(t, putFiles(t, docsRepo))); got != "60173bdfc8445fe12a89f5cd9e6927181961a1fafc0f610c2f4c8f15d28e90f5" {
+		t.Errorf("documents: page sha256 = %s, want %s", got, "60173bdfc8445fe12a89f5cd9e6927181961a1fafc0f610c2f4c8f15d28e90f5")
+	}
 }
 
 const mixedCanvas = ".doan/canvases/mixed.html"
