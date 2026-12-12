@@ -55,7 +55,8 @@ export function DocumentsPanel(props: DocumentsPanelProps) {
         <DocumentsTitle panelOpen={open} docs={docs} shown={shown} canvasName={canvasName} onChoose={onChoose} {...(reason ? { describedBy: reasonId } : {})} />
         {reason && <span className="sr-only" id={reasonId}>{reason}</span>}
         {/* Always the document's find, so no ⌘F chip: ⌘F follows the area touched last. */}
-        <Tooltip><TooltipTrigger asChild><button type="button" className="doan-icon-button doan-docs-find" aria-label="Find in document" aria-expanded={findOpen} onClick={onFind}>
+        {/* No page to search while a problem document shows: the bar would only ever count nothing. */}
+        <Tooltip><TooltipTrigger asChild><button type="button" className="doan-icon-button doan-docs-find" aria-label="Find in document" aria-expanded={findOpen} disabled={!shown.url} onClick={onFind}>
           <Search aria-hidden="true" /></button></TooltipTrigger><TooltipContent>Find in document</TooltipContent></Tooltip>
         <IconTip label="Hide documents" shortcut={keyLabel("⇧⌘D")}><button type="button" className="doan-icon-button doan-panel-hide" aria-label="Hide documents" aria-expanded={open} aria-controls={DOCUMENTS_PANEL_ID}
           aria-keyshortcuts={ariaKeys(DOCUMENTS_KEYS)} onClick={onHide}><PanelLeftClose aria-hidden="true" /></button></IconTip>
@@ -115,6 +116,11 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
   // The url whose page said ready, and a render asked before it did: a page whose listener was not up yet missed it.
   const ready = useRef<string | null>(null);
   const renderMissed = useRef(false);
+  // The iframe element that said ready, and a count that mounts a new one: Retry loads a page that never answered again.
+  const readyFrame = useRef<HTMLIFrameElement | null>(null);
+  const [loads, setLoads] = useState(0);
+  const silence = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(silence.current), [url, loads]);
   // One function for the panel's life: DocFindHost tells a disconnect from a later page's connect by it.
   const post = useRef((command: DocPageCommand) => frame.current?.contentWindow?.postMessage(command, "*")).current;
   const render = () => {
@@ -134,6 +140,7 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
       if (message === null || current.url === null) return;
       if (message.kind === "ready") {
         ready.current = current.url;
+        readyFrame.current = frame.current;
         // A find that is on goes to every page that starts listening (another document, or this one loaded again).
         current.findHost.connect(post);
         if (renderMissed.current) { renderMissed.current = false; post({ type: DOC_MESSAGE, kind: "render", rev: ++revs.current }); }
@@ -184,9 +191,26 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
 
   const unavailable = docBody(shown, pageState);
   const status = unavailable ? docStatus(unavailable, shown.path) : null;
-  const retry = () => { setRetrying(true); focusAfter.current = true; render(); };
+  const retry = () => {
+    setRetrying(true);
+    focusAfter.current = true;
+    if (readyFrame.current !== null && readyFrame.current === frame.current) render();
+    else { setPage({ url, state: null }); setLoads(count => count + 1); }
+  };
+  // A page that loaded but never said ready (its file 404'd or its script failed) fails with Retry instead of loading forever.
+  const loaded = () => {
+    const element = frame.current;
+    clearTimeout(silence.current);
+    if (element === null || readyFrame.current === element) return;
+    silence.current = setTimeout(() => {
+      if (readyFrame.current === element) return;
+      setPage({ url, state: "failed" });
+      setRetrying(false);
+      focusAfter.current = false;
+    }, READY_AFTER_LOAD_MS);
+  };
   return <div className="doan-docs-body">
-    {url !== null && <iframe key={url} ref={frame} className="doc-frame" title={shown.title} src={url} sandbox="allow-scripts" data-pending={pageState === "shown" ? undefined : ""} />}
+    {url !== null && <iframe key={`${loads}\n${url}`} ref={frame} onLoad={loaded} className="doc-frame" title={shown.title} src={url} sandbox="allow-scripts" data-pending={pageState === "shown" ? undefined : ""} />}
     {status ? <div className="canvas-status"><div className="canvas-status-block" role="alert"><AlertIcon size={20} /><h2>{status.title}</h2>
         {status.path && <p>{status.path.before}<code className="status-path">{status.path.code}</code>{status.path.after}</p>}
         {status.next && <p>{status.next}</p>}
@@ -195,6 +219,9 @@ function DocumentBody({ root, canvas, docs, shown, revision, onChoose, onCanvasL
     {findBar}
   </div>;
 }
+
+// The page says ready while its script runs, before load; this only bounds the message's trip.
+export const READY_AFTER_LOAD_MS = 2000;
 
 // The first read's line waits LOADING_DELAY_MS, as the app's other first-load lines do; its status region is drawn at once.
 function DocumentLoading() {
