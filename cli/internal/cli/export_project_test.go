@@ -12,6 +12,7 @@ import (
 
 	"github.com/SinhyeokKang/doan-design/cli/internal/export/exporttest"
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
+	"github.com/SinhyeokKang/doan-design/cli/internal/thumbnail"
 )
 
 func TestExportProjectName(t *testing.T) {
@@ -126,5 +127,27 @@ func TestExportPrototypeHasNoProjectImage(t *testing.T) {
 	exportRun(t, root, 0, canvas, "--frame", "a", "--prototype", "-o", filepath.Join(output, "proto.html"))
 	if page := readFile(t, output, "proto.html"); strings.Contains(page, "data:image/png") {
 		t.Error("a prototype file holds the project image")
+	}
+}
+
+// The CLI stores a small square, so a stored file past the stored cap is not its own: the crumb keeps the initial
+// and the export still succeeds.
+func TestExportLeavesTheInitialForAStoredFileOverTheCap(t *testing.T) {
+	var wide bytes.Buffer
+	if err := png.Encode(&wide, image.NewNRGBA(image.Rect(0, 0, thumbnail.StoredMaxSide+1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	padded := append(crumbPNG(t), make([]byte, thumbnail.StoredMaxBytes)...)
+	for name, data := range map[string][]byte{"wider than the side cap": wide.Bytes(), "larger than the byte cap": padded} {
+		t.Run(name, func(t *testing.T) {
+			root := filepath.Join(t.TempDir(), "standalone")
+			exporttest.Put(t, root, ".doan/config.json", `{"v":1}`)
+			if err := os.WriteFile(filepath.Join(root, ".doan", "thumbnail.png"), data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if header := exportedCrumb(t, root); strings.Contains(header, "<img") || !strings.Contains(header, "hue-") {
+				t.Errorf("a stored file over the cap does not leave the initial")
+			}
+		})
 	}
 }

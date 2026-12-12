@@ -14,9 +14,13 @@ import (
 )
 
 const (
-	// MaxBytes and MaxSide bound the source image; the app reads the stored file against the same limits.
+	// MaxBytes and MaxSide bound the source image.
 	MaxBytes = 20 << 20
 	MaxSide  = 8192
+	// StoredMaxBytes and StoredMaxSide bound the stored file when it is read back; the CLI writes Size px, so
+	// anything larger was not written by it.
+	StoredMaxBytes = 1 << 20
+	StoredMaxSide  = 1024
 	// Size is the stored square's side in pixels.
 	Size = 256
 )

@@ -121,6 +121,11 @@ func TestThumbnailPNG(t *testing.T) {
 	huge := append([]byte(nil), valid...)
 	binary.BigEndian.PutUint32(huge[16:], 30000)
 	binary.BigEndian.PutUint32(huge[20:], 30000)
+	wide := append([]byte(nil), valid...)
+	binary.BigEndian.PutUint32(wide[16:], thumbnail.StoredMaxSide+1)
+	edge := append([]byte(nil), valid...)
+	binary.BigEndian.PutUint32(edge[16:], thumbnail.StoredMaxSide)
+	binary.BigEndian.PutUint32(edge[20:], thumbnail.StoredMaxSide)
 	for _, c := range []struct {
 		name string
 		data []byte
@@ -131,7 +136,10 @@ func TestThumbnailPNG(t *testing.T) {
 		{"a JPEG, which export never embeds", jpg.Bytes(), int64(jpg.Len()), false},
 		{"a truncated header", valid[:20], 20, false},
 		{"a header over the side limit", huge, int64(len(huge)), false},
-		{"a PNG over the byte limit", valid, thumbnail.MaxBytes + 1, false},
+		{"a PNG over the stored byte cap", valid, thumbnail.StoredMaxBytes + 1, false},
+		{"a PNG at the stored byte cap", valid, thumbnail.StoredMaxBytes, true},
+		{"a header over the stored side cap", wide, int64(len(wide)), false},
+		{"a header at the stored side cap", edge, int64(len(edge)), true},
 		{"empty", nil, 0, false},
 		{"text", []byte("<svg></svg>"), 11, false},
 	} {
@@ -160,7 +168,7 @@ func TestReadThumbnail(t *testing.T) {
 		"a JPEG":        write("a.png", []byte{0xFF, 0xD8, 0xFF, 0xE0}),
 		"a folder":      dir,
 		"empty file":    write("empty.png", nil),
-		"oversize file": write("big.png", append(append([]byte(nil), valid...), make([]byte, thumbnail.MaxBytes)...)),
+		"oversize file": write("big.png", append(append([]byte(nil), valid...), make([]byte, thumbnail.StoredMaxBytes)...)),
 	} {
 		if got := ReadThumbnail(path); got != nil {
 			t.Errorf("%s: read %d bytes, want none", name, len(got))

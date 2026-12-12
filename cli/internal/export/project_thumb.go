@@ -48,18 +48,21 @@ func projectThumbnail(m Meta) string {
 	return `<span class="shell-thumbnail hue-` + projectHue(m.Project) + `" aria-hidden="true">` + html.EscapeString(projectInitial(m.Project)) + `</span>`
 }
 
-// ThumbnailPNG reports whether data, size bytes on disk, is a PNG within the project image's limits; anything else
+// ThumbnailPNG reports whether data, size bytes on disk, is a PNG within the stored file's limits; anything else
 // leaves the page with the initial.
 func ThumbnailPNG(data []byte, size int64) bool {
+	if size > thumbnail.StoredMaxBytes {
+		return false
+	}
 	info, err := thumbnail.Inspect(data, size)
-	return err == nil && info.Format == "png"
+	return err == nil && info.Format == "png" && info.Width <= thumbnail.StoredMaxSide && info.Height <= thumbnail.StoredMaxSide
 }
 
 // ReadThumbnail returns the file at path when it is a regular file holding a usable PNG, else nil. A link is not
 // followed and the file may be outside the export root: it is the project's shared image.
 func ReadThumbnail(path string) []byte {
 	link, err := os.Lstat(path)
-	if err != nil || !link.Mode().IsRegular() || link.Size() > thumbnail.MaxBytes {
+	if err != nil || !link.Mode().IsRegular() || link.Size() > thumbnail.StoredMaxBytes {
 		return nil
 	}
 	f, err := os.Open(path)
@@ -70,7 +73,7 @@ func ReadThumbnail(path string) []byte {
 	if opened, err := f.Stat(); err != nil || !os.SameFile(link, opened) {
 		return nil
 	}
-	data, err := io.ReadAll(io.LimitReader(f, thumbnail.MaxBytes+1))
+	data, err := io.ReadAll(io.LimitReader(f, thumbnail.StoredMaxBytes+1))
 	if err != nil || !ThumbnailPNG(data, int64(len(data))) {
 		return nil
 	}
