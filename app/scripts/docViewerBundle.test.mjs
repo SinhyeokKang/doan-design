@@ -109,7 +109,8 @@ test("an exported document runs none of its markup and handles each kind of link
   expect(await frame.evaluate(() => ({
     ran: window.ran, scripts: document.querySelectorAll("#doc script, #doc [onerror]").length,
     images: [...document.querySelectorAll("#doc img")].map(img => img.getAttribute("src")?.slice(0, 14) ?? null),
-  }))).toEqual({ ran: undefined, scripts: 0, images: ["data:image/png", null] });
+    broken: [...document.querySelectorAll("#doc .doan-broken")].map(span => [span.textContent, span.querySelectorAll("svg").length]),
+  }))).toEqual({ ran: undefined, scripts: 0, images: ["data:image/png"], broken: [["b", 1]] });
 
   for (const text of ["listed", "unlisted", "js", "doc", "canvas"]) await frame.click(`text="${text}"`);
   await frame.click('text="top"');

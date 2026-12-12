@@ -94,9 +94,15 @@ test("renders the document with raw HTML as text and the folder's images only", 
   expect(await page.locator("#doc").textContent()).toContain("<script>");
   expect(await page.evaluate(() => (window as unknown as { ran?: boolean }).ran)).toBeUndefined();
   await page.waitForFunction(() => (document.querySelector("img[alt=shot]") as HTMLImageElement | null)?.naturalWidth === 1);
-  // Inside the folder but outside the served scope: the server's 404, a broken image.
-  await page.waitForFunction(() => { const img = document.querySelector("img[alt=unserved]") as HTMLImageElement | null; return img !== null && img.complete && img.naturalWidth === 0; });
-  expect(await page.locator("img[alt=away]").getAttribute("src")).toBeNull();
+  // Inside the folder but outside the served scope (the server's 404) and refused: the image-off icon and the alt text.
+  await page.waitForFunction(() => document.querySelector("img[alt=unserved]") === null);
+  expect(await page.locator("#doc img").evaluateAll(imgs => imgs.map(img => img.getAttribute("alt")))).toEqual(["shot"]);
+  const broken = page.locator("#doc .doan-broken");
+  expect(await broken.allTextContents()).toEqual(expect.arrayContaining(["unserved", "away"]));
+  expect(await broken.first().evaluate(span => {
+    const icon = span.querySelector("svg")!;
+    return { display: getComputedStyle(span).display, color: getComputedStyle(span).color, icon: [icon.getBoundingClientRect().width, getComputedStyle(icon).color] };
+  })).toEqual({ display: "inline-flex", color: "rgb(82, 82, 82)", icon: [16, "rgb(95, 95, 95)"] });
   expect(await page.locator("input[type=checkbox]").isDisabled()).toBe(true);
   // The CSP refuses style attributes, so alignment comes from data-align and doc.css.
   expect(await page.locator("td").evaluateAll(cells => cells.map(cell => getComputedStyle(cell).textAlign))).toEqual(["left", "center", "right"]);
