@@ -102,7 +102,7 @@ export function turnPrompt(anchors: readonly Anchor[], text: string, scope: { ro
     OPEN_GUIDANCE,
     LINK_GUIDANCE,
     CONTROL_GUIDANCE,
-    "After editing, make `doan check <edited canvas, CSS and config paths> --json` pass.",
+    "After editing, make `doan check <edited canvas, CSS, document and config paths> --json` pass.",
     ...(extras.handoff === "person" ? [HANDOFF_GUIDANCE] : extras.handoff === "received" ? [RECEIVED_GUIDANCE] : []),
   ].join("\n\n");
 }
@@ -128,7 +128,7 @@ export function handoffPrompt(text: string, scope: { root: string; canvas?: Canv
     OPEN_GUIDANCE,
     LINK_GUIDANCE,
     CONTROL_GUIDANCE,
-    "After editing, make `doan check <edited canvas, CSS and config paths> --json` pass.",
+    "After editing, make `doan check <edited canvas, CSS, document and config paths> --json` pass.",
     ...(extras.handoff ? [RECEIVED_GUIDANCE] : []),
   ].join("\n\n");
 }
