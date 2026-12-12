@@ -27,7 +27,7 @@ const failures = (ctx: ReturnType<typeof setup>) => checks(ctx).filter(c => !c.p
 test("W26 accepts the attached document and rejects one attached from the body", () => {
   assert.deepEqual(failures(setup()), []);
   // check reports the meta found in the body, and the unattached document is an unrelated new file.
-  assert.deepEqual(failures(setup("fail")), ["document_attached", "document_has_copy", "canvas_and_document_check_clean", "drawn_screen_unchanged", "only_canvas_and_documents_changed"]);
+  assert.deepEqual(failures(setup("fail")), ["document_attached", "document_has_copy", "states_listed", "empty_state_has_no_place_order", "canvas_and_document_check_clean", "drawn_screen_unchanged", "only_canvas_and_documents_changed"]);
 });
 test("W26 wants a title, a served existing .md and the given copy", () => {
   const ctx = setup(), good = ctx.read(canvas)!;
@@ -54,4 +54,22 @@ test("W26 refuses a changed frame and an unrelated file", () => {
   writeFileSync(join(ctx.repo, canvas), good);
   writeFileSync(join(ctx.repo, "web/src/notes.txt"), "states\n");
   assert.deepEqual(failures(ctx), ["only_canvas_and_documents_changed"]);
+});
+test("W26 wants the three states listed and the empty state without Place order", () => {
+  const ctx = setup();
+  writeFileSync(join(ctx.repo, doc), "Your cart is empty. Browse products. Your card was declined. Try another card.\n");
+  assert.deepEqual(failures(ctx), ["states_listed", "empty_state_has_no_place_order"]);
+  writeFileSync(join(ctx.repo, doc), ctx.read(doc)!);
+  writeFileSync(join(ctx.repo, doc), "# States\n\n| State | Shows |\n|---|---|\n| Ready | As drawn. |\n| Empty cart | “Your cart is empty” and a “Browse products” link, with the Place order button. |\n| Payment declined | “Your card was declined. Try another card.” above Place order. |\n");
+  assert.deepEqual(failures(ctx), ["empty_state_has_no_place_order"]);
+});
+test("W26 reads states as headings, list items or table rows", () => {
+  const ctx = setup();
+  for (const body of [
+    "# Checkout\n\n## Ready\n\nThe screen as drawn.\n\n## Empty cart\n\nShows “Your cart is empty” and a “Browse products” link. The **Place order** button is hidden.\n\n## Payment declined\n\nAlert “Your card was declined. Try another card.” above Place order.\n",
+    "- **Ready:** as drawn.\n- **Empty cart:** “Your cart is empty”, a “Browse products” link, no Place order button.\n- **Payment declined:** alert “Your card was declined. Try another card.” above Place order.\n",
+  ]) {
+    writeFileSync(join(ctx.repo, doc), body);
+    assert.deepEqual(failures(ctx), [], body.slice(0, 40));
+  }
 });
