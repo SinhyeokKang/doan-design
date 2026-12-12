@@ -135,9 +135,11 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
   function paintMarks() {
     // While Option is held the hover is the measurement's target: it shows, solid, only with a
     // selection to measure from (the app's drawMarks).
-    const measuring = marks.alt && marks.selected !== null && marks.hover !== null;
+    // The held Z's board takes no hover, as the app's capture layer (shell.js data-zoom).
+    const hover = board.dataset.zoom === undefined ? marks.hover : null;
+    const measuring = marks.alt && marks.selected !== null && hover !== null;
     setBox($("selected-mark"), marks.selected);
-    setBox($("hover-mark"), marks.alt && !measuring ? null : marks.hover);
+    setBox($("hover-mark"), marks.alt && !measuring ? null : hover);
     $("selected-mark").classList.toggle("measuring", measuring);
     $("hover-mark").classList.toggle("measuring", measuring);
   }
@@ -420,7 +422,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
   document.addEventListener("focusin", event => { if (event.target !== canvas) endDrag(); });
   document.addEventListener("pointerdown", event => {
     if (!menu.contains(event.target) && !trigger.contains(event.target)) closeMenu(false);
-    if (event.button === 0 && !event.ctrlKey && board.contains(event.target) && !panTold) command("inspect-clear-text");
+    if (event.button === 0 && !event.ctrlKey && board.contains(event.target) && !panTold && board.dataset.zoom === undefined) command("inspect-clear-text");
   });
   board.addEventListener("click", event => {
     if (panTold || event.button !== 0 || event.ctrlKey || event.altKey) return;
@@ -553,6 +555,7 @@ function mountViewerInspector(canvas, board, popupOpenNow, onSelection, onListen
       mode(false, "reload");
     },
     menuOpen() { return !menu.hidden; },
+    zoomed() { paintMarks(); },
     pan(on) {
       syncInputWindow(on);
       if (inputMarker) command("inspect-input", { input: inputMarker.name });
