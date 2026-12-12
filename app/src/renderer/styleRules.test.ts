@@ -50,7 +50,7 @@ describe("small corners read the radius steps", () => {
   test("project thumbnails take a quarter of their side from one rule", () => {
     expect(rule(styles, ".shell-thumbnail")).toContain("border-radius: var(--radius-thumbnail);");
     expect(rule(styles, ":is(.home-project, .project-item) .shell-thumbnail")).not.toContain("border-radius");
-    expect(rule(styles, ".settings-title .project-settings-thumbnail.shell-thumbnail")).not.toContain("border-radius");
+    expect(rule(styles, ".project-settings-title-row > .project-image-well.shell-thumbnail")).not.toContain("border-radius");
   });
 });
 
@@ -92,5 +92,23 @@ describe("find highlights and the find bar", () => {
   test("the bar floats 16 px in from the board's top end, 360 wide or the board less 32, over the top column", () => {
     expect(rule(styles, ".doan-find")).toContain("z-index: 4;");
     expect(rule(styles, ".doan-find")).toContain("width: min(360px, calc(100% - 2 * var(--space-4)));");
+  });
+});
+
+// design.md 'renderer — 표시' and 'ImageWell': one image rule for every thumbnail; the well's drag highlight survives
+// forced colours (POSTMORTEM 2026-11-26), and an unavailable or busy well never shows the edit mark.
+describe("project image", () => {
+  test("an image fills its thumbnail with the panel behind transparent parts", () => {
+    expect(rule(styles, ".shell-thumbnail.has-image")).toBe("background: var(--surface-panel);");
+    expect(rule(styles, ".shell-thumbnail.has-image > img")).toContain("object-fit: cover;");
+  });
+  test("the well's drag outline turns into a Highlight border under forced colours", () => {
+    expect(styles).toContain("@media (forced-colors: active) { .project-image-well.is-drop { outline: 2px solid Highlight; } }");
+  });
+  test("the dim and Pencil show on hover, keyboard focus, an accepted drag and an open menu, never while unavailable", () => {
+    expect(rule(styles, '.project-image-well:is(:hover, :focus-visible, .is-drop, [aria-expanded="true"]):not([aria-disabled="true"]) .project-image-cover')).toBe("visibility: visible;");
+  });
+  test("the image menu's icons are 16 px in the subtle ink, so its rows stay 32 px", () => {
+    expect(rule(styles, ".project-image-menu .doan-menu-item > svg")).toBe("flex: none; width: var(--size-icon); height: var(--size-icon); color: var(--text-subtle);");
   });
 });

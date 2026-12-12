@@ -695,3 +695,87 @@ describe("conversation search and wait", () => {
     expect((await wait(tools.get("doan_wait_conversation")!.handler)).structuredContent).toEqual({ status: "blocked", error: { code: "conversation_not_found" } });
   });
 });
+
+// The project image through the Project Settings workflow (doan_change_project_config thumbnail_set / thumbnail_clear).
+describe("project image control", () => {
+  const CONFIG = { kind: "config", root: "/repo", tokenCss: "", serve: [], changed: false };
+  const IMAGE = { kind: "available", root: "/main", path: "/main/.doan/thumbnail.png" };
+  const host = (hash: string | undefined, imagePath = vi.fn((_root: string, path: string) => path.startsWith("/") ? path : `/repo/${path}`)) => ({
+    entries: () => [{ path: "/repo", kind: "list", projectImage: { ...IMAGE, ...(hash ? { hash } : {}) } }],
+    settings: { config: vi.fn(async () => CONFIG) }, attachments: { imagePath },
+  }) as unknown as Partial<ControlHost>;
+  const read = async (hash: string | undefined) => {
+    const { tools } = registered(host(hash));
+    const result = (await call(tools.get("doan_read_project_config")!.handler, { root: "/repo", limit: 12 })).structuredContent;
+    return JSON.parse((result.items as { json: string }[]).map(record => record.json).join("")) as { thumbnail: unknown; expectedState: string };
+  };
+
+  it("reads whether the project image is there and where it is", async () => {
+    expect((await read("h1")).thumbnail).toEqual({ present: true, path: "/main/.doan/thumbnail.png" });
+    expect((await read(undefined)).thumbnail).toEqual({ present: false, path: "/main/.doan/thumbnail.png" });
+  });
+
+  it("counts the image in expectedState, so a change made meanwhile is state_changed", async () => {
+    const before = (await read("h1")).expectedState;
+    expect((await read("h2")).expectedState).not.toBe(before);
+    const { tools, operations } = registered(host("h2"));
+    expect((await call(tools.get("doan_change_project_config")!.handler, { root: "/repo", expectedState: before, change: { kind: "thumbnail_clear" } })).structuredContent)
+      .toEqual({ status: "blocked", error: { code: "state_changed" } });
+    expect(operations.request).not.toHaveBeenCalled();
+  });
+
+  it("sends the checked, resolved path and checks it again when the page starts the write", async () => {
+    const expectedState = (await read("h1")).expectedState, imagePath = vi.fn((_root: string, path: string) => path.startsWith("/") ? path : `/repo/${path}`);
+    const { tools, operations } = registered(host("h1", imagePath));
+    operations.request.mockReturnValue({ operationId: "op", status: "accepted" });
+    await call(tools.get("doan_change_project_config")!.handler, { root: "/repo", expectedState, change: { kind: "thumbnail_set", path: "art/cover.png" } });
+    expect(imagePath).toHaveBeenCalledExactlyOnceWith("/repo", "art/cover.png");
+    const [, action, execute, afterTurn, admit] = operations.request.mock.calls[0]! as [unknown, unknown, unknown, boolean, () => void];
+    expect(action).toEqual({ kind: "project_config", root: "/repo", expectedState, change: { kind: "thumbnail_set", path: "/repo/art/cover.png" } });
+    expect(execute).toBeUndefined(); expect(afterTurn).toBe(true);
+    admit();
+    expect(imagePath).toHaveBeenLastCalledWith("/repo", "/repo/art/cover.png");
+    imagePath.mockImplementation(() => { throw new Error("file_link"); });
+    expect(admit).toThrow("file_link");
+  });
+
+  it("clears without a path", async () => {
+    const expectedState = (await read("h1")).expectedState;
+    const { tools, operations } = registered(host("h1"));
+    operations.request.mockReturnValue({ operationId: "op", status: "accepted" });
+    await call(tools.get("doan_change_project_config")!.handler, { root: "/repo", expectedState, change: { kind: "thumbnail_clear" } });
+    expect(operations.request.mock.calls[0]![1]).toEqual({ kind: "project_config", root: "/repo", expectedState, change: { kind: "thumbnail_clear" } });
+    expect(operations.request.mock.calls[0]![4]).toBeUndefined();
+  });
+
+  it.each(["file_outside_project", "file_withheld", "file_link", "file_missing", "file_unreadable", "image_unsupported"])("refuses a path the check refuses as %s, before any request", async code => {
+    const expectedState = (await read("h1")).expectedState;
+    const { tools, operations } = registered(host("h1", vi.fn(() => { throw new Error(code); })));
+    expect((await call(tools.get("doan_change_project_config")!.handler, { root: "/repo", expectedState, change: { kind: "thumbnail_set", path: "x.png" } })).structuredContent)
+      .toEqual({ status: "blocked", error: { code } });
+    expect(operations.request).not.toHaveBeenCalled();
+  });
+
+  it.each([{ kind: "unavailable", reason: "mainNotSetUp", main: "/main" }, { kind: "unavailable", reason: "mainEmpty" }, undefined])("refuses a project image change at once when the image cannot change (%o)", async projectImage => {
+    const imagePath = vi.fn();
+    const unavailable = { entries: () => [{ path: "/repo", kind: "list", ...(projectImage ? { projectImage } : {}) }], settings: { config: vi.fn(async () => CONFIG) }, attachments: { imagePath } } as unknown as Partial<ControlHost>;
+    const { tools, operations } = registered(unavailable);
+    const read = (await call(tools.get("doan_read_project_config")!.handler, { root: "/repo", limit: 12 })).structuredContent;
+    const expectedState = (JSON.parse((read.items as { json: string }[]).map(record => record.json).join("")) as { expectedState: string }).expectedState;
+    for (const change of [{ kind: "thumbnail_set", path: "cover.png" }, { kind: "thumbnail_clear" }])
+      expect((await call(tools.get("doan_change_project_config")!.handler, { root: "/repo", expectedState, change })).structuredContent).toEqual({ status: "blocked", error: { code: "image_unavailable" } });
+    expect(imagePath).not.toHaveBeenCalled(); expect(operations.request).not.toHaveBeenCalled();
+  });
+
+  it("says to use it only when the person asks, which files it takes, and where the image goes", () => {
+    const { tools } = registered();
+    const change = tools.get("doan_change_project_config")!.config.description;
+    expect(change).toContain("Only when the person asks for a project image");
+    expect(change).toContain("PNG, JPEG, WebP or GIF");
+    expect(change).toContain("inside the project or its linked sources");
+    expect(change).toContain("relative to the project or absolute");
+    expect(change).toContain(".doan/thumbnail.png");
+    for (const code of ["file_outside_project", "file_withheld", "file_link", "file_missing", "file_unreadable", "image_unsupported", "image_unavailable"]) expect(change).toContain(code);
+    expect(tools.get("doan_read_project_config")!.config.description).toContain("project image");
+  });
+});

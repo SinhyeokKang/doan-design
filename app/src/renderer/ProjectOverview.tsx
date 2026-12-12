@@ -48,7 +48,7 @@ import { projectConversationMenu } from "./overviewConversation";
 import { entryTarget, type ListView, type OverviewRun } from "./overviewRun";
 import { worktreeSwitchModel } from "./worktreeSwitchModel";
 import { WorktreeSwitch } from "./WorktreeSwitch";
-import { projectHue, projectInitial } from "./shellNavigation";
+import { ProjectImageThumb } from "./ProjectImageThumb";
 import type { SettingsTarget } from "./settingsSections";
 import { threadItems, withSending } from "./threadItems";
 import { stopBackground, threadTurn, turnOf } from "./turnStatus";
@@ -57,6 +57,7 @@ import { CommandCardNotice, focusPicker } from "./ComposerParts";
 import type { ComposerChoice } from "./rememberChoice";
 import { dropAttachment } from "./conversationStore";
 import { NameTip } from "./NameTip";
+import { imageRoot } from "./projectImageRules";
 import { ListedGrace, listedTitle } from "./canvasCardText";
 
 // The project conversation screen. OverviewRun decides which conversation shows; this component draws it and makes the calls to
@@ -386,7 +387,7 @@ export function ProjectOverview(props: ProjectOverviewProps) {
   return <section className="ov ov-main" role="region" aria-label="Overview">
     <header className="ov-head panel-fade-head">
       <span className="ov-project">
-        <span className={`shell-thumbnail hue-${projectHue(project)}`} aria-hidden="true">{projectInitial(project)}</span>
+        <ProjectImageThumb name={project} root={imageRoot(props.worktrees, root)} />
         <NameTip text={project}><span className="ov-project-name">{project}</span></NameTip>
         {worktrees && <WorktreeSwitch model={worktrees} onWorktree={props.onWorktree} handOffFocus
           recovery={{ action: props.onAction, projectSettings: props.onProjectSettings }} />}
