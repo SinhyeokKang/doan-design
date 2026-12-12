@@ -24,7 +24,7 @@
 | 문서 없는 캔버스에 `panels`의 `documents`·`documentsWidth` | conductor 판단 — `documents: true`처럼 `doc_not_attached`로 막는다 |
 | 대화 패널 옆 docked buddy | conductor 판단 — Viewing 줄이 있으면 buddy가 큐 메시지 때처럼 비켜선다(출시된 패턴) |
 | develop 병합 | lead: #617이 `styles.css` 등을 바꿨다. S1-UI 통합 뒤 `origin/develop`을 병합한다. guide는 develop에서 예산이 꽉 찼으므로 project-thumbnail PR이 들어온 뒤 맞춘다 |
-| eval의 Codex | 사용자: Codex 없이 진행한다. Orca 세션의 Codex 프로필이 eval 모델을 못 쓰는 plan이라 Codex 실행과 Codex judge는 돌리지 않은 것으로 기록한다. `~/.codex`는 쓰지 않는다. Claude 실행은 judge 없이 check 결과로 기록한다 |
+| eval의 Codex | lead(사용자 지시): 모든 eval은 Claude만 돌리고 Claude가 judge한다(`--agents claude`). runner 기본값을 바꾸는 develop 변경이 들어오면 병합하고, 1단계 round의 judge를 다시 받는다. 이전 결정: 사용자가 Codex 없이 진행하라고 했다. Orca 세션의 Codex 프로필이 eval 모델을 못 쓰는 plan이라 Codex 실행과 Codex judge는 돌리지 않은 것으로 기록한다. `~/.codex`는 쓰지 않는다. Claude 실행은 judge 없이 check 결과로 기록한다 |
 | 모델 | Claude만(Opus ≤ medium, Sonnet ≤ high). 계열 교차 없음 |
 
 ## Batch
@@ -62,6 +62,7 @@ batch마다 독립 `/code-review` 워커(Opus medium, 보고만)를 둔다.
 - S1-APP 통합: `05cbdda87`..`482a2644c`(9커밋). 리뷰 1회(🔴 0, 🟡 6 → 수정 라운드 1에서 모두 고침). 통합 HEAD `/verify`: app-test에서 3건 실패. `quickOpen`·`acpRunner`는 따로 돌리면 통과한다. `playSession.pixels`의 quit 테스트는 따로 돌려도 가끔 실패하는데, S1-APP이 `cbba9e153`에서도 같은 비율로 실패함을 확인했다(기존 결함, BACKLOG 후보). build는 따로 통과했다.
 - S1-UI 통합: `6465e391b`..`e498cc039`(7커밋). 리뷰 1회(🔴 0, 🟡 3 → 수정 라운드 1; 🟡3은 재현되지 않아 실측 테스트로 고정). 라운드 2에서 문서 페이지를 Geist로(CSP `font-src` 번들 경로만). cherry-pick 때 `doc.css` 머리 주석 충돌을 합쳐 풀었다. `origin/develop`(#617) 병합 `ddc2b7579`. 통합 HEAD `/verify` PASS(app-test 22418/22418, guide 용량 테스트 포함).
 - S1-RT(`d66a76fb2`): 133 PASS, 1 FAIL(제목 메뉴가 열린 채 ⇧⌘D로 접으면 메뉴가 남는다), BLOCKED 3: 앱이 꺼진 상태의 `open --doc` bootstrap(실제 앱을 띄워야 한다), 보낸 메시지의 Viewing과 재개 뒤 표시(로그인된 대화가 필요하다), `doan_change_panels`·`doan_get_view` 실제 앱(같은 이유, `/control-eval`이 덮는다). FAIL과 거절 링크 모양은 S1-FIX가 고친다.
+- S1-FIX 통합 `287084628`..`96c4f07b6`. S1-RT 재실행(`96c4f07b6`): 139 PASS, 0 FAIL, BLOCKED 3(위와 같다). 증거는 `.scratch/orch/rt-s1/`.
 - 거절한 scheme 링크 모양: conductor 판단 — spec 4 "모든 링크는 같은 모양"에 따라 `href` 없는 링크 모양으로 그린다(지금은 markdown 원문 글자로 남는다).
 - 패널이 열려도 보드 카메라는 다시 맞추지 않는다: 출시된 사이드바 토글과 같다(S1-RT 관찰, 받아들인다).
 - 리뷰가 남긴 한계(BACKLOG 후보): 960 창에서 문서 패널 0–36px, NFC/NFD 이름이 다른 `.md` 링크는 거절, 문서 경로의 폴더를 읽을 수 없으면 `doan check` 전체 실패, macOS 이름에 `:`가 든 문서는 `active`에서 `doc: null`.
