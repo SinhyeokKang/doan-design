@@ -25,6 +25,7 @@ import type { McpService, McpSnapshot } from "./mcpConnectors/service";
 import type { ModelCatalog } from "./conversation/models";
 import type { SkillCatalog } from "./conversation/skills";
 import type { FolderEntry } from "./view";
+import type { StaticFrame } from "./frameCap";
 import type { ProjectImage } from "./projectImage";
 import { sidebarSortPath, sortShown } from "./sidebarSortPath";
 import type { HtmlFingerprint } from "./seenFingerprint";
@@ -190,7 +191,7 @@ function chunks(key: string, value: unknown, seq?: number): RecordChunk[] {
 export class AppControl {
   private conversations = new ControlPages<Row>();
   private records = new ControlPages<RecordChunk>();
-  private canvases = new ControlPages<{ root: string; path: string; id?: string; width?: number; frames?: { id: string; title?: string }[]; unseen?: string; fingerprint: string | null }>();
+  private canvases = new ControlPages<{ root: string; path: string; id?: string; width?: number; frames?: StaticFrame[]; unseen?: string; fingerprint: string | null }>();
   readonly reads = new ControlReads();
   constructor(readonly host: ControlHost) {}
 
