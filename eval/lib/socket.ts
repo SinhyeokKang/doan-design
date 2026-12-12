@@ -22,9 +22,12 @@ const only = (v: Obj, keys: string[], required: string[]) => Object.keys(v).ever
 // JSON Schema maxLength counts code points.
 const str = (v: unknown, min = 0, max = Infinity) => typeof v === "string" && [...v].length >= min && [...v].length <= max;
 
+// schema/runtime.v1.schema.json's socket pattern: an absolute POSIX path, or the Windows pipe \\.\pipe\doan-<32 hex>.
+const RUNTIME_SOCKET = /^(\/|\\\\\.\\pipe\\doan-[0-9a-f]{32}$)/;
+
 export function validRuntimeFile(v: unknown): boolean {
   return isObj(v) && only(v, ["v", "socket", "token"], ["v", "socket", "token"]) && v.v === 1
-    && typeof v.socket === "string" && v.socket.startsWith("/") && typeof v.token === "string" && /^[0-9a-f]{64}$/.test(v.token);
+    && typeof v.socket === "string" && RUNTIME_SOCKET.test(v.socket) && typeof v.token === "string" && /^[0-9a-f]{64}$/.test(v.token);
 }
 
 export function validRequest(v: unknown): boolean {

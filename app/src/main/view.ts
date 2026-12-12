@@ -5,6 +5,7 @@ import type { FolderState } from "./folderState";
 import { capFrames, type StaticFrame } from "./frameCap";
 import { latestChange } from "./latestChange";
 import type { StorageFacts } from "./storage";
+import type { ProjectImage } from "./projectImage";
 
 // What the renderer gets over IPC. Main narrows the CLI's `canvases` here so the
 // renderer never handles `unknown` and never sees fields it does not show.
@@ -56,7 +57,8 @@ export interface GitInfo {
 
 // `lastCommon`: the last project key seen (`projectKey` in renderer/homeCards.ts), kept while the row is not a list. `autoRegistered`: a worktree the app
 // registered for a terminal agent (ARCHITECTURE §7 `auto-folders.json`); the renderer hides it while not a list.
-export type FolderEntry = { path: string; lastCommon?: string; autoRegistered?: true } & (
+// `projectImage`: from the folder's root facts (shell.ts `withImage`); absent while it has none.
+export type FolderEntry = { path: string; lastCommon?: string; autoRegistered?: true; projectImage?: ProjectImage } & (
   | { kind: "loading" }
   // `servedRev` is bumped whenever a served file changed; the renderer reloads an open canvas on a new value. `changedAt`
   // is the newest canvas mtime; `storage`/`storageReason` are absent from an older doan.

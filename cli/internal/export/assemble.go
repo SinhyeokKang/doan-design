@@ -31,6 +31,8 @@ type Meta struct {
 	// External is how many internet URLs the inlined canvas still loads (Inline's External), which the CLI reports
 	// as `external`. The general Export carries it for the player's download toast (canvas viewer only).
 	External int
+	// Thumbnail is the project image as stored, a PNG within ThumbnailPNG's limits; empty draws the initial (canvas viewer only).
+	Thumbnail []byte
 }
 
 var byteOrderMark = []byte("\xef\xbb\xbf")
@@ -85,8 +87,7 @@ func Assemble(m Meta, c canvas.Canvas, canvasHTML []byte) ([]byte, error) {
 		"{{NAME}}":    html.EscapeString(m.Name),
 		"{{WIDTH}}":   strconv.Itoa(m.Width),
 		"{{PROJECT}}": html.EscapeString(m.Project),
-		"{{INITIAL}}": html.EscapeString(projectInitial(m.Project)),
-		"{{HUE}}":     projectHue(m.Project),
+		"{{THUMB}}":   projectThumbnail(m),
 		// json.Marshal writes every "<" as <, so the value can neither end the
 		// script element nor open an HTML comment.
 		"{{META}}":   string(meta),
@@ -421,7 +422,7 @@ func fillPage(shell string, values map[string]string, srcdoc [][]byte) []byte {
 
 const srcdocKey = "{{SRCDOC}}"
 
-var placeholders = []string{"{{PROJECT}}", "{{INITIAL}}", "{{HUE}}", "{{NAME}}", "{{WIDTH}}", "{{META}}", "{{FONT}}", "{{STYLE}}", "{{SCRIPT}}", srcdocKey}
+var placeholders = []string{"{{PROJECT}}", "{{THUMB}}", "{{NAME}}", "{{WIDTH}}", "{{META}}", "{{FONT}}", "{{STYLE}}", "{{SCRIPT}}", srcdocKey}
 
 // fillShell walks shell once and, like strings.Replacer, never rescans a value, so a canvas or name that
 // contains a placeholder is not expanded.

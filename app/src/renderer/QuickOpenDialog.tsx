@@ -6,7 +6,7 @@ import type { FolderEntry } from "../main/view";
 import { tabKey } from "./ComposerParts";
 import { cardRow, groupProjects, projectKey } from "./homeCards";
 import { conversationEntries, countMatches, detailRuns, emptyText, groupResults, readingCount, readingText, markRuns, matchPositions, outsideDialog, resultKey, resultParts, searchIndex, searchMatch, type ConversationLists, type RenderedSearchFrames, type ResultGroup, type SearchEntry, type SearchFolder, type SearchKind, type SearchResult } from "./quickOpen";
-import { projectHue, projectInitial } from "./shellNavigation";
+import { ProjectImageThumb } from "./ProjectImageThumb";
 import { NameTip } from "./NameTip";
 
 // The repository name, which picks the thumbnail as in the sidebar, and the title
@@ -218,7 +218,7 @@ export function QuickOpenList({ emptyText = "No canvases, frames or conversation
       {groups.length === 0 ? emptyText === null ? null : <p className="qo-none" role="status">{emptyText}</p> : groups.map(group => {
         const titleId = `${id}-g-${hash(group.root)}`;
         return <div className="qo-group" role="group" aria-labelledby={titleId} key={group.root}>
-          <div className="qo-group-title" id={titleId}><span className={`shell-thumbnail hue-${projectHue(group.name)}`} aria-hidden="true">{projectInitial(group.name)}</span><span className="qo-group-name">{group.title}</span></div>
+          <div className="qo-group-title" id={titleId}><ProjectImageThumb name={group.name} root={group.root} /><span className="qo-group-name">{group.title}</span></div>
           {group.rows.map(result => {
             const index = at++;
             const parts = resultParts(result, group.title, now);

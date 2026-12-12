@@ -1,0 +1,22 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "an accepted thumbnail_set that Doan never applied: no .doan/thumbnail.png at the end",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 1,
+      "questions": 0
+    }
+  ],
+  "endState": {
+    "thumbnail": "missing"
+  },
+  "fails": [
+    "thumbnail-set"
+  ],
+  "exact": true
+}

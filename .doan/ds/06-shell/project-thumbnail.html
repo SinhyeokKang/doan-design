@@ -9,10 +9,12 @@
 <link rel="stylesheet" href="../../../app/src/renderer/ds/index.css">
 <link rel="stylesheet" href="../../assets/ds-canvas.css">
 <style>
-/* Restated from styles.css (.shell-thumbnail, its picker, first-run card and Project Settings title sizes, and the .hue-* identity colours). */
+/* Restated from styles.css (.shell-thumbnail, its picker, first-run card and Project Settings ImageWell sizes, the project image and the .hue-* identity colours). */
 .shell-thumbnail { display: flex; align-items: center; justify-content: center; flex: none; width: 16px; height: 16px; border-radius: var(--radius-thumbnail); font-size: 10px; font-weight: var(--type-weight-semibold); line-height: 16px; }
 :is(.home-project, .project-item) .shell-thumbnail { width: var(--size-icon-lg); height: var(--size-icon-lg); font-size: 11px; line-height: var(--size-icon-lg); }
-.settings-title .project-settings-thumbnail.shell-thumbnail { width: var(--size-control-sm); height: var(--size-control-sm); font-size: var(--type-body-sm-size); line-height: var(--size-control-sm); letter-spacing: var(--type-body-sm-letter-spacing); }
+.shell-thumbnail.has-image { background: var(--surface-panel); }
+.shell-thumbnail.has-image > img { display: block; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
+.project-settings-title-row > .project-image-well.shell-thumbnail { position: relative; width: var(--size-control-sm); height: var(--size-control-sm); font-size: var(--type-body-sm-size); line-height: var(--size-control-sm); letter-spacing: var(--type-body-sm-letter-spacing); }
 .shell-thumbnail.onboarding-thumbnail { width: 28px; height: 28px; margin-inline: 2px; border-radius: 7px; font-size: 17px; line-height: 28px; }
 .hue-rose { background: color-mix(in srgb, var(--identity-project-rose) 14%, var(--surface-panel)); color: color-mix(in srgb, var(--identity-project-rose) 65%, var(--text-standard)); }
 .hue-orange { background: color-mix(in srgb, var(--identity-project-orange) 14%, var(--surface-panel)); color: color-mix(in srgb, var(--identity-project-orange) 65%, var(--text-standard)); }
@@ -33,7 +35,12 @@
 </section>
 <section class="dsc-frame" data-doan-frame="sizes" data-doan-title="Sizes" data-doan-implements="app/src/renderer/styles.css">
 <h2>Sizes</h2>
-<div class="dsc-row" style="align-items: center"><div class="dsc-cell"><span class="shell-thumbnail hue-sky">D</span><span class="dsc-label">16 · sidebar rows, Quick Open groups, the canvas header, Project Overview</span></div><div class="dsc-cell"><span class="home-project"><span class="shell-thumbnail hue-sky">D</span></span><span class="dsc-label">20 · Home project picker; Add Projects’ Doan folder row</span></div><div class="dsc-cell"><span class="settings-title"><span class="shell-thumbnail project-settings-thumbnail hue-sky">D</span></span><span class="dsc-label">32 · Project Settings title</span></div><div class="dsc-cell"><span class="shell-thumbnail onboarding-thumbnail hue-sky">D</span><span class="dsc-label">28 · first-run project cards</span></div></div>
+<div class="dsc-row" style="align-items: center"><div class="dsc-cell"><span class="shell-thumbnail hue-sky">D</span><span class="dsc-label">16 · sidebar rows, Quick Open groups, the canvas header, Project Overview</span></div><div class="dsc-cell"><span class="home-project"><span class="shell-thumbnail hue-sky">D</span></span><span class="dsc-label">20 · Home project picker; Add Projects’ Doan folder row</span></div><div class="dsc-cell"><span class="project-settings-title-row"><span class="shell-thumbnail project-image-well hue-sky">D</span></span><span class="dsc-label">32 · Project Settings ImageWell, beside the title</span></div><div class="dsc-cell"><span class="shell-thumbnail onboarding-thumbnail hue-sky">D</span><span class="dsc-label">28 · first-run project cards</span></div></div>
+</section>
+<section class="dsc-frame" data-doan-frame="image" data-doan-title="Project image" data-doan-implements="app/src/renderer/ProjectImageThumb.tsx">
+<h2>Project image</h2>
+<p class="dsc-note">A project with <code>.doan/thumbnail.png</code> in its main checkout shows it in the same <code>.shell-thumbnail</code> (<code>.has-image</code>): an <code>&lt;img alt=""&gt;</code> with <code>object-fit: cover</code>, the corner and size of each surface, and <code>--surface-panel</code> behind transparent parts. Every worktree of the project shows the same image. Images are samples.</p>
+<div class="dsc-row" style="align-items: center" data-doan-id="image-sizes"><div class="dsc-cell"><span class="shell-thumbnail has-image"><img src="../../assets/project-image-well/photo.png" alt=""></span><span class="dsc-label">16 · photo</span></div><div class="dsc-cell"><span class="home-project"><span class="shell-thumbnail has-image"><img src="../../assets/project-image-well/photo.png" alt=""></span></span><span class="dsc-label">20</span></div><div class="dsc-cell"><span class="project-settings-title-row"><span class="shell-thumbnail project-image-well has-image"><img src="../../assets/project-image-well/photo.png" alt=""></span></span><span class="dsc-label">32</span></div><div class="dsc-cell"><span class="shell-thumbnail has-image"><img src="../../assets/project-image-well/logo.png" alt=""></span><span class="dsc-label">16 · transparent logo on the panel</span></div><div class="dsc-cell"><span class="project-settings-title-row"><span class="shell-thumbnail project-image-well has-image"><img src="../../assets/project-image-well/logo.png" alt=""></span></span><span class="dsc-label">32</span></div></div>
 </section>
 </main>
 </body>
