@@ -182,7 +182,7 @@ func TestDocsScriptsAreSafeInline(t *testing.T) {
 
 // The doc page's CSP allows its scripts by hash, and the HTML parser turns CRLF into LF before the browser hashes them:
 // a CRLF checkout (Windows core.autocrlf) of the embedded files would block every script. .gitattributes keeps the
-// scripts, styles and pages LF; the third-party notices keep their licences' own bytes.
+// viewer files as committed; the third-party notices keep their licences' own bytes.
 func TestEmbeddedViewerCodeHasNoCarriageReturn(t *testing.T) {
 	entries, err := viewerFS.ReadDir("viewer")
 	if err != nil {
