@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { docMarkdownHtml } from "../src/main/docMarkdown.ts";
 import { docExternalLinks, externalUrl } from "../src/main/docLinks.ts";
 import { launchElectronDom } from "../runtime/electronDom.ts";
+import { buildDocBundle } from "../src/docPage/bundlePlugin.ts";
+import { noticePackages } from "./notices.mjs";
 
 const viewer = name => readFileSync(new URL(`../../cli/internal/export/viewer/${name}`, import.meta.url), "utf8");
 const fixture = JSON.parse(readFileSync(new URL("../../schema/fixtures/doc-export/cases.json", import.meta.url), "utf8"));
@@ -23,6 +27,40 @@ test("the exported mermaid has the ELK stub, not elkjs, and dompurify's notice u
   expect(notices).toMatch(/^dompurify [\d.]+ \(Apache-2\.0, chosen from MPL-2\.0 OR Apache-2\.0\)$/m);
   expect(notices).toContain("Apache License");
 });
+
+const named = file => new Set([...viewer(file).matchAll(/^(\S+) (\S+) \(/gm)].map(([, name, version]) => `${name}@${version}`));
+
+// Code bundled inside another package's dist (named by its source map) carries its own notice too.
+test("the exported mermaid's notices name the packages its dependencies bundled", () => {
+  const packages = named("docMermaid.notices.txt");
+  for (const pkg of ["langium@4.4.0", "chevrotain-allstar@0.5.0", "vscode-jsonrpc@9.0.3", "vscode-languageserver-protocol@3.18.4",
+    "vscode-languageserver-types@3.18.4", "vscode-languageserver-textdocument@1.0.15", "vscode-uri@3.1.0", "path-browserify@1.0.1",
+    "js-yaml@4.3.2", "fastdom@1.0.12"]) expect(packages, pkg).toContain(pkg);
+});
+
+test("a package bundled with no notice stops the generator", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "doan-notices-"));
+  try {
+    const host = join(dir, "node_modules", "host");
+    mkdirSync(join(host, "dist"), { recursive: true });
+    writeFileSync(join(host, "package.json"), JSON.stringify({ name: "host", version: "1.0.0", license: "MIT" }));
+    writeFileSync(join(host, "LICENSE"), "MIT");
+    writeFileSync(join(host, "dist", "a.mjs"), "export {};");
+    writeFileSync(join(host, "dist", "a.mjs.map"), JSON.stringify({ sources: ["../node_modules/.pnpm/unlisted@2.0.0/node_modules/unlisted/a.js"] }));
+    await expect(noticePackages([join(host, "dist", "a.mjs")])).rejects.toThrow(/host bundles unlisted@2\.0\.0.*Vendor its license/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// The app ships these two notices files for its document page and main's markdown converter (package.json extraResources).
+test("the app's document page holds only packages the shipped notices name", async () => {
+  const shipped = new Set([...named("docRender.notices.txt"), ...named("docMermaid.notices.txt")]);
+  const { moduleIds } = await buildDocBundle();
+  const packages = [...(await noticePackages(moduleIds)).keys()];
+  expect(packages).toEqual(expect.arrayContaining(["mermaid@12.4.1", "markdown-it@15.0.3", "langium@4.4.0"]));
+  expect(packages.filter(pkg => !shipped.has(pkg))).toEqual([]);
+}, 120_000);
 
 // Go's side of the same file is cli/internal/export/docmd_test.go.
 test("the renderer reads the shared document fixture as Go does", () => {

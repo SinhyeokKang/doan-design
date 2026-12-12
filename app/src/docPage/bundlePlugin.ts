@@ -14,7 +14,10 @@ export const ELK_STUB = { find: /^elkjs(\/.*)?$/, replacement: fileURLToPath(new
 
 // A module entry `doc.js` and its chunks (mermaid and its diagrams, imported only for a document with a diagram), each
 // named by one plain path segment for the table.
-export async function buildDocBundle(): Promise<{ scripts: Record<string, string>; "doc.css": string; "Geist.woff2": string }> {
+type DocBundleFiles = { scripts: Record<string, string>; "doc.css": string; "Geist.woff2": string };
+
+// With the module ids the chunks hold, whose packages' notices the app ships (docViewerBundle.test.mjs).
+export async function buildDocBundle(): Promise<{ files: DocBundleFiles; moduleIds: string[] }> {
   const result = await build({
     configFile: false,
     logLevel: "warn",
@@ -37,7 +40,8 @@ export async function buildDocBundle(): Promise<{ scripts: Record<string, string
     if (!/^[A-Za-z0-9_-]+\.js$/.test(chunk.fileName)) throw new Error(`document page chunk ${chunk.fileName} is not one plain path segment`);
     scripts[chunk.fileName] = chunk.code;
   }
-  return { scripts, "doc.css": await readFile(STYLE, "utf8"), "Geist.woff2": (await readFile(FONT)).toString("base64") };
+  const files = { scripts, "doc.css": await readFile(STYLE, "utf8"), "Geist.woff2": (await readFile(FONT)).toString("base64") };
+  return { files, moduleIds: chunks.flatMap(chunk => chunk.moduleIds) };
 }
 
 export function docBundlePlugin(): Plugin {
@@ -49,7 +53,7 @@ export function docBundlePlugin(): Plugin {
       this.addWatchFile(ENTRY);
       this.addWatchFile(STYLE);
       this.addWatchFile(FONT);
-      return `export default ${JSON.stringify(await buildDocBundle())};`;
+      return `export default ${JSON.stringify((await buildDocBundle()).files)};`;
     },
   };
 }
