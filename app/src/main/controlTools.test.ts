@@ -553,6 +553,23 @@ describe("the canvas path arguments of the document, export and Trash tools", ()
   });
 });
 
+describe("frame hierarchy in the canvas and prototype tools", () => {
+  it("lists each frame's number and its parent's index in the same list, with no parent at top level", async () => {
+    const frames = [{ id: "survey", number: "1" }, { id: "form", title: "Form", parent: 0, number: "1.1" }, { id: "done", parent: 1, number: "1.1.1" }, { id: "home", number: "2" }];
+    const h = registered({ entries: () => [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/canvases/a.html", id: "a", frames }] }], fingerprint: async () => ({ fingerprint: "f" }) } as unknown as Partial<ControlHost>);
+    const listed = (await call(h.tools.get("doan_list_canvases")!.handler, { root: "/repo", limit: 10 })).structuredContent;
+    expect((listed.items as { frames: unknown }[])[0]!.frames).toEqual(frames);
+    expect(h.tools.get("doan_list_canvases")!.config.description).toMatch(/number is its hierarchical number \("2\.1"\); parent is its enclosing frame's index in the same frames list, absent at top level\./);
+  });
+  it("reads the prototype's frames with their board numbers and listed parents", async () => {
+    const frames = [{ id: "form", size: "390x844", number: "2.1.3" }, { id: "done", size: "390x844", parent: 0, number: "2.1.3.1" }];
+    const h = registered({ prototype: { snapshot: () => ({ frames, run: null }), control: () => false } } as unknown as Partial<ControlHost>);
+    const read = (await call(h.tools.get("doan_get_prototype")!.handler, {})).structuredContent;
+    expect((read.data as { frames: unknown }).frames).toEqual(frames);
+    expect(h.tools.get("doan_get_prototype")!.config.description).toMatch(/number is the board's hierarchical number \("2\.1"\); parent is its nearest listed enclosing frame's index in frames, absent otherwise\./);
+  });
+});
+
 describe("doan_change_sidebar", () => {
   const listed = [{ path: "/repo", kind: "list", canvases: [{ path: ".doan/ds/inputs/b.html" }] }, { path: "/reading", kind: "loading" }, { path: "/broken", kind: "notFound" }];
   const sidebar = (args: Record<string, unknown>) => {
