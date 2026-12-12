@@ -41,13 +41,10 @@ const kind = (label: string) => /^ready/i.test(label) ? "ready" : /^empty/i.test
 function readStates(text: string): { states: string[]; emptyWithoutPlaceOrder: boolean } {
   const lines = text.split(/\r?\n/).map(line => line.replace(/[*_`]/g, ""));
   const opens = lines.flatMap((line, i) => { const m = line.match(STATE); return m ? [{ i, kind: kind(m[1]!) }] : []; });
-  const at = opens.findIndex(open => open.kind === "empty");
-  let emptyWithoutPlaceOrder = false;
-  if (at !== -1) {
-    const block = lines.slice(opens[at]!.i, opens[at + 1]?.i ?? lines.length).join(" ").split(/\s+/).join(" ");
-    const mentions = [...block.matchAll(/place order/gi)].map(m => block.slice(Math.max(0, m.index! - 40), m.index! + 51));
-    emptyWithoutPlaceOrder = block.includes("Your cart is empty") && mentions.length > 0 && mentions.every(around => NEGATED.test(around));
-  }
+  // Every block that opens the Empty state counts, so a summary table row and the state's own section read as one.
+  const block = opens.flatMap((open, at) => open.kind === "empty" ? [lines.slice(open.i, opens[at + 1]?.i ?? lines.length).join(" ")] : []).join(" ").split(/\s+/).join(" ");
+  const mentions = [...block.matchAll(/place order/gi)].map(m => block.slice(Math.max(0, m.index! - 40), m.index! + 51));
+  const emptyWithoutPlaceOrder = block.includes("Your cart is empty") && mentions.length > 0 && mentions.every(around => NEGATED.test(around));
   return { states: [...new Set(opens.map(open => open.kind))], emptyWithoutPlaceOrder };
 }
 
