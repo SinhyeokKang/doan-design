@@ -75,8 +75,8 @@ export function navigationGate(frame: FrameLike | null | undefined): "refuse" | 
 
 // The app never builds a src from canvas-sent values, so allowing any token URL does not let a canvas pick another
 // folder. A canvas itself stays under the folder key it is on.
-// Only the app moves a frame to or from the document page: a canvas could otherwise load it, or turn the document iframe
-// into a canvas whose messages pass the renderer's source check.
+// Only the app moves a frame to or from the document page: a canvas could otherwise load it as the app's document
+// iframe, or turn that iframe into a canvas whose messages pass the renderer's source check.
 export function allowFrameNavigation(current: string, next: string, base: string, fromApp: boolean): boolean {
   const prefix = tokenBase(base);
   if (prefix === null || parseUnder(next, prefix) === null) return false;
