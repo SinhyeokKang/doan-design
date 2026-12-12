@@ -98,3 +98,4 @@
 - R-H: 🔴0 🟡3 ⚪6. 결정: 디스크 우선(기억은 Missing 행만, hash 필드 뺌), 첫 listing 뒤 recheck + 테스트 원형 복구, ARCHITECTURE에 `project-images.json` — conductor 판단(리뷰 추천대로)
 - lead: (b)·Config error 수정 진행. `.app-shell` 누적은 이 PR 밖(사용자에게 별도), probe 디렉터리(`pt-t`)는 lead가 말할 때까지 남김. eval은 Claude만, Claude가 판정 — lead가 develop에서 runner 기본값을 바꾼 뒤 알림, 그때 develop merge 후 C16/C17·V1의 Claude run을 다시 판정
 - H fix round 1: `9b8e67b6d`(fix)·`924bec019`(ARCHITECTURE), feat 위로 rebase. 냉시동 12회: 이미지 없음 0 ms, 이미지 있음 최대 102 ms, 깜박임 0. watcher 테스트 원형 0/25(recheck 없이도 0/20이라 red 증명 못함). typecheck가 V2의 `C16/checks.ts` TS2322로 실패 → H에 fix
+- H 통합: `6a19b5ce2`..`28845df0d`(5 commits). `pt-h` 정리. 통합 HEAD `28845df0d`에서 `/verify --eval` 전체 PASS(app test 22264/22264)
