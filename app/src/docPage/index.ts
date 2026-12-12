@@ -15,6 +15,9 @@ function post(message: DocPageMessage): void {
 
 // A newer render's answer wins: a slow fetch for an older revision never draws over a newer one.
 let latest = 0;
+let settled = 0;
+// An anchor sent while a render is drawing (the panel sends it at ready, before the first) waits for that render.
+let pending: string | null = null;
 
 async function render(rev: number): Promise<void> {
   const call = ++latest;
@@ -39,6 +42,8 @@ async function render(rev: number): Promise<void> {
     root.hidden = state !== "shown";
     window.scrollTo(scroll.x, scroll.y);
   }
+  settled = call;
+  if (pending !== null) { scrollToAnchor(pending); pending = null; }
   post({ type: DOC_MESSAGE, kind: "state", state, rev });
   found(docFindAgain(state === "shown" ? root : null));
 }
@@ -92,7 +97,7 @@ window.addEventListener("message", event => {
   const command = docPageCommand(event.data);
   if (command === null) return;
   if (command.kind === "render") void render(command.rev);
-  else if (command.kind === "anchor") scrollToAnchor(command.fragment);
+  else if (command.kind === "anchor") { if (settled === latest) scrollToAnchor(command.fragment); else pending = command.fragment; }
   else if (command.kind === "find") found(root === null ? { query: command.query, total: 0, current: -1 } : docFind(root, command.query, command.accent));
   else if (command.kind === "find-step") found(docFindStep(command.direction));
   else docFindClear();

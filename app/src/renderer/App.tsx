@@ -692,6 +692,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   const overlaidRef = useRef(false), sceneRef = useRef<{ key: string } | null>(null);
   // `target`: the area the bar searches; `opener`: Find in document's press, which takes focus back when the bar closes.
   const [find, setFind] = useState<{ key: string; initial: string; ask: FindAsk; target: FindTarget; opener: "menu" | "button" } | null>(null);
+  // The documents panel's report: its shown document has a drawn page to search (DocumentsPanel onFindable).
+  const [docPageFindable, setDocPageFindable] = useState(true);
   const lastFind = useRef("");
   // The area the person last clicked, scrolled or typed in: ⌘F finds there (findTarget). Not focus: a scroll counts.
   const findTouched = useRef<FindTarget>("canvas");
@@ -3027,16 +3029,18 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }
   function toggleDocuments() {
     if (!documentsAvailable || live.current.modal || overlaidRef.current) return;
-    const active = document.activeElement;
-    const inside = typeof Element !== "undefined" && active instanceof Element && active.closest(".doan-docs-column, .doan-docs-menu") !== null;
-    foldDocuments(!documentsShown, documentsShown && inside ? "show" : null);
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const within = (selector: string) => active?.closest(selector) != null;
+    // Show documents goes away as the panel opens: focus on it moves to Hide documents, as with Show UI.
+    foldDocuments(!documentsShown, documentsShown ? (within(".doan-docs-column, .doan-docs-menu") ? "show" : null) : within(HEADER_SHOW_DOCUMENTS) ? "hide" : null);
   }
   const menuPicker = canvasPageShown && pickerReady;
   // The find bar belongs to one canvas on the shown page (following its canvas ID): another canvas, leaving the page, a
   // pick or capture mode closes it. The query is remembered for this run only.
-  // The document's bar also closes with the documents panel, or when the shown document has no page (a problem document:
-  // Find in document is disabled then, so the bar would only count nothing). One bar at a time; the query is shared.
-  const documentFindable = documentsShown && !!shownDoc.url;
+  // The document's bar also closes with the documents panel, or when the shown document has no drawn page (a problem, too
+  // large, not text, a failure: Find in document is disabled then, so the bar would only count nothing). One bar at a
+  // time; the query is shared.
+  const documentFindable = documentsShown && !!shownDoc.url && !shownDoc.problem && docPageFindable;
   const findHost = canvasPageShown && !overlaid && !state.picking && !state.capturing ? findHostKey(state.open) : null;
   const documentFindLost = find?.target === "document" && documentsShown && !documentFindable;
   if (find !== null && (find.key !== findHost || (find.target === "document" && !documentsShown) || documentFindLost)) setFind(null);
@@ -3901,7 +3905,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       revision={`${shownDoc.rev ?? 0}:${entry?.kind === "list" ? entry.servedRev : 0}`} onChoose={chooseDoc}
       onCanvasLink={(path, frame) => { if (state.open) openLink({ kind: "navigate", root: state.open.folder, canvas: path, ...(frame === undefined ? {} : { frame }) }); }}
       onEscape={() => { if (find?.target === "document") setFind(null); else viewport.current?.focus(); }} covered={overlaid}
-      findHost={docFindHost.current} findOpen={find?.target === "document"} onFind={toggleDocumentFind} onTouch={() => { findTouched.current = "document"; }}
+      findHost={docFindHost.current} findOpen={find?.target === "document"} onFind={toggleDocumentFind} onFindable={setDocPageFindable} onTouch={() => { findTouched.current = "document"; }}
       findBar={find?.target === "document" ? <FindBar key={find.key} target="document" host={docFindHost.current} initial={find.initial} ask={find.ask} frames={NO_FRAMES}
         remember={query => { lastFind.current = query; }} close={closeFind} ended={() => setFind(null)} boardEscape={() => {}} /> : null} />}
     {strip}
