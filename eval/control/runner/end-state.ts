@@ -29,13 +29,15 @@ export function isPng(bytes: Buffer): boolean {
 export const classifyThumbnail = (bytes: Buffer | null): ThumbnailFile => bytes === null ? "missing" : isPng(bytes) ? "png" : "not_png";
 
 // The seed's `.doan/thumbnail.png` after the run (the seed is reset before each run, so a file here is this run's). An
-// accepted control request is applied after its turn, so a missing file is awaited for up to waitMs.
-export async function readThumbnail(seed: string, waitMs: number): Promise<ThumbnailFile> {
-  const deadline = Date.now() + waitMs;
+// accepted control request is applied after its turn, so a missing file is awaited for up to waitMs; waitedMs is how long
+// the file was missing, kept in the run's evidence.
+export async function readThumbnail(seed: string, waitMs: number): Promise<{ thumbnail: ThumbnailFile; waitedMs: number }> {
+  const startedAt = Date.now();
+  const deadline = startedAt + waitMs;
   for (;;) {
     let bytes: Buffer | null = null;
     try { bytes = await readFile(join(seed, ".doan/thumbnail.png")); } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
-    if (bytes !== null || Date.now() >= deadline) return classifyThumbnail(bytes);
+    if (bytes !== null || Date.now() >= deadline) return { thumbnail: classifyThumbnail(bytes), waitedMs: Date.now() - startedAt };
     await new Promise(r => setTimeout(r, 250));
   }
 }

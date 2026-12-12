@@ -342,7 +342,9 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
         }
       }
       // A scenario that may set the project image is checked on the file it left; an accepted control request lands after its turn.
-      end.thumbnail = await readThumbnail(ctx.paths.seed, scenario.allowedTools.includes("doan_change_project_config") ? THUMBNAIL_WAIT_MS : 0);
+      const read = await readThumbnail(ctx.paths.seed, scenario.allowedTools.includes("doan_change_project_config") ? THUMBNAIL_WAIT_MS : 0);
+      end.thumbnail = read.thumbnail;
+      await writeFile(join(dir, "end-state.json"), JSON.stringify(read));
       await removeConversation(app);
     }, removeConversation);
   } catch (error) {

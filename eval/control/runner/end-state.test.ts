@@ -45,12 +45,14 @@ test("the thumbnail file is missing, not a PNG, or a PNG", () => {
 test("readThumbnail reads the seed's .doan/thumbnail.png and waits for one that is not there yet", async () => {
   const seed = mkdtempSync(join(tmpdir(), "doan-control-end-state-"));
   try {
-    assert.equal(await readThumbnail(seed, 0), "missing");
+    assert.equal((await readThumbnail(seed, 0)).thumbnail, "missing");
     mkdirSync(join(seed, ".doan"));
     const late = setTimeout(() => writeFileSync(join(seed, ".doan/thumbnail.png"), png()), 300);
-    assert.equal(await readThumbnail(seed, 3_000), "png");
+    const waited = await readThumbnail(seed, 3_000);
+    assert.equal(waited.thumbnail, "png");
+    assert.ok(waited.waitedMs >= 250 && waited.waitedMs < 3_000);
     clearTimeout(late);
     writeFileSync(join(seed, ".doan/thumbnail.png"), "junk");
-    assert.equal(await readThumbnail(seed, 0), "not_png");
+    assert.equal((await readThumbnail(seed, 0)).thumbnail, "not_png");
   } finally { rmSync(seed, { recursive: true, force: true }); }
 });
