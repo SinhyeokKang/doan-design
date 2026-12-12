@@ -59,6 +59,7 @@ import { noticeToast, skippedChipsToast } from "./selection";
 import { CanvasAgent } from "./CanvasAgent";
 import { workingCanvas, type WorkingCanvas } from "./agentIndicator";
 import { projectNames } from "./projectRow";
+import { projectImages } from "./projectImageStore";
 import { ArrowLeft, ArrowRight, Crosshair, Plus, Scan, Settings, LayoutGrid, MessageCircle, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import { Home } from "./Home";
 import { ProblemOverlay } from "./ProblemOverlay";
@@ -776,6 +777,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
       }
       entriesRef.current = next;
       allEntriesRef.current = all;
+      projectImages.setFolders(all);
       setEntries(next); setAllEntries(all); instance.updateEntries(next, all); setFoldersSeen(true);
       live.current.leaveVanished(before, next);
     });
@@ -834,18 +836,26 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   }, []);
   // Anything outside the documents column (and its portalled menu) is the board's for find; the column and the
   // document page say so themselves (DocumentsPanel onTouch).
-  // A press in the canvas iframe reaches the app only as the canvas's press message.
-  const canvasPressed = controller.current?.canvasPress;
-  useEffect(() => canvasPressed?.(() => { findTouched.current = "canvas"; }), [canvasPressed]);
+  // A press or wheel in the canvas iframe reaches the app only as the canvas's own messages.
+  const canvasTouched = controller.current?.canvasTouch;
+  useEffect(() => canvasTouched?.(() => { findTouched.current = "canvas"; }), [canvasTouched]);
   useEffect(() => {
     const touched = (event: Event) => {
       const target = event.target;
       if (typeof Element !== "undefined" && target instanceof Element && target.closest(".doan-docs-column, .doan-docs-menu") !== null) return;
       findTouched.current = "canvas";
     };
+    // The window sees a menu shortcut's keydown before the accelerator runs: ⌘F itself touches nothing.
+    const keyed = (event: KeyboardEvent) => { if (!event.metaKey && !event.ctrlKey) touched(event); };
     const options = { capture: true, passive: true };
-    for (const name of ["pointerdown", "wheel", "keydown"]) window.addEventListener(name, touched, options);
-    return () => { for (const name of ["pointerdown", "wheel", "keydown"]) window.removeEventListener(name, touched, options); };
+    window.addEventListener("pointerdown", touched, options);
+    window.addEventListener("wheel", touched, options);
+    window.addEventListener("keydown", keyed, options);
+    return () => {
+      window.removeEventListener("pointerdown", touched, options);
+      window.removeEventListener("wheel", touched, options);
+      window.removeEventListener("keydown", keyed, options);
+    };
   }, []);
   // After the effect above, which makes the controller: the inspector's element menu subscribes before it exists.
   useEffect(() => controller.current?.onElementTree(message => treeListener.current?.(message)), []);
@@ -1759,8 +1769,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
   }, []);
-  // Only the 'Use a folder on your Mac' card takes a file drop; elsewhere the window refuses files so it never opens one.
-  // A target that took the drag has already prevented the default; text and links are left to fields.
+  // Only the 'Use a folder on your Mac' card, the composers and Project Settings' header take a file drop; elsewhere the
+  // window refuses files so it never opens one. A target that took or refused the drag has already prevented the
+  // default; text and links are left to fields.
   useEffect(() => {
     const refuse = (event: DragEvent) => {
       if (event.defaultPrevented || !Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
@@ -2075,7 +2086,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const reply = await window.doan.markAllRead(request).catch(() => null);
     setMarkingRoots(previous => { const next = new Set(previous); next.delete(root); return next; });
     if (reply === false) return null;
-    if (reply === null || reply.canvases.some(item => item.hash === undefined) || reply.conversations.some(item => item.seq === undefined)) return "unjudged";
+    // A target with its hash or its documents' versions is a Retry; one with neither was never judged.
+    if (reply === null || reply.canvases.some(item => item.hash === undefined && item.docs === undefined) || reply.conversations.some(item => item.seq === undefined)) return "unjudged";
     return reply.canvases.length || reply.conversations.length ? { root, ...reply } : null;
   }
   async function markAllRead(root: string, canvases: string[], conversations: string[]) {
@@ -2969,6 +2981,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   useLayoutEffect(() => { docsBefore.current = { key: docsKey, listed: docsRow !== undefined, empty: canvasDocs.length === 0 }; });
   const documentsShown = documentsAvailable && documentsPanel.open && !(docsKey !== null && docsHeld.current.has(docsKey));
   const documentsShownRef = useRef(documentsShown); documentsShownRef.current = documentsShown;
+  // Folded, Show documents carries a document's change and shows the first changed one in doan:doc order: only one whose
+  // dot showing clears (a problem document's only Mark all as read clears).
+  const changedDoc = documentsShown ? undefined : canvasDocs.find(doc => doc.unseen !== undefined && doc.problem === undefined);
   // A document that left the shown canvas's tags: the next one shows and, while the panel is open, the toast names it;
   // focus in the panel goes to its title, or to the board when none is left.
   // Only a change seen on this canvas is told: a document that left while another canvas showed hands over quietly.
@@ -3885,7 +3900,7 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     <CanvasPane navigation={card && loadedRoot ? { card, root: loadedRoot, homeDirectory, slots: shellSlots, worktree: switchCanvasWorktree } : null}
       viewport={viewport} board={board} overlay={overlay} dragLayer={dragLayer} state={state} view={canvasView.current} command={command} covered={overview !== null || overlaid} overlaid={overlaid}
       zoomTo={scale => controller.current?.zoomTo(scale)} onToolbarEscape={event => controller.current?.toolbarEscape(event)} selectFrame={(index, id) => controller.current?.selectFrame(index, id)} conversation={{ open: rightPanel.open, show: showPanel, badge: panelBadge }}
-      documents={documentsAvailable ? { open: documentsShown, show: () => foldDocuments(true, "title") } : null}
+      documents={documentsAvailable ? { open: documentsShown, show: () => { if (changedDoc) chooseDoc(changedDoc.path); foldDocuments(true, "title"); }, ...(changedDoc ? { changed: true } : {}) } : null}
       inspector={{ open: inspectorPanel.open, fits: canvasPanels.inspectorFits, show: () => foldInspector(true), focused: node => { inspectorShowFocused.current = node; } }}
       agent={{ list: state.open ? run.listState(state.open.folder) : undefined, shown: canvasRun.current!.showing()?.conversationId ?? null, canvas: workingCanvas(state.open, state.unlisted, entry), buddy: buddySelection.shown, running: screen === "workspace" && overview === null, work, entries,
         conversationWork, frames: state.layout?.frames ?? null, onWork: target => controller.current?.setWork(target),

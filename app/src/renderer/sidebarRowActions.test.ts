@@ -14,6 +14,14 @@ it("takes every unread canvas of the worktree, folded folders and hidden marks i
   expect(readTargets(entry, conversations, new Set(["sent"]))).toEqual({ kind: "ready", canvases: [".doan/canvases/a.html", ".doan/canvases/deep/b/c.html", ".doan/canvases/x.html"], conversations: ["ended"] });
 });
 
+it("takes a canvas whose only unread marks are its documents', so Mark all as read shows and clears them", () => {
+  const entry = list("/repo", [{ ...row(".doan/canvases/a.html"), docs: [{ path: ".doan/canvases/a.md", title: "A", unseen: "changed" }] }, { ...row(".doan/canvases/b.html"), docs: [{ path: ".doan/canvases/b.md", title: "B" }] }]);
+  expect(readTargets(entry, [], new Set())).toEqual({ kind: "ready", canvases: [".doan/canvases/a.html"], conversations: [] });
+  // A problem document's dot only Mark all as read clears, so its canvas stays a target.
+  const problem = list("/repo", [{ ...row(".doan/canvases/c.html"), docs: [{ path: ".doan/canvases/c.md", title: "C", problem: "missing", unseen: "new" }] }]);
+  expect(readTargets(problem, [], new Set())).toEqual({ kind: "ready", canvases: [".doan/canvases/c.html"], conversations: [] });
+});
+
 it("reads only the given worktree: another worktree's unread rows are not in its entry", () => {
   const other = list("/repo/release", [row(".doan/canvases/a.html", "new")]);
   const main = list("/repo/main", [row(".doan/canvases/a.html")]);

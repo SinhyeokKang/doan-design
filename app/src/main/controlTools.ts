@@ -25,6 +25,7 @@ import type { McpService, McpSnapshot } from "./mcpConnectors/service";
 import type { ModelCatalog } from "./conversation/models";
 import type { SkillCatalog } from "./conversation/skills";
 import type { FolderEntry } from "./view";
+import type { ProjectImage } from "./projectImage";
 import { sidebarSortPath, sortShown } from "./sidebarSortPath";
 import type { HtmlFingerprint } from "./seenFingerprint";
 import type { CanvasTrash } from "./canvasTrash";
@@ -66,7 +67,10 @@ export interface ControlHost {
   // doan_get_context's sidebar section, from the renderer's last snapshot (sidebarSnapshot.ts).
   sidebar(): unknown;
   fingerprint(root: string, path: string): Promise<HtmlFingerprint | null>;
-  markCanvas(root: string, path: string, fingerprint: string): Promise<string>;
+  // `docs`: the canvas's documents at the content the read proof inspected; each is marked only while its file holds it.
+  markCanvas(root: string, path: string, fingerprint: string, docs: { path: string; fingerprint: string }[]): Promise<string>;
+  // A bound document's fingerprint as main reads its file (seenFingerprint.ts ofDoc).
+  docFingerprint(root: string, path: string): Promise<string | null>;
   document(root: string, path: string): Promise<{ generation: string; fingerprint: string | null } | null>;
   inspect(root: string, path: string, selector: string): Promise<unknown>;
   trash: CanvasTrash;
@@ -134,7 +138,7 @@ const errorOutput = z.object({ status: z.literal("blocked"), error: z.object({ c
 const pageOutput = z.object({ items: z.array(z.unknown()), nextCursor: z.string().nullable() });
 const operationOutput = z.object({ operationId: z.string(), status: z.enum(["accepted", "waiting_for_user", "running", "completed", "partial", "cancelled", "blocked", "failed"]), targetCount: z.number().optional(), requiresSourceTurnCompletion: z.literal(true).optional(), data: z.unknown().optional(), next: z.string().optional() });
 // The refusal codes a tool answers, the renderer's blocked reasons its descriptions name included (canvas_page_unavailable).
-export const CONTROL_FAILURE_CODES: ReadonlySet<string> = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "doc_not_attached", "canvas_page_unavailable", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project", "result_limit", "not_ready", "not_listed"]);
+export const CONTROL_FAILURE_CODES: ReadonlySet<string> = new Set(["caller_expired", "project_not_open", "conversation_not_found", "not_found", "busy", "cursor_stale", "read_snapshot_expired", "operation_not_found", "operation_limit", "time_basis_required", "cancelled", "plan_mode", "session_unavailable", "state_changed", "document_changed", "document_not_from_get_view", "generation_not_from_get_document", "document_not_shown", "doc_not_attached", "canvas_page_unavailable", "root_mismatch", "not_running", "already_requested", "same_canvas", "chain_limit", "chain_one", "not_app_conversation", "chain_return", "handoff_cancelled", "bad_request", "attachment_missing", "attachment_unreadable", "file_outside_project", "file_missing", "file_unreadable", "file_withheld", "file_link", "image_unsupported", "image_unavailable", "result_limit", "not_ready", "not_listed"]);
 
 // Agents read a bare accepted receipt as done, so an unfinished operation says what is left in the result itself.
 function unfinishedNext(value: Record<string, unknown>): string | undefined {
@@ -190,7 +194,7 @@ function chunks(key: string, value: unknown, seq?: number): RecordChunk[] {
 export class AppControl {
   private conversations = new ControlPages<Row>();
   private records = new ControlPages<RecordChunk>();
-  private canvases = new ControlPages<{ root: string; path: string; id?: string; width?: number; frames?: { id: string; title?: string }[]; unseen?: string; fingerprint: string | null }>();
+  private canvases = new ControlPages<{ root: string; path: string; id?: string; width?: number; frames?: { id: string; title?: string }[]; unseen?: string; fingerprint: string | null; docFingerprints: { path: string; fingerprint: string }[] }>();
   readonly reads = new ControlReads();
   constructor(readonly host: ControlHost) {}
 
@@ -198,6 +202,11 @@ export class AppControl {
   project(path: string): FolderEntry {
     const entry = this.host.entries().find(entry => entry.path === path);
     if (!entry) throw new Error("project_not_open"); return entry;
+  }
+
+  // The project image as the folder list carries it (the same listing the Project Settings page compares against).
+  private image(root: string): ProjectImage | undefined {
+    return this.host.entries().find(entry => entry.path === root)?.projectImage;
   }
 
   // A conversation ID is scoped through the app index before its transcript, queue or draft is read.
@@ -267,20 +276,29 @@ export class AppControl {
         const values = cursor ? [] : await Promise.all(args.sections.map(async section => ({ section, data: section === "connectors" ? publicConnectorFacts(this.host.settings.connectors()) : await this.host.settings[section]() })));
         return this.records.read(caller.conversationId, JSON.stringify(["settings", query]), () => values.flatMap(value => chunks(value.section, value.data)), Math.min(args.limit, 12), cursor);
       });
-    tool("doan_read_project_config", "Read the registered project's current sources, Token CSS, serve paths and Git/local storage facts through ConfigBridge.",
+    tool("doan_read_project_config", "Read the registered project's current sources, Token CSS, serve paths, Git/local storage facts and project image through ConfigBridge. thumbnail.present says whether the project image is set; thumbnail.path is .doan/thumbnail.png in the main checkout, or null when the main checkout is missing or not set up with Doan.",
       { root, ...page }, pageOutput, true, async (args, caller) => {
-        this.project(args.root); const { cursor, ...query } = args, config = cursor ? null : await this.host.settings.config(args.root);
-        return this.records.read(caller.conversationId, JSON.stringify(["config", query]), () => chunks("config", { config, expectedState: config ? projectConfigState(config) : null }), Math.min(args.limit, 12), cursor);
+        this.project(args.root); const { cursor, ...query } = args, config = cursor ? null : await this.host.settings.config(args.root), image = this.image(args.root);
+        const thumbnail = { present: image?.kind === "available" && !!image.hash, path: image?.kind === "available" ? image.path : null };
+        return this.records.read(caller.conversationId, JSON.stringify(["config", query]), () => chunks("config", { config, thumbnail, expectedState: config ? projectConfigState(config, image) : null }), Math.min(args.limit, 12), cursor);
       });
-    tool("doan_change_project_config", "Start an inspected Project Settings workflow after this turn finishes: source add/relink/removal, Token CSS, shared paths or Doan storage. Reuse expectedState from doan_read_project_config. Native choices and existing source/resource-sharing/Git-creation confirmations remain person-owned. No arbitrary path or fabricated choice ID is accepted; the operation reports the actual ConfigBridge result.",
+    tool("doan_change_project_config", "Start an inspected Project Settings workflow after this turn finishes: source add/relink/removal, Token CSS, shared paths, Doan storage or the project image. Reuse expectedState from doan_read_project_config. Native choices and existing source/resource-sharing/Git-creation confirmations remain person-owned. Only when the person asks for a project image: thumbnail_set takes a PNG, JPEG, WebP or GIF file inside the project or its linked sources, its path relative to the project or absolute, and thumbnail_clear removes the image; both are refused at once as image_unavailable when thumbnail.path is null (the main checkout is missing or not set up with Doan). Doan saves a 256 px copy as .doan/thumbnail.png in the main checkout, which every worktree shows. A path is refused before the request as file_missing (no file there), file_unreadable (Doan can't read it; choose another file), file_outside_project (put the file inside the project first), file_withheld (inside .git or a .env name; move it elsewhere in the project), file_link (a symbolic link; give the file it points to) or image_unsupported (not one of those formats), and checked again when the write starts. No other arbitrary path or fabricated choice ID is accepted; the operation reports the actual ConfigBridge result, with the file written and the Doan files mode for the image.",
       { root, expectedState: z.string().min(1).max(1000000), change: z.discriminatedUnion("kind", [
-        z.object({ kind: z.enum(["token_choose", "token_clear", "serve_add", "source_add"]) }).strict(),
+        z.object({ kind: z.enum(["token_choose", "token_clear", "serve_add", "source_add", "thumbnail_clear"]) }).strict(),
         z.object({ kind: z.literal("serve_remove"), path: z.string().min(1).max(4096) }).strict(),
         z.object({ kind: z.enum(["source_relink", "source_remove"]), source: z.object({ name: id.optional(), remote: z.string().min(1).max(4096) }).strict() }).strict(),
         z.object({ kind: z.literal("storage"), value: z.enum(["repo", "local"]) }).strict(),
+        z.object({ kind: z.literal("thumbnail_set"), path: z.string().min(1).max(4096) }).strict(),
       ]) }, operationOutput, false, async (args, caller) => {
         this.project(args.root); const config = await this.host.settings.config(args.root);
-        if (projectConfigState(config) !== args.expectedState) throw new Error("state_changed");
+        if (projectConfigState(config, this.image(args.root)) !== args.expectedState) throw new Error("state_changed");
+        if ((args.change.kind === "thumbnail_set" || args.change.kind === "thumbnail_clear") && this.image(args.root)?.kind !== "available") throw new Error("image_unavailable");
+        if (args.change.kind === "thumbnail_set") {
+          // The page writes the resolved file; main checks it again as the write starts, since it may have become a link.
+          const path = this.host.attachments.imagePath(args.root, args.change.path);
+          return this.host.operations.request(caller, { kind: "project_config", root: args.root, expectedState: args.expectedState, change: { kind: "thumbnail_set", path } }, undefined, true,
+            () => { if (this.host.attachments.imagePath(args.root, path) !== path) throw new Error("file_link"); });
+        }
         const change = "source" in args.change ? { kind: args.change.kind, source: { remote: args.change.source.remote, ...(args.change.source.name !== undefined ? { name: args.change.source.name } : {}) } } : args.change;
         return this.host.operations.request(caller, { kind: "project_config", root: args.root, expectedState: args.expectedState, change }, undefined, true);
       });
@@ -495,7 +513,7 @@ export class AppControl {
           return { status: items.every(item => item.outcome === "deleted") ? "completed" : "partial", data: { items } };
         });
       });
-    tool("doan_mark_read", "Only when the person asks. Mark only inspected conversation sequences or canvas content fingerprints read. Later events or edits remain unread.",
+    tool("doan_mark_read", "Only when the person asks. Mark only inspected conversation sequences or canvas content fingerprints read; a canvas's read proof also covers its attached markdown documents as inspected. Later events or edits remain unread.",
       { root, resource: z.enum(["conversation", "canvas"]), targets: z.array(z.object({ id, readToken: z.string().uuid() }).strict()).min(1).max(100) }, operationOutput, false, (args, caller) => {
         this.project(args.root);
         return this.host.operations.run(caller, async () => {
@@ -505,7 +523,7 @@ export class AppControl {
             const read = this.reads.resolve(caller.conversationId, target.readToken, args.resource, args.root, target.id);
             if (read.kind === "conversation") {
               this.conversation(args.root, target.id); this.host.conversations.markSeen(target.id, read.seq); items.push({ id: target.id, outcome: "marked", throughSeq: read.seq });
-            } else items.push({ id: target.id, outcome: await this.host.markCanvas(args.root, read.path, read.fingerprint) });
+            } else items.push({ id: target.id, outcome: await this.host.markCanvas(args.root, read.path, read.fingerprint, read.docs ?? []) });
           } catch (error) { items.push({ id: target.id, outcome: "blocked", error: refused(error).error }); }
         }
         return { status: items.every(item => item.outcome === "marked") ? "completed" : "partial", data: { items } };
@@ -570,20 +588,24 @@ export class AppControl {
     tool("doan_get_skills", "Read actual project skills and supported built-in commands for a provider. Defaults to this conversation's provider and project; name another provider to read its skills.", { root: root.optional(), provider: provider.optional() }, z.object({ data: z.unknown() }), true, async (args, caller) => {
       const at = args.root ?? caller.root; this.project(at); return { data: await this.host.skills.skills(at, args.provider ?? caller.provider) };
     });
-    tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state, attached markdown documents (docs: {path, title, problem?} as doan ls lists them; read their files directly) and inspected read proofs within an explicit project or folder (relative to the project or absolute).",
+    tool("doan_list_canvases", "Discover canvas/frame IDs, paths, state, attached markdown documents (docs: {path, title, problem?, unseen?} as doan ls lists them, unseen when a document is new or changed since the person viewed it; read their files directly; unread also counts a canvas whose documents are unseen) and inspected read proofs within an explicit project or folder (relative to the project or absolute).",
       { root, folder: z.string().max(4096).optional(), query: z.string().max(500).optional(), unread: z.boolean().optional(), ...page }, pageOutput, true, async (args, caller) => {
         const entry = this.project(args.root); if (entry.kind !== "list") throw new Error("project_not_open");
         const { cursor, ...query } = args;
         const folder = args.folder && canvasPath(args.root, args.folder.replace(/\/$/, ""));
-        const rows = entry.canvases.filter(row => (!folder || row.path.startsWith(folder + "/")) && (!args.query || row.path.toLowerCase().includes(args.query.toLowerCase())) && (args.unread === undefined || !!row.unseen === args.unread));
+        // A canvas whose documents changed is unread too.
+        const unread = (row: (typeof entry.canvases)[number]) => !!row.unseen || !!row.docs?.some(doc => doc.unseen);
+        const rows = entry.canvases.filter(row => (!folder || row.path.startsWith(folder + "/")) && (!args.query || row.path.toLowerCase().includes(args.query.toLowerCase())) && (args.unread === undefined || unread(row) === args.unread));
         const inspected = cursor ? [] : await Promise.all(rows.map(async row => {
           const hash = await this.host.fingerprint(args.root, row.path);
           return { root: args.root, path: row.path, ...(row.id ? { id: row.id } : {}), ...(row.width ? { width: row.width } : {}), ...(row.frames ? { frames: row.frames } : {}), ...(row.unseen ? { unseen: row.unseen } : {}),
-            ...(row.docs ? { docs: row.docs.map(doc => ({ path: doc.path, title: doc.title, ...(doc.problem ? { problem: doc.problem } : {}) })) } : {}), fingerprint: hash?.fingerprint ?? null };
+            ...(row.docs ? { docs: row.docs.map(doc => ({ path: doc.path, title: doc.title, ...(doc.problem ? { problem: doc.problem } : {}), ...(doc.unseen ? { unseen: doc.unseen } : {}) })) } : {}), fingerprint: hash?.fingerprint ?? null,
+            docFingerprints: row.id ? (await Promise.all((row.docs ?? []).filter(doc => !doc.problem).map(async doc => ({ path: doc.path, fingerprint: await this.host.docFingerprint(args.root, doc.path) }))))
+              .flatMap(doc => doc.fingerprint === null ? [] : [{ path: doc.path, fingerprint: doc.fingerprint }]) : [] };
         }));
         const result = this.canvases.read(caller.conversationId, JSON.stringify(query), () => inspected, args.limit, cursor);
-        return { ...result, items: result.items.map(row => ({ ...row, ...(row.id && row.fingerprint && entry.canvases.filter(other => other.id === row.id).length === 1 ? {
-          readToken: this.reads.capture(caller.conversationId, { kind: "canvas", root: args.root, id: row.id, path: row.path, fingerprint: row.fingerprint }),
+        return { ...result, items: result.items.map(({ docFingerprints, ...row }) => ({ ...row, ...(row.id && row.fingerprint && entry.canvases.filter(other => other.id === row.id).length === 1 ? {
+          readToken: this.reads.capture(caller.conversationId, { kind: "canvas", root: args.root, id: row.id, path: row.path, fingerprint: row.fingerprint, docs: docFingerprints }),
         } : {}) })) };
       });
     tool("doan_inspect_trash", `Inspect fixed canvas paths (relative to the project or absolute) for a later confirmed ${trash} request. The returned state binds file identity and bytes; busy or unsafe files are refused.`,

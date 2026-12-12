@@ -64,6 +64,9 @@ type Flags struct {
 	TokenCSSSet           bool
 	ClearTokenCSS         bool
 	AddServe, RemoveServe []string
+	// Thumbnail is the image config --thumbnail makes the project image from.
+	Thumbnail      string
+	ThumbnailClear bool
 	// Frames keeps every --frame so a repeated one is an error rather than the last one winning; Docs every --doc.
 	Frames []string
 	Docs   []string
@@ -91,7 +94,7 @@ var Version = "dev"
 
 const usage = `Usage: doan <command> [--repo <path>] [--json]
   init [--token-css <path>] [--storage local|repo] [--git-init] [--source-folder <path> [--source-remote <owner/repo>]]
-  config [--storage local|repo] [--git-init] [--token-css <path> | --clear-token-css] [--add-serve <path>]... [--remove-serve <path>]... [--add-source <path> [--source-remote <owner/repo>] [--source-name <name>] | --source-folder <path> [--source-remote <owner/repo> | --source-name <name>] | --remove-source <name|owner/repo> | --clear-source]
+  config [--storage local|repo] [--git-init] [--token-css <path> | --clear-token-css] [--add-serve <path>]... [--remove-serve <path>]... [--thumbnail <image> | --thumbnail-clear] [--add-source <path> [--source-remote <owner/repo>] [--source-name <name>] | --source-folder <path> [--source-remote <owner/repo> | --source-name <name>] | --remove-source <name|owner/repo> | --clear-source]
   ls
   check [<path>...]
   active
@@ -220,6 +223,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(&f.RemoveSource, "remove-source", "", "")
 	fs.BoolVar(&f.ClearSource, "clear-source", false, "")
 	fs.BoolVar(&f.ClearTokenCSS, "clear-token-css", false, "")
+	fs.StringVar(&f.Thumbnail, "thumbnail", "", "")
+	fs.BoolVar(&f.ThumbnailClear, "thumbnail-clear", false, "")
 	fs.Func("add-serve", "", func(s string) error { f.AddServe = append(f.AddServe, s); return nil })
 	fs.Func("remove-serve", "", func(s string) error { f.RemoveServe = append(f.RemoveServe, s); return nil })
 	fs.Func("frame", "", func(s string) error { f.Frames = append(f.Frames, s); return nil })
@@ -284,6 +289,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			allowed["clear-token-css"] = true
 			allowed["add-serve"] = true
 			allowed["remove-serve"] = true
+			allowed["thumbnail"] = true
+			allowed["thumbnail-clear"] = true
 		case "init":
 			allowed["source-folder"] = true
 			allowed["source-remote"] = true

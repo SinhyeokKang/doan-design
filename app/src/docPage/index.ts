@@ -63,18 +63,23 @@ function linkClick(event: MouseEvent): void {
   if (href !== null) post({ type: DOC_MESSAGE, kind: "link", href });
 }
 
-let lastTouch = 0;
-function touched(): void {
+// A wheel run is told once per 250 ms; a press, a key, or the first wheel after the pointer came in from outside the page
+// (where the person may have touched the board meanwhile) is told at once, so a switch to the document is never dropped.
+let lastWheel = -Infinity;
+const touched = (): void => { post({ type: DOC_MESSAGE, kind: "touch" }); };
+function wheeled(): void {
   const now = Date.now();
-  if (now - lastTouch < 250) return;
-  lastTouch = now;
-  post({ type: DOC_MESSAGE, kind: "touch" });
+  if (now - lastWheel < 250) return;
+  lastWheel = now;
+  touched();
 }
 
 document.addEventListener("click", linkClick, true);
 document.addEventListener("auxclick", linkClick, true);
 document.addEventListener("pointerdown", touched, true);
-document.addEventListener("wheel", touched, { capture: true, passive: true });
+document.addEventListener("wheel", wheeled, { capture: true, passive: true });
+document.addEventListener("pointerover", event => { if (event.relatedTarget === null) lastWheel = -Infinity; }, true);
+window.addEventListener("focus", () => { lastWheel = -Infinity; });
 document.addEventListener("keydown", event => {
   touched();
   // A composing IME takes its own Esc (POSTMORTEM 2026-12-06).

@@ -4,6 +4,7 @@ import { CANVAS_DIRS } from "../formats/canvasPath";
 import { readGitRemotes } from "./onboarding/gitConfig";
 import type { ProjectSource } from "./source";
 import { gitDirOf } from "./gitSignal";
+import { isProjectImageName } from "./projectImage";
 import { slashed } from "./platform";
 import { sourcePrefix } from "./source";
 
@@ -162,6 +163,8 @@ export function watchFolder(root: string, refresh: (change: Change) => Promise<v
       return rootNames.has(filename) ? { ...SERVED, servedNames: [filename] } : REREAD;
     }
     if (path === join(root, ".doan") && (filename === null || doanDirs.has(filename))) return BOTH;
+    // The project image and the CLI's temporary files for it are not read by `doan ls`; projectImageWatch.ts watches them.
+    if (path === join(root, ".doan") && filename !== null && isProjectImageName(filename)) return undefined;
     // Sources side by side share a parent: each one's target there names only its own entry.
     let change: Change | undefined;
     for (const target of targets()) {

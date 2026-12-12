@@ -110,6 +110,50 @@ describe("canvas-seen.json", () => {
   });
 });
 
+// Documents (task: canvas-docs unseen): by canvas ID, then the document's path from the canvas's folder.
+describe("document records", () => {
+  const DOCS: RootRecord = { migrated: true, canvases: { a: { html: H("a") } }, docs: { a: { "a.spec.md": { md: H("1") }, "../assets/n.md": { unseen: "new" } } } };
+
+  test("v3 carries the root's document records and writes them back as the same bytes, without a version change", () => {
+    const text = localSeenText(new Map([["/r", DOCS]]));
+    expect(JSON.parse(text)).toMatchObject({ v: 3 });
+    expect(roots(text)).toEqual({ "/r": DOCS });
+    const read = parseLocalSeen(text);
+    expect(read.kind === "ok" && localSeenText(read.roots)).toBe(text);
+    // A root without documents writes none.
+    expect(JSON.parse(localSeenText(new Map([["/r", MIGRATED({})]])))).toEqual({ v: 3, roots: { "/r": { migrated: true, canvases: {} } } });
+  });
+
+  test("wrong-typed document entries are dropped on their own; the canvases stay", () => {
+    expect(roots(JSON.stringify({ v: 3, roots: { "/r": { migrated: true, canvases: { a: { html: H("a") } }, docs: {
+      a: { "ok.md": { md: H("1") }, "bad.md": { md: "sha256:x" }, "two.md": { md: H("2"), unseen: "new" }, "": { md: H("3") }, "seen.md": { unseen: "changed" } },
+      E: { "x.md": { md: H("4") } }, b: [], c: 3,
+    } } } }))).toEqual({ "/r": { migrated: true, canvases: { a: { html: H("a") } }, docs: { a: { "ok.md": { md: H("1") } } } } });
+    expect(roots(JSON.stringify({ v: 3, roots: { "/r": { canvases: {}, docs: [] } } }))).toEqual({ "/r": { canvases: {} } });
+  });
+
+  test("a later Doan's file with documents is still a later Doan's, and a damaged one is still corrupt", () => {
+    expect(parseLocalSeen(JSON.stringify({ v: 4, roots: { "/r": { canvases: {}, docs: { a: { "a.md": { md: H("1") } } } } } })).kind).toBe("newer");
+    expect(parseLocalSeen(`{"v":3,"roots":{"/r":{"canvases":{},"docs":{`).kind).toBe("corrupt");
+  });
+
+  test("an alias's document records fill what the real path's lack; the real path's win per document", () => {
+    const real: RootRecord = { migrated: true, canvases: {}, docs: { a: { "a.spec.md": { md: H("1") } } } };
+    const alias: RootRecord = { migrated: true, canvases: {}, docs: { a: { "a.spec.md": { unseen: "new" }, "a.notes.md": { md: H("2") } }, b: { "b.md": { md: H("3") } } } };
+    expect(mergeRoots(real, alias)).toEqual({ migrated: true, canvases: {}, docs: { a: { "a.spec.md": { md: H("1") }, "a.notes.md": { md: H("2") } }, b: { "b.md": { md: H("3") } } } });
+    expect(mergeRoots(undefined, alias).docs).toEqual(alias.docs);
+    expect(mergeRoots({ canvases: {} }, { canvases: {}, docs: { a: { "x.md": { md: H("4") } } } })).toEqual({ canvases: {}, docs: { a: { "x.md": { md: H("4") } } } });
+  });
+
+  test("copyRoots carries the alias's documents to the real path", () => {
+    const path = file();
+    writeFileSync(path, localSeenText(new Map<string, RootRecord>([["/alias", DOCS], ["/real", MIGRATED({})]])));
+    const local = createLocalSeen(path);
+    expect(local.copyRoots(new Map([["/alias", "/real"]]))).toBe(true);
+    expect(createLocalSeen(path).root("/real")).toEqual(DOCS);
+  });
+});
+
 const reads = (marker: SeenReads["marker"]["kind"], records: Record<string, RecordRead> = {}, dir: SeenReads["dir"] = "ok"): SeenReads =>
   ({ dir, marker: { kind: marker }, records: new Map(Object.entries(records)) });
 const row = (path: string, id: string | undefined, fingerprint: string | null, mtimeMs?: number): SeenRow => ({ path, id, fingerprint, ...(mtimeMs === undefined ? {} : { mtimeMs }) });

@@ -210,7 +210,8 @@ test("Find in document sits before Hide documents, is named alone with no key, a
   await button.click();
   expect(await log(frame)).toContainEqual(["find"]);
   await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [SPEC], shown: SPEC.path, findOpen: true, findBar: true });
-  expect(await button.getAttribute("aria-expanded")).toBe("true");
+  // React renders the new setup after the evaluate returns.
+  await expect.poll(() => button.getAttribute("aria-expanded")).toBe("true");
   // The bar sits in the document area, over the page.
   expect(await frame.locator(".doan-docs-body > .probe-bar").count()).toBe(1);
 });
@@ -243,4 +244,31 @@ test("a find asked before the page is ready is sent once it is, and its answer r
   await frame.evaluate(() => (window as unknown as { findHost: { find(query: string, safe: unknown): void } }).findHost.find("card", {}));
   await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [doc], shown: doc.path });
   await expect.poll(() => log(frame)).toContainEqual(["view", "card", 2, 0]);
+});
+
+// Stage 2 marks: the changed document's menu row, and the panel title while another document is unseen.
+test("a changed or new document carries the dot on its menu row; the title carries one only for another document", { timeout: 60_000 }, async () => {
+  const states = { ...SPEC, path: ".doan/canvases/checkout.states.md", title: "States and copy", unseen: "changed" };
+  const decisions = { ...SPEC, path: ".doan/canvases/checkout.decisions.md", title: "Decisions", unseen: "new" };
+  const frame = await probe({ docs: [{ ...SPEC, unseen: "changed" }, states, decisions] as Doc[], shown: SPEC.path });
+  const title = frame.locator(".doan-docs-title .row-slot.unseen");
+  expect(await title.getAttribute("aria-label")).toBe("Another document changed");
+  // By key, as the other menu tests open it: a press lands wherever the last test left the pointer.
+  await frame.locator(".doan-docs-title").press("Enter");
+  await frame.locator('[role="menu"]').waitFor();
+  expect(await frame.getByRole("menuitemradio").evaluateAll(rows => rows.map(row => row.querySelector(".row-slot.unseen")?.getAttribute("aria-label") ?? null)))
+    .toEqual([null, "States and copy changed since you last viewed it", "Decisions is new"]);
+  await frame.page().keyboard.press("Escape");
+  // Only the shown document unseen (it is about to be seen): no title dot.
+  await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [{ ...SPEC, unseen: "changed" }, { ...states, unseen: undefined }], shown: SPEC.path });
+  await expect.poll(() => title.count()).toBe(0);
+});
+
+test("showing a document without a page drops the previous document's count until a page answers", { timeout: 60_000 }, async () => {
+  const doc = { ...SPEC, url: findPage };
+  const frame = await probe({ docs: [doc, NOTES], shown: doc.path });
+  await frame.evaluate(() => (window as unknown as { findHost: { find(query: string, safe: unknown): void } }).findHost.find("card", {}));
+  await expect.poll(() => log(frame)).toContainEqual(["view", "card", 2, 0]);
+  await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [doc, NOTES], shown: NOTES.path });
+  await expect.poll(async () => (await log(frame)).at(-1)).toEqual(["view", "card", 0, -1]);
 });

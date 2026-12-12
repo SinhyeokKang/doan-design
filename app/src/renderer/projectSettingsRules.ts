@@ -1,4 +1,5 @@
 import type { ConfigReply, ConfigKind } from "../main/configBridge";
+import type { ProjectImage } from "../main/projectImage";
 import type { FolderFocus } from "../main/shell";
 import { sourcePrefix, type ProjectSource } from "../main/source";
 import type { FolderEntry } from "../main/view";
@@ -126,7 +127,13 @@ export function projectSettingsFocusAfter(done: { section: ConfigKind | "storage
 }
 
 
-// Identifies the editable configuration facts without transient read/write status fields.
-export function projectConfigState(config: ConfigReply): string | null {
-  return config.kind === "config" ? JSON.stringify([config.root, config.tokenCss, config.serve, config.sources ?? [], config.storage ?? null]) : null;
+// The listed project image as the config state counts it: its hash ("" for none) when it can change, else null.
+export function projectImageState(image: ProjectImage | undefined): string | null {
+  return image?.kind === "available" ? image.hash ?? "" : null;
+}
+
+// Identifies the editable configuration facts without transient read/write status fields. The project image is the folder
+// listing's (`FolderEntry.projectImage`), so an image changed elsewhere, even by a git pull alone, changes the state too.
+export function projectConfigState(config: ConfigReply, image: ProjectImage | undefined): string | null {
+  return config.kind === "config" ? JSON.stringify([config.root, config.tokenCss, config.serve, config.sources ?? [], config.storage ?? null, projectImageState(image)]) : null;
 }

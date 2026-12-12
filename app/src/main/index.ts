@@ -63,7 +63,8 @@ import { createAddFlow, type AddFlow } from "./addProjects";
 import { setCliRuntimePath, runInit, cliCommand, cliEnv, runConfig, runDesignSkill, runExport, runLs, type CliEnv } from "./cli";
 import { BOARD_EXPORT_CHANNELS, createBoardExport, createCanvasExport, createPrototypeExport, EXPORT_REFUSED } from "./canvasExport";
 import { createCanvasTrash, TRASH_REFUSED, trashBusy } from "./canvasTrash";
-import { createConfigBridge, type ConfigBridge } from "./configBridge";
+import { createConfigBridge, THUMBNAIL_DIALOG, type ConfigBridge } from "./configBridge";
+import { projectImageRequest } from "./projectImage";
 import { linkedSources } from "./source";
 import { aboutCli, aboutText, aboutTool, type AboutRead } from "./about";
 import { PROVIDERS } from "./agentAuth/types";
@@ -109,7 +110,7 @@ import { senderAllowed, type WindowKind } from "./senderAllowed";
 import { usagePublisher, usageVisible } from "./usageWindows";
 import { INSTALL_URLS, notificationSettingsUrl, parseExternalTarget, type SettingsPageTarget } from "./settings";
 import { createInstallOpener } from "./installCommand";
-import { startShell, type Shell, type ProjectInitResult } from "./shell";
+import { docFile, startShell, type Shell, type ProjectInitResult } from "./shell";
 import { guardLoopback } from "./serve/loopback";
 import { underDocSegment } from "./serve/docPage";
 import { refusesRemoteDebugging } from "./remoteDebugging";
@@ -125,7 +126,7 @@ import { createUiStateStore, moveUiStateRoots, type UiStateStore } from "./uiSta
 import { linkTarget } from "./openLink";
 import { DOC_BUNDLE } from "./docBundle";
 import { docFrameProven, docLinkDecision, docLinkRequest, docOfLink, type DocLinkAnswer } from "./docChannel";
-import { activeDoc, sendViewing, shownDocReport, type ShownDocReport } from "./shownDoc";
+import { activeDoc, listedShownDoc, sendViewing, shownDocReport, type ShownDocReport } from "./shownDoc";
 import { promptViewing } from "./conversation/prompt";
 import { linksInArgv, openLinkQueue, openRequests, resolveOpenLink } from "./deepLinks";
 import { sidebarSection } from "./sidebarSnapshot";
@@ -1044,6 +1045,10 @@ async function start(): Promise<void> {
   canvasSeen = seenStore;
   const fingerprints = createFingerprints();
   let shellEntries: () => FolderEntry[] = () => [];
+  const docFingerprint = (root: string, path: string): Promise<string | null> => {
+    const entry = shellEntries().find(item => item.path === root);
+    return fingerprints.ofDoc(docFile(root, entry?.kind === "list" ? entry.sources ?? [] : [], path));
+  };
   const seen = createReadState({
     local: seenStore,
     fingerprint: (root, path) => fingerprints.of(root, path),
@@ -1055,6 +1060,18 @@ async function start(): Promise<void> {
       const main = await windowDebugger?.mainFrame();
       if (!main) return null;
       return shownDocument(documents.frames(), (frame, url) => documents.current(frame, url), main, { url: row.url, root, path: row.path })?.hash ?? null;
+    },
+    // Main's own read of the file, as the raw route finds it (a source's `.doan/source/` path in that source's folder).
+    docFingerprint: (root, path) => docFingerprint(root, path),
+    // The panel's report counts only once main proves the window's document iframe committed that document's page.
+    async shownDoc() {
+      const shown = listedShownDoc(shownDocState, shellEntries());
+      const report = shownDocState;
+      const entry = shellEntries().find(item => item.path === shown?.root);
+      const url = entry?.kind === "list" ? entry.canvases.find(row => row.path === report?.canvas)?.docs?.find(doc => doc.path === shown?.path)?.url : undefined;
+      const main = url === undefined ? null : await windowDebugger?.mainFrame();
+      if (shown === null || report === null || url === undefined || !main || !docFrameProven(documents.frames(), main, url)) return null;
+      return { root: shown.root, canvas: report.canvas, doc: shown.path };
     },
     changed: () => send("folders", seen.decorate(shellEntries())),
     problem: (root, problem) => send("read-state:problem", { root, problem }),
@@ -1683,7 +1700,7 @@ async function start(): Promise<void> {
       const entry = ready.entries().find(item => item.path === root); if (entry?.kind !== "list") return null;
       return [entry.path, ...(entry.sources ?? []).flatMap(source => source.state === "mapped" && source.path ? [source.path] : [])];
     }), conversations: conversationService, operations: controlOperations, models: modelCatalog, skills: skillCatalog, entries: () => seen.decorate(ready.entries()),
-    fingerprint: (root, path) => fingerprints.of(root, path), markCanvas: (root, path, fingerprint) => seen.markInspected(root, path, fingerprint),
+    fingerprint: (root, path) => fingerprints.of(root, path), docFingerprint, markCanvas: (root, path, fingerprint, docs) => seen.markInspected(root, path, fingerprint, docs),
     trash: canvasTrash,
     prototype: prototype.controller,
     // Reveals only handles recognized by the canvas or prototype export service.
@@ -2094,6 +2111,7 @@ async function start(): Promise<void> {
   handle("documents:shown", undefined, (event, value: unknown) => {
     if (!fromWindow(event)) return;
     shownDocState = shownDocReport(value) ?? null;
+    readState?.documentsChanged();
   });
   // A link the document iframe posted (docChannel.ts): acted on only for a page main made for that canvas's listed
   // document and committed by exactly one of the window's iframes. External links open only from main's own read of the file.
@@ -2195,11 +2213,12 @@ async function start(): Promise<void> {
     gitEnv,
     // Every worktree of the project shows the mode, and an unset-up one's Not set up notice depends on it.
     storageWritten: root => ready.reread(groupRoots(ready.entries(), root)),
+    thumbnailWritten: root => ready.projectImageWritten(root),
     epoch: root => ready.entries().some(entry => entry.path === root && entry.kind === "list") ? ready.epoch(root) : null,
     async pick(root, kind, serve) {
       const window = win;
       if (!window || window.isDestroyed()) return null;
-      const picked = await dialog.showOpenDialog(window, kind === "tokenCss"
+      const picked = await dialog.showOpenDialog(window, kind === "thumbnail" ? THUMBNAIL_DIALOG : kind === "tokenCss"
         ? { title: "Choose Token CSS", properties: ["openFile"], defaultPath: root, filters: [{ name: "CSS", extensions: ["css"] }] }
         : kind === "source" ? { title: "Choose Source Folder", properties: ["openDirectory"], defaultPath: root }
         : serve === "file" ? { title: "Add File", properties: ["openFile"], defaultPath: root }
@@ -2222,6 +2241,12 @@ async function start(): Promise<void> {
     if (typeof value === "object" && value !== null && "root" in value && typeof value.root === "string" && ready.entries().some(entry => entry.path === value.root)) ready.reread(groupRoots(ready.entries(), value.root));
   });
   handle("config:session-end", undefined, () => { bridge.clear(); });
+  // The project image's bytes, read now, for a thumbnail root a stored folder shows (FolderEntry.projectImage.root);
+  // never served, so canvases cannot reach it.
+  handle("projectImage:get", null, (_event, value: unknown) => {
+    const root = projectImageRequest(value);
+    return root === null ? null : ready.projectImage(root);
+  });
 
   const completed = onboardingComplete(readCompletion(userData));
   onboardingOpen = !completed;

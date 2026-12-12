@@ -19,6 +19,7 @@ import (
 	"github.com/SinhyeokKang/doan-design/cli/internal/canvas"
 	"github.com/SinhyeokKang/doan-design/cli/internal/export"
 	"github.com/SinhyeokKang/doan-design/cli/internal/repo"
+	"github.com/SinhyeokKang/doan-design/cli/internal/thumbnail"
 )
 
 // Export writes one canvas as a single HTML file that opens without Doan, the repository or a network, or with --webp
@@ -98,6 +99,7 @@ func Export(ctx Context, f Flags, args []string) (Outcome, *Error) {
 			skipped = docs.Skipped
 		}
 		meta.Project = exportProjectName(r.Root, repo.ReadGit(r.Root, ctx.Home))
+		meta.Thumbnail = exportThumbnail(r.Root, ctx.Home)
 		page, err = export.AssembleDocs(meta, model, inlined.HTML, docs)
 	}
 	if err != nil {
@@ -374,6 +376,16 @@ func exportWebP(ctx Context, f Flags, root, canvasPath string, model canvas.Canv
 	}
 	result := map[string]any{"path": canvasPath, "output": output, "bytes": len(image), "webp": true, spec.kind: spec.id}
 	return Outcome{Result: result, Text: fmt.Sprintf("Exported %s %s %s to %s as WebP (%d bytes)", canvasPath, spec.kind, spec.id, output, len(image))}, nil
+}
+
+// exportThumbnail is the project image the crumb shows: the shared file of the main checkout, which may lie outside
+// root. Anything unusable leaves the initial.
+func exportThumbnail(root, home string) []byte {
+	shared, _, _ := thumbnail.FindRoot(root, home)
+	if shared == "" {
+		return nil
+	}
+	return export.ReadProjectThumbnail(shared)
 }
 
 func exportProjectName(root string, git *repo.GitInfo) string {

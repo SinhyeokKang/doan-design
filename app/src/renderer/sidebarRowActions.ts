@@ -2,7 +2,8 @@ import type { ConversationSummary } from "../main/conversation/summary";
 import type { PullRefusal } from "../main/onboarding/gitPull";
 import type { FolderEntry, GitInfo } from "../main/view";
 
-// What the project menu's Mark all as read would mark in one worktree: every unread canvas of the listing, folded or
+// What the project menu's Mark all as read would mark in one worktree: every unread canvas (or canvas with an unread
+// document, which main marks with it) of the listing, folded or
 // not, and every ended conversation with an unread ending that no seen mark is already on its way for. A worktree that
 // could not be listed (the menu's repair target) is `unreadable`: its canvases are unknown, so nothing is marked there.
 export type ReadTargets = { kind: "loading" } | { kind: "unreadable" } | { kind: "none" } | { kind: "ready"; canvases: string[]; conversations: string[] };
@@ -12,7 +13,7 @@ export function readTargets(entry: FolderEntry | undefined, conversations: reado
   // A problem worktree's conversation list is never read, so its loading must not hide the problem.
   if (entry.kind !== "list") return { kind: "unreadable" };
   if (conversations === "loading") return { kind: "loading" };
-  const canvases = entry.canvases.filter(row => row.unseen !== undefined).map(row => row.path);
+  const canvases = entry.canvases.filter(row => row.unseen !== undefined || row.docs?.some(doc => doc.unseen !== undefined)).map(row => row.path);
   const ended = conversations === "error" ? [] : conversations.filter(c => c.phase === "ended" && c.unseen && !pending.has(c.conversationId)).map(c => c.conversationId);
   return canvases.length || ended.length ? { kind: "ready", canvases, conversations: ended } : { kind: "none" };
 }

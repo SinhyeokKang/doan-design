@@ -8,7 +8,8 @@ import { findKey, findSafeArea, findStepReason, type FindAsk, type FindTarget } 
 import { ariaKeys, keyLabel } from "./windowPlatform";
 
 // What the bar reads of an answer: the board's FindView, or the document page's (no frame).
-export interface FindResult { query: FindView["query"]; matches: readonly { frame: string | null }[]; current: number }
+// `pending`: the query stands but no answer does yet (the document page changed): no count, and steps wait.
+export interface FindResult { query: FindView["query"]; matches: readonly { frame: string | null }[]; current: number; pending?: true }
 
 // The controller's find API (CanvasController), or the document page's (docFind.ts).
 export interface FindHost {
@@ -101,6 +102,7 @@ export function FindBar({ target = "canvas", host, initial, ask, frames, remembe
         if (!own.clearing && !own.closed) { own.closed = true; if (bar.current?.contains(document.activeElement)) live.current.close(); else live.current.ended(); }
         return;
       }
+      if (view.pending) { setResult(null); return; }
       setResult(view);
       const step = own.pendingStep;
       own.pendingStep = 0;

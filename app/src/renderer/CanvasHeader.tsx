@@ -5,7 +5,7 @@ import { ChevronDown, FileText, Minus, MessageSquare, PanelsTopLeft, Plus, Rotat
 import type { ViewCommand } from "../main/index";
 import type { CanvasState, CanvasViewStore } from "./CanvasController";
 import type { HomeCard } from "./homeCards";
-import { projectHue, projectInitial } from "./shellNavigation";
+import { ProjectImageThumb } from "./ProjectImageThumb";
 import { canvasCrumbs } from "./worktreeSwitchModel";
 import { WorktreeSwitch } from "./WorktreeSwitch";
 import { frameDrawerView, type FrameDrawerRow, type FrameDrawerView } from "./frameDrawer";
@@ -22,6 +22,8 @@ import { INSPECTOR_PANEL_ID } from "./InspectorPanel";
 import { DOCUMENTS_KEYS, DOCUMENTS_PANEL_ID } from "./DocumentsPanel";
 import { ariaKeys, keyLabel } from "./windowPlatform";
 
+const DOCUMENTS_CHANGED = "Show documents, a document changed";
+
 export interface CanvasHeaderNavigation {
   slots?: ReadonlyMap<string, SidebarSlot>;
   card: HomeCard; root: string; homeDirectory: string | null;
@@ -35,7 +37,7 @@ export function CanvasHeader({ navigation, state, view, canvasKey = null, comman
   navigation: CanvasHeaderNavigation | null; state: CanvasState; view: CanvasViewStore; canvasKey?: string | null; command(name: ViewCommand): void; zoomTo(scale: number): void; selectFrame(index: number, id: string): void;
   fallbackFocus?: () => void; panel?: { open: boolean; show(): void; badge?: Pick<CanvasSignal, "kind" | "label"> | null };
   inspector?: { open: boolean; fits: boolean; show(): void; focused?(node: Element): void };
-  documents?: { open: boolean; show(): void } | null;
+  documents?: { open: boolean; show(): void; changed?: boolean } | null;
 }) {
   const reasonId = useId();
   const shown = useSyncExternalStore(view.subscribe, view.get, view.get);
@@ -45,12 +47,13 @@ export function CanvasHeader({ navigation, state, view, canvasKey = null, comman
   // Without a panel prop that panel has no button here (open, as far as the header knows).
   const shows = headerShowButtons({ inspectorOpen: inspector?.open ?? true, conversationOpen: panel?.open ?? true, inspectorFits: inspector?.fits ?? true, documentsOpen: documents?.open ?? false });
   return <header className="ov-head doan-canvas-head">
-    {documents && !documents.open && <><IconTip label="Show documents" shortcut={keyLabel("⇧⌘D")}><button type="button" className="doan-icon-button doan-panel-show" data-panel-target="documents" aria-label="Show documents" aria-expanded={false}
-      aria-controls={DOCUMENTS_PANEL_ID} aria-keyshortcuts={ariaKeys(DOCUMENTS_KEYS)} onClick={documents.show}><FileText aria-hidden="true" /></button></IconTip>
+    {/* A changed document badges it as the badged Show conversation: the name is the tooltip too, which keeps its key. */}
+    {documents && !documents.open && <><IconTip label={documents.changed ? DOCUMENTS_CHANGED : "Show documents"} shortcut={keyLabel("⇧⌘D")}><button type="button" className="doan-icon-button doan-panel-show" data-panel-target="documents" aria-label={documents.changed ? DOCUMENTS_CHANGED : "Show documents"} aria-expanded={false}
+      aria-controls={DOCUMENTS_PANEL_ID} aria-keyshortcuts={ariaKeys(DOCUMENTS_KEYS)} {...(documents.changed ? { "data-badge": "unseen" } : {})} onClick={documents.show}><FileText aria-hidden="true" /></button></IconTip>
       <span className="doan-canvas-head-sep doan-docs-sep" aria-hidden="true" /></>}
     <nav className="doan-canvas-trail" aria-label="Breadcrumb">
       {navigation && crumbs.map(crumb => {
-        if (crumb.kind === "project") return <ProjectCrumb key="project" label={crumb.label} />;
+        if (crumb.kind === "project") return <ProjectCrumb key="project" label={crumb.label} root={crumb.root} />;
         if (crumb.kind === "worktree") return <WorktreeSwitch key="worktree" canvasKey={canvasKey} fallbackFocus={fallbackFocus} model={crumb.model} reason={crumb.reason}
           onWorktree={root => { if (canvas) navigation.worktree(root, canvas.path); }} />;
         return <Fragment key="canvas"><span className="ov-sep doan-canvas-sep-root" aria-hidden="true">/</span>
@@ -78,12 +81,12 @@ export function CanvasHeader({ navigation, state, view, canvasKey = null, comman
   </header>;
 }
 
-function ProjectCrumb({ label }: { label: string }) {
+function ProjectCrumb({ label, root }: { label: string; root: string }) {
   const text = useRef<HTMLSpanElement>(null);
   const [tip, setTip] = useState(false);
   return <Tooltip open={tip} onOpenChange={open => setTip(open && (text.current?.offsetWidth === 0 || isCut(text.current)))}>
     <TooltipTrigger asChild><span className="doan-canvas-project" role="img" aria-label={label}>
-      <span className={`shell-thumbnail hue-${projectHue(label)}`} aria-hidden="true">{projectInitial(label)}</span><span className="doan-canvas-project-name" ref={text}>{label}</span>
+      <ProjectImageThumb name={label} root={root} /><span className="doan-canvas-project-name" ref={text}>{label}</span>
     </span></TooltipTrigger><TooltipContent side="bottom">{label}</TooltipContent>
   </Tooltip>;
 }

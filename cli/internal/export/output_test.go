@@ -65,20 +65,20 @@ func TestExportOutputIsPinned(t *testing.T) {
 		config             repo.Config
 		want               string
 	}{
-		{"full", seed, exporttest.Full, seedConfig(t, seed), "84e52b0a8c13b641a3e31a6842a5d7d3a8e104f6122c14aba5969fae06efb1f8"},
-		{"empty", seed, exporttest.Empty, seedConfig(t, seed), "0e75a28c00c4e80db38fa7cd5eba974e437b483f4b33ad8604dee75a55a70d62"},
-		{"nested", seed, exporttest.Nested, seedConfig(t, seed), "d024568da730f39fba98bec7bb6a3c35d20f559cf9517b1fd5d5aa03b46415ce"},
-		{"linked", linked, exporttest.Linked, repo.Config{V: 1, Serve: []string{".doan/assets"}}, "727aca6376e7c2fe9751828a9e1092d160721882e89310b29608fd94e7ebaf4b"},
-		{"mixed", mixed, mixedCanvas, repo.Config{V: 1, Serve: []string{}}, "e49cb3d0dd01edd651b2af485e29af9056d57a43dfa3bddf8f3076561b769a7a"},
-		{"stylesheet", small, largeCanvas, repo.Config{V: 1, Serve: []string{}}, "42731f3b29354995abfc5a083090779cbccdd720c23b76c5ca51d43be13b711e"},
+		{"full", seed, exporttest.Full, seedConfig(t, seed), "704eb6d45c4318f9b90bd8acfecde047992c6f8f33d068f4f1405199785e90b7"},
+		{"empty", seed, exporttest.Empty, seedConfig(t, seed), "9d4ec873c771019279c9941f4017f542d740be7e283cb55be62f52c0eccdc363"},
+		{"nested", seed, exporttest.Nested, seedConfig(t, seed), "9767abf7141b1fdbdde41bf1b032c58827c95f975077e4266f958a295dbed6f8"},
+		{"linked", linked, exporttest.Linked, repo.Config{V: 1, Serve: []string{".doan/assets"}}, "ebab2391af5a2c4d655cb3a65fc68e72ca945844cae0caa1609ba11a4eee77a8"},
+		{"mixed", mixed, mixedCanvas, repo.Config{V: 1, Serve: []string{}}, "70a656f5678570560e332c7a7c07e39a5a86920f383489e45878714f631cf216"},
+		{"stylesheet", small, largeCanvas, repo.Config{V: 1, Serve: []string{}}, "b5e2e8553f8e2770e7250aa26f192bafc2c4827b5a3bd15889254975170c2074"},
 	} {
 		if got := pageDigest(exportPage(t, c.root, c.config, c.canvas)); got != c.want {
 			t.Errorf("%s: page sha256 = %s, want %s", c.name, got, c.want)
 		}
 	}
 	// A canvas with documents: the viewer's panel, the document srcdoc and mermaid (docs_test.go docsRepo).
-	if got := pageDigest(exportDocsPage(t, putFiles(t, docsRepo))); got != "fbaf498b40200a3a64f7b6f41015faee494d97c206ef5c1739c9aa97f4adc1f1" {
-		t.Errorf("documents: page sha256 = %s, want %s", got, "fbaf498b40200a3a64f7b6f41015faee494d97c206ef5c1739c9aa97f4adc1f1")
+	if got := pageDigest(exportDocsPage(t, putFiles(t, docsRepo))); got != "549eaa0e8a89eaf84dc6190fb093737678abaa25892f30cbf03b88edf304cc3e" {
+		t.Errorf("documents: page sha256 = %s, want %s", got, "549eaa0e8a89eaf84dc6190fb093737678abaa25892f30cbf03b88edf304cc3e")
 	}
 }
 
@@ -103,10 +103,10 @@ var mixedRepo = map[string]string{
 // mark, and no <head> or <html> to place the measure script after.
 func TestAssembleOutputIsPinned(t *testing.T) {
 	for _, c := range []struct{ name, canvas, want string }{
-		{"bom", "\xef\xbb\xbf<!doctype html><p title='\"&amp;'>{{NAME}}</p>", "79970fac5b1d81e2ea63a7bdeb9185e58fa41aaa06c18d9b1a58086ae3c8a85d"},
-		{"bare", "<p>a & \"b\"</p>", "c4d1185a98bef7248e21c637f763b6e7b34afbbc06a70ac4c6f7ff354f85446f"},
-		{"empty", "", "6a1563b5758389b8864db31700e0a836436f4075328d1d551ae94a16bdd23141"},
-		{"frames", "<!doctype html><html><head></head><body><div data-doan-frame=\"a\" data-doan-title=\"A &amp; <b>\" data-doan-prototype=\"1x1\"><a data-doan-goto=\"b\"></a></div><div data-doan-frame=\"b\" data-doan-prototype=\"1x1\"></div><div data-doan-frame=\"c\"></div></body></html>", "98c8de73fee0c8f6501ac90f1ec2aead961d127f9df01a5934ea7e029eae523d"},
+		{"bom", "\xef\xbb\xbf<!doctype html><p title='\"&amp;'>{{NAME}}</p>", "96d774166745b1f34e9d0fd044c320b5fd0e32e22a98b81017936d9dd501a318"},
+		{"bare", "<p>a & \"b\"</p>", "19595f09685e11a3ab28b3e77d340bdb470ef4570de0aac96406ded273f073ea"},
+		{"empty", "", "cb7c5c6d209681b9878af8e1042b9e128d0e3e4a3fcee786d99f881f97fdf71b"},
+		{"frames", "<!doctype html><html><head></head><body><div data-doan-frame=\"a\" data-doan-title=\"A &amp; <b>\" data-doan-prototype=\"1x1\"><a data-doan-goto=\"b\"></a></div><div data-doan-frame=\"b\" data-doan-prototype=\"1x1\"></div><div data-doan-frame=\"c\"></div></body></html>", "6e4e0f55b86072a893291a5aea0d181c2db39b00072702b6bda0d4be1038a4b1"},
 	} {
 		model, err := canvas.Parse(".doan/canvases/pinned.html", []byte(c.canvas))
 		if err != nil {

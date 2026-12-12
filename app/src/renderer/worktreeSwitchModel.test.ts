@@ -51,3 +51,9 @@ it("ranks each menu row across its own worktree even with identical canvas paths
   const model = worktreeSwitchModel([main, other], main.path, null, undefined, slots);
   expect(model?.rows.map(row => row.slot)).toEqual([undefined, permission]);
 });
+
+it("draws the project crumb from a worktree that carries the image when the shown one carries none", () => {
+  const image = { kind: "available", root: main.path, path: `${main.path}/.doan/thumbnail.png`, hash: "abc" } as const;
+  expect(canvasCrumbs({ name: "demo", rows: [reading, { ...main, projectImage: image }] }, reading.path, null, null)[0]).toEqual({ kind: "project", label: "demo", root: main.path });
+  expect(canvasCrumbs({ name: "demo", rows: [{ ...reading, projectImage: image }, main] }, reading.path, null, null)[0]).toEqual({ kind: "project", label: "demo", root: reading.path });
+});

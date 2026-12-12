@@ -7,8 +7,8 @@ import { DocFindHost } from "./docFind";
 function setup() {
   const host = new DocFindHost(() => "#973be1");
   const sent: DocPageCommand[] = [];
-  const views: { query: string | null; total: number; current: number; frames: (string | null)[] }[] = [];
-  host.onFind(view => views.push({ query: view.query, total: view.matches.length, current: view.current, frames: [...new Set(view.matches.map(match => match.frame))] }));
+  const views: { query: string | null; total: number; current: number; frames: (string | null)[]; pending?: true }[] = [];
+  host.onFind(view => views.push({ query: view.query, total: view.matches.length, current: view.current, frames: [...new Set(view.matches.map(match => match.frame))], ...(view.pending ? { pending: true as const } : {}) }));
   return { host, sent, views, send: (command: DocPageCommand) => { sent.push(command); } };
 }
 
@@ -68,4 +68,26 @@ test("an accent that is not a six-digit hex colour is sent empty", () => {
   host.connect(command => { sent.push(command); });
   host.find("card", { x: 0, y: 0, width: 0, height: 0 });
   expect(sent).toEqual([{ type: "doan-doc", kind: "find", query: "card", accent: "" }]);
+});
+
+// Another document, or one without a page: the old document's count must not stay, and steps wait for an answer.
+test("a page change leaves the bar without a count until the new page answers; steps send nothing meanwhile", () => {
+  const { host, sent, views, send } = setup();
+  host.connect(send);
+  host.find("card", { x: 0, y: 0, width: 0, height: 0 });
+  host.receive({ type: "doan-doc", kind: "found", query: "card", total: 3, current: 0 });
+  host.disconnect(send);
+  expect(views.at(-1)).toEqual({ query: "card", total: 0, current: -1, frames: [], pending: true });
+  const pending = sent.length;
+  host.findStep(1, { x: 0, y: 0, width: 0, height: 0 });
+  expect(sent).toHaveLength(pending);
+  host.connect(send);
+  expect(sent.at(-1)).toEqual({ type: "doan-doc", kind: "find", query: "card", accent: "#973be1" });
+});
+
+test("a page change with no find on tells the bar nothing", () => {
+  const { host, views, send } = setup();
+  host.connect(send);
+  host.disconnect(send);
+  expect(views).toEqual([]);
 });

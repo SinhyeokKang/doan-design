@@ -278,3 +278,23 @@ test("a redraw finds again and answers, keeping the current match where it can",
   await send(outer, { kind: "render", rev: 1 }); await next(3);
   expect((await founds(outer)).map(found => [found.total, found.current])).toEqual([[3, 0], [3, 2], [2, 1]]);
 });
+
+// ⌘F's area touched last (App findTouched): a wheel run is told once per 250 ms, but a press, a key, or a wheel after
+// the pointer came back from outside the page is told at once, so a switch to the document is never dropped.
+test("touch: a press or key is told at once, a wheel run once, and again after the pointer comes back", async () => {
+  writeFileSync(join(repo, ".doan/canvases/app/touch.md"), Array.from({ length: 80 }, (_, i) => `Line ${i}`).join("\n\n"));
+  const { outer, page } = await show(".doan/canvases/app/touch.md");
+  const touches = async () => (await got(outer)).filter(message => message.kind === "touch").length;
+  const mouse = page.page().mouse;
+  await mouse.move(100, 100);
+  await mouse.wheel(0, 40);
+  await mouse.wheel(0, 40);
+  await expect.poll(touches).toBe(1);
+  await mouse.down(); await mouse.up();
+  await expect.poll(touches).toBe(2);
+  // Out of the page (the iframe sits at the window's top start) and back within 250 ms.
+  await mouse.move(700, 500);
+  await mouse.move(100, 100);
+  await mouse.wheel(0, 40);
+  await expect.poll(touches).toBe(3);
+});
