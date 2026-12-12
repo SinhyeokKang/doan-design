@@ -1016,7 +1016,7 @@ func TestSkillGuideDocs(t *testing.T) {
 		return ""
 	}
 	for prefix, required := range map[string][]string{
-		"16. ":                   {"`<canvas name>.<topic>.md` beside it", "in `<head>`", "in menu order", `<meta name="doan:doc" content="home.states.md" data-doan-title="States">`, "Raw HTML shows as text.", "Move documents with their canvas", "move a `docs/` file under `.doan/`"},
+		"16. ":                   {"`<canvas name>.<topic>.md` beside it", "in `<head>`", "in menu order", `<meta name="doan:doc" content="home.states.md" data-doan-title="States">`, "Raw HTML shows as text; ```mermaid blocks draw.", "Move documents with their canvas", "move a `docs/` file under `.doan/`"},
 		"A. ":                    {"`doc`", "read chips and selection first", "“this” is `doc` only with none or when named"},
 		"E. ":                    {"`doan check <edited canvas, CSS, document and config paths> --json`"},
 		"G. ":                    {"read its canvas's `doan:doc` documents"},
@@ -1029,10 +1029,7 @@ func TestSkillGuideDocs(t *testing.T) {
 			}
 		}
 	}
-	// Mermaid and export join the guide with their stage, not before.
-	for _, gone := range []string{"mermaid", "Mermaid"} {
-		if strings.Contains(skillBody, gone) {
-			t.Errorf("the guide mentions %s", gone)
-		}
+	if l := line("- `doan export "); !strings.Contains(l, "Documents go in.") {
+		t.Errorf("doan export misses that documents go in: %s", l)
 	}
 }
