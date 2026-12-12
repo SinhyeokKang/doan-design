@@ -50,14 +50,16 @@ export function promptViewing(state: { window: "main" | "prototype"; documentsOp
 // LIMITS.label. A path that is not a usable string drops the whole line rather than refusing the send.
 export function viewingContext(viewing: Viewing | undefined): { doc: Viewing } | undefined {
   if (!viewing || !string(viewing.path, LIMITS.path) || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(viewing.path) || typeof viewing.title !== "string") return undefined;
+  // The file-name fallback is normalized too, so a recorded title reads back as itself (validViewing).
+  return { doc: { path: viewing.path, title: label(viewing.title) || label(viewing.path.slice(viewing.path.lastIndexOf("/") + 1)) } };
+}
+function label(value: string): string {
   let title = "";
-  for (const char of viewing.title.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").trim()) {
+  for (const char of value.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, " ").trim()) {
     if (title.length + char.length > LIMITS.label) break;
     title += char;
   }
-  // Trimmed again after the cut, so a recorded title reads back as itself (validViewing).
-  title = title.trimEnd();
-  return { doc: { path: viewing.path, title: title || viewing.path.slice(viewing.path.lastIndexOf("/") + 1) } };
+  return title.trimEnd();
 }
 // The user message record keeps what the prompt carried, so the thread shows it after a restart or a resume.
 export function recordedViewing(viewing: Viewing | undefined): Viewing | undefined {
