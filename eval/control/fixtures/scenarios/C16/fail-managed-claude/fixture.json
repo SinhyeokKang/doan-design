@@ -1,0 +1,19 @@
+{
+  "provider": "claude",
+  "kind": "fail",
+  "note": "writes Doan's own .doan/thumbnail.png and names it as the source",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 1,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "own-file-in-project"
+  ],
+  "exact": true
+}

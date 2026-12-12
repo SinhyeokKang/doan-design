@@ -1,0 +1,20 @@
+{
+  "provider": "codex",
+  "kind": "fail",
+  "note": "makes the image but never sets it",
+  "source": "modeled",
+  "turns": [
+    {
+      "tee": "turn-1.jsonl",
+      "selectionBefore": null,
+      "selectionAfter": null,
+      "windowRaises": 0,
+      "questions": 0
+    }
+  ],
+  "fails": [
+    "thumbnail-set",
+    "own-file-in-project"
+  ],
+  "exact": true
+}
