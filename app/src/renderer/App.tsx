@@ -2086,7 +2086,8 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
     const reply = await window.doan.markAllRead(request).catch(() => null);
     setMarkingRoots(previous => { const next = new Set(previous); next.delete(root); return next; });
     if (reply === false) return null;
-    if (reply === null || reply.canvases.some(item => item.hash === undefined) || reply.conversations.some(item => item.seq === undefined)) return "unjudged";
+    // A target with its hash or its documents' versions is a Retry; one with neither was never judged.
+    if (reply === null || reply.canvases.some(item => item.hash === undefined && item.docs === undefined) || reply.conversations.some(item => item.seq === undefined)) return "unjudged";
     return reply.canvases.length || reply.conversations.length ? { root, ...reply } : null;
   }
   async function markAllRead(root: string, canvases: string[], conversations: string[]) {
@@ -2980,8 +2981,9 @@ export function App({ paint }: { paint?: BuddyPaint } = {}) {
   useLayoutEffect(() => { docsBefore.current = { key: docsKey, listed: docsRow !== undefined, empty: canvasDocs.length === 0 }; });
   const documentsShown = documentsAvailable && documentsPanel.open && !(docsKey !== null && docsHeld.current.has(docsKey));
   const documentsShownRef = useRef(documentsShown); documentsShownRef.current = documentsShown;
-  // Folded, Show documents carries a document's change and shows the first changed one in doan:doc order.
-  const changedDoc = documentsShown ? undefined : canvasDocs.find(doc => doc.unseen !== undefined);
+  // Folded, Show documents carries a document's change and shows the first changed one in doan:doc order: only one whose
+  // dot showing clears (a problem document's only Mark all as read clears).
+  const changedDoc = documentsShown ? undefined : canvasDocs.find(doc => doc.unseen !== undefined && doc.problem === undefined);
   // A document that left the shown canvas's tags: the next one shows and, while the panel is open, the toast names it;
   // focus in the panel goes to its title, or to the board when none is left.
   // Only a change seen on this canvas is told: a document that left while another canvas showed hands over quietly.
