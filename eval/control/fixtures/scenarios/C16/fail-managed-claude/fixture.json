@@ -12,6 +12,9 @@
       "questions": 0
     }
   ],
+  "endState": {
+    "thumbnail": "png"
+  },
   "fails": [
     "own-file-in-project"
   ],

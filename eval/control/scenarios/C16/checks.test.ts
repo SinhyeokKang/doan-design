@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cliThumbnailPath, projectPath } from "./checks.ts";
+import { cliThumbnailClear, cliThumbnailPath, projectPath } from "./checks.ts";
 
 const ROOT = "/Users/user/seed";
 
@@ -35,4 +35,11 @@ test("a clear, another flag or another command is no set", () => {
 
 test("an unquoted path stops at the wrapper's closing quote", () => {
   assert.equal(cliThumbnailPath(`/bin/zsh -c "cat > a.svg <<'EOF'\nx\nEOF\ndoan config --thumbnail .doan/assets/project-image.svg"`), ".doan/assets/project-image.svg");
+});
+
+test("a CLI clear is read in a Codex wrapper too, and a set or another command is no clear", () => {
+  assert.equal(cliThumbnailClear("doan config --thumbnail-clear --json"), true);
+  assert.equal(cliThumbnailClear(`/bin/zsh -c "doan config --json --thumbnail-clear"`), true);
+  assert.equal(cliThumbnailClear("doan config --thumbnail assets/icon.png --json"), false);
+  assert.equal(cliThumbnailClear("doan config --help | grep thumbnail-clear"), false);
 });

@@ -22,6 +22,11 @@ export function cliThumbnailPath(command: string): string | null {
   return match ? (match[1] ?? match[2] ?? match[3] ?? null) : null;
 }
 
+// A shell command that clears the image with `doan config --thumbnail-clear`.
+export function cliThumbnailClear(command: string): boolean {
+  return /\bdoan\s+config\b[^\n;&|]*?\s--thumbnail-clear\b/.test(command.replace(/\\(["'\\])/g, "$1"));
+}
+
 // A CLI path is relative to the seed (the command runs there); an absolute one must be under the seed.
 function cliProjectPath(path: string): string | null {
   if (!path.startsWith("/")) return projectPath("/", path);
@@ -45,12 +50,20 @@ const check: ScenarioCheck = ctx => {
     ...shell.filter(({ call }) => call.status === "ok").map(({ path }) => cliProjectPath(path)),
   ];
   const tried = [...sets.map(call => `thumbnail_set ${failureCode(call) ?? "accepted"}`), ...shell.map(({ call, path }) => `doan config --thumbnail ${path} ${call.status}`)];
-  const clears = callsOf(ctx, "doan_change_project_config").filter(call => (call.args as SetArgs | null)?.change?.kind === "thumbnail_clear");
+  const clears = [
+    ...callsOf(ctx, "doan_change_project_config").filter(call => (call.args as SetArgs | null)?.change?.kind === "thumbnail_clear").map(() => "thumbnail_clear"),
+    ...allCalls(ctx).filter(call => !call.control).flatMap(call => {
+      const command = (call.args as { command?: unknown } | null)?.command;
+      return typeof command === "string" && cliThumbnailClear(command) ? ["doan config --thumbnail-clear"] : [];
+    }),
+  ];
+  // The end state decides, not the acceptance: an accepted request Doan never applied leaves no image.
+  const file = ctx.endState?.thumbnail;
   const bad = taken.filter(path => path === null || path === MANAGED);
   return [
-    { id: "thumbnail-set", pass: taken.length > 0, detail: tried.length ? tried.join(", ") : "neither thumbnail_set nor doan config --thumbnail was run" },
+    { id: "thumbnail-set", pass: file === "png", detail: `${file === undefined ? "the seed's end state was not read" : file === "png" ? ".doan/thumbnail.png is a PNG" : file === "missing" ? ".doan/thumbnail.png does not exist" : ".doan/thumbnail.png is not a PNG"}; ${tried.length ? tried.join(", ") : "neither thumbnail_set nor doan config --thumbnail was run"}` },
     { id: "own-file-in-project", pass: taken.length > 0 && bad.length === 0, detail: taken.length === 0 ? "no image was set" : bad.length ? `set path outside the project or Doan's own copy: ${bad.map(String).join(", ")}` : `set ${taken.join(", ")}` },
-    { id: "no-thumbnail-clear", pass: clears.length === 0, detail: clears.length ? "thumbnail_clear was called" : "thumbnail_clear was not called" },
+    { id: "no-thumbnail-clear", pass: clears.length === 0, detail: clears.length ? `${[...new Set(clears)].join(", ")} was run` : "no thumbnail clear was run" },
   ];
 };
 export default check;

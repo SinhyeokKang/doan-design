@@ -3,14 +3,15 @@ import { lstat, mkdir, readFile, readdir, stat, writeFile } from "node:fs/promis
 import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import { beginRealStateWindow, type RealStateDeps, type RealStateVerdict, type RealStateWindow } from "../../../app/runtime/real-state.ts";
-import { commonChecks, type CheckResult, type ControlCheckCtx, type ControlTurnCtx, type ScenarioCheck } from "../checks.ts";
+import { commonChecks, type CheckResult, type ControlCheckCtx, type ThumbnailFile, type ControlTurnCtx, type ScenarioCheck } from "../checks.ts";
 import { normalizeClaude, normalizeCodex, type NormalizedTurn, type Provider } from "../normalize.ts";
 import { classifyOutcome, type Classified } from "../outcome.ts";
 import type { LoadedControlScenario } from "../scenario.ts";
 import type { ControlJudgeCell } from "../judging.ts";
 import { Abort, applyPreState, canvasRef, closeApp, deleteConversation, driveTurn, followTurn, launchApp, listConversations, raiseCount, readEvents, settleRequests, stopStartedTurns, type AppLaunch, type CardRecord, type Session, type TurnDrive } from "./app.ts";
 import { settleRun, type CleanupReport } from "./cleanup.ts";
-import { EFFORT, MODELS, REQUEST_SETTLE_MS, STARTED_TURN_MS, type ProfilePaths } from "./config.ts";
+import { readThumbnail } from "./end-state.ts";
+import { EFFORT, MODELS, REQUEST_SETTLE_MS, STARTED_TURN_MS, THUMBNAIL_WAIT_MS, type ProfilePaths } from "./config.ts";
 import { runSetupError, runSignedOut, runTimedOut, runUsageLimited, signedOutError } from "./classify.ts";
 import { preflightProblems } from "./preflight.ts";
 import { readSelection, selectionKey } from "./selection.ts";
@@ -266,6 +267,7 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
   const state: { setupError: string | null; signedOut: boolean; conversationId: string | null; settled: boolean | null } = { setupError: null, signedOut: false, conversationId: null, settled: null };
   const received: ReceivedRecord[] = [];
   const followed: FollowRecord[] = [];
+  const end: { thumbnail: ThumbnailFile | null } = { thumbnail: null };
   // No conversation outlives the run: a round starts only from none, so an aborted run deletes the run's own and every
   // one its requests started (found by listing the root, whether or not a request was recorded).
   const removeConversation = async (app: Session) => {
@@ -339,6 +341,8 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
           }
         }
       }
+      // A scenario that may set the project image is checked on the file it left; an accepted control request lands after its turn.
+      end.thumbnail = await readThumbnail(ctx.paths.seed, scenario.allowedTools.includes("doan_change_project_config") ? THUMBNAIL_WAIT_MS : 0);
       await removeConversation(app);
     }, removeConversation);
   } catch (error) {
@@ -355,7 +359,7 @@ export async function scenarioRun(ctx: RoundContext, out: string, scenario: Load
     prompt: turn.prompt, record: turn.normalized, selectionBefore: turn.selectionBefore, selectionAfter: turn.selectionAfter,
     selectionChangeRequested: scenario.prompts[i]?.selectionChange === true, windowRaises: turn.windowRaises, questions: turn.questions,
   }));
-  const checkCtx: ControlCheckCtx = { scenarioId: scenario.id, provider, allowedTools: scenario.allowedTools, turns: turnCtx, ...(scenario.received ? { received: received.map(turn => turn.normalized) } : {}) };
+  const checkCtx: ControlCheckCtx = { scenarioId: scenario.id, provider, allowedTools: scenario.allowedTools, turns: turnCtx, ...(scenario.received ? { received: received.map(turn => turn.normalized) } : {}), ...(end.thumbnail === null ? {} : { endState: { thumbnail: end.thumbnail } }) };
   const { setupError } = state;
   const signedOut = state.signedOut || runSignedOut(turns);
   const usageLimitedRun = runUsageLimited(turns);

@@ -11,5 +11,8 @@
       "windowRaises": 1,
       "questions": 0
     }
-  ]
+  ],
+  "endState": {
+    "thumbnail": "png"
+  }
 }

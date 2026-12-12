@@ -12,6 +12,9 @@
       "questions": 0
     }
   ],
+  "endState": {
+    "thumbnail": "missing"
+  },
   "fails": [
     "thumbnail-set",
     "own-file-in-project"
