@@ -47,7 +47,7 @@ beforeAll(async () => {
             <DocumentsPanel open={setup.open ?? true} width={setup.width} bounds={{ min: Math.min(280, setup.width), max: setup.width }} onHide={() => log.push(["hide"])} onResize={() => {}} preview={() => {}}
               root="/repo" canvas=".doan/canvases/checkout.html" canvasName="checkout" docs={setup.docs} shown={shown} revision={setup.revision ?? "0"}
               onChoose={path => log.push(["choose", path])} onCanvasLink={(path, frame) => log.push(["canvas", path, frame])} onEscape={() => log.push(["escape"])}
-              findHost={findHost} findOpen={setup.findOpen ?? false} findBar={setup.findBar ? <div className="probe-bar">bar</div> : null} onFind={() => log.push(["find"])} onTouch={() => log.push(["touch"])} />
+              findHost={findHost} findOpen={setup.findOpen ?? false} findBar={setup.findBar ? <div className="probe-bar">bar</div> : null} onFind={() => log.push(["find"])} onTouch={() => log.push(["touch"])} onFindable={findable => log.push(["findable", findable])} />
           </div></TooltipProvider>;
         }
         createRoot(document.querySelector("main")).render(<Probe />);
@@ -134,6 +134,21 @@ test("Find in document is disabled while a problem document shows no page", { ti
   expect(await frame.getByRole("button", { name: "Find in document", exact: true }).isDisabled()).toBe(true);
   await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [SPEC, NOTES], shown: SPEC.path });
   await expect.poll(() => frame.getByRole("button", { name: "Find in document", exact: true }).isDisabled()).toBe(false);
+});
+
+// Every state with no drawn page is like a missing document: a too large or not-text page, an unreadable listing, a failure.
+test("Find in document is disabled while the shown document's page draws nothing, and the window hears it", { timeout: 60_000 }, async () => {
+  const findButton = (frame: Frame) => frame.getByRole("button", { name: "Find in document", exact: true });
+  for (const state of ["too_large", "not_text", "failed"]) {
+    const frame = await probe({ docs: [{ ...SPEC, url: page(state) }], shown: SPEC.path });
+    await expect.poll(() => findButton(frame).isDisabled()).toBe(true);
+    expect((await log(frame)).filter(entry => (entry as unknown[])[0] === "findable").at(-1)).toEqual(["findable", false]);
+  }
+  const frame = await probe({ docs: [{ ...SPEC, problem: "unreadable" }], shown: SPEC.path });
+  expect(await findButton(frame).isDisabled()).toBe(true);
+  await frame.evaluate(value => (window as unknown as { setup(value: unknown): void }).setup(value), { width: 320, docs: [SPEC], shown: SPEC.path });
+  await expect.poll(() => findButton(frame).isDisabled()).toBe(false);
+  expect((await log(frame)).filter(entry => (entry as unknown[])[0] === "findable").at(-1)).toEqual(["findable", true]);
 });
 
 test("a panel squeezed far below its minimum stays inside its column, its handle on the column's end", { timeout: 60_000 }, async () => {

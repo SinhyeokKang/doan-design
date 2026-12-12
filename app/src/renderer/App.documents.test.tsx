@@ -179,6 +179,23 @@ test("⇧⌘D shows the first document and saves the panel open for every canvas
   expect(lastShown()).toEqual({ root: "/w/a", canvas: rowA.path, doc: null });
 });
 
+// Show documents goes away as the panel opens: focus on it moves to Hide documents, as with Show UI; elsewhere it stays.
+test("⇧⌘D with focus on Show documents moves it to Hide documents; focus elsewhere stays", async () => {
+  await canvasPage();
+  const showButton = Object.assign(new HTMLElement(), { closest: (selector: string) => selector.includes('[data-panel-target="documents"]') ? {} : null });
+  const hide = { focus: vi.fn() };
+  const querySelector = vi.fn((selector: string) => selector === ".doan-docs-panel .doan-panel-hide" ? hide : null);
+  vi.stubGlobal("document", { ...document, activeElement: showButton, querySelector });
+  menu("toggleDocuments");
+  expect(panel()?.open).toBe(true);
+  expect(hide.focus).toHaveBeenCalledTimes(1);
+  menu("toggleDocuments");
+  vi.stubGlobal("document", { ...document, activeElement: Object.assign(new HTMLElement(), { closest: () => null }), querySelector });
+  menu("toggleDocuments");
+  expect(panel()?.open).toBe(true);
+  expect(hide.focus).toHaveBeenCalledTimes(1);
+});
+
 test("the chosen document is remembered for the canvas by path, whatever the order", async () => {
   await canvasPage();
   menu("toggleDocuments");
@@ -359,6 +376,20 @@ const PROBLEM: DocRow = { path: SPEC.path, title: SPEC.title, problem: "missing"
 test("⌘F finds on the board when the shown document is a problem with no page, even after it was touched", async () => {
   await canvasPage([PROBLEM, PAY]);
   menu("toggleDocuments");
+  panel()!.onTouch(); render();
+  menu("find");
+  expect(boardBar()?.props.target).toBe("canvas");
+  expect(docBar()).toBeNull();
+});
+
+// A page that read the file but draws nothing (too large, not text, failed) counts as a problem document.
+test("⌘F finds on the board when the shown document's page draws nothing, and an open document bar closes", async () => {
+  await canvasPage();
+  menu("toggleDocuments");
+  panel()!.onFind(); render();
+  expect(docBar()?.props.target).toBe("document");
+  panel()!.onFindable!(false); render();
+  expect(docBar()).toBeNull();
   panel()!.onTouch(); render();
   menu("find");
   expect(boardBar()?.props.target).toBe("canvas");

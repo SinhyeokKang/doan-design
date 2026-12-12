@@ -163,10 +163,13 @@ test("an anchor sent at ready scrolls to its heading once the first render has d
     "# Target", "", "```mermaid", "flowchart TD", "  A --> B", "```", "",
     ...Array.from({ length: 60 }, (_, i) => `Line ${i}`), "", "## Section B", "", ...Array.from({ length: 60 }, (_, i) => `More ${i}`),
   ].join("\n\n"));
-  const { page } = await show(".doan/canvases/app/target.md", "section-b");
+  const { outer, page } = await show(".doan/canvases/app/target.md", "section-b");
   expect(await page.locator(".doan-mermaid svg").count()).toBe(1);
   await expect.poll(() => page.evaluate(() => Math.round(document.getElementById("user-content-section-b")!.getBoundingClientRect().top)), { timeout: 3_000 }).toBe(0);
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  // Once drawn, an anchor (a link within the document) scrolls at once; "" is the top.
+  await send(outer, { kind: "anchor", fragment: "" });
+  await expect.poll(() => page.evaluate(() => window.scrollY), { timeout: 3_000 }).toBe(0);
 });
 
 // The page draws in the app's face: Geist from the bundle, allowed by the CSP's font-src, not a fallback.
