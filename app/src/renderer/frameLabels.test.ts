@@ -4,7 +4,7 @@ import { ANCHOR_LIMIT_TEXT } from "./canvasPicker";
 import { CANVAS_CHIP_COMPOSING, CANVAS_CHIP_PICKING, CANVAS_CHIP_SENDING, chipFieldTakes, type CanvasChipScreen, type ChipFieldState } from "./canvasChip";
 import { MAX_FRAMES, MAX_STRING, type CanvasFrameRect } from "./canvasMessage";
 import { frameDrawerView } from "./frameDrawer";
-import { frameDrop, labelDragging, labelPlacement, labelPress, labelsMeasured, labelParts, labelPlacements, labelState, labelTargets, labelText, LABEL_GAP, LABEL_HEIGHT, LABEL_MIN_WIDTH, visibleLabelPlacement, type FrameChipComposer } from "./frameLabels";
+import { frameDrop, labelDragging, labelPlacement, labelPress, labelsMeasured, labelParts, labelPlacements, labelState, labelTargets, labelText, LABEL_GAP, LABEL_HEIGHT, LABEL_MIN_WIDTH, LABEL_OVERSCAN, type FrameChipComposer } from "./frameLabels";
 import type { SelectionView } from "./selection";
 
 const frame = (id: string, extra: Partial<CanvasFrameRect> = {}): CanvasFrameRect => ({ id, x: 0, y: 0, width: 390, height: 844, ...extra });
@@ -103,10 +103,19 @@ describe("labelPlacements", () => {
   ];
   const drawn = (scale: number, frames = FRAMES) => labelPlacements(labelTargets(frames), { x: 0, y: 100, scale }, AREA).map(place => place !== null);
 
-  it("places every label as visibleLabelPlacement does when nothing is nested", () => {
-    const frames = [frame("a", at(0, 0, 300, 300)), frame("b", at(0, 10, 300, 300)), frame("narrow", at(400, 0, 40, 40))];
+  it("places every label as labelPlacement does when nothing is nested, keeping only those within the overscan", () => {
+    // At 50 % with the view 100 px down, a label's top is 22 screen px above its frame's.
+    const frames = [frame("a", at(0, 0, 300, 300)), frame("b", at(0, 10, 300, 300)), frame("narrow", at(400, 0, 40, 40)),
+      frame("near", at(0, 2400, 300, 300)), frame("below", at(0, 2500, 300, 300)), frame("left", at(-1400, 0, 300, 300))];
     const view = { x: 0, y: 100, scale: 0.5 };
-    expect(labelPlacements(labelTargets(frames), view, AREA)).toEqual(frames.map(each => visibleLabelPlacement(each, view, AREA)));
+    expect(LABEL_OVERSCAN).toBe(512);
+    expect(labelPlacements(labelTargets(frames), view, AREA)).toEqual([
+      labelPlacement(frames[0]!, view), labelPlacement(frames[1]!, view), null,
+      // 1,278 is within 800 + 512; 1,328 is past it; the left one ends 550 px left of the area, past 512.
+      { x: 0, y: 1278, maxWidth: 150 }, null, null,
+    ]);
+    expect(labelPlacement(frames[0]!, view)).toEqual({ x: 0, y: 78, maxWidth: 150 });
+    expect(labelPlacement(frames[4]!, view)).toEqual({ x: 0, y: 1328, maxWidth: 150 });
   });
 
   it("draws a nested label with room above it and hides one that overlaps an ancestor's, keeping the outer label", () => {

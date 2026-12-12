@@ -51,10 +51,6 @@ export function labelPlacement(rect: Rect, view: View): { x: number; y: number; 
 }
 
 // Place only labels near the visible area, retaining a screen-space buffer for panning.
-export function visibleLabelPlacement(rect: Rect, view: View, area: { width: number; height: number }): ReturnType<typeof labelPlacement> {
-  return nearView(labelPlacement(rect, view), area);
-}
-
 function nearView(place: ReturnType<typeof labelPlacement>, area: { width: number; height: number }): ReturnType<typeof labelPlacement> {
   if (place === null || place.x > area.width + LABEL_OVERSCAN || place.x + place.maxWidth < -LABEL_OVERSCAN || place.y > area.height + LABEL_OVERSCAN || place.y + LABEL_HEIGHT < -LABEL_OVERSCAN) return null;
   return place;
@@ -71,9 +67,9 @@ function bandsOverlap(a: Placement, b: Placement): boolean {
   return a.x < b.x + b.maxWidth && b.x < a.x + a.maxWidth && a.y < b.y + height && b.y < a.y + height;
 }
 
-// visibleLabelPlacement for every label at once. A nested frame's label is left out when the zoom makes its frame's
-// room above too short for a label, or when it would overlap a drawn ancestor's label: the outer label stays.
-// Top-level labels follow visibleLabelPlacement alone.
+// labelPlacement for every label at once, kept only near the visible area. A nested frame's label is left out when the
+// zoom makes its frame's room above too short for a label, or when it would overlap a drawn ancestor's label: the outer
+// label stays. Top-level labels follow labelPlacement and the overscan alone.
 export function labelPlacements(labels: readonly FrameLabel[], view: View, area: { width: number; height: number }): ReturnType<typeof labelPlacement>[] {
   const roomy = view.scale * LABEL_ROOM >= LABEL_HEIGHT + LABEL_GAP;
   // The drawn place of each labelled frame by layout index, before the overscan cut, which must not change the result.

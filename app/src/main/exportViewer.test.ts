@@ -4175,7 +4175,7 @@ describe("the viewer header in a real DOM", { timeout: 60_000 }, () => {
     const mark = frame.locator("#hover-mark");
     await frameLabelOf(frame, "1.1. Form").hover();
     await expect.poll(() => mark.isVisible()).toBe(true);
-    // The click-step target here would be Survey; the label names Form itself (POSTMORTEM 2026-12-12).
+    // The click-step target here would be Survey; the label names Form itself.
     expect(await mark.evaluate(el => [(el as HTMLElement).style.left, (el as HTMLElement).style.top, (el as HTMLElement).style.width, (el as HTMLElement).style.height])).toEqual(["20px", "40px", "200px", "120px"]);
     expect(await labelClass(frame, "1.1. Form")).toBe("hover");
     expect(await labelClass(frame, "1. Survey")).toBe("");
