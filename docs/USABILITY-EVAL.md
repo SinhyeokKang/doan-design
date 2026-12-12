@@ -103,6 +103,10 @@ Layers: `guide` (the `doan skill` body or the stub), `output` (CLI results, erro
 
 Corrections to earlier rounds, by the date they were made; the round records themselves stay unchanged.
 
+### 2026-12-12
+
+- The `canvas-docs-s2a` and `canvas-docs-s2a-repeat` rows (W28 fail, check `empty_state_has_no_place_order`) were scored wrong by the checker, not by the guide: it read only the first block that opened the Empty state, so a document starting with a summary table failed although its own Empty cart section had the message and no Place order button. After the checker fix (`82e0d7cd0`) the same layout passes in `canvas-docs-s2a-w28fix` (pass/pass, judge pass). The two failing runs were not rescored; their verdict was not judged and stands as recorded.
+
 ### 2026-11-29
 
 - The `board-motion-baseline-261128` row (W15, 2026-11-28) says both partials were for "no frame to Play, no `--prototype` offer". That holds for Codex only. Claude's answer did name the frame to Play ("the frame can now be played on its own at 1280×800"), and its judge marked it partial only because the open offer lacked `--prototype`; Codex's answer named no frame to Play and offered a plain open. The round's write-up ("Why partial") already states this correctly.
