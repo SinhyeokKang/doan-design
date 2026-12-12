@@ -27,8 +27,7 @@ describe("credentials on Windows", () => {
     expect(isolatedHome("claude", env, DIR, "win32")).toBe(env);
     expect(isolatedHome("grok", env, DIR, "darwin")).toBe(env);
   });
-  // gh reads %APPDATA%\GitHub CLI on Windows, which a dedicated USERPROFILE does not hide: Copilot falls back to
-  // `gh auth token`, so the user's gh login would authenticate Doan's Copilot (and outlive its sign-out).
+  // gh reads %APPDATA%\GitHub CLI on Windows, which a dedicated USERPROFILE does not hide.
   it("points gh at the dedicated folder on Windows, as a dedicated HOME does on macOS", () => {
     const env = { HOME: DIR, USERPROFILE: PROFILE, APPDATA: `${PROFILE}\\AppData\\Roaming`, gh_config_dir: "C:\\real\\gh", PATH: "C:\\bin" };
     for (const provider of ["copilot", "grok", "antigravity"] as const) {
