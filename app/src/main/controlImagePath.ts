@@ -1,6 +1,5 @@
-import { posix, win32 } from "node:path";
 import { relInside, withheld } from "./serve/path";
-import { PLATFORM, type Platform } from "./platform";
+import { PLATFORM, pathFor, type Platform } from "./platform";
 
 // What the filesystem says about the named path: where it resolves (null when gone), whether the name itself is a link,
 // and whether the resolved entry is a regular file.
@@ -14,7 +13,7 @@ const IMAGE_NAME = /\.(png|jpe?g|webp|gif)$/i;
 
 // An agent's path is relative to the request's root or absolute, as the other control-tool paths are.
 export function imagePathFor(root: string, path: string, platform: Platform = PLATFORM): string {
-  return platform === "win32" ? win32.resolve(root, path) : posix.resolve(root, path);
+  return pathFor(platform).resolve(root, path);
 }
 
 const inside = (roots: readonly string[], path: string, platform: Platform) => {
