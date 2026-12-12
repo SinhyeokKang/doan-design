@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   WINDOWS_ASSETS,
+  asarModuleProblems,
+  asarPackageRoots,
   checkLatestMacYml,
   checkLatestYml,
   checkReleaseVersion,
@@ -402,5 +404,37 @@ releaseDate: '2026-12-10T15:46:25.301Z'
   it("rejects a feed that lists another file beside the installer", () => {
     const extra = yml.replace("path:", "  - url: Doan-windows-arm64-setup.exe\n    sha512: exeHash==\n    size: 1\npath:");
     expect(checkLatestYml(extra, installer)).toMatchObject({ ok: false, code: "yml_extra_file" });
+  });
+});
+
+describe("asar package checks", () => {
+  it("finds package roots, scoped and nested", () => {
+    expect(asarPackageRoots(["/out/main/index.js", "/node_modules/react/index.js", "/node_modules/@scope/a/node_modules/b/x.js", "/node_modules/react/cjs/r.js"]))
+      .toEqual(["node_modules/@scope/a", "node_modules/@scope/a/node_modules/b", "node_modules/react"]);
+  });
+
+  const lock = {
+    "": { name: "doan-app" },
+    "node_modules/react": { version: "19.0.0" },
+    "node_modules/electron-updater/node_modules/semver": { version: "7.7.4" },
+    "node_modules/semver": { version: "7.8.5", dev: true },
+    "node_modules/mermaid": { version: "12.4.1", dev: true },
+    "node_modules/elkjs": { version: "0.12.2" },
+  };
+
+  it("accepts production packages, also re-hoisted from a nested path", () => {
+    expect(asarModuleProblems([{ root: "node_modules/react", name: "react", version: "19.0.0" }, { root: "node_modules/semver", name: "semver", version: "7.7.4" }], lock)).toEqual([]);
+  });
+
+  it("rejects elkjs, a devDependency and a version the lock has only as dev", () => {
+    expect(asarModuleProblems([
+      { root: "node_modules/elkjs", name: "elkjs", version: "0.12.2" },
+      { root: "node_modules/mermaid", name: "mermaid", version: "12.4.1" },
+      { root: "node_modules/semver", name: "semver", version: "7.8.5" },
+    ], lock)).toEqual([
+      "node_modules/elkjs (elkjs) ships",
+      "node_modules/mermaid is mermaid@12.4.1, not a production package in package-lock.json",
+      "node_modules/semver is semver@7.8.5, not a production package in package-lock.json",
+    ]);
   });
 });
