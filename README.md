@@ -16,7 +16,7 @@
   An app and CLI for macOS and Windows where Claude Code, Codex, Grok Build, Antigravity or GitHub Copilot writes design drafts as HTML canvases inside your code repo, and you talk to the agent about them, pointing at frames and elements.
 </p>
 
-<h3 align="center">Download for <a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><ins>macOS (Apple silicon)</ins></a> · <a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-windows-x64-setup.exe"><ins>Windows (x64)</ins></a></h3>
+<h3 align="center">Download for<br/><a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><ins>macOS (Apple silicon)</ins></a> · <a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-windows-x64-setup.exe"><ins>Windows (x64)</ins></a></h3>
 
 <p align="center"><img src="docs/assets/readme/hero.webp" alt="A short demo of Doan" width="100%" /></p>
 
