@@ -199,12 +199,12 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
 .tbl .n{color:var(--text-disabled)}
 .tbl .o{display:inline-block;padding:2px 10px;border-radius:12px;background:var(--surface-panel);box-shadow:var(--shadow-panel);font-size:13px;font-weight:500;white-space:nowrap}
 .pg-term-card{display:grid;grid-template-columns:380px minmax(0,1fr);gap:48px;margin-top:24px;padding:40px 40px 0;align-items:start;border-radius:var(--radius-panel);background:var(--surface-inset);overflow:hidden}
-.pg-term{min-height:360px;border-radius:14px 14px 0 0;overflow:hidden;background:var(--neutral-11);color:var(--neutral-4);font-family:var(--type-family-mono);font-size:12.5px;line-height:20px;box-shadow:var(--shadow-floating);margin-right:-80px}
-.pg-term-bar{display:flex;align-items:center;gap:7px;height:36px;padding:0 14px;color:var(--neutral-7);font-size:12px}
+.pg-term{height:360px;display:flex;flex-direction:column;border-radius:14px 14px 0 0;overflow:hidden;background:var(--neutral-11);color:var(--neutral-4);font-family:var(--type-family-mono);font-size:12.5px;line-height:20px;box-shadow:var(--shadow-floating);margin-right:-80px}
+.pg-term-bar{flex:none;display:flex;align-items:center;gap:7px;height:36px;padding:0 14px;color:var(--neutral-7);font-size:12px}
 .pg-term-bar i{width:11px;height:11px;border-radius:50%}
 .pg-term-bar i:nth-child(1){background:var(--mock-light-close)}.pg-term-bar i:nth-child(2){background:var(--mock-light-minimize)}.pg-term-bar i:nth-child(3){background:var(--mock-light-zoom)}
 .pg-term-bar span{min-width:0;margin:0 auto;padding-right:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.pg-term-body{padding:8px 18px 18px;white-space:nowrap}
+.pg-term-body{flex:1;min-height:0;overflow:hidden;padding:8px 18px 18px;white-space:nowrap;transition:opacity .3s}
 .pg-term-body p{margin-top:6px}
 .pg-term-body .u{color:var(--neutral-1);margin-bottom:6px}
 .pg-term-body b{font-weight:600;color:var(--neutral-1)}
@@ -212,6 +212,21 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
 .pg-term-body .o{margin-top:0;padding-left:16px;color:var(--neutral-7)}
 .pg-term-body .busy{color:var(--mock-claude-accent);margin-top:12px}
 .pg-term-body .busy span{color:var(--neutral-7)}
+.pg-term-body.clear{opacity:0}
+.pg-term-body .caret{display:inline-block;width:.6em;height:1.2em;margin-left:1px;vertical-align:-.25em;background:var(--neutral-1);animation:pg-caret 1s steps(1) infinite}
+.pg-term-body .dot.run{animation:pg-caret .8s steps(1) infinite}
+.pg-term-body .say .dot{background:var(--neutral-1)}
+/* Agent text wraps (tool and diff lines stay cut); wrapped lines hang after the bullet or the list dash. */
+.pg-term-body :is(.say,.say-c){white-space:normal;padding-left:15px;text-indent:-15px}
+.pg-term-body .say-c{margin-top:0;padding-left:calc(15px + 2ch);text-indent:-2ch}
+.pg-term-body .say-c.q{margin-top:6px;padding-left:15px;text-indent:0}
+.pg-term-body .u.next{margin-top:12px}
+.pg-term-body .df{margin-top:0;padding-left:calc(16px + 2ch)}
+.pg-term-body .df span{background:var(--green-12);color:var(--neutral-4)}
+.pg-term-body .spin{display:inline-block;width:1ch;font-style:normal;text-align:center}
+/* Once scrolled, fade the top 12px so a cut line's sliver under the bar does not show. */
+.pg-term.scrolled .pg-term-body{-webkit-mask-image:linear-gradient(transparent,var(--neutral-11) 12px);mask-image:linear-gradient(transparent,var(--neutral-11) 12px)}
+@keyframes pg-caret{50%{opacity:0}}
 
 /* privacy */
 .trust{display:grid;grid-template-columns:repeat(3,1fr);gap:48px;margin-top:64px}
@@ -286,13 +301,15 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
   .pg-term-card{grid-template-columns:1fr;gap:24px;padding:28px 24px 0}
   .pg-term{margin-right:-60px;border-radius:12px 0 0 0;font-size:11px;line-height:18px}
   .pg-term-bar span{padding-right:24px}
+  /* The terminal runs 36px past the card edge (margin -60px, card padding 24px); wrap agent text inside the visible part. */
+  .pg-term-body :is(.say,.say-c){padding-right:36px}
   .foot{margin-top:96px}
   .foot-top{grid-template-columns:1fr;gap:40px}
   .foot-cols{gap:40px;flex-wrap:wrap}
   .foot-bot{flex-direction:column;gap:8px;margin-top:40px}
 }
 
-@media (prefers-reduced-motion:reduce){.mk-buddy{animation:none}}
+@media (prefers-reduced-motion:reduce){.mk-buddy{animation:none}.pg-term-body .caret,.pg-term-body .dot.run{animation:none}.pg-term-body{transition:none}}
 
 /* The playing mockup: the app's own markup and styles (app-ui.css), plus only what the animation needs. */
 @scope (.win) {
