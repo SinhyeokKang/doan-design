@@ -90,7 +90,7 @@ Start from Home with a project, an agent, a model and a permission mode. Queue m
 
 <a href="docs/assets/readme/agents.png"><img src="docs/assets/readme/agents.png" alt="Five agents connected in Settings, with the usage popover open" width="100%" /></a>
 
-Sign in to Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot with their official logins, separate from your terminal's, and see account usage for Claude Code, Codex, Antigravity and GitHub Copilot.
+Sign in to Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot with their official logins, separate from your terminal's, and see account usage for all five.
 
 </td>
 </tr>
