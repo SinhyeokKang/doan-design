@@ -121,7 +121,7 @@ Save a canvas as one HTML file that opens in a browser without Doan, the repo or
 
 <a href="docs/assets/readme/mcp.png"><img src="docs/assets/readme/mcp.png" alt="Notion, Atlassian and Figma connectors in Settings" width="100%" /></a>
 
-Claude Code, Codex and Grok Build conversations can use remote MCP servers — Notion, Atlassian, Figma or any HTTPS server — so the agent reads the spec behind a canvas. Antigravity can also reuse the URL servers you already set up for it, if you turn that on.
+Claude Code, Codex and Grok Build conversations can use remote MCP servers — Notion, Atlassian, Figma, Linear or any HTTPS server — so the agent reads the spec behind a canvas. If you turn on From your terminal, every agent, Antigravity and GitHub Copilot included, can also use the URL servers you already set up for it in your terminal.
 
 </td>
 <td width="50%" valign="top">
@@ -186,8 +186,8 @@ Twenty design briefs, adapted from [Impeccable](https://github.com/pbakaus/impec
 | Claude Code | ✓ | ✓ | ✓ |
 | Codex | ✓ | ✓ | ✓ |
 | Grok Build | ✓ | ✓ | ✓ |
-| Antigravity | ✓ | ✓ | Reuses your own URL servers (opt-in) |
-| GitHub Copilot | ✓ | ✓ | — |
+| Antigravity | ✓ | ✓ | Reuses your terminal's URL servers (opt-in) |
+| GitHub Copilot | ✓ | ✓ | Reuses your terminal's URL servers (opt-in) |
 
 Every agent runs through its installed CLI (Antigravity through `agy`), which first run offers to install or update. You can continue first run with one ready agent and connect the others later in Settings.
 

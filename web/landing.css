@@ -58,6 +58,8 @@ h1{font-size:84px;line-height:.98;letter-spacing:-.048em}
 .tab .n{font-family:var(--type-family-mono);font-size:12px;line-height:16px;color:var(--text-metadata)}
 .tab b{font-size:17px;line-height:24px;font-weight:550;letter-spacing:-.01em;color:var(--text-metadata);transition:color .3s}
 .tab.on b{color:var(--text-standard)}
+.tab>button{all:unset;display:flex;flex-direction:column;cursor:pointer}
+.tab>button:focus-visible{outline:2px solid var(--text-standard);outline-offset:2px;border-radius:2px}
 .tab>span:last-child{font-size:14px;line-height:21px;color:var(--text-metadata)}
 @keyframes tabfill{from{width:0}to{width:100%}}
 
@@ -309,7 +311,7 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
   .foot-bot{flex-direction:column;gap:8px;margin-top:40px}
 }
 
-@media (prefers-reduced-motion:reduce){.mk-buddy{animation:none}.pg-term-body .caret,.pg-term-body .dot.run{animation:none}.pg-term-body{transition:none}}
+@media (prefers-reduced-motion:reduce){.mk-buddy{animation:none}.tab.on .bar{animation:none;width:100%}.pg-term-body .caret,.pg-term-body .dot.run{animation:none}.pg-term-body{transition:none}}
 
 /* The playing mockup: the app's own markup and styles (app-ui.css), plus only what the animation needs. */
 @scope (.win) {
@@ -373,6 +375,7 @@ h2{font-size:56px;line-height:1.02;letter-spacing:-.045em}
   .mk-ripple { position: absolute; left: -18px; top: -18px; width: 36px; height: 36px; border-radius: 50%; background: color-mix(in srgb, var(--violet-9) 30%, transparent); opacity: 0; transform: scale(.3); }
   .mk-cursor.click .mk-ripple { animation: mk-ripple .5s ease-out; }
 }
+@media (prefers-reduced-motion:reduce){@scope (.win){.thread-item.mk-i.in,.mk-mark.on,.mk-cursor.click .mk-ripple{animation:none}}}
 .instant, .instant * { transition: none !important; animation-duration: 0s !important; animation-delay: 0s !important; }
 @keyframes mk-blink { 50% { opacity: 0; } }
 @keyframes mk-enter { from { opacity: 0; transform: translateY(16px); } }
