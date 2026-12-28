@@ -18,7 +18,7 @@
 
 <h3 align="center">Download for<br/><a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg"><ins>macOS (Apple silicon)</ins></a> · <a href="https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-windows-x64-setup.exe"><ins>Windows (x64)</ins></a></h3>
 
-<p align="center"><img src="docs/assets/readme/hero.webp" alt="A short demo of Doan" width="100%" /></p>
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/hero.poster.webp" /><img src="docs/assets/readme/hero.webp" alt="A request typed in Doan becomes a canvas with three screens; a button is pointed at and turns green, then the flow is clicked through as a prototype" width="100%" /></picture></p>
 
 ## Why Doan
 
@@ -35,108 +35,91 @@
 
 <table>
 <tr>
-<td width="50%" valign="top">
-
-### Canvases in your repo
-
-<a href="docs/assets/readme/canvases.png"><img src="docs/assets/readme/canvases.png" alt="The color canvas of a design system split into token and component canvases" width="100%" /></a>
-
-The agent writes each canvas as an HTML file in your repo, next to the code, with the repo's real tokens, and sorts canvases into folders as the project grows. The `document` preset draws the design system in `.doan/ds/`, one canvas per token group or component, and a screen element can name the component it reuses. The agent checks each canvas with `doan check`, and Doan reloads it as the file changes.
-
-</td>
-<td width="50%" valign="top">
+<td width="40%" valign="middle">
 
 ### Talk on the canvas
 
-<a href="docs/assets/readme/talk.png"><img src="docs/assets/readme/talk.png" alt="Frames, elements and a captured area as chips in a message" width="100%" /></a>
+Click a frame, an element or a spot and say what should change. It joins your message as a chip, so the agent knows exactly which one you mean. A canvas can hold several conversations, and they all run at once.
 
-A canvas can have several conversations, and they all run at once. Send a frame, element or spot as an anchor chip, select several with Shift-click, or attach an image of an area of the board.
-
+</td>
+<td width="60%">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/point.poster.webp" /><img src="docs/assets/readme/point.webp" alt="A button on a canvas is clicked, joins the message as a chip, and turns black after “make this black” is sent" width="100%" /></picture>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
+<td width="40%" valign="middle">
 
-### Inspect and measure
+### A buddy for every project
 
-<a href="docs/assets/readme/inspect.png"><img src="docs/assets/readme/inspect.png" alt="The inspector beside a landing page, with an element's tokens" width="100%" /></a>
-
-Select a frame or element and the inspector shows the sizes, colors and tokens the canvas sets on it. Hold Option to measure the distance to another element, and press ⌘F to find text on the board.
+Tell your buddy what you want to make. It sketches two or three rough directions, and an agent draws the one you start as a real canvas. It also gathers the questions and permission requests of all your projects in one place. It is off until you turn it on, and runs on your Claude Code, Codex or Antigravity account.
 
 </td>
-<td width="50%" valign="top">
+<td width="60%">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/buddy.poster.webp" /><img src="docs/assets/readme/buddy.webp" alt="The buddy is asked for a screen to split a bill, sketches three directions, and the chosen one becomes a canvas" width="100%" /></picture>
+</td>
+</tr>
+<tr>
+<td width="40%" valign="middle">
 
 ### Prototypes
 
-<a href="docs/assets/readme/prototype.png"><img src="docs/assets/readme/prototype.png" alt="A mobile flow playing in the prototype window, with its conversation beside it" width="100%" /></a>
+Click through the flow before any code is written. The agent marks frames as prototypes and links them to each other; play one in its own window and keep talking to the agent beside it.
 
-The agent marks frames as prototypes and links them to each other. Play one in its own window, click through to the linked frames, and keep talking to the agent beside it.
-
+</td>
+<td width="60%">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/prototype.poster.webp" /><img src="docs/assets/readme/prototype.webp" alt="A flow plays in the prototype window: a receipt is photographed, checked and attached" width="100%" /></picture>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
+<td width="40%" valign="middle">
 
-### Agent conversations
+### Your design system, in your repo
 
-<a href="docs/assets/readme/conversations.png"><img src="docs/assets/readme/conversations.png" alt="Home, where a conversation starts with a project, an agent and a model" width="100%" /></a>
-
-Start from Home with a project, an agent, a model and a permission mode. Queue messages while the agent works, hand the work to a new canvas conversation, and pick up the same session later. When you ask, the agent also runs Doan for you: it opens a canvas, exports it or tidies the sidebar.
+A canvas is an HTML file next to your code that uses its real tokens. Change the brand color, and every canvas that uses it follows. The inspector shows the sizes, colors and tokens of anything you select, and `doan check` finds undefined tokens.
 
 </td>
-<td width="50%" valign="top">
-
-### Your agents, your accounts
-
-<a href="docs/assets/readme/agents.png"><img src="docs/assets/readme/agents.png" alt="Five agents connected in Settings, with the usage popover open" width="100%" /></a>
-
-Sign in to Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot with their official logins, separate from your terminal's, and see account usage for all five.
-
+<td width="60%">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/design-system.poster.webp" /><img src="docs/assets/readme/design-system.webp" alt="The brand color is changed to teal on the color canvas, and another canvas shows the new color too" width="100%" /></picture>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
+<td width="40%" valign="middle">
 
-### Works with terminal agents
+### The agents you already use
 
-<a href="docs/assets/readme/terminal.png"><img src="docs/assets/readme/terminal.png" alt="An agent in the terminal running doan work, marked in Doan's sidebar" width="100%" /></a>
-
-Doan sets up the `doan` command and skill for all five agents. A terminal agent marks its canvas with `doan work` and opens the result with `doan open`.
+Claude Code, Codex, Grok Build, Antigravity and GitHub Copilot, each with your own account. Pick one for each conversation, let several work at once and see your usage. In a terminal they work with the same canvases through the `doan` command and skill.
 
 </td>
-<td width="50%" valign="top">
-
-### Export
-
-<a href="docs/assets/readme/export.png"><img src="docs/assets/readme/export.png" alt="The agent exports a landing page canvas, open as one HTML file in a browser" width="100%" /></a>
-
-Save a canvas as one HTML file that opens in a browser without Doan, the repo or a network, and send it to a reviewer, or ask the agent to export it. The file keeps the inspector and plays the prototypes. External URLs a canvas links still load from the internet.
-
+<td width="60%">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/agents.poster.webp" /><img src="docs/assets/readme/agents.webp" alt="Another agent is chosen on Home, and three agents work on different canvases at the same time" width="100%" /></picture>
 </td>
 </tr>
 <tr>
-<td width="50%" valign="top">
+<td width="40%" valign="middle">
 
-### MCP connectors
+### Share it as one file
 
-<a href="docs/assets/readme/mcp.png"><img src="docs/assets/readme/mcp.png" alt="Notion, Atlassian and Figma connectors in Settings" width="100%" /></a>
-
-Claude Code, Codex and Grok Build conversations can use remote MCP servers — Notion, Atlassian, Figma, Linear or any HTTPS server — so the agent reads the spec behind a canvas. If you turn on From your terminal, every agent, Antigravity and GitHub Copilot included, can also use the URL servers you already set up for it in your terminal.
+Export a canvas as one HTML file. It opens in a browser without Doan or your repo, and keeps the inspector and the prototypes. External URLs a canvas links still load from the internet.
 
 </td>
-<td width="50%" valign="top">
-
-### Design presets
-
-<a href="docs/assets/readme/presets.png"><img src="docs/assets/readme/presets.png" alt="The design presets list above the Overview composer" width="100%" /></a>
-
-Pick a design preset — shape, critique, harden, clarify and more — and the agent works with that brief. Presets are adapted from Impeccable.
-
+<td width="60%">
+  <picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/export.poster.webp" /><img src="docs/assets/readme/export.webp" alt="A canvas is exported and opens in a browser, where a selected heading shows its styles" width="100%" /></picture>
 </td>
 </tr>
 </table>
 
+Also in Doan:
+
+- **MCP connectors.** Claude Code, Codex and Grok Build conversations can use remote MCP servers — Notion, Atlassian, Figma, Linear or any HTTPS server — so the agent reads the spec behind a canvas. If you turn on From your terminal, every agent, Antigravity and GitHub Copilot included, can also use the URL servers you already set up for it in your terminal.
+- **Design presets.** Pick a brief such as shape, critique, harden or clarify, and the agent works with it ([Design presets](#design-presets)).
+- **Measure and find.** Hold Option (Alt on Windows) to measure the distance to another element, and search the text on the board.
+- **Agents that run Doan.** When you ask, the agent opens a canvas, exports it or tidies the sidebar for you.
+
 ## The `doan` CLI
+
+Your agent works in its terminal, and Doan follows: it marks the canvas the agent is on, shows each change as the file is saved, and comes to the front when the agent opens it for you.
+
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/terminal.poster.webp" /><img src="docs/assets/readme/terminal.webp" alt="In a terminal an agent runs doan work, check and open; Doan marks the canvas, shows the new frame and comes to the front" width="100%" /></picture></p>
 
 `doan` is what your agent uses to work with canvases. Doan links it into your agents' sessions when you open the app from Applications, and it ships inside the app. Every command takes `--json`, and every command except `onboarding` takes `--repo <path>`; everything except `active`, `onboarding`, `open`, `remove`, `render`, `play` and `export --webp` works without the app running.
 
