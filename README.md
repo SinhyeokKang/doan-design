@@ -121,7 +121,7 @@ Your agent works in its terminal, and Doan follows: it marks the canvas the agen
 
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/terminal.poster.webp" /><img src="docs/assets/readme/terminal.webp" alt="In a terminal an agent runs doan work, check and open; Doan marks the canvas, shows the new frame and comes to the front" width="100%" /></picture></p>
 
-`doan` is what your agent uses to work with canvases. Doan links it into your agents' sessions when you open the app from Applications, and it ships inside the app. Every command takes `--json`, and every command except `onboarding` takes `--repo <path>`; everything except `active`, `onboarding`, `open`, `remove`, `render`, `play` and `export --webp` works without the app running.
+`doan` is what your agent uses to work with canvases. Doan links it into your agents' sessions when you open the app from Applications, and it ships inside the app. Every command takes `--json`, and every command except `onboarding` takes `--repo <path>`; everything except `active`, `control`, `onboarding`, `open`, `remove`, `render`, `play` and `export --webp` works without the app running.
 
 | Command | What it does |
 |---|---|
@@ -129,6 +129,7 @@ Your agent works in its terminal, and Doan follows: it marks the canvas the agen
 | `doan ls` | List the repo's canvases and design-system canvases with their frames |
 | `doan check [<path>...]` | Check canvases for Doan's conventions, undefined tokens and external resources; with paths, report only the canvases those files affect |
 | `doan active` | Read what you selected in the app: canvas, frame and element |
+| `doan control` | Use the app from the terminal: read this project's conversations and what is on screen, and move the view or the panels when you ask |
 | `doan work start` · `update` · `done` | Show in the app that an agent is working on a canvas, and on which frame |
 | `doan open <canvas> --frame <id>` | Open a canvas in the app, at a frame; with `--prototype`, play that frame alone in the prototype window |
 | `doan remove` | Take this project out of Doan's list when you ask; its files and Git worktrees stay on disk |
@@ -168,13 +169,13 @@ Here `polish` corrects a first draft: the content stays, and the spacing, type a
 
 ## Supported agents
 
-| Agent | Conversations in Doan | Terminal sessions (`doan` skill) | MCP connectors |
-|---|---|---|---|
-| Claude Code | ✓ | ✓ | ✓ |
-| Codex | ✓ | ✓ | ✓ |
-| Grok Build | ✓ | ✓ | ✓ |
-| Antigravity | ✓ | ✓ | Reuses your terminal's URL servers (opt-in) |
-| GitHub Copilot | ✓ | ✓ | Reuses your terminal's URL servers (opt-in) |
+| Agent | Conversations in Doan | Your buddy | Terminal sessions (`doan` skill) | MCP connectors |
+|---|---|---|---|---|
+| Claude Code | ✓ | ✓ | ✓ | ✓ |
+| Codex | ✓ | ✓ | ✓ | ✓ |
+| Grok Build | ✓ | — | ✓ | ✓ |
+| Antigravity | ✓ | ✓ | ✓ | Reuses your terminal's URL servers (opt-in) |
+| GitHub Copilot | ✓ | — | ✓ | Reuses your terminal's URL servers (opt-in) |
 
 Every agent runs through its installed CLI (Antigravity through `agy`), which first run offers to install or update. You can continue first run with one ready agent and connect the others later in Settings.
 
