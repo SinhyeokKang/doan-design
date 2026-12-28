@@ -154,6 +154,10 @@ doan open .doan/canvases/tasks.html --frame approval --json
 
 Twenty design briefs, adapted from [Impeccable](https://github.com/pbakaus/impeccable), that the agent follows for a focused pass. Pick one from the composer's Presets list or type `/` and its name; agents in a terminal read them with `doan design-skill <id>`.
 
+<p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/presets.poster.webp" /><img src="docs/assets/readme/presets.webp" alt="The Polish the details preset is picked and sent; an unrefined trip screen gets even gaps, a clear type scale and one style of cards and buttons" width="100%" /></picture></p>
+
+Here `polish` corrects a first draft: the content stays, and the spacing, type and buttons fall into line.
+
 | Group | Presets |
 |---|---|
 | Start | `context` gather design context · `shape` shape a feature · `document` document the design system · `extract` extract reusable patterns |
