@@ -51,7 +51,7 @@ Click a frame, an element or a spot and say what should change. It joins your me
 
 ### A buddy for every project
 
-Tell your buddy what you want to make. It sketches two or three rough directions, and an agent draws the one you start as a real canvas. It also gathers the questions and permission requests of all your projects in one place. It is off until you turn it on, and runs on your Claude Code, Codex or Antigravity account.
+Tell your buddy what you want to make. It sketches two or three rough directions, and an agent draws the one you start as a real canvas. It also gathers the questions and permission requests of all your projects in one place. Tell it to commit, merge or push, in one project or several, and it does; it asks before anything is pushed or lost. It is off until you turn it on, and runs on your Claude Code, Codex or Antigravity account.
 
 </td>
 <td width="60%">
@@ -185,6 +185,7 @@ Every agent runs through its installed CLI (Antigravity through `agy`), which fi
 
 - macOS on Apple silicon.
 - Download [`Doan-macos-arm64.dmg`](https://github.com/SinhyeokKang/doan-design/releases/latest/download/Doan-macos-arm64.dmg) from the [latest release](https://github.com/SinhyeokKang/doan-design/releases/latest), move Doan to Applications and open it. Each launch from Applications links the `doan` command and the skill for the five agents, with no setup screen; Settings > About shows anything that could not be set up.
+- Or with [Homebrew](https://brew.sh): `brew install --cask sinhyeokkang/tap/doan`. If you already installed the dmg, add `--adopt`.
 
 ### Install on Windows
 
