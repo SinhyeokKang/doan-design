@@ -51,7 +51,7 @@ Click a frame, an element or a spot and say what should change. It joins your me
 
 ### A buddy for every project
 
-Tell your buddy what you want to make. It sketches two or three rough directions, and an agent draws the one you start as a real canvas. It also gathers the questions and permission requests of all your projects in one place. Tell it to commit, merge or push, in one project or several, and it does; it asks before anything is pushed or lost. It is off until you turn it on, and runs on your Claude Code, Codex or Antigravity account.
+Tell your buddy what you want to make. It sketches two or three rough directions, and an agent draws the one you start as a real canvas. It also gathers the questions and permission requests of all your projects in one place. Tell it to commit, merge or push, in one project or several, and it does; it asks before anything is pushed or lost. Tell it to do something every weekday at 9, and it does that by itself while Doan is open, with what you allowed once. It is off until you turn it on, and runs on your Claude Code, Codex or Antigravity account.
 
 </td>
 <td width="60%">
@@ -110,7 +110,8 @@ Export a canvas as one HTML file. It opens in a browser without Doan or your rep
 
 Also in Doan:
 
-- **MCP connectors.** Claude Code, Codex and Grok Build conversations can use remote MCP servers — Notion, Atlassian, Figma, Linear or any HTTPS server — so the agent reads the spec behind a canvas. If you turn on From your terminal, every agent, Antigravity and GitHub Copilot included, can also use the URL servers you already set up for it in your terminal.
+- **Decks.** Ask for a review deck and present it full screen. Its slides show the screens of your other canvases as they are now, and it goes out as an HTML file or a PDF.
+- **MCP connectors.** Claude Code, Codex and Grok Build conversations can use remote MCP servers — Notion, Atlassian, Figma, Linear or any HTTPS server — so the agent reads the spec behind a canvas. Every agent, Antigravity and GitHub Copilot included, also brings the instructions, skills and URL servers you already set up for it in your terminal, unless you turn that off.
 - **Design presets.** Pick a brief such as shape, critique, harden or clarify, and the agent works with it ([Design presets](#design-presets)).
 - **Measure and find.** Hold Option (Alt on Windows) to measure the distance to another element, and search the text on the board.
 - **Agents that run Doan.** When you ask, the agent opens a canvas, exports it or tidies the sidebar for you.
@@ -121,7 +122,7 @@ Your agent works in its terminal, and Doan follows: it marks the canvas the agen
 
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/terminal.poster.webp" /><img src="docs/assets/readme/terminal.webp" alt="In a terminal an agent runs doan work, check and open; Doan marks the canvas, shows the new frame and comes to the front" width="100%" /></picture></p>
 
-`doan` is what your agent uses to work with canvases. Doan links it into your agents' sessions when you open the app from Applications, and it ships inside the app. Every command takes `--json`, and every command except `onboarding` takes `--repo <path>`; everything except `active`, `control`, `onboarding`, `open`, `remove`, `render`, `play` and `export --webp` works without the app running.
+`doan` is what your agent uses to work with canvases. Doan links it into your agents' sessions when you open the app from Applications, and it ships inside the app. Every command takes `--json`, and every command except `onboarding` takes `--repo <path>`; everything except `active`, `control`, `onboarding`, `open`, `remove`, `render`, `play`, `export --webp` and `export --pdf` works without the app running.
 
 | Command | What it does |
 |---|---|
@@ -135,7 +136,7 @@ Your agent works in its terminal, and Doan follows: it marks the canvas the agen
 | `doan remove` | Take this project out of Doan's list when you ask; its files and Git worktrees stay on disk |
 | `doan render <canvas> --frame <id>` | Check a frame as temporary PNG tiles from the running app. Use `--element` for an element or `--prototype` for a marked frame at its viewport size |
 | `doan play open <canvas> --frame <id>` | Start a hidden prototype session to follow links, interact with controls and render the resulting state |
-| `doan export <canvas> -o <file>` | Save a canvas as one HTML file that opens in a browser; with `--frame <id> --prototype`, a file that plays that frame and the frames linked to it; with `--webp` and `--frame <id>` or `--element <doan-id>`, a 2× WebP image of that frame or element, rendered by the running app |
+| `doan export <canvas> -o <file>` | Save a canvas as one HTML file that opens in a browser; with `--pdf`, a deck as a PDF, made by the running app; with `--frame <id> --prototype`, a file that plays that frame and the frames linked to it; with `--webp` and `--frame <id>` or `--element <doan-id>`, a 2× WebP image of that frame or element, rendered by the running app |
 | `doan skill` · `doan design-skill [<id>]` | Print the guide agents follow, and the design presets |
 | `doan onboarding` | Let an agent guide first-time setup or add a project later |
 
@@ -153,7 +154,7 @@ doan open .doan/canvases/tasks.html --frame approval --json
 
 ## Design presets
 
-Twenty design briefs, adapted from [Impeccable](https://github.com/pbakaus/impeccable), that the agent follows for a focused pass. Pick one from the composer's Presets list or type `/` and its name; agents in a terminal read them with `doan design-skill <id>`.
+Twenty-one design briefs that the agent follows for a focused pass: twenty adapted from [Impeccable](https://github.com/pbakaus/impeccable), and `deck` from [power-design](https://github.com/ItsssssJack/power-design) and [frontend-slides](https://github.com/zarazhangrui/frontend-slides). Pick one from the composer's Presets list or type `/` and its name; agents in a terminal read them with `doan design-skill <id>`.
 
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/readme/presets.poster.webp" /><img src="docs/assets/readme/presets.webp" alt="The Polish the details preset is picked and sent; an unrefined trip screen gets even gaps, a clear type scale and one style of cards and buttons" width="100%" /></picture></p>
 
@@ -165,7 +166,7 @@ Here `polish` corrects a first draft: the content stays, and the spacing, type a
 | Review | `critique` critique the design · `audit` check accessibility, responsiveness and theming |
 | Refine | `polish` · `bolder` · `quieter` · `layout` · `typeset` · `colorize` |
 | Content | `clarify` clarify copy · `distill` simplify · `harden` add real-world states · `onboard` design first use |
-| Explore | `adapt` other contexts · `animate` purposeful motion · `delight` moments of delight · `generate` design alternatives |
+| Explore | `adapt` other contexts · `animate` purposeful motion · `delight` moments of delight · `generate` design alternatives · `deck` design slides |
 
 ## Supported agents
 
@@ -174,8 +175,8 @@ Here `polish` corrects a first draft: the content stays, and the spacing, type a
 | Claude Code | ✓ | ✓ | ✓ | ✓ |
 | Codex | ✓ | ✓ | ✓ | ✓ |
 | Grok Build | ✓ | — | ✓ | ✓ |
-| Antigravity | ✓ | ✓ | ✓ | Reuses your terminal's URL servers (opt-in) |
-| GitHub Copilot | ✓ | — | ✓ | Reuses your terminal's URL servers (opt-in) |
+| Antigravity | ✓ | ✓ | ✓ | Reuses your terminal's URL servers |
+| GitHub Copilot | ✓ | — | ✓ | Reuses your terminal's URL servers |
 
 Every agent runs through its installed CLI (Antigravity through `agy`), which first run offers to install or update. You can continue first run with one ready agent and connect the others later in Settings.
 
