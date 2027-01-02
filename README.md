@@ -51,7 +51,7 @@ Click a frame, an element or a spot and say what should change. It joins your me
 
 ### A buddy for every project
 
-Tell your buddy what you want to make. It sketches two or three rough directions, and an agent draws the one you start as a real canvas. It also gathers the questions and permission requests of all your projects in one place. Tell it to commit, merge or push, in one project or several, and it does; it asks before anything is pushed or lost. Tell it to do something every weekday at 9, and it does that by itself while Doan is open, with what you allowed once. It is off until you turn it on, and runs on your Claude Code, Codex or Antigravity account.
+Tell your buddy what you want to make. It sketches two or three rough directions, and an agent draws the one you start as a real canvas. It also gathers the questions and permission requests of all your projects in one place. Tell it to run the tests, fix a line, or commit, merge and push, in one project or several, and it does. It starts with Full access, so it does this without asking; you can have it ask first. Tell it to do something every weekday at 9, and it does that by itself while Doan is open, with what you allowed once. It is off until you turn it on, and runs on your Claude Code, Codex or Antigravity account.
 
 </td>
 <td width="60%">
